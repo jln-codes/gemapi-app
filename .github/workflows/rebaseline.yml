@@ -1,0 +1,116 @@
+name: Recette REBASELINE-01
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rebaseline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/development' && github.repository == 'jln-codes/gemapi-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Vérifier les garde-fous de publication
+        run: python3 .github/ghcr/test_publish_rebaseline.py
+      - name: Construire et examiner les deux images amd64
+        run: bash .github/ghcr/build.sh
+      - name: Préparer les outils de recette du runner
+        run: |
+          # Les outils du runner utilisent les mêmes archives Ubuntu signées.
+          sources=$(mktemp /tmp/gemapi-runner-XXXXXX.list)
+          for suite in noble noble-updates noble-security; do
+            echo "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://$GEMAPI_TEST_UBUNTU_MIRROR/ubuntu $suite main restricted universe multiverse"
+          done > "$sources"
+          chmod 644 "$sources"
+          printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "-";\nAcquire::Retries "3";\n' "$sources" | sudo tee /etc/apt/apt.conf.d/99-gemapi-ci
+          sudo apt-get update -q
+          sudo apt-get install -y postgresql-16-postgis-3 postgresql-16 python3-gdal python3-psycopg2 python3-venv
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Qualifier le backend et le modèle PostgreSQL/PostGIS
+        run: |
+          python3 -m venv --system-site-packages .venv
+          .venv/bin/python -m pip install -e '.[test]' -e ./webapp
+          .venv/bin/python -m unittest discover -s tests/model
+          .venv/bin/python -m unittest discover -s webapp/tests -p test_rain_surface.py
+      - name: Qualifier les unités frontend
+        run: node --test tests/*.test.cjs
+      - name: Diagnostiquer les témoins frontend historiques
+        continue-on-error: true
+        run: node --test webapp/tests/test_*.js
+      - name: Registre privé éphémère sur boucle locale
+        id: registry
+        run: |
+          docker run -d --name ghcr-qualification -p 127.0.0.1::5000 registry:2
+          port=$(docker port ghcr-qualification 5000/tcp | cut -d: -f2)
+          for service in app basemap; do
+            ref="127.0.0.1:$port/jln-codes/gemapi-$service:sha-$GITHUB_SHA"
+            docker tag "gemapi-$service:sha-$GITHUB_SHA" "$ref"
+            docker push "$ref"
+          done
+          echo "GEMAPI_TEST_REGISTRY_PORT=$port" >> "$GITHUB_ENV"
+          echo "GEMAPI_BROWSER_CHECKOUT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+      - name: Développement depuis les sources
+        run: bash tests/model/qualify_local_deploy.sh socket template
+      - name: Installation sans build, mise à jour, retour arrière et reset
+        if: "!cancelled() && steps.registry.outcome == 'success'"
+        run: bash tests/model/qualify_local_deploy.sh socket ghcr
+      - name: Reprise après échec de la construction de basemap
+        if: "!cancelled() && steps.registry.outcome == 'success'"
+        run: bash tests/model/qualify_local_deploy.sh socket resume
+      - name: Kit autonome, installation, mise à jour et retour arrière
+        if: "!cancelled() && steps.registry.outcome == 'success'"
+        env:
+          GEMAPI_TEST_PUBLIC_KITS: ${{ runner.temp }}/public-kits
+        run: bash tests/model/qualify_local_deploy.sh socket kit
+      - name: Démonstration HTTPS, mise à jour, retour arrière et reboot Ubuntu en VM
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils ovmf ubuntu-cloudimage-keyring
+          bash tests/model/qualify_public_vm.sh
+      - name: Transmettre exactement les images qualifiées
+        if: success()
+        run: docker save "gemapi-app:sha-$GITHUB_SHA" "gemapi-basemap:sha-$GITHUB_SHA" | gzip -1 > "$RUNNER_TEMP/images.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success()
+        with:
+          name: images-${{ github.sha }}
+          path: ${{ runner.temp }}/images.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  publish-rebaseline:
+    needs: qualify
+    if: github.ref == 'refs/heads/development' && github.repository == 'jln-codes/gemapi-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: images-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - run: docker load -i "$RUNNER_TEMP/images.tar.gz"
+      - name: Publier uniquement la paire de recette
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/ghcr/publish-rebaseline.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ghcr-rebaseline-${{ github.sha }}
+          path: ${{ runner.temp }}/ghcr-rebaseline.tsv
+          retention-days: 30

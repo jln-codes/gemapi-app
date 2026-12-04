@@ -11,7 +11,7 @@ Les commandes d’installation, de diagnostic météo et de capture des formulai
 
 ### Installer la distribution
 
-Télécharger l’archive et son empreinte depuis GitHub Releases. Vérifier l’empreinte, décompresser dans un répertoire permanent et lancer `bash scripts/install-demo.sh` depuis ce répertoire. Docker Compose, Python 3.11+ et PostgreSQL/PostGIS doivent être disponibles sur le poste Ubuntu ou WSL2 amd64. [Versions distribuées](https://github.com/jln-codes/gemapi-app/releases) · [Guide utilisateur](docs/GEMAPI-DISTRIBUTION.md)
+Télécharger l’archive et son empreinte depuis GitHub Releases. Vérifier l’empreinte, décompresser dans un répertoire permanent et lancer `bash scripts/install-demo.sh` depuis ce répertoire. Docker Compose, Python 3.11+ et PostgreSQL/PostGIS doivent être disponibles sur le poste Ubuntu ou WSL2 amd64. [Versions distribuées](https://github.com/jln-codes/gemapi-app/releases) · [Archives antérieures à REBASELINE-01](https://github.com/jln-codes/gemapi-app-legacy/releases) · [Guide utilisateur](docs/GEMAPI-DISTRIBUTION.md)
 
 ### Développement depuis les sources
 

@@ -1,5 +1,7 @@
 # Installer la démonstration GEMAPI
 
+Les kits publiés avant REBASELINE-01 restent disponibles dans les [releases du dépôt legacy](https://github.com/jln-codes/gemapi-app-legacy/releases). Pour télécharger un ancien `dist-SHA`, utiliser `https://github.com/jln-codes/gemapi-app-legacy/releases/download/dist-SHA/`. Les noms des deux images GHCR et les digests de ces kits restent inchangés. Conserver le kit et la paire d’images correspondant à la même révision ; le nouveau clone possède un historique indépendant.
+
 Préparer Docker Compose, Python 3.11+, PostgreSQL 16+ et PostGIS 3.3+ sur Ubuntu ou WSL2 amd64. Vérifier l’empreinte de l’archive avec `sha256sum -c`, puis la décompresser dans un répertoire permanent. Le fichier `.env.example` indique les réglages de services facultatifs.
 
 ```bash
