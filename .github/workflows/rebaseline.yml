@@ -41,8 +41,13 @@ jobs:
         run: |
           python3 -m venv --system-site-packages .venv
           .venv/bin/python -m pip install -e '.[test]' -e ./webapp
+          export PATH="$PWD/.venv/bin:$PATH"
           .venv/bin/python -m unittest discover -s tests/model
-          .venv/bin/python -m unittest discover -s webapp/tests -p test_rain_surface.py
+          .venv/bin/python -m pytest webapp/tests/test_rain_surface.py
+      - name: Qualifier Carte, Base, shell et pluviométrie dans Chromium
+        run: |
+          export PATH="$PWD/.venv/bin:$PATH"
+          .venv/bin/python tests/model/qualify_base_browser.py gemapi-base.spec.js gemapi-carte.spec.js gemapi-shell.spec.js gemapi-pluie-surfaces.spec.js gemapi-pluviometrie.spec.js
       - name: Qualifier les unités frontend
         run: node --test tests/*.test.cjs
       - name: Diagnostiquer les témoins frontend historiques
