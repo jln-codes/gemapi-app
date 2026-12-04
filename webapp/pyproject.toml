@@ -14,8 +14,6 @@ dependencies = [
     "httpx==0.28.1",
     "matplotlib>=3.8,<4",
     "numpy>=1.24,<3",
-    # FastAPI transmet les arguments de get_logger par position ; OTel 1.46 les refuse.
-    "opentelemetry-api==1.45.3",
     "psycopg[binary]>=3.2,<4",
     "pydantic>=2,<3",
     "pypdf>=5,<7",
