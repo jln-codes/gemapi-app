@@ -4,6 +4,10 @@ on:
     branches: [development]
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -24,6 +28,11 @@ jobs:
         run: python3 .github/ghcr/test_publish_rebaseline.py
       - name: Construire et examiner les deux images amd64
         run: bash .github/ghcr/build.sh
+      - name: Qualifier le runtime de l'image
+        run: |
+          mkdir -p "$RUNNER_TEMP/qualification"
+          docker run --rm --network none -i --entrypoint python "gemapi-app:sha-$GITHUB_SHA" - < .github/ghcr/check-runtime.py | tee "$RUNNER_TEMP/qualification/image.log"
+          docker run --rm --entrypoint dpkg-query "gemapi-app:sha-$GITHUB_SHA" -W > "$RUNNER_TEMP/qualification/image-apt.tsv"
       - name: Préparer les outils de recette du runner
         run: |
           # Les outils du runner utilisent les mêmes archives Ubuntu signées.
@@ -34,14 +43,19 @@ jobs:
           chmod 644 "$sources"
           printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "-";\nAcquire::Retries "3";\n' "$sources" | sudo tee /etc/apt/apt.conf.d/99-gemapi-ci
           sudo apt-get update -q
-          sudo apt-get install -y postgresql-16-postgis-3 postgresql-16 python3-gdal python3-psycopg2 python3-venv
+          sudo apt-get install -y postgresql-16-postgis-3 postgresql-16 python3-gdal python3-qgis python3-psycopg2 python3-venv
           npm ci
           npx playwright install --with-deps chromium
       - name: Qualifier le backend et le modèle PostgreSQL/PostGIS
         run: |
-          python3 -m venv --system-site-packages .venv
-          .venv/bin/python -m pip install -e '.[test]' -e ./webapp
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          numpy_version=$(/usr/bin/python3 -c 'import numpy; print(numpy.__version__)')
+          echo "numpy==$numpy_version" > "$RUNNER_TEMP/numpy.txt"
+          .venv/bin/python -m pip install -c "$RUNNER_TEMP/numpy.txt" -e '.[test]' -e ./webapp
           export PATH="$PWD/.venv/bin:$PATH"
+          dpkg-query -W > "$RUNNER_TEMP/qualification/runner-apt.tsv"
+          .venv/bin/python -m pip check
+          .venv/bin/python .github/ghcr/check-runtime.py --runner-numpy "$numpy_version" | tee "$RUNNER_TEMP/qualification/runner.log"
           .venv/bin/python -m unittest discover -s tests/model
           .venv/bin/python -m pytest webapp/tests/test_rain_surface.py
       - name: Qualifier Carte, Base, shell et pluviométrie dans Chromium
@@ -50,9 +64,19 @@ jobs:
           .venv/bin/python tests/model/qualify_base_browser.py gemapi-base.spec.js gemapi-carte.spec.js gemapi-shell.spec.js gemapi-pluie-surfaces.spec.js gemapi-pluviometrie.spec.js
       - name: Qualifier les unités frontend
         run: node --test tests/*.test.cjs
-      - name: Diagnostiquer les témoins frontend historiques
-        continue-on-error: true
-        run: node --test webapp/tests/test_*.js
+      - name: Qualifier les unités frontend historiques
+        run: python3 .github/ghcr/check-historical.py frontend "$RUNNER_TEMP/qualification/frontend.tap"
+      - name: Qualifier les unités basemap
+        run: |
+          npm ci --prefix services/plan-ign-raster
+          mkdir -p audits
+          python3 .github/ghcr/check-historical.py basemap "$RUNNER_TEMP/qualification/basemap.tap"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: qualification-${{ github.sha }}
+          path: ${{ runner.temp }}/qualification
+          retention-days: 30
       - name: Registre privé éphémère sur boucle locale
         id: registry
         run: |
