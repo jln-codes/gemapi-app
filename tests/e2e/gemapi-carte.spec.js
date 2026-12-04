@@ -35,9 +35,10 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
     .filter({has:page.getByText("Éléments patrimoniaux",{exact:true})});
   expect(await elements.locator("[data-map-layer]").evaluateAll(nodes => nodes.map(n=>n.dataset.mapLayer).sort()))
     .toEqual(["cheminements","mobilier","vegetation"]);
+  // La légende est interactive pendant le chargement des géométries.
+  await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
   await expect(page.locator(".leaflet-overlay-pane path").first()).toBeAttached();
   expect(reads).not.toContain("/api/prestations");
-  await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
   await expect(page.locator('path[fill="#b2df8a"]').first()).toBeAttached();
   await capture(page,"carte-initiale");
   await page.locator('[data-map-layer="prestations"]').check();
