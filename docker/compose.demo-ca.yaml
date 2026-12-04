@@ -1,0 +1,4 @@
+services:
+  app:
+    volumes:
+      - ./.gemapi-demo/ca.pem:/run/gemapi-demo/ca.pem:ro

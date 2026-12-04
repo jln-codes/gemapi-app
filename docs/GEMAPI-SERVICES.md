@@ -1,0 +1,36 @@
+# Services avancés de Carte et Base
+
+## Utilisation et configuration
+
+Dans la légende de Carte, activer les précipitations pour choisir une échéance, l’hydrométrie pour consulter un site ou le relief LiDAR pour régler sa palette, sa plage et son opacité. L’assistant est accessible depuis Carte et Base. Chaque service se charge sur demande. Le changement de session efface les résultats de la session précédente.
+
+| Service | Accès HTTP privé | Source et portée |
+|---|---|---|
+| Météo | `GET /api/meteo/precipitations/echances` et `GET /api/meteo/precipitations`, échéance facultative `valid_time` | Client WCS Météo-France, AROME puis ARPEGE selon la disponibilité. La réponse conserve modèle, échéance et valeurs de précipitation. |
+| Hydro | `GET /api/hydrometrie/sites`, `/api/hydrometrie/mesures?offset=0`, `/api/hydrometrie/series?station=…&kind=observation` ou `forecast` | Hub’Eau fournit les sites et stations puis les dernières mesures par pages de 20. L’utilisateur demande les séries et les prévisions Vigicrues par site. |
+| LiDAR | `GET /api/lidar/policy`, `GET /api/lidar/emprises`, `POST /api/lidar/masks/v1`, `/api/lidar/blocks/v1/plan` et `/api/lidar/blocks/v1/read` | Le serveur transforme les tronçons descendants des systèmes et les ouvrages et zones de stockage des aménagements hydrauliques. Les masques utilisent un tampon de 25 m. Le renderer acquiert les blocs IGN et les garde dans son cache serveur. |
+| Assistant | `POST /api/ai/chat` | Une question et une sélection facultative (famille et UUID) désignent une consultation. Le serveur résout les relations admises et retourne la réponse accompagnée des sources et des requêtes exécutées. |
+
+Les fournisseurs météo et hydro utilisent le bassin hydrographique enregistré dans le schéma de la session, avec repli sur le contour administratif. La météo couvre l’enveloppe de ce territoire. Le catalogue hydrométrique filtre les sites avec le polygone, y compris ses îlots et ses trous. Déplacer ou zoomer la carte conserve ce périmètre. Une instance dépourvue des deux contours signale le territoire manquant. Une station sans valeur récente conserve son marqueur. Une interruption d’un fournisseur laisse accessibles les autres services.
+
+Les clés privées `AROME_API_KEY`, `ARPEGE_API_KEY` et `MISTRAL_API_KEY` sont destinées au service Compose `app`. Pour le relief, fournir `LIDAR_INTERNAL_TOKEN`, un secret aléatoire d’au moins 32 caractères identique dans `app` et `basemap`. Conserver ces valeurs dans la configuration privée de l’installation. Les réponses métier HTTP sont privées et portent `no-store`. Le cache de blocs du renderer sert les acquisitions répétées. Les masques et plans issus de la session restent en mémoire dans le navigateur. Le stockage du relief dans le dossier terrain chiffré reste à qualifier.
+
+## Portée de l’assistant
+
+La connexion individuelle exécute des lectures PostgreSQL dans le schéma configuré, en transaction `READ ONLY`. Chaque requête SQL est construite à partir des projections et des chemins relationnels déclarés côté serveur. Un retrait de droit ou un changement de sélection ou de résultats pendant un appel invalide la restitution correspondante. L’éditeur SQL interactif reste fermé.
+
+Le fournisseur Mistral reçoit des effectifs, des bornes numériques et temporelles, des répartitions à vocabulaire contrôlé, des quantités déclarées par unité reconnue et, sur demande de détail, au plus vingt exemples par famille. Ces exemples présentent les champs numériques et dates autorisés et les types de rattachements. Les UUID, logins, identités, textes libres de la base, questions brutes, chemins de médias et photos restent locaux. Le serveur conserve en mémoire les thèmes métier des quatre derniers tours pour chaque session. Une question hors du vocabulaire reconnu peut demander une précision. L’identification libre d’un objet par son nom, le SQL fourni par l’utilisateur et l’envoi d’un historique narratif sortent du périmètre qualifié. Les outils météo et hydro peuvent fournir des synthèses datées ou des états d’indisponibilité.
+
+## Mise à jour locale d’une installation existante
+
+Achever et sauvegarder séparément tout travail en cours sur la copie de développement. Quand sa branche peut avancer en avance rapide, mettre à jour les sources en conservant le nom du projet Compose, son environnement privé et ses surcharges habituelles. Vérifier que les services du projet sont bien ceux de l’instance attendue.
+
+```sh
+git merge --ff-only origin/development
+docker compose config --services
+docker compose build app basemap
+docker compose up -d --no-deps app basemap
+docker compose ps
+```
+
+Cette opération redémarre le backend. Les utilisateurs se reconnectent. Elle conserve les volumes PostgreSQL, les médias et les caches. Aucun script d’installation SQL ou d’import de démonstration n’est requis. Après connexion, ouvrir Carte, exercer séparément les trois couches de la légende, puis interroger l’assistant sur les digues de la sélection active.

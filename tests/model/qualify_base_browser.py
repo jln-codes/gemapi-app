@@ -1,0 +1,131 @@
+"""Recette Chromium sur boucle locale avec la base éphémère des tests HTTP."""
+from contextlib import closing
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from urllib.request import urlopen
+
+from PIL import Image, ImageOps
+from psycopg import sql
+from test_map_consultation import DisposableDemo, GROUPS, ROOT
+
+
+class Fixture(DisposableDemo, unittest.TestCase):
+    pass
+
+
+def prepare_camera_fixture():
+    Fixture.admin.execute(
+        """INSERT INTO contour_administratif(id,geom) VALUES
+        (1,ST_Transform(ST_GeomFromText(
+        'MULTIPOLYGON(((2 48,2.4 48,2.4 48.4,2 48.4,2 48),
+        (2.1 48.1,2.1 48.2,2.2 48.2,2.2 48.1,2.1 48.1)),
+        ((2.5 48.1,2.6 48.1,2.6 48.2,2.5 48.2,2.5 48.1)))',4326),2154)) ON CONFLICT (id) DO UPDATE SET geom=excluded.geom;
+        INSERT INTO bassin_hydrographique(id,geom) VALUES
+        (1,ST_Multi(ST_Transform(ST_MakeEnvelope(4.6,45.5,4.8,45.7,4326),2154))) ON CONFLICT (id) DO UPDATE SET geom=excluded.geom;
+        INSERT INTO cours_eau(nom,source,direction,geom) VALUES
+        ('Témoin hors contour','Synthétique',true,ST_Transform(
+        ST_GeomFromText('MULTILINESTRING((-1 47,-0.98 47.01))',4326),2154)),
+        ('Témoin dans le recouvrement','Synthétique',true,ST_Transform(
+        ST_GeomFromText('MULTILINESTRING((2.29 48.22,2.34 48.27))',4326),2154))"""
+    )
+
+
+def prepare_base_fiches_fixture():
+    Fixture.admin.execute(
+        """INSERT INTO desordres(id,designation,date_debut,date_fin,valid,commentaire,digue_id)
+        VALUES ('00000000-0000-4000-8000-000000000810','Désordre de qualification',
+                DATE '2024-01-01', DATE '2024-12-31', TRUE, 'Commentaire de qualification',(SELECT id FROM digues LIMIT 1));
+        INSERT INTO observations(id,desordre_id,date_observation,designation,observateur,evolution,suite,valid)
+        VALUES ('00000000-0000-4000-8000-000000000811','00000000-0000-4000-8000-000000000810',
+                DATE '2024-12-21','Suivi récent','Équipe terrain','Évolution renseignée','Contrôle',TRUE),
+               ('00000000-0000-4000-8000-000000000812','00000000-0000-4000-8000-000000000810',
+                DATE '2024-12-20','Suivi précédent','Équipe terrain',NULL,NULL,FALSE);
+        INSERT INTO observations(desordre_id,date_observation,designation)
+        SELECT '00000000-0000-4000-8000-000000000810',DATE '2024-11-30'-n,'Historique '||n
+        FROM generate_series(1,22) n;
+        INSERT INTO photos(observation_id,designation,storage_key,date_photo) VALUES
+         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',DATE '2024-12-21'),
+         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',NULL),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',DATE '2024-12-23'),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',DATE '2024-12-20');
+        INSERT INTO photos(observation_id,designation,date_photo)
+        SELECT o.id,'Archive '||n,DATE '2024-10-01'-n FROM observations o CROSS JOIN generate_series(1,18) n
+        WHERE o.desordre_id='00000000-0000-4000-8000-000000000810' AND o.designation='Historique 22';
+        INSERT INTO sites_terrestres(id,nom,geom)
+        SELECT '00000000-0000-4000-8000-000000000813','Site de qualification',geom FROM sites_terrestres ORDER BY id LIMIT 1;
+        INSERT INTO sites_terrestres(id,nom,geom)
+        SELECT '00000000-0000-4000-8000-000000000814','Site sans observation',geom FROM sites_terrestres ORDER BY id LIMIT 1;
+        INSERT INTO observations(site_terrestre_id,date_observation,designation)
+        VALUES ('00000000-0000-4000-8000-000000000813',DATE '2024-12-15','Observation directe du site');
+        INSERT INTO sites_terrestres(id,nom,geom)
+        SELECT '00000000-0000-4000-8000-000000000815','Site photographié',geom FROM sites_terrestres ORDER BY id LIMIT 1;
+        INSERT INTO observations(id,site_terrestre_id,date_observation,designation)
+        VALUES ('00000000-0000-4000-8000-000000000816','00000000-0000-4000-8000-000000000815',DATE '2024-11-15','Visite du site');
+        INSERT INTO photos(observation_id,designation,storage_key)
+        VALUES ('00000000-0000-4000-8000-000000000816','Vue du site','photos/recette-site.jpg');"""
+    )
+
+
+def main():
+    try:
+        Fixture.setUpClass()
+        if os.getenv("GEMAPI_TEST_CADRAGE"):
+            prepare_camera_fixture()
+        if os.getenv("GEMAPI_TEST_BASE_FICHES"):
+            prepare_base_fiches_fixture()
+        if os.getenv("GEMAPI_TEST_PATRIMOINE"):
+            Fixture.admin.execute("""INSERT INTO cours_eau(id,nom,source,direction,geom)
+                SELECT w.id,w.nom,'Synthétique',true,r.geom
+                FROM (SELECT geom FROM cours_eau WHERE valide ORDER BY id LIMIT 1) r
+                CROSS JOIN (VALUES ('00000000-0000-4000-8000-000000000861'::uuid,'Témoin amont'),
+                                   ('00000000-0000-4000-8000-000000000862'::uuid,'Témoin aval')) w(id,nom)""")
+        # Le navigateur interroge la base dès la fin du chargement de la démo.
+        Fixture.admin.execute("ANALYZE")
+        for user, group in zip(("lecteur", "prestataire", "gestion"), GROUPS):
+            Fixture.admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} IN ROLE {}").format(
+                sql.Identifier(user), sql.Literal(Fixture.password), sql.Identifier(group)))
+        with closing(socket.socket()) as listener, tempfile.TemporaryDirectory(prefix="gemapi-browser-") as folder:
+            listener.bind(("127.0.0.1",0))
+            listener.listen()
+            port=listener.getsockname()[1]
+            origin=f"http://127.0.0.1:{port}"
+            media = Path(folder) / "medias"
+            shutil.copytree(ROOT / "demo" / "photos", media / "photos")
+            if os.getenv("GEMAPI_TEST_BASE_FICHES"):
+                source = sorted((ROOT / "demo" / "photos").glob("*.jpg"))[0]
+                with Image.open(source) as picture:
+                    for suffix, size in (("recent-a", (1600, 900)), ("recent-b", (900, 1600)),
+                                         ("precedent-a", (1200, 1200)), ("site", (900, 1600))):
+                        ImageOps.fit(picture, size).save(media / "photos" / f"recette-{suffix}.jpg")
+            env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
+                     GEMAPI_TEST_PASSWORD=Fixture.password)
+            if os.getenv("GEMAPI_TEST_ABSOLUTE_SECONDS"):
+                env["AUTH_ABSOLUTE_SECONDS"] = os.environ["GEMAPI_TEST_ABSOLUTE_SECONDS"]
+                env["AUTH_IDLE_SECONDS"] = env["AUTH_ABSOLUTE_SECONDS"]
+            server=subprocess.Popen([sys.executable,"-m","uvicorn","gemapi_webapp.app:app","--fd",str(listener.fileno()),
+                                     "--no-access-log"],cwd=ROOT,env=env,pass_fds=(listener.fileno(),))
+            try:
+                for _ in range(30):
+                    try:
+                        with urlopen(origin+"/api/health",timeout=1): break
+                    except OSError:
+                        time.sleep(.3)
+                subprocess.run(["npx","--no-install","playwright","test","--workers=1",
+                                "--output="+str(Path(folder) / "resultats"),*(sys.argv[1:] or ["gemapi-base.spec.js","gemapi-carte.spec.js","gemapi-shell.spec.js"])],
+                               check=True,cwd=ROOT,env=env)
+            finally:
+                server.terminate()
+                server.wait(timeout=30)
+    finally:
+        Fixture.doClassCleanups()
+
+
+if __name__=="__main__":
+    main()

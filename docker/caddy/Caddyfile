@@ -1,0 +1,12 @@
+{$GEMAPI_CADDY_SITE::8080} {
+	@private path /internal /internal/* /basemap/internal /basemap/internal/*
+	handle @private {
+		respond 404
+	}
+	handle /basemap/* {
+		reverse_proxy basemap:8788
+	}
+	handle {
+		reverse_proxy app:8000
+	}
+}

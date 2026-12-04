@@ -1,0 +1,64 @@
+# Catalogue des scripts
+
+Les commandes ci-dessous se lancent depuis la racine du clone. Les scripts d’installation modifient une installation identifiée. Les sondes météo et les captures produisent des éléments de diagnostic à conserver dans `audits/`. Les suites de qualification restent dans `tests/` et `webapp/tests/`.
+
+## Installation et exploitation locale
+
+| Script | Usage, entrées et dépendances | Effets et sorties |
+|---|---|---|
+| `install_production.py` | `--target FICHE install\|check\|qgis\|start`. Poste de maintenance PostgreSQL 16+ avec psycopg 3, PyQGIS pour le ZIP. | Installe le modèle sous son propriétaire, vérifie les ACL et le HBA, prépare la distribution QGIS ou démarre la pile après contrôle. [Procédure](../docs/GEMAPI-DEPLOY-PRODUCTION-01.md) |
+| `production_accounts.py` | `--target FICHE` puis `list`, `create`, `profile`, `rotate` ou `revoke`. | Gère les seuls logins individuels de la cible. Saisie masquée ou tube privé, révocation des sessions SQL. |
+| `production.py` | Module commun aux deux commandes de production. | Lit la fiche TOML et vérifie destination, propriétaires, groupes, permissions et HBA. |
+| `install-demo.sh` | Point d’entrée Bash. Transmet tous ses arguments à Python. `bash scripts/install-demo.sh --help` | Avec les options d’installation, prépare et vérifie la démonstration GEMAPI. |
+| `install_demo.py` | Même commande en Python, par exemple `python3 scripts/install_demo.py --start-local`. Ubuntu ou WSL2, Python 3.11+, Docker Compose, client PostgreSQL 16+, PostGIS et accès DBA pour une installation. | Installe modèle, données fictives, compte public, médias et pile Compose. Écrit la configuration privée et l’état de reprise. Le redémarrage réutilise l’installation. |
+| `demo_images.py` | Auxiliaire de `install-demo.sh --ghcr`. Vérifie la révision du clone, récupère les deux images amd64 et vérifie leurs labels OCI. | Enregistre les digests ensemble dans `.gemapi-demo/images.json` et les transmet aux commandes Compose du pilote. |
+| `prepare_qgis_demo.py` | `python3 scripts/prepare_qgis_demo.py alice --port-tunnel 55432` depuis la démo installée. | Émet un login SQL individuel et un service libpq privé. Profil Patrimoine par défaut. |
+| `build-demo-kit.py` | `python3 scripts/build-demo-kit.py SHA APP@DIGEST BASEMAP@DIGEST SORTIE` sur le poste de publication. | Construit le ZIP du plugin, joint le QGZ et produit l’archive du commit et son empreinte SHA-256 selon l’inventaire explicite de `demo_distribution.py`. |
+| `demo_distribution.py` et `demo_update.py` | Modules de l’installateur pour le manifeste, les contrôles d’intégrité et `--update-kit INSTALLATION` lancé depuis le nouveau kit. | Remplacent les seuls fichiers distribués et conservent un journal de reprise jusqu’à la vérification finale. |
+| `demo_env.py` | Module de l’installateur, appelé à la préparation et à la reprise. Lit le format littéral documenté dans `.env.example`. | La lecture littérale et l’écriture privée atomique sont réutilisables. Les valeurs techniques protégées et les règles de récupération sont propres à la démonstration. |
+| `demo_reset.py` | Auxiliaire de `--reset-demo`. Vérifie le volume Docker dédié et prépare le rechargement transactionnel du jeu de données. | Recharge les données et médias à partir des sources versionnées, sous le contrôle du pilote. |
+| `local_postgres.py` | Module auxiliaire de l’installateur. Reçoit le cluster, les paramètres réseau et l’état d’installation du pilote Python. Utilise les outils PostgreSQL, Docker et, selon le cluster, sudo. | Détecte le transport, prépare les règles HBA ou un cluster privé, conserve les sauvegardes locales et recharge PostgreSQL selon le mode. |
+| `demo_runtime.py` | Module du pilote et contrôle interne exécuté dans le conteneur avec le mode, le marqueur de base et le groupe patrimonial fournis par l’installateur. Le pilote monte le script puis appelle `python /mnt/demo-runtime.py MODE MARQUEUR GROUPE` avec `seed` ou `verify` dans son environnement SQL et média. | Vérifie la connexion individuelle et les JPEG, initialise le volume média en mode `seed`, retourne l’identifiant de la photographie témoin. Le contrôle HTTP vérifie aussi la lecture protégée. |
+
+Sur un clone neuf, `cp .env.example .env` puis `nano .env` permettent de configurer les fournisseurs avant `bash scripts/install-demo.sh`. Le fichier est créé automatiquement s’il manque. Pour récupérer un ancien fichier local ou externe, utiliser `bash scripts/install-demo.sh --recover-env CHEMIN`. Avec `--prepare-env-only`, la commande sauvegarde l’original, prépare `.env` et quitte avant toute installation. Après rotation des clés, `bash scripts/install-demo.sh --start-local` applique les valeurs aux conteneurs concernés en réutilisant leurs images.
+
+Pour réparer les images ou conteneurs manquants d’une installation terminée, utiliser la commande habituelle `bash scripts/install-demo.sh`. Pour remplacer les données et les médias avec les images existantes, utiliser `bash scripts/install-demo.sh --reset-demo` et confirmer le nom de la base. Les parcours A à F et les commandes de mise à jour séparée ou combinée sont détaillés dans le [guide de déploiement](../docs/GEMAPI-DEPLOY.md).
+
+Le kit accepte `--public-origin https://gemapi.dev` pour enregistrer l’origine HTTPS et sélectionner Caddy public sur socket PostgreSQL natif. Pour une reconstruction publique explicite, `--tls-project PROJET` reprend les volumes TLS existants. L’installateur accepte `--local`, `--private-cluster`, `--prepared`, `--start-local`, `--reset-demo` ou `--rollback-local`. Les options `--cluster`, `--approve-local`, `--database`, `--maintenance-db`, `--db-host`, `--db-port`, `--ca`, `--web-port` et `--env-file` configurent le parcours correspondant. Le retour arrière désactive le login public et restaure le HBA sous conditions. Les prérequis, sauvegardes et procédures de reprise sont décrits dans le [guide d’installation](../docs/GEMAPI-DEPLOY.md).
+
+## Diagnostic météorologique
+
+Utiliser Python avec `requests`, `python-dotenv` et les bindings GDAL (`osgeo`). Lancer en mode module pour résoudre les imports du dépôt. Fournir les clés privées dans l’environnement ou avec `--env-file`. Les sondes interrogent les API WCS Météo-France et consomment des requêtes fournisseur. Donner une petite emprise WGS84 avec `--bbox=ouest,sud,est,nord`. Le défaut historique concerne le Nord de la France.
+
+| Script | Paramètres et résultats |
+|---|---|
+| `weather/arpege_precipitation_probe.py` | Clé `ARPEGE_API_KEY`. Compare les périodes et échéances ARPEGE. `--find-rain`, `--rain-threshold`, `--max-search-samples`, `--comparison-tolerance`, `--temporal-samples`, `--verify-p1d-sum` et `--verbose` règlent les diagnostics. Synthèse sur la sortie standard et JSON facultatif par `--json-output`. |
+| `weather/arome_precipitation_probe.py` | Clés `AROME_API_KEY` et `ARPEGE_API_KEY`, ou une clé ARPEGE autorisée aux deux services. Compare le catalogue AROME et le repli ARPEGE. Accepte `--bbox-source`, `--verify-p1d-sum`, `--verbose`. Écrit les XML, GeoTIFF et le rapport JSON dans un nouveau `--output-dir`. Réutilise les fonctions de la sonde ARPEGE. |
+
+```sh
+mkdir -p audits
+python3 -m scripts.weather.arpege_precipitation_probe --bbox=4.72,45.61,4.76,45.64 --json-output audits/arpege.json
+python3 -m scripts.weather.arome_precipitation_probe --bbox=4.72,45.61,4.76,45.64 --bbox-source Montagny --output-dir audits/arome-montagny
+```
+
+## Inventaire photographique des formulaires de Carte
+
+Prérequis : une démonstration avec compte public prérempli et profil Patrimoine, les dépendances Node du clone, Chromium Playwright et Python 3 avec Pillow. Installer les dépendances avec `npm ci`, `npx playwright install chromium` et, si nécessaire, `python3 -m pip install Pillow` dans un environnement virtuel.
+
+```sh
+node scripts/form-snapshots/inventaire.cjs --url http://127.0.0.1:8081 --output audits/formulaires-revue
+```
+
+Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/formulaires-revue/index.html`. La largeur et la hauteur historiques sont de 1440 × 1000 pixels CSS, au zoom de 100 %. Utiliser la même fenêtre pour comparer deux révisions. L’origine par défaut est celle de la recette historique, sur le port 8081. Employer l’origine indiquée par son propre installateur. La sortie doit être nouvelle et se trouver sous `audits/`. Si elle est omise, le script réserve lui-même un répertoire unique.
+
+| Script | Conditions, options et résultats |
+|---|---|
+| `form-snapshots/inventaire.cjs` | `--url`, `--output`, `--width`, `--height` et, pour cibler une famille, `--family prestations`. Examine les créations permises et l’édition d’un objet représentatif, archives comprises. Produit les PNG, `inventaire.json` et `index.html`. Renvoie un échec en cas d’anomalie de couverture ou de requête interdite. |
+| `form-snapshots/probe.cjs` | `node scripts/form-snapshots/probe.cjs --url http://127.0.0.1:8081`. Ouvre puis ferme une session de démonstration et affiche en JSON les capacités de création et d’édition du compte. Accepte aussi les dimensions de fenêtre. |
+| `form-snapshots/indexer.py` | `python3 scripts/form-snapshots/indexer.py audits/formulaires-revue`. Relit le manifeste et les PNG, vérifie leurs dimensions, régénère uniquement l’index HTML de la campagne. Requiert Pillow. |
+| `form-snapshots/session.cjs` | Module partagé. Analyse les options, crée la destination, ouvre Chromium avec le Service Worker bloqué. Restreint les requêtes à l’origine et aux méthodes de lecture, avec exception pour les POST de session. |
+| `form-snapshots/coverage.cjs` | Module Playwright appelé par l’inventaire. Observe les zones imbriquées, y compris le texte multiligne et les listes visibles sur plusieurs lignes, puis les champs et sections, relève leur couverture et produit les vues successives et le PNG intégral à largeur native. Restaure les sections, styles, défilements et la fenêtre après chaque formulaire. |
+
+Les images et le manifeste reflètent les données visibles par le compte de démonstration. La capture n’enregistre aucun formulaire. Pour un mode indisponible ou une famille sans objet d’exemple, consulter la note correspondante dans l’index.
+
+Pour RELEASE-02, `release_02.py` prépare une copie du seul kit public b2c9146 installé, conserve son projet Compose et change la génération terrain. Les sous-commandes explicites `reconstruire` et `retablir` basculent le schéma de cette démonstration sur son cluster natif. Consulter le guide livré dans le kit.

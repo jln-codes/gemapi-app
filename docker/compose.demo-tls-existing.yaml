@@ -1,0 +1,7 @@
+volumes:
+  caddy-data:
+    name: ${GEMAPI_TLS_PROJECT:?}_caddy-data
+    external: true
+  caddy-config:
+    name: ${GEMAPI_TLS_PROJECT:?}_caddy-config
+    external: true

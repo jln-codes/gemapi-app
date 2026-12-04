@@ -1,0 +1,315 @@
+"""Qualification des restitutions HTTP de Base sur une installation v0.8.0 jetable."""
+import csv
+import io
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from psycopg import sql
+from pypdf import PdfReader
+
+from gemapi_webapp.app import create_app
+from gemapi_webapp.base_reports import SCOPES
+from test_map_consultation import DisposableDemo, ORIGIN
+
+
+def payload(root, *columns, **options):
+    return {"root": root, "fields": [{"table": t, "field": f} for t, f in columns], **options}
+
+
+class BaseConsultationTest(DisposableDemo, unittest.TestCase):
+    def test_photo_carousel_uses_each_direct_observation_parent(self):
+        # Déduire les parents du DDL installé, indépendamment du registre HTTP.
+        parents = self.admin.execute("""SELECT parent.relname, col.attname
+            FROM pg_constraint c JOIN pg_class parent ON parent.oid=c.confrelid
+            JOIN pg_attribute col ON col.attrelid=c.conrelid AND col.attnum=c.conkey[1]
+            WHERE c.conrelid='observations'::regclass AND c.contype='f' AND col.atttypid='uuid'::regtype
+            ORDER BY parent.relname""").fetchall()
+        self.assertEqual(len(parents), 12)
+        with self.login("lecture") as c:
+            self.assertEqual(c.get("/api/data/view-catalog").json()["observation_parents"], dict(parents))
+            for family, fk in parents:
+                with self.subTest(family=family):
+                    obj = self.admin.execute(sql.SQL("SELECT id FROM {} ORDER BY id LIMIT 1").format(
+                        sql.Identifier(family))).fetchone()[0]
+                    obs, photo = uuid4(), uuid4()
+                    self.admin.execute(sql.SQL("INSERT INTO observations(id,{},date_observation) VALUES (%s,%s,'2099-01-01')")
+                                       .format(sql.Identifier(fk)), (obs, obj))
+                    try:
+                        self.admin.execute("INSERT INTO photos(id,observation_id) VALUES (%s,%s)", (photo, obs))
+                        path = f"/api/base/suivi/{family}/{obj}?photographies=true"
+                        response = c.get(path)
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.headers["cache-control"], "private, no-store")
+                        result = response.json()
+                        row = result["items"][0]
+                        self.assertEqual((row["id"],row["observation_id"],row["date_photo"],row["date_observation"]),
+                                         (str(photo),str(obs),None,"2099-01-01"))
+                        self.assertNotIn("storage_key", row)
+                        local = c.get(f"/api/base/suivi/observations/{obs}?photographies=true")
+                        self.assertEqual(local.status_code, 200)
+                        self.assertEqual(local.headers["cache-control"], "private, no-store")
+                        self.assertEqual(local.json()["total"], 1)
+                        self.assertEqual([(r["id"], r["observation_id"]) for r in local.json()["items"]],
+                                         [(str(photo), str(obs))])
+                        self.assertEqual(c.get(path+"&offset=100000").json(), {"items":[], "total":result["total"]})
+                    finally:
+                        self.admin.execute("DELETE FROM photos WHERE id=%s", (photo,))
+                        self.admin.execute("DELETE FROM observations WHERE id=%s", (obs,))
+            self.assertEqual(c.get(f"/api/base/suivi/prestations/{uuid4()}?photographies=true").status_code,404)
+
+    def test_photo_variants_keep_the_original_and_bound_the_preview(self):
+        from PIL import Image
+        with self.login("lecture") as client:
+            photo = self.admin.execute("SELECT id FROM photos WHERE storage_key IS NOT NULL ORDER BY id LIMIT 1").fetchone()[0]
+            path = f"/api/photos/{photo}/content"
+            def dimensions(query):
+                response = client.get(path + query)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["cache-control"], "private, no-store")
+                with Image.open(io.BytesIO(response.content)) as image:
+                    return image.size
+            original = dimensions("")
+            for query, limit in (("?miniature=true", 256), ("?variant=preview", 960)):
+                width, height = dimensions(query)
+                self.assertEqual(max(width, height), min(limit, max(original)))
+                self.assertAlmostEqual(width / height, original[0] / original[1], places=2)
+            self.assertEqual(client.get(path + "?variant=inconnue").status_code, 422)
+
+    def test_roots_profiles_aggregation_and_pages(self):
+        for user in ("lecture", "prestation", "patrimoine"):
+            with self.login(user) as c:
+                cat = c.get("/api/data/view-catalog").json()
+                stats = c.get("/api/base-summary").json()["effectifs"]
+                self.assertEqual((len(cat["roots"]), cat["default_root"]), (20, "desordres"))
+                self.assertEqual((stats["desordres_actifs"], stats["desordres_archives"]), (25, 75))
+                for t in cat["tables"]:
+                    root = t["id"]
+                    with self.subTest(user=user, root=root):
+                        fields = [(root, f["id"]) for f in t["fields"]]
+                        fields += [(k["id"], k["fields"][0]["id"]) for k in cat["tables"]
+                                   if k != t and root in k["compatible_roots"]]
+                        result = c.post("/api/data/view-query", json=payload(root, *fields, page_size=500))
+                        self.assertEqual(result.status_code, 200, result.text[:300])
+                        rows = result.json()["rows"]
+                        self.assertEqual(len(rows), stats[root])
+                        self.assertEqual(len({r["id"] for r in rows}), len(rows))
+                req = payload("prestations", ("prestations","statut"), ("prestations","intitule"), page_size=5, sort=0)
+                first = c.post("/api/data/view-query", json=req).json()
+                other = c.post("/api/data/view-query", json={**req,"offset":5}).json()
+                self.assertTrue(first["has_next"])
+                self.assertFalse({r["id"] for r in first["rows"]} & {r["id"] for r in other["rows"]})
+                self.assertEqual(first["total"],100)
+                self.assertEqual(c.post("/api/data/view-query",json={**req,"offset":200}).json()["total"],100)
+
+    def test_heritage_scope_for_each_family_and_associated_activities(self):
+        from gemapi_webapp.map_reads import FAMILIES, TREE_FAMILIES
+
+        with self.login("lecture") as client:
+            initial = client.get("/api/base-summary").json()["effectifs"]
+            for family in sorted(TREE_FAMILIES):
+                with self.subTest(family=family):
+                    definition = payload(family, (family, "id"))
+                    rows = client.post("/api/data/view-query", json=definition).json()["rows"]
+                    identifier = rows[0]["id"]
+                    if FAMILIES[family].geom:
+                        original = client.post("/api/consultation/couches/" + family, json={})
+                        self.assertEqual(original.status_code, 200, original.text[:300])
+                        identifier = original.json()["features"][0]["id"]
+                    scope = {"heritage_exclusions": {family: [identifier]}}
+                    filtered = client.post("/api/data/view-query", json={**definition, **scope})
+                    self.assertEqual(filtered.status_code, 200, filtered.text[:300])
+                    self.assertNotIn(identifier, [row["id"] for row in filtered.json()["rows"]])
+                    stats = client.post("/api/base-summary", json=scope)
+                    self.assertEqual(stats.status_code, 200, stats.text[:300])
+                    self.assertEqual(stats.json()["effectifs"][family], filtered.json()["total"])
+                    self.assertLess(filtered.json()["total"], initial[family])
+                    csv_data = client.post("/api/data/export-csv", json={**definition, **scope})
+                    exported = list(csv.reader(io.StringIO(csv_data.content.decode("utf-8-sig")), delimiter=";"))
+                    self.assertEqual(len(exported) - 1, filtered.json()["total"])
+                    self.assertNotIn(identifier, [row[0] for row in exported[1:]])
+                    if FAMILIES[family].geom:
+                        layer = client.post("/api/consultation/couches/" + family, json=scope)
+                        self.assertEqual(layer.status_code, 200, layer.text[:300])
+                        self.assertNotIn(identifier, [feature["id"] for feature in layer.json()["features"]])
+
+            digue, trunk = self.admin.execute("SELECT digue_id,id FROM troncons LIMIT 1").fetchone()
+            joined = payload("digues", ("digues", "id"), ("troncons", "id"), selected_ids=[str(digue)])
+            before = client.post("/api/data/view-query", json=joined).json()["rows"][0]
+            self.assertIn(str(trunk), before["values"][1])
+            joined["heritage_exclusions"] = {"troncons": [str(trunk)]}
+            after = client.post("/api/data/view-query", json=joined).json()["rows"][0]
+            self.assertEqual(after["id"], str(digue))
+            self.assertNotIn(str(trunk), after["values"][1] or "")
+            # La relation directe atteint aussi les observations et photos.
+            source, disorder, observation, photo = self.admin.execute("""
+                SELECT d.troncon_id, d.id, o.id, p.id FROM desordres d JOIN observations o ON o.desordre_id=d.id
+                JOIN photos p ON p.observation_id=o.id WHERE d.troncon_id IS NOT NULL LIMIT 1""").fetchone()
+            scope = {"heritage_exclusions": {"troncons": [str(source)]}}
+            for key, identifier in (("desordres", disorder), ("observations", observation), ("photos", photo)):
+                definition = payload(key, (key, "id"), selected_ids=[str(identifier)])
+                self.assertEqual(client.post("/api/data/view-query", json=definition).json()["total"], 1)
+                self.assertEqual(client.post("/api/data/view-query", json=definition | scope).json()["total"], 0)
+            layer = client.post("/api/consultation/couches/desordres?archives=true", json=scope)
+            self.assertNotIn(str(disorder), [f["id"] for f in layer.json()["features"]])
+            stats = client.post("/api/base-summary", json=scope).json()["effectifs"]
+            self.assertEqual(stats["desordres_actifs"] + stats["desordres_archives"], stats["desordres"])
+            self.assertLess(stats["photos"], initial["photos"])
+            definition = payload("photos", ("photos", "id"))
+            gpkg = client.post("/api/data/export-gpkg", json=definition | scope)
+            self.assertEqual(gpkg.status_code, 200)
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "selection.gpkg"
+                path.write_bytes(gpkg.content)
+                with sqlite3.connect(path) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM vue_resultats").fetchone()[0], stats["photos"])
+
+    def test_exports_selection_geometry_and_media(self):
+        with self.login("lecture") as c:
+            req = payload("prestations",("prestations","intitule"),("prestations","statut"),sort=0,descending=True)
+            rows = c.post("/api/data/view-query",json=req).json()["rows"]
+            status = rows[0]["values"][1]
+            req.update(filter_column=1, filter_value=status, selected_ids=[r["id"] for r in rows[:12]])
+            wanted = [r for r in rows[:12] if r["values"][1] == status]
+            res = c.post("/api/data/export-csv",json=req)
+            self.assertEqual(res.headers["Cache-Control"],"private, no-store")
+            csvrows = list(csv.reader(io.StringIO(res.content.decode("utf-8-sig")), delimiter=";"))
+            self.assertEqual(csvrows[1:], [[r["id"],*r["values"]] for r in wanted])
+            photo_query = payload("photos", ("photos", "designation"))
+            photo_without_location = self.admin.execute(
+                "SELECT p.id::text FROM photos p JOIN observations o ON o.id=p.observation_id "
+                "JOIN desordres d ON d.id=o.desordre_id WHERE d.geometry IS NULL ORDER BY p.id LIMIT 1"
+            ).fetchone()[0]
+            for root, definition, count, spatial in [
+                    ("prestations", req, len(wanted), True), ("photos", photo_query, 215, True),
+                    ("photos", {**photo_query, "selected_ids": [photo_without_location]}, 1, False)]:
+                res = c.post("/api/data/export-gpkg",json=definition)
+                self.assertEqual(res.status_code,200)
+                with tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder)/"export.gpkg"
+                    path.write_bytes(res.content)
+                    with sqlite3.connect(path) as db:
+                        self.assertEqual(db.execute("SELECT count(*) FROM vue_resultats").fetchone()[0], count)
+                        srids = db.execute("SELECT DISTINCT srs_id FROM gpkg_geometry_columns").fetchall()
+                        self.assertEqual(srids, [(2154,)] if spatial else [])
+                        if not spatial:
+                            self.assertEqual(db.execute("SELECT DISTINCT origine_localisation FROM vue_resultats").fetchall(),[("aucune",)])
+                        if root == "prestations":
+                            import json
+                            self.assertEqual([json.loads(r[0])[0] for r in db.execute("SELECT prestations_ids FROM vue_resultats ORDER BY ligne")],
+                                             [r["id"] for r in wanted])
+                            from osgeo import ogr
+                            dataset = ogr.Open(str(path))
+                            exported = {}
+                            for layer in dataset:
+                                if layer.GetName() != "vue_resultats":
+                                    for feature in layer:
+                                        exported[feature.GetField("id_objet")] = bytes(feature.GetGeometryRef().ExportToWkb(ogr.wkbNDR))
+                            expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations_carte WHERE id=ANY(%s::uuid[])",
+                                                          ([r["id"] for r in wanted],)).fetchall()
+                            self.assertEqual(exported, dict(expected))
+
+    def test_reports_scopes_and_individual(self):
+        with self.login("lecture") as c:
+            entry = self.admin.execute("SELECT id FROM desordres ORDER BY id LIMIT 1").fetchone()[0]
+            pdf = c.get(f"/api/desordres/{entry}/pdf")
+            self.assertIn("FICHE DE SUIVI",PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text())
+            # Le rendu CPU/média ne doit pas immobiliser la transaction de la session.
+            from unittest.mock import patch
+            from gemapi_webapp import base_reports
+            render = base_reports.render
+            def observe(sheets):
+                states = self.admin.execute("SELECT state FROM pg_stat_activity WHERE usename='lecture'").fetchall()
+                self.assertEqual(states,[("idle",)])
+                return render(sheets)
+            with patch.object(base_reports, "render", observe):
+                self.assertEqual(c.get(f"/api/desordres/{entry}/pdf").status_code,200)
+            for family,(path,_) in SCOPES.items():
+                for (ident,) in self.admin.execute(sql.SQL("SELECT id FROM {}").format(sql.Identifier(family))):
+                    with self.subTest(family=family,id=ident):
+                        uri = f"/api/{path}/{ident}/desordres/catalogue"
+                        result = c.get(uri).json()
+                        self.assertEqual(len({r["id"] for r in result["items"]}),result["entry_count"])
+                        pdf = c.get(uri+"/pdf")
+                        if result["items"]:
+                            reader = PdfReader(io.BytesIO(pdf.content))
+                            content = " ".join(page.extract_text() for page in reader.pages)
+                            for item in result["items"]:
+                                self.assertIn(item["designation"],content)
+                                self.assertIn(item["chemins"][0],content)
+                        else:
+                            self.assertEqual(pdf.status_code,404)
+            self.assertEqual(c.get(f"/api/troncons/{uuid4()}/desordres/catalogue").status_code,404)
+
+    def test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial(self):
+        system, digues = self.admin.execute("""
+            SELECT systeme_endiguement_id,array_agg(id ORDER BY id) FROM digues
+            GROUP BY systeme_endiguement_id HAVING count(*)>1 LIMIT 1""").fetchone()
+        unrelated = uuid4()
+        self.admin.execute("""
+            INSERT INTO desordres(id,site_terrestre_id,designation,geometry)
+            SELECT %s,(SELECT id FROM sites_terrestres LIMIT 1),'Intersection sans relation',ST_PointOnSurface(coalesce(geometry_reperage,geometry))
+            FROM troncons WHERE digue_id=ANY(%s) AND coalesce(geometry_reperage,geometry) IS NOT NULL LIMIT 1""", (unrelated,digues))
+        self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=%s",(unrelated,))
+        self.assertTrue(self.admin.execute("SELECT geometry IS NOT NULL FROM desordres WHERE id=%s",(unrelated,)).fetchone()[0])
+        with self.login("lecture") as c:
+            code, = self.admin.execute("SELECT insee FROM communes ORDER BY insee LIMIT 1").fetchone()
+            expected = self.admin.execute("SELECT p.id::text FROM prestations_carte p JOIN communes c ON ST_Intersects(p.geom,c.geom) WHERE c.insee=%s ORDER BY p.id",(code,)).fetchall()
+            result = c.post("/api/data/view-query",json=payload("prestations",("prestations","intitule"),commune=code)).json()
+            self.assertEqual([r["id"] for r in result["rows"]],[r[0] for r in expected])
+            req = payload("systemes",("digues","id"),("digues","nom"), filter_column=0,filter_value=str(digues[0]))
+            rows=c.post("/api/data/view-query",json=req).json()["rows"]
+            self.assertEqual([(r["id"],r["values"][0].split(" · ")) for r in rows],[(str(system),list(map(str,digues)))])
+            self.assertEqual({r["id"] for r in rows[0]["entities"] if r["class"]=="digues"},set(map(str,digues)))
+            catalogue=c.get(f"/api/systemes-endiguement/{system}/desordres/catalogue").json()["items"]
+            self.assertNotIn(str(unrelated),{r["id"] for r in catalogue})
+            query=payload("desordres",("systemes","id"),filter_column=0,filter_value=str(system))
+            rows=c.post("/api/data/view-query",json=query).json()["rows"]
+            self.assertEqual({r["id"] for r in rows},{r["id"] for r in catalogue})
+
+    def test_frontiere_et_revocation(self):
+        with TestClient(create_app(),base_url=ORIGIN) as anonymous:
+            self.assertEqual(anonymous.get("/api/base-summary").status_code,401)
+        with self.login("lecture") as c:
+            req = payload("observations",("observations","observateur"))
+            for key in ("schema","table","sql"):
+                self.assertEqual(c.post("/api/data/view-query",json={**req,key:"autre"}).status_code,422)
+            self.assertEqual(c.post("/api/data/view-query",json=payload("photos",("photos","storage_key"))).status_code,422)
+            self.assertEqual(c.post("/api/data/view-query",json=req,headers={"Origin":"https://invalid.test"}).status_code,403)
+            self.assertEqual(c.post("/api/data/export-csv",json=req,headers={"X-Gemapi-Context":"autre"}).status_code,409)
+            self.admin.execute("REVOKE SELECT ON photos FROM milieux_consultation")
+            try:
+                self.assertEqual(c.post("/api/data/view-query",json=req).status_code,403)
+                self.assertEqual(c.get("/api/base-summary").status_code,401)
+            finally:
+                self.admin.execute("GRANT SELECT ON photos TO milieux_consultation")
+
+    def test_volume_et_performances(self):
+        with self.login("lecture") as c:
+            q = payload("sites_terrestres", ("sites_terrestres","nom"),("vegetation","designation"),page_size=100)
+            obj = self.admin.execute("SELECT id FROM sites_terrestres ORDER BY id LIMIT 1").fetchone()[0]
+            calls = {"statistiques": lambda:c.get("/api/base-summary"),
+                     "vue": lambda:c.post("/api/data/view-query",json=q),
+                     "fiche": lambda:c.get(f"/api/consultation/sites_terrestres/{obj}"),
+                     "relations": lambda:c.get(f"/api/consultation/sites_terrestres/{obj}/relations"),
+                     "csv": lambda:c.post("/api/data/export-csv",json=q),
+                     "gpkg": lambda:c.post("/api/data/export-gpkg",json=q)}
+            for op, run in calls.items():
+                durations = []
+                for _ in range(5):
+                    start=time.perf_counter()
+                    self.assertEqual(run().status_code,200)
+                    durations.append((time.perf_counter()-start)*1000)
+                print("Base",op,"médiane ms",round(sorted(durations)[2],1))
+            self.admin.execute("INSERT INTO sites_terrestres(nom,geom) SELECT 'volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s")
+            try:
+                start=time.perf_counter()
+                page = c.post("/api/data/view-query",json={**q,"offset":3900,"sort":0}).json()
+                self.assertEqual((page["total"],len(page["rows"])),(4003,100))
+                print("Base 4003 sites, page 40 avec végétation, ms",round((time.perf_counter()-start)*1000,1))
+            finally:
+                self.admin.execute("DELETE FROM sites_terrestres WHERE nom LIKE 'volume-07c-%'")

@@ -1,0 +1,234 @@
+/* Adaptateur des formulaires v0.8.0. La session et les contrôles SQL restent au serveur. */
+(() => {
+  "use strict";
+  let identity, lifetime, owner;
+  const capabilities = new Map();
+  // Brouillons de l’onglet en mémoire. Le serveur rattache la reprise à un rôle PostgreSQL authentifié.
+  const drafts = new Map();
+  function preserve(owner, surface, snapshot) {
+    if (!owner || !snapshot) return;
+    const key = [owner, surface, snapshot.key, snapshot.creationId || snapshot.id].join(":");
+    drafts.set(key, { owner, surface, snapshot });
+  }
+  function recover(owner, surface, key, id, matches = () => true) {
+    for (const entry of drafts.values()) {
+      if (
+        entry.owner === owner &&
+        entry.surface === surface &&
+        (!key || (entry.snapshot.key === key && entry.snapshot.id === id)) &&
+        matches(entry.snapshot)
+      )
+        return entry.snapshot;
+    }
+  }
+  function forget(owner, surface, snapshot) {
+    drafts.delete([owner, surface, snapshot.key, snapshot.creationId || snapshot.id].join(":"));
+  }
+  addEventListener("beforeunload", (event) => {
+    if (drafts.size) event.preventDefault();
+  });
+  const stop = () => new DOMException("Contexte de saisie fermé.", "AbortError");
+  function reset(account) {
+    lifetime?.abort();
+    identity = account;
+    owner = null;
+    lifetime = new AbortController();
+    capabilities.clear();
+  }
+  async function send(url, { method = "GET", headers = {}, body, json } = {}) {
+    const account = identity;
+    if (!account) throw stop();
+    const h = new Headers(headers);
+    h.set("X-Gemapi-Context", account.context);
+    if (method !== "GET") h.set("X-Gemapi-CSRF", "1");
+    if (json !== undefined) {
+      body = JSON.stringify(json);
+      h.set("Content-Type", "application/json");
+    }
+    const response = await fetch(url, {
+      method,
+      body,
+      headers: h,
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: lifetime.signal,
+    });
+    const result = await response.json();
+    if (account !== identity) throw stop();
+    if (!response.ok) {
+      if (response.status === 401 || result.detail === "La session a changé.")
+        dispatchEvent(new Event("gemapi:access-lost"));
+      throw Object.assign(
+        new Error(typeof result.detail === "string" ? result.detail : "Vérifiez les champs du formulaire."),
+        { status: response.status },
+      );
+    }
+    return result;
+  }
+  async function permissions() {
+    owner = (await send("/api/edition/brouillons/proprietaire")).proprietaire;
+    const rows = await send("/api/edition/capacites");
+    for (const [key, row] of Object.entries(rows)) capabilities.set(key, row);
+    return capabilities;
+  }
+  const button = (text, action) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.textContent = text;
+    el.addEventListener("click", action);
+    return el;
+  };
+  const numeric = new Set(["numeric", "int4", "int8", "float8"]);
+  function descriptor(field, value) {
+    const kind =
+      field.reference || field.choices || field.type === "bool"
+        ? "select"
+        : field.type === "date"
+          ? "date"
+          : numeric.has(field.type)
+            ? "number"
+            : ["commentaire", "description", "evolution", "suite"].includes(field.name)
+              ? "textarea"
+              : "text";
+    const choices =
+      field.choices?.map((x) => [x, x]) ||
+      (field.type === "bool"
+        ? [
+            ["true", "Oui"],
+            ["false", "Non"],
+          ]
+        : []);
+    const options = [["", "—"], ...choices];
+    if (field.reference && value != null) options.push([value, value]);
+    return {
+      name: field.name,
+      label: field.label,
+      kind,
+      required: field.required,
+      ...(kind === "number" ? { step: field.type === "int4" ? "1" : "any" } : {}),
+      ...(kind === "select" ? { options } : {}),
+    };
+  }
+  // La valeur du sélecteur de famille est le nom de la FK dans le descripteur SQL.
+  function parentSelector(fields) {
+    const parents = fields.filter(f => f.parent_unique);
+    if (!parents.length) return null;
+    const field = {
+      name: "famille_patrimoniale", kind: "select", label: "Famille patrimoniale", required: true,
+      options: [["", "—"], ...parents.map(f => [f.name, f.label])],
+    };
+    function bind(controls, restored) {
+      const family = controls.get(field.name);
+      if (!restored) family.value = parents.find(f => controls.get(f.name).value)?.name || "";
+      function select() {
+        for (const f of parents) {
+          const object = controls.get(f.name);
+          const active = f.name === family.value;
+          object.closest("label, .base-editor-field").hidden = !active;
+          object.disabled = !active;
+          object.required = active;
+          if (!active) object.value = "";
+        }
+      }
+      select();
+      family.addEventListener("input", select);
+      family.addEventListener("change", select);
+    }
+    return {field, bind};
+  }
+  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, label} = {}) {
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "Filtrer les choix";
+    search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-labelledby")));
+    search.hidden = compact;
+    const more = button("Suite des choix", () => load(offset));
+    input.after(search, more);
+    more.hidden = true;
+    let generation = 0,
+      offset = 0,
+      timer;
+    async function load(start) {
+      const seq = ++generation;
+      try {
+        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start }));
+        if (!isCurrent() || seq !== generation) return;
+        const selected = [...input.selectedOptions].filter((o) => o.value);
+        if (!start) input.replaceChildren(new Option("—", ""), ...selected);
+        for (const item of result.items) {
+          const prior = [...input.options].find((o) => o.value === item.id);
+          if (prior) prior.textContent = item.label;
+          else input.add(new Option(item.label, item.id));
+        }
+        offset = result.suite;
+        if (compact && result.suite !== null) search.hidden = false;
+        more.hidden = offset === null;
+      } catch (err) {
+        if (isCurrent()) onError(err.message);
+      }
+    }
+    input.addEventListener("focus", () => load(0), { once: true });
+    search.oninput = () => {
+      ++generation;
+      clearTimeout(timer);
+      timer = setTimeout(() => load(0), 180);
+    };
+    if (input.value)
+      read(url + "?" + new URLSearchParams({ id: input.value }))
+        .then((r) => {
+          if (isCurrent() && r.items[0]?.id === input.value)
+            input.selectedOptions[0].textContent = r.items[0].label;
+        })
+        .catch(() => {});
+  }
+  async function loadForm(key, id) {
+    return send("/api/edition/" + key + "/formulaire" + (id ? "?id=" + id : ""));
+  }
+  function mutation(key, state, changes, extras = {}) {
+    return send(capabilities.get(key).path + (state ? "/" + state.id : ""), {
+      method: state ? "PUT" : "POST",
+      headers: state ? { "If-Match": '"' + state.revision + '"' } : {},
+      json: { champs: changes, ...extras },
+    });
+  }
+  async function upload(key, state, slot, file) {
+    const account = identity;
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    if (!account || identity !== account) throw stop();
+    return send("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
+      method: "PUT",
+      body: file,
+      headers: {
+        "If-Match": '"' + state.revision + '"',
+        "X-Content-Sha256": Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join(
+          "",
+        ),
+        "Content-Type": file.type,
+      },
+    });
+  }
+  function value(field, input) {
+    if (!input.value) return null;
+    if (field.type === "bool") return input.value === "true";
+    return input.value;
+  }
+  addEventListener("gemapi:session", (event) => reset(event.detail));
+  window.GemapiEditing = {
+    send,
+    permissions,
+    capabilities,
+    descriptor,
+    parentSelector,
+    attachOptions,
+    loadForm,
+    mutation,
+    upload,
+    value,
+    button,
+    preserve,
+    recover,
+    forget,
+    owner: () => owner,
+    context: () => identity?.context,
+  };
+})();

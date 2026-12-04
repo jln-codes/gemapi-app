@@ -1,0 +1,370 @@
+"""Écritures via HTTP sur un cluster local jetable et conflits avec un second client SQL."""
+
+from time import monotonic
+import unittest
+from uuid import uuid4
+
+from psycopg import sql
+
+from gemapi_webapp.editing import FIELDS, path
+from gemapi_webapp.map_reads import LAND, PARENTS
+from test_map_consultation import DisposableDemo
+
+
+class EditingTest(DisposableDemo, unittest.TestCase):
+    def identifier(self, key):
+        return str(
+            self.admin.execute(
+                sql.SQL("SELECT id FROM {} ORDER BY id LIMIT 1").format(sql.Identifier(key))
+            ).fetchone()[0]
+        )
+
+    def template(self, c, key, identifier=None):
+        res = c.get(f"/api/edition/{key}/formulaire", params={"id": identifier or self.identifier(key)})
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()["objet"]
+
+    def save(self, c, key, fields, state=None, expect=None, **extra):
+        url = path(key)
+        headers = {}
+        if state:
+            url += "/" + state["id"]
+            headers["If-Match"] = '"' + state["revision"] + '"'
+        res = c.request("PUT" if state else "POST", url, headers=headers, json={"champs": fields, **extra})
+        self.assertEqual(res.status_code, expect or (200 if state else 201), (key, res.text))
+        self.assertEqual(res.headers["cache-control"], "private, no-store")
+        return res.json()
+
+    def test_all_families_create_update_under_real_identity(self):
+        with self.login("patrimoine") as c:
+            river = self.admin.execute(
+                """INSERT INTO cours_eau(nom,source,direction,geom) VALUES ('Rivière de recette','fictif',true,ST_GeomFromText('MULTILINESTRING((834000 6507000,834100 6507100))',2154)) RETURNING id::text"""
+            ).fetchone()[0]
+            preview = c.get(f"/api/edition/reference/{river}/apercu")
+            self.assertEqual(preview.status_code, 200, preview.text)
+            signature = preview.json()["signature"]
+            repere = dict(
+                riviere_id=river, rive="D", debut_fraction=0.2, fin_fraction=0.4, signature=signature
+            )
+            for key in FIELDS:
+                with self.subTest(key=key):
+                    old = self.template(c, key)
+                    values = old["champs"].copy()
+                    if key == "ah_stockage":
+                        values["ah_id"] = self.save(c, "ah", {"nom": "AH stockage test"})["id"]
+                    if key == "ah_sections":
+                        values.update(
+                            ah_id=self.save(c, "ah", {"nom": "AH section test"})["id"], cours_eau_id=river
+                        )
+                    if key == "digues_reperes":
+                        result = self.save(
+                            c, key, {"riviere_id": river, "rive": "G"}, old, signature=signature
+                        )
+                    else:
+                        opts = (
+                            {"repere": repere}
+                            if key == "digues"
+                            else {"signature": signature} if key == "ah_sections" else {}
+                        )
+                        created = self.save(c, key, values, **opts)
+                        name = next(
+                            (
+                                k
+                                for k in ("commentaire", "nom", "designation", "description", "libelle")
+                                if k in values
+                            ),
+                            None,
+                        )
+                        result = self.save(c, key, {name: "Qualification web"}, created)
+                        self.assertNotEqual(result["revision"], created["revision"])
+                    self.assertEqual(result["auteur"], "patrimoine")
+                    self.assertEqual(self.template(c, key, result["id"])["revision"], result["revision"])
+                    if key == "digues":
+                        rep = result["repere"]
+                        response = c.delete(path(key)+"/"+result["id"],
+                                            headers={"If-Match":'"'+result["revision"]+'"'},
+                                            params={"repere":rep["id"],"revision":rep["revision_validation"]})
+                        self.assertEqual(response.status_code,200,response.text)
+                        self.assertEqual(self.admin.execute("SELECT count(*) FROM digues_reperes WHERE id=%s",(rep["id"],)).fetchone()[0],0)
+
+
+    def test_permissions_revocation_csrf_native_conflict_rollback(self):
+        for user, allowed in (("lecture", False), ("prestation", False), ("patrimoine", True)):
+            with self.login(user) as c:
+                caps = c.get("/api/edition/capacites").json()
+                self.assertEqual(caps["systemes"]["edition"], allowed)
+                self.assertEqual(caps["prestations"]["edition"], user != "lecture")
+                state = self.template(c, "systemes")
+                if not allowed:
+                    self.save(c, "systemes", {"libelle": "interdit"}, state, expect=403)
+                    continue
+                self.admin.execute(
+                    "UPDATE systemes SET commentaire='édition concurrente QGIS' WHERE id=%s", (state["id"],)
+                )
+                self.save(c, "systemes", {"libelle": "obsolète"}, state, expect=409)
+                fresh = self.template(c, "systemes", state["id"])
+                self.save(c, "systemes", {"libelle": None}, fresh, expect=422)
+                self.assertEqual(self.template(c, "systemes", state["id"])["revision"], fresh["revision"])
+                for bad in (
+                    {"Origin": "http://ailleurs.invalid"},
+                    {"X-Gemapi-CSRF": "0"},
+                    {"X-Gemapi-Context": "autre"},
+                ):
+                    resp = c.put(
+                        path("systemes") + "/" + state["id"],
+                        json={"champs": {"libelle": "test"}},
+                        headers=bad,
+                    )
+                    self.assertIn(resp.status_code, (403, 409))
+                self.admin.execute("REVOKE milieux_patrimoine FROM patrimoine")
+                self.admin.execute("GRANT milieux_consultation TO patrimoine")
+                try:
+                    self.save(c, "systemes", {"libelle": "révoqué"}, fresh, expect=403)
+                finally:
+                    self.admin.execute("GRANT milieux_patrimoine TO patrimoine")
+                    self.admin.execute("REVOKE milieux_consultation FROM patrimoine")
+
+    def test_targets_geometries_and_archiving(self):
+        with self.login("patrimoine") as c:
+            point = {"type": "Point", "coordinates": [2.5, 50.2]}
+            for key in ("mobilier", "vegetation", "cheminements", "prestations", "observations"):
+                values = self.template(c, key)["champs"]
+                values.update({col: None for col in PARENTS[key]})
+                if key == "prestations":
+                    values.update(position="Indéfini", rive="Indéfinie", quantite="12.34", unite="t")
+                for col, parent in PARENTS[key].items():
+                    with self.subTest(family=key, parent=parent):
+                        fields = dict(values)
+                        fields[col] = self.identifier(parent)
+                        if key == "prestations":
+                            fields["geom"] = (
+                                {"type": "MultiPoint", "coordinates": [point["coordinates"]]}
+                                if col == "site_terrestre_id"
+                                else point
+                            )
+                        if key in ("mobilier", "cheminements", "vegetation"):
+                            fields["geometry"] = point
+                        result = self.save(c, key, fields)
+                        self.assertEqual(result["champs"][col], fields[col])
+                self.save(c, key, values, expect=422)
+            self.save(c, "desordres", {"designation": "Sans parent"}, expect=422)
+            state = self.save(c, "desordres", {"equipement_mesure_id": self.identifier("equipements_mesure")})
+            self.assertIsNone(state["champs"]["geometry"])
+            target = self.identifier("ouvrages_particuliers")
+            state = self.save(c, "desordres", {"equipement_mesure_id": None, "ouvrage_particulier_id": target}, state)
+            self.assertEqual(state["champs"]["ouvrage_particulier_id"], target)
+            self.save(
+                c,
+                "digues",
+                {"nom": "sans repère", "systeme_endiguement_id": self.identifier("systemes")},
+                expect=422,
+            )
+            self.save(c, "photos", {"designation": "sans parent"}, expect=422)
+            self.assertEqual(
+                self.admin.execute("SELECT count(*) FROM digues WHERE nom='sans repère'").fetchone()[0], 0
+            )
+
+    def test_deletes_and_prestation_profile(self):
+        with self.login("prestation") as c:
+            base = self.template(c, "prestations")["champs"]
+            tick = monotonic()
+            created = self.save(c, "prestations", base)
+            print(f"Prestation HTTP CREATE {(monotonic()-tick)*1000:.0f} ms")
+            self.assertEqual(created["auteur"], "prestation")
+            uuid = created["id"]
+            self.assertEqual(c.delete(path("prestations") + "/" + uuid).status_code, 428)
+            self.assertEqual(
+                c.delete(
+                    path("prestations") + "/" + uuid, headers={"If-Match": '"périmé"'.replace("é", "e")}
+                ).status_code,
+                409,
+            )
+            self.assertEqual(
+                c.delete(
+                    path("prestations") + "/" + uuid, headers={"If-Match": '"' + created["revision"] + '"'}
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.admin.execute("SELECT count(*) FROM prestations WHERE id=%s", (uuid,)).fetchone()[0], 0
+            )
+        with self.login("patrimoine") as c:
+            state = self.template(c, "digues")
+            replica = self.admin.execute(
+                "SELECT id::text,revision_validation FROM digues_reperes WHERE digue_id=%s", (state["id"],)
+            ).fetchone()
+            params = {"repere": replica[0], "revision": replica[1]}
+            resp = c.delete(
+                path("digues") + "/" + state["id"],
+                params=params,
+                headers={"If-Match": '"' + state["revision"] + '"'},
+            )
+            self.assertEqual(resp.status_code, 409, resp.text)
+
+    def test_originals_interruption_revocation_and_two_prestation_slots(self):
+        import hashlib
+        import io
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from PIL import Image
+        from gemapi_webapp import edit_media
+
+        with (
+            tempfile.TemporaryDirectory(prefix="gemapi-photos-") as media,
+            patch.dict("os.environ", {"MEDIA_ROOT": media}),
+        ):
+            stream = io.BytesIO()
+            Image.new("RGB", (5, 6), "red").save(stream, format="PNG")
+            data = stream.getvalue()
+            hash_value = hashlib.sha256(data).hexdigest()
+
+            def headers(s):
+                return {
+                    "Content-Type": "image/png",
+                    "X-Content-Sha256": hash_value,
+                    "If-Match": '"' + s["revision"] + '"',
+                }
+
+            with self.login("patrimoine") as c:
+                observation = self.identifier("observations")
+                s = self.save(
+                    c, "photos", {"observation_id": observation, "designation": "Original de recette"}
+                )
+                obj = s["id"]
+                url = f"/api/edition/photos/{obj}/medias/original"
+                res = c.put(url, headers=headers(s), content=data[:-4])
+                self.assertEqual(res.status_code, 422, res.text)
+                self.assertFalse(list(Path(media).rglob("*.part")))
+                self.assertEqual(c.get(f"/api/photos/{obj}/content").status_code, 404)
+                with patch("gemapi_webapp.edit_media.os.link", side_effect=OSError):
+                    self.assertEqual(c.put(url, headers=headers(s), content=data).status_code, 503)
+                self.assertEqual(self.template(c, "photos", obj)["revision"], s["revision"])
+                result = c.put(url, headers=headers(s), content=data)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(c.get(f"/api/photos/{obj}/content").content, data)
+                self.assertEqual(c.put(url, headers=headers(s), content=data).status_code, 409)
+                self.assertEqual(len(list((Path(media) / "photos").iterdir())), 1)
+                filename = next((Path(media) / "photos").iterdir())
+                self.assertRegex(filename.name, edit_media.MANAGED)
+                self.assertEqual(
+                    c.delete(path("photos") + "/" + obj, headers=headers(result.json())).status_code, 409
+                )
+                detached = c.delete(url, headers=headers(result.json()))
+                self.assertEqual(detached.status_code, 200)
+                self.assertEqual(c.get(f"/api/photos/{obj}/content").status_code, 404)
+                self.assertEqual(filename.read_bytes(), data)
+                from gemapi_webapp.inspect_photo_storage import inventory
+                from test_map_consultation import SCHEMA
+
+                self.assertEqual(
+                    list(inventory(self.admin, SCHEMA, Path(media))),
+                    [("à rapprocher", "photos/" + filename.name)],
+                )
+                self.assertEqual(
+                    c.delete(path("photos") + "/" + obj, headers=headers(detached.json())).status_code, 200
+                )
+            with self.login("prestation") as c:
+                self.assertEqual(c.put(url, headers=headers(detached.json()), content=data).status_code, 403)
+                p = self.save(c, "prestations", self.template(c, "prestations")["champs"])
+                for n in (1, 2):
+                    result = c.put(
+                        f"/api/edition/prestations/{p['id']}/medias/photo_{n}",
+                        headers=headers(p),
+                        content=data,
+                    )
+                    self.assertEqual(result.status_code, 200, result.text)
+                    p = result.json()
+                    key = self.admin.execute(
+                        f"SELECT photo_{n} FROM prestations WHERE id=%s", (p["id"],)
+                    ).fetchone()[0]
+                    self.assertEqual((Path(media) / key).read_bytes(), data)
+                    self.assertEqual(
+                        c.get(f"/api/consultation/prestations/{p['id']}/photos/{n}").content, data
+                    )
+                self.assertEqual(
+                    c.delete(path("prestations") + "/" + p["id"], headers=headers(p)).status_code, 409
+                )
+
+    def test_hydraulic_links_and_conflict_from_another_writer(self):
+        from gemapi_webapp.editing import OBJECT_LINKS
+
+        with self.login("patrimoine") as client:
+            state = self.template(client, "ouvrages_hydrauliques")
+            additions = []
+            for field, family in OBJECT_LINKS.items():
+                rows = client.get(f"/api/edition/ouvrages_hydrauliques/options/lien_{field}").json()["items"]
+                if field == "berge_id" and not rows:
+                    base = self.template(client, "troncons")["champs"]
+                    base.update(
+                        type_troncon_id="BERGE",
+                        geometry={"type": "LineString", "coordinates": [[2.6, 50.2], [2.61, 50.21]]},
+                    )
+                    target = self.save(client, "troncons", base)["id"]
+                else:
+                    self.assertTrue(rows, family)
+                    target = rows[-1]["id"]
+                additions.append(dict(id=str(uuid4()), action="ajouter", champ=field, cible=target))
+            updated = self.save(client, "ouvrages_hydrauliques", {}, state, liens=additions)
+            by_id = {row["id"]: row for row in updated["objets_lies"]}
+            for addition in additions:
+                self.assertEqual(by_id[addition["id"]]["cible"], addition["cible"])
+            item = by_id[additions[0]["id"]]
+            self.admin.execute(
+                """UPDATE ouvrages_hydrauliques__objets_lies SET cheminement_id=NULL,
+                                digue_id=(SELECT id FROM digues LIMIT 1) WHERE id=%s""",
+                (item["id"],),
+            )
+            removes = [
+                dict(id=row["id"], revision=by_id[row["id"]]["revision"], action="retirer")
+                for row in reversed(additions)
+            ]
+            self.save(client, "ouvrages_hydrauliques", {}, updated, liens=removes, expect=409)
+            fresh = self.template(client, "ouvrages_hydrauliques", state["id"])
+            self.assertEqual(len(fresh["objets_lies"]), len(updated["objets_lies"]))
+            known = {row["id"]: row["revision"] for row in fresh["objets_lies"]}
+            for item in removes:
+                item["revision"] = known[item["id"]]
+            result = self.save(client, "ouvrages_hydrauliques", {}, fresh, liens=removes)
+            self.assertEqual(result["objets_lies"], state["objets_lies"])
+
+    def test_creation_identity_racing_writer_and_invalid_coordinates(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+
+        with self.login("patrimoine") as client:
+            identifier = str(uuid4())
+            values = {"libelle": "Écriture concurrente"}
+            created = self.save(client, "systemes", values, creation_id=identifier)
+            self.assertEqual(created["id"], identifier)
+            self.save(client, "systemes", values, creation_id=identifier, expect=409)
+            self.save(client, "systemes", values, created, creation_id=str(uuid4()), expect=422)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                with self.admin.transaction():
+                    self.admin.execute(
+                        "UPDATE systemes SET libelle='Second client SQL' WHERE id=%s", (identifier,)
+                    )
+                    future = pool.submit(self.save, client, "systemes", values, created, 409)
+                    for _ in range(80):
+                        if self.admin.execute(
+                            """SELECT EXISTS(SELECT FROM pg_stat_activity
+                            WHERE usename='patrimoine' AND wait_event_type='Lock')"""
+                        ).fetchone()[0]:
+                            break
+                        self.admin.execute("SELECT pg_stat_clear_snapshot()")
+                        time.sleep(0.025)
+                    else:
+                        self.fail("La session web n’a pas attendu le verrou du second client SQL.")
+                future.result(timeout=10)
+            self.assertEqual(
+                self.template(client, "systemes", identifier)["champs"]["libelle"], "Second client SQL"
+            )
+            for coords in ([], [181, 48], [2, 91], [2, 48, 0], ["2", 48]):
+                with self.subTest(coordinates=coords):
+                    self.save(
+                        client,
+                        "desordres",
+                        {"geometry": {"type": "Point", "coordinates": coords}},
+                        expect=422,
+                    )

@@ -1,0 +1,15 @@
+services:
+  app:
+    build: !reset null
+    image: ${GEMAPI_APP_IMAGE:?}
+    platform: linux/amd64
+    pull_policy: never
+  basemap:
+    build: !reset null
+    image: ${GEMAPI_BASEMAP_IMAGE:?}
+    platform: linux/amd64
+    pull_policy: never
+  caddy:
+    labels:
+      # Le contenu du bind mount est versionné avec le kit.
+      io.gemapi.deployment.revision: ${GEMAPI_DISTRIBUTION_REVISION:-}

@@ -1,0 +1,1093 @@
+/* Raccordement en lecture de la Carte Leaflet au modèle commun. */
+(() => {
+  "use strict";
+  const groups = {
+    "Hydrographie": {cours_eau:"Cours d’eau"},
+    "Systèmes d’endiguement": {troncons:"Tronçons", digues_reperes:"Repères de digues"},
+    "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages d’aménagement", ah_stockage:"Zones de stockage", ah_sections:"Sections référencées"},
+    "Sites terrestres": {sites_terrestres:"Sites terrestres"},
+    "Éléments patrimoniaux": {vegetation:"Végétation", mobilier:"Mobilier", cheminements:"Cheminements"},
+    "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure"},
+    "Interventions": {prestations:"Prestations"}, "Suivi": {desordres:"Désordres"},
+    "Contexte": {communes:"Communes"},
+  };
+  const createGroups = {
+    "Systèmes d’endiguement":["systemes","digues","digues_reperes","troncons"],
+    "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
+    "Hydrographie":["cours_eau"], "Sites terrestres":["sites_terrestres"],
+    "Éléments patrimoniaux":["vegetation","mobilier","cheminements"],
+    "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"],
+    "Interventions":["prestations"], "Suivi":["desordres","observations","photos"],
+  };
+  const createLabels = {digues:"Digue (avec son repère)", ah_sections:"Section hydraulique", photos:"Photographie"};
+  const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues_reperes"];
+  const polygons = ["communes", "sites_terrestres", "ah_stockage"];
+  const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
+    ["Point", "LineString", "Polygon"];
+  const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
+    equipements_mesure:"equipements-mesure"})[key] || key;
+  const canonical = key => ({amenagements_hydrauliques:"ah", zones_stockage:"ah_stockage"})[key] || key;
+  const labels = {nom:"Nom", libelle:"Libellé", designation:"Désignation", intitule:"Intitulé", insee:"Code INSEE",
+    etat_reference:"État de la référence", origine_mesures:"Source des mesures",
+    surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
+    dernier_niveau_urgence_id:"Urgence de la dernière observation", derniere_observation_id:"Dernière observation",
+    cree_le:"Créé le", modifie_par:"Modifié par", geometry:"Localisation", identite:"Identifiant"};
+  const fieldLabel = name => labels[name] || (name[0].toUpperCase() + name.slice(1)).replace(/_/g," ").replace(/ id$/,"");
+  const $ = selector => document.querySelector(selector);
+  function button(text, action) {
+    const node = document.createElement("button");
+    node.type = "button"; node.textContent = text; node.addEventListener("click", action);
+    return node;
+  }
+
+  // Seules les lignes qui passent derrière les onglets demandent un retrait.
+  function fitRowsBesideTabs(panels) {
+    const tabs = $(".navigation-tabs");
+    const rows = [
+      ".navigation-panel-title", ".heritage-selection-summary", "#heritage-loading",
+      ".heritage-branch h3", ".tree-row", ".tree-consultation", "summary",
+      "label:not(.rain-selectors > label)", ".rain-selectors", "#rain-period", "#rain-scale > small",
+      "#rain-status", ".legend-disorder-urgencies", ".basemap-selector-status",
+      "#weather-status", "#hydro-status", ".weather-legend-row", "#lidar-status", "#lidar-range",
+    ].join(",");
+    let observer;
+    function observeRows() {
+      observer.disconnect();
+      for (const panel of panels) {
+        for (const row of panel.querySelectorAll(rows)) {
+          row.classList.add("navigation-panel-row");
+          observer.observe(row);
+        }
+      }
+    }
+    function measureTabs() {
+      const rect = tabs.getBoundingClientRect();
+      observer?.disconnect();
+      observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          entry.target.classList.toggle("beside-navigation-tabs", entry.isIntersecting &&
+            entry.boundingClientRect.left < rect.right && entry.boundingClientRect.height > 0);
+        }
+      }, {rootMargin: `-${rect.top}px 0px -${Math.max(0, innerHeight-rect.bottom)}px 0px`});
+      observeRows();
+    }
+    measureTabs();
+    const changes = new MutationObserver(observeRows);
+    for (const panel of panels) changes.observe(panel, {subtree:true, childList:true});
+    const size = new ResizeObserver(measureTabs);
+    size.observe(tabs);
+    size.observe($(".app-header"));
+    addEventListener("resize", measureTabs);
+  }
+
+  function attach(map, incomingPosition) {
+    let incomingTarget;
+    try { incomingTarget = EntityNavigation.fromSearch(location.search); } catch { /* Lien incomplet. */ }
+    let initialFrameDone = false, cameraRevision = 0;
+    map.on("movestart dragstart zoomstart gemapi:focus", () => { cameraRevision++; });
+    const main = $("main"), legend = $("#map-legend"), legendButton = $("#toggle-map-legend");
+    const form = $("#map-search"), searchButton = $("#toggle-map-search");
+    const results = $("#map-results"), editor = $("#editor-panel");
+    const host = $("#business-editor-content"), status = $("#status");
+    const layers = new Map(), catalogue = new Map(), requests = new Map();
+    let publishScope, scopeBody;
+    const highlight = L.layerGroup().addTo(map);
+    let identity, preferenceKey, active, photoUrl, gallery = [], photoIndex, timer, ready = false;
+    let selectionGeometry, selectedObject, descendants = [];
+    const cancelled = () => new DOMException("Lecture annulée", "AbortError");
+    const report = error => { if (identity && error.name !== "AbortError") status.textContent = error.message; };
+    const perform = task => task.catch(report);
+    const cancel = slot => { requests.get(slot)?.abort(); requests.delete(slot); };
+    function begin(slot) {
+      cancel(slot);
+      const controller = new AbortController();
+      requests.set(slot, controller);
+      return controller.signal;
+    }
+    let queue = Promise.resolve();
+    // Une session possède une seule connexion SQL. Annuler avant d'entrer dans la file
+    // évite de saturer le verrou en envoyant simultanément toutes les couches visibles.
+    function read(url, signal, {binary = false, body} = {}) {
+      const run = queue.then(async () => {
+        for (const delay of [0,250,700]) {
+          if (signal?.aborted) throw cancelled();
+          if (delay) await new Promise(done => setTimeout(done,delay));
+          try { return await fetchPrivate(url,signal,binary,body); }
+          catch (err) { if (!err.capacity || delay === 700) throw err; }
+        }
+      });
+      queue = run.catch(() => {});
+      return run;
+    }
+    async function fetchPrivate(url, signal, binary, body) {
+      const context = identity?.context;
+      if (!context || signal?.aborted) throw cancelled();
+      const res = await fetch(url, {signal, cache:"no-store", credentials:"same-origin",
+        method:body ? "POST" : "GET", body,
+        headers:{"X-Gemapi-Context":context, ...(body && {"Content-Type":"application/json", "X-Gemapi-CSRF":"1"})}});
+      if (context !== identity?.context || signal?.aborted) throw cancelled();
+      if (res.status === 401 || res.status === 409) {
+        dispatchEvent(new Event("gemapi:access-lost"));
+        throw cancelled();
+      }
+      if (!res.ok) {
+        const {detail} = await res.json().catch(() => ({}));
+        if (signal?.aborted || context !== identity?.context) throw cancelled();
+        if (res.status === 403 && detail === "Compte non autorisé dans cette instance.") {
+          dispatchEvent(new Event("gemapi:access-lost"));
+          throw cancelled();
+        }
+        const error = new Error(detail || "Lecture indisponible.");
+        error.capacity = res.status === 503 && typeof detail === "string" && detail.startsWith("Capacité de connexion");
+        throw error;
+      }
+      const data = binary ? await res.blob() : await res.json();
+      if (context !== identity?.context || signal?.aborted) throw cancelled();
+      return data;
+    }
+    function preference(key, value, type = "boolean") {
+      const name = preferenceKey;
+      if (!name) return;
+      try {
+        const prefs = JSON.parse(localStorage.getItem(name) || "{}");
+        if (value === undefined) return typeof prefs[key] === type ? prefs[key] : undefined;
+        prefs[key] = value; localStorage.setItem(name, JSON.stringify(prefs));
+      } catch { /* Stockage facultatif. */ }
+    }
+    function style(key, feature) {
+      if (key === "desordres") return DisorderUrgencyStyle.pathStyle(feature);
+      const palette = MapLayerControls.categoryStyle(category(key));
+      const p = feature.properties;
+      if (key === "ah_sections") return {color:({CONFORME:"#11824b",REFERENTIEL_MODIFIE:"#cd2828",
+        COURS_EAU_NON_QUALIFIE:"#e1820f"})[p.etat_reference], weight:4};
+      if (key === "digues_reperes") return {color:p.etat_referentiel === "CONFORME" ? "#1f78b4" :
+        p.rive === "G" ? "#d6263a" : "#ff0000", weight:4, dashArray:p.rive === "D" ? "9 4" : null};
+      return {...palette.path, fillColor:palette.fillColor, fillOpacity:key === "communes" ? 0.035 : 0.35,
+        weight:key === "communes" ? 1 : 3};
+    }
+    function draw(key, feature, selected = false) {
+      const type = feature.geometry.type.replace("Multi", "");
+      const pane = key === "communes" ? LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
+        selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
+        type === "Polygon" ? "gemapi-surfaces" : "overlayPane";
+      const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3} : style(key,feature);
+      return L.geoJSON(feature, {pane, interactive:!selected, style:options,
+        pointToLayer:(f, position) => {
+          if (key === "desordres" && !selected) {
+            const mark = document.createElement("span");
+            for (const [name,value] of Object.entries(DisorderUrgencyStyle.pointVariables(f))) mark.style.setProperty(name,value);
+            return L.marker(position,{pane,icon:L.divIcon({className:"desordre-point-marker", html:mark, iconSize:[18,18], iconAnchor:[9,9]})});
+          }
+          return L.circleMarker(position,{...options,pane,interactive:!selected,radius:selected ? 9 : 6,fillOpacity:0.85});
+        },
+        onEachFeature:(f, layer) => {
+          if (selected) return;
+          const title = document.createElement("span");
+          title.textContent = f.properties.libelle;
+          layer.bindTooltip(title);
+          layer.on("click", () => perform(inspect(key,f.id)));
+        }});
+    }
+    map.createPane("gemapi-surfaces").style.zIndex = "390";
+    map.createPane("gemapi-selection").style.cssText = "z-index:610;pointer-events:none";
+    function matchesLegend(item, feature) {
+      return !item?.choices || item.choices.get(item.choiceKey(feature))?.checked;
+    }
+    function paintSelection() {
+      highlight.clearLayers();
+      const visible = (family, id, feature) => {
+        const item = layers.get(family);
+        const loaded = item?.features.find(f => f.id === id);
+        if (scopeBody && (!item?.toggle.checked || !loaded)) return false;
+        return !item?.choices || (item.toggle.checked && matchesLegend(item, loaded || feature));
+      };
+      if (selectionGeometry && visible(active.famille, active.id, selectionGeometry))
+        draw(active.famille,selectionGeometry,true).addTo(highlight);
+      for (const child of descendants)
+        if (visible(child.properties.famille, child.id, child)) draw(child.properties.famille,child,true).addTo(highlight);
+    }
+    function paint(key) {
+      const item = layers.get(key);
+      if (!item) return;
+      item.group.clearLayers();
+      for (const f of item.features) {
+        if (!matchesLegend(item, f)) continue;
+        draw(key,f).addTo(item.group);
+      }
+      paintSelection();
+    }
+    let communes = new Map(), pendingCommunes = new Map();
+    const territory = $("#territoire-modal"), choices = $("#territoire-choices");
+    function setSearchOpen(open, restoreFocus = false) {
+      form.hidden = !open;
+      searchButton.setAttribute("aria-expanded", String(open));
+      if (open) form.elements.q.focus();
+      else if (restoreFocus) searchButton.focus();
+    }
+    searchButton.addEventListener("click", () => setSearchOpen(form.hidden, true));
+    document.addEventListener("pointerdown", event => {
+      if (!form.hidden && territory.hidden && !form.contains(event.target) && !searchButton.contains(event.target)) {
+        setSearchOpen(false);
+      }
+    });
+    const searchCommunes = new Map();
+    const searchPicker = $("#search-communes");
+    function searchCount() {
+      $("#search-commune-count").textContent = searchCommunes.size ? searchCommunes.size+" commune(s)" : "Toutes les communes";
+    }
+    function territoryCount() {
+      $("#territoire-current-state").textContent = pendingCommunes.size ? pendingCommunes.size+" commune(s) sélectionnée(s)" : "Toutes les communes";
+    }
+    function communeSelector(prefix, selected, count) {
+      const query = $(prefix+"-query"), list = $(prefix+"-choices"), next = $(prefix+"-next");
+      let offset = 0;
+      async function page(start = 0) {
+        const signal = begin(prefix);
+        next.hidden = true;
+        if (!start) list.replaceChildren();
+        const params = new URLSearchParams({q:query.value.trim(), offset:start});
+        const rows = await read("/api/territoire-administratif?"+params,signal);
+        if (signal.aborted) return;
+        for (const row of rows) {
+          const label = document.createElement("label"), choice = document.createElement("input");
+          choice.type = "checkbox"; choice.value = row.insee; choice.checked = selected().has(row.insee);
+          choice.onchange = () => {
+            if (choice.checked) selected().set(row.insee,row.nom);
+            else selected().delete(row.insee);
+            count();
+          };
+          label.append(choice,row.nom+" ("+row.insee+")"); list.append(label);
+        }
+        offset = start + rows.length;
+        next.hidden = rows.length < 100;
+      }
+      query.oninput = () => perform(page());
+      next.onclick = () => perform(page(offset));
+      return page;
+    }
+    const communePage = communeSelector("#territoire", () => pendingCommunes, territoryCount);
+    const searchCommunePage = communeSelector("#search-commune", () => searchCommunes, searchCount);
+    searchPicker.ontoggle = () => {
+      if (searchPicker.open && !searchPicker.hidden) perform(searchCommunePage());
+    };
+    // Conserver le menu Outils et ses points d’entrée historiques.
+    const toolsMenu = $(".tools-menu");
+    const toolsToggle = toolsMenu.querySelector("#toggle-tools-menu");
+    const toolsList = toolsMenu.querySelector("#tools-menu-list");
+    for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
+      if (action.dataset.toolAction === "territoire-administratif") action.onclick = () => { openTools(false); openTerritory(); };
+      else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show();};}
+      else if (action.dataset.toolAction === "disorder-catalogue") {
+        DisorderReports.createCatalogueController({button:action,status,fetchImpl:BaseAccess.request,
+          getScope:() => selectedObject,
+          getContext:() => identity?.context,onInvoke:() => openTools(false)});
+      }
+      else action.remove();
+    }
+
+    const createMenu=$(".create-menu"), createList=createMenu.querySelector("[role=menu]");
+    const createToggle=createMenu.querySelector("#toggle-create-menu");
+    function openCreate(open) {createList.hidden=!open;createToggle.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus();}
+    createList.replaceChildren();
+    createToggle.onclick=()=>openCreate(createList.hidden);
+    document.addEventListener("click",e=>{if(!createMenu.contains(e.target))openCreate(false);});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape" && !createList.hidden){openCreate(false);createToggle.focus();}});
+
+    function setPrivateTools(enabled) {
+      for (const action of toolsList.querySelectorAll("[data-tool-action]"))
+        action.disabled = !enabled && action.dataset.toolAction !== "offline-consultation";
+    }
+    setPrivateTools(false);
+    function openTools(open) {
+      toolsList.hidden = !open; toolsToggle.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus();
+    }
+    toolsToggle.onclick = () => openTools(toolsList.hidden);
+    document.addEventListener("click",event => { if (!toolsMenu.contains(event.target)) openTools(false); });
+    document.addEventListener("keydown",event => {
+      if (event.key !== "Escape") return;
+      if (!$("#photo-lightbox").hidden) closePhoto();
+      else if (!territory.hidden) closeTerritory();
+      else if (!toolsList.hidden) { openTools(false); toolsToggle.focus(); }
+      else if (!form.hidden) { event.preventDefault(); setSearchOpen(false, true); }
+      else if (!legend.hidden || main.classList.contains("heritage-open")) {
+        const tab = legend.hidden ? heritage.toggleButton : legendButton;
+        setNavigationPanel(null);
+        tab.focus();
+      }
+    });
+    const ensemble = $("#territoire-ensemble"), bilan = $("#territoire-bilan");
+    const file = $("#territoire-fichier"), importer = $("#territoire-remplacer");
+    let territoryState, territoryGeneration = 0;
+    const overlays = new Map();
+    const territoryRequests = new Map();
+    const {TERRITORY_MASK, TERRITORY_FILL, TERRITORY_OUTLINE, TERRITORY_ADMIN_OUTLINE} = LeafletLayerOrder.PANES;
+    const territoryStyles = {
+      masque:{sources:["bassin", "administratif"], opacity:100},
+      administratif:{sources:["administratif"], color:"#c52222", outlinePane:TERRITORY_ADMIN_OUTLINE.name, opacity:0},
+      bassin:{sources:["bassin", "administratif"], color:"#000", outlinePane:TERRITORY_OUTLINE.name, opacity:0},
+    };
+    // L’inversion utilise la fenêtre SVG projetée, y compris au-delà de l’antiméridien.
+    const ExteriorRenderer = L.SVG.extend({
+      _updatePoly(layer, closed) {
+        L.SVG.prototype._updatePoly.call(this,layer,closed);
+        const {min,max} = this._bounds;
+        const path = layer.getElement();
+        path.setAttribute("d", `M${min.x},${min.y}H${max.x}V${max.y}H${min.x}Z ${path.getAttribute("d")}`);
+      },
+    });
+    let maskRenderer;
+    const territoryLayers = Object.fromEntries(Object.entries(territoryStyles).map(([key, style]) => {
+      const control = $(`[data-terr-layer="${key}"]`);
+      return [key,{...style, filled:null, layer:null, checkbox:control.querySelector("[data-terr-visible]"),
+        range:control.querySelector("[data-terr-opacity]"), output:control.querySelector("output")}];
+    }));
+
+    function territoryGeometry(key) {
+      if (!territoryRequests.has(key)) {
+        const task = read("/api/territoires/"+key+"?geometrie=true",begin("territoire:"+key)).catch(error => {
+          if (territoryRequests.get(key) === task) territoryRequests.delete(key);
+          throw error;
+        });
+        territoryRequests.set(key,task);
+      }
+      return territoryRequests.get(key);
+    }
+    function exteriorLayer(features, style) {
+      // Un seul chemin en parité paire-impaire conserve les îlots et les trous.
+      const coordinates = features.flatMap(({geometry}) => {
+        if (geometry?.type === "MultiPolygon") return geometry.coordinates;
+        return geometry?.type === "Polygon" ? [geometry.coordinates] : [];
+      });
+      const geometry = {type:"MultiPolygon",coordinates};
+      maskRenderer ||= new ExteriorRenderer({pane:TERRITORY_MASK.name,padding:1.1});
+      return L.geoJSON(geometry, {pane:TERRITORY_MASK.name, renderer:maskRenderer, interactive:false, style});
+    }
+    function clipTerritoryFill(key, entry, boundary) {
+      const exterior = exteriorLayer(boundary, {stroke:false, fillRule:"evenodd"});
+      const clip = document.createElementNS("http://www.w3.org/2000/svg", "clipPath");
+      clip.id = `territoire-decoupe-${key}-${L.stamp(map)}`;
+      entry.layer.on("add", () => {
+        exterior.addTo(map);
+        // Leaflet continue à projeter le chemin lors des changements de vue.
+        exterior.eachLayer(layer => {
+          const path = layer.getElement();
+          path.ownerSVGElement.append(clip);
+          path.setAttribute("clip-rule", "evenodd");
+          clip.append(path);
+        });
+        entry.filled.eachLayer(layer => layer.getElement().setAttribute("clip-path", `url(#${clip.id})`));
+      });
+      entry.layer.on("remove", () => {
+        exterior.remove();
+        clip.remove();
+      });
+    }
+    // Leaflet ouvre aussi les marqueurs au clavier, sans passer par le hit-test SVG du pointeur.
+    function coveredContextElement(element) {
+      const pane = element?.closest(".leaflet-pane");
+      if (!pane?.style.zIndex || Number(pane.style.zIndex) >= TERRITORY_MASK.zIndex) return false;
+      const rect = element.getBoundingClientRect();
+      return document.elementsFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        .some(node => node.matches(".territoire-masque, .territoire-aplat-bassin, .territoire-aplat-administratif"));
+    }
+    function guardContextActivation(event) {
+      if ((event.key === "Enter" || event.key === " " || (event.type === "click" && event.detail === 0)) &&
+          coveredContextElement(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    for (const type of ["keypress", "keydown", "click"])
+      map.getContainer().addEventListener(type,guardContextActivation,true);
+
+    let popupSource;
+    map.on("popupopen", ({popup}) => {
+      map.eachLayer(layer => {
+        if (layer.getPopup?.() === popup && layer.getElement) popupSource = layer;
+      });
+    });
+    map.on("popupclose", () => { popupSource = null; });
+    function setTerritoryOpacity(entry) {
+      entry.output.value = entry.range.value + " %";
+      entry.filled?.setStyle({fillOpacity:Number(entry.range.value) / 100});
+      entry.filled?.eachLayer(layer => {
+        const path = layer.getElement();
+        if (path) path.style.pointerEvents = Number(entry.range.value) === 100 ? "fill" : "none";
+      });
+      if (popupSource && coveredContextElement(popupSource.getElement())) popupSource.closePopup();
+    }
+    async function showTerritoryLayer(key) {
+      const entry = territoryLayers[key];
+      if (!entry.checkbox.checked) {
+        entry.layer?.remove();
+        return null;
+      }
+      const activeSources = () => entry.sources.filter(source => key !== "masque" || territoryLayers[source].checkbox.checked);
+      const sources = activeSources(), selection = sources.join(",");
+      const requests = sources.map(territoryGeometry);
+      const dataSets = await Promise.all(requests);
+      if (!entry.checkbox.checked || activeSources().join(",") !== selection ||
+          sources.some((source, i) => territoryRequests.get(source) !== requests[i])) return null;
+      if (key === "masque" && entry.selection !== selection) {
+        entry.layer?.remove();
+        entry.layer = entry.filled = null;
+        entry.selection = selection;
+      }
+      if (!entry.layer) {
+        const features = dataSets[0]?.features ?? [];
+        const data = {type:"FeatureCollection",features};
+        const fillStyle = {className:"territoire-aplat-"+key, stroke:false, fillColor:"#fff", fillRule:"evenodd"};
+        const boundary = dataSets[1]?.features;
+        if (key === "masque") {
+          // L’extérieur d’une union est l’intersection des extérieurs. Sans contour, il couvre le monde.
+          entry.layer = entry.filled = exteriorLayer(features, {...fillStyle,className:"territoire-masque"});
+          if (boundary?.length) clipTerritoryFill(key, entry, boundary);
+        } else {
+          if (!features.length) return null;
+          entry.filled = L.geoJSON(data, {pane:TERRITORY_FILL.name, interactive:false, style:fillStyle});
+          const outline = L.geoJSON(data, {pane:entry.outlinePane, interactive:false,
+            style:{className:"territoire-trait-"+key, color:entry.color, weight:3, fill:false, opacity:1}});
+          entry.layer = L.featureGroup([entry.filled,outline]);
+          if (boundary?.length) clipTerritoryFill(key, entry, boundary);
+        }
+      }
+      entry.layer.addTo(map);
+      setTerritoryOpacity(entry);
+      return entry.layer;
+    }
+    for (const [key, entry] of Object.entries(territoryLayers)) {
+      entry.checkbox.onchange = () => {
+        preference("territoire."+key,entry.checkbox.checked);
+        perform(showTerritoryLayer(key));
+        if (key !== "masque") perform(showTerritoryLayer("masque"));
+        updateImportControls();
+      };
+      entry.range.oninput = () => setTerritoryOpacity(entry);
+      entry.range.onchange = () => preference("territoire."+key+".opacite",Number(entry.range.value));
+    }
+    function resetTerritories() {
+      for (const entry of Object.values(territoryLayers)) {
+        entry.layer?.remove();
+        entry.layer = entry.filled = null;
+        entry.checkbox.checked = false;
+      }
+      territoryRequests.clear();
+    }
+    function loadTerritoryPreferences() {
+      for (const [key, entry] of Object.entries(territoryLayers)) {
+        entry.checkbox.checked = preference("territoire."+key) ?? true;
+        entry.range.value = preference("territoire."+key+".opacite",undefined,"number") ?? entry.opacity;
+        setTerritoryOpacity(entry);
+      }
+    }
+    function updateImportControls() {
+      importer.disabled = !territoryState?.modifiable || !file.files.length;
+      $("#territoire-localiser").disabled = !territoryState?.effectif;
+      const contour = territoryLayers[ensemble.value];
+      $("#territoire-masquer").hidden = contour ? !contour.checkbox.checked : !overlays.has(ensemble.value);
+    }
+    async function territoryStateForSelection() {
+      const generation = ++territoryGeneration;
+      const key = ensemble.value;
+      territoryState = null;
+      file.value = ""; $("#territoire-couche").value = "";
+      $("#territoire-import").hidden = true;
+      $("#territoire-filtre").hidden = key !== "communes";
+      bilan.textContent = "Chargement…"; updateImportControls();
+      try {
+        const current = await read("/api/territoires/"+key, begin("etat-territoire"));
+        if (generation !== territoryGeneration) return;
+        territoryState = current;
+        bilan.textContent = current.effectif+" entité(s) installée(s).";
+        $("#territoire-import").hidden = !current.modifiable;
+        updateImportControls();
+      } catch (e) { if (generation === territoryGeneration) bilan.textContent = e.message; }
+    }
+    ensemble.onchange = territoryStateForSelection;
+    file.onchange = updateImportControls;
+    function hideOverlay(key) {
+      if (overlays.has(key)) map.removeLayer(overlays.get(key));
+      overlays.delete(key); updateImportControls();
+    }
+    $("#territoire-masquer").onclick = () => {
+      const key = ensemble.value, contour = territoryLayers[key];
+      if (contour) {
+        contour.checkbox.checked = false;
+        contour.checkbox.onchange();
+      } else hideOverlay(key);
+    };
+    $("#territoire-localiser").onclick = async () => {
+      const revision = ++cameraRevision;
+      const generation = territoryGeneration, key = ensemble.value;
+      try {
+        bilan.textContent = "Chargement des géométries…";
+        let layer;
+        const contour = territoryLayers[key];
+        if (contour) {
+          contour.checkbox.checked = true;
+          preference("territoire."+key,true);
+          [layer] = await Promise.all([showTerritoryLayer(key), showTerritoryLayer("masque")]);
+        } else {
+          const data = await read("/api/territoires/"+key+"?geometrie=true",begin("affichage-territoire"));
+          if (generation !== territoryGeneration) return;
+          hideOverlay(key);
+          layer = L.geoJSON({type:"FeatureCollection",features:data.features},
+            {pane:LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name, interactive:false, style:{color:"#686868", fillOpacity:0.09}});
+          overlays.set(key,layer.addTo(map));
+        }
+        if (generation !== territoryGeneration || !layer?.getBounds().isValid()) return;
+        if (cameraRevision === revision) map.fitBounds(layer.getBounds(),{padding:[24,24],animate:false});
+        closeTerritory();
+      } catch (e) { if (generation === territoryGeneration) bilan.textContent=e.message; }
+    };
+    importer.onclick = async () => {
+      const selected = file.files[0], key = ensemble.value, generation = territoryGeneration;
+      if (!territoryState?.modifiable || !selected) return;
+      if (selected.size > 25*1024*1024) { bilan.textContent="Le fichier dépasse 25 Mio."; return; }
+      if (territoryState.effectif && !confirm("Remplacer les données de cet ensemble géographique ?")) return;
+      importer.disabled = true;
+      bilan.textContent = "Import en cours…";
+      const params = new URLSearchParams({fichier:selected.name});
+      if ($("#territoire-couche").value.trim()) params.set("couche",$("#territoire-couche").value.trim());
+      try {
+        const result = await GemapiEditing.send("/api/territoires/"+key+"?"+params, {
+          method:"POST", body:selected, headers:{"If-Match":territoryState.revision,"Content-Type":"application/octet-stream"}
+        });
+        window.InterPageBus?.publish("territoire-modifie",key);
+        territoryChanged(key);
+        if (generation !== territoryGeneration) return;
+        territoryState=result;
+        bilan.textContent=result.couche+" • "+result.effectif+" entité(s) installée(s), "+result.precedent+" auparavant.";
+        if (key === "communes") {
+          communes.clear(); pendingCommunes.clear(); searchCommunes.clear(); searchCount();
+          territoireRefresh();
+        }
+        file.value="";
+      } catch (e) {
+        if (generation === territoryGeneration) bilan.textContent=e.message;
+      } finally { if (generation === territoryGeneration) updateImportControls(); }
+    };
+    function territoryChanged(key) {
+      if (key !== "communes") dispatchEvent(new Event("gemapi:territoire-service"));
+      if (key === "communes") {
+        hideOverlay(key);
+        return;
+      }
+      if (key !== "administratif" && key !== "bassin") return;
+      cancel("territoire:"+key);
+      territoryRequests.delete(key);
+      for (const [name, entry] of Object.entries(territoryLayers)) {
+        if (!entry.sources.includes(key)) continue;
+        entry.layer?.remove();
+        entry.layer = entry.filled = null;
+        if (entry.checkbox.checked) perform(showTerritoryLayer(name));
+      }
+    }
+    function territoireRefresh() {
+      territoryCount(); perform(communePage(0)); refresh();
+      if (!form.hidden) perform(search());
+    }
+    function openTerritory() {
+      pendingCommunes = new Map(communes); ensemble.value="communes"; territory.hidden = false; territoryStateForSelection();
+      $("#territoire-query").value = ""; $("#territoire-query").focus(); territoryCount(); perform(communePage(0));
+    }
+    function closeTerritory() {
+      territoryGeneration++; territoryState=null; file.value=""; bilan.textContent="";
+      cancel("etat-territoire"); cancel("affichage-territoire"); cancel("#territoire"); territory.hidden = true; choices.replaceChildren(); $("#territoire-current-state").textContent = "";
+    }
+    $("#close-territoire-modal").onclick = $("#cancel-territoire-modal").onclick = closeTerritory;
+    $("#clear-territoire").onclick = () => {
+      pendingCommunes.clear(); choices.querySelectorAll("input").forEach(input => { input.checked = false; }); territoryCount();
+    };
+    $("#territoire-form").onsubmit = event => {
+      event.preventDefault();
+      if (ensemble.value !== "communes" || event.submitter !== $("#submit-territoire")) return;
+      if (pendingCommunes.size > 100) { $("#territoire-current-state").textContent = "Sélectionnez au plus 100 communes."; return; }
+      communes = pendingCommunes;
+      closeTerritory(); refresh();
+    };
+    function filters(selection) {
+      const params = new URLSearchParams();
+      for (const code of selection.keys()) params.append("commune",code);
+      return params;
+    }
+    async function loadLayer(key) {
+      const item = layers.get(key);
+      const signal = begin(key);
+      if (!ready || !item?.toggle.checked) return;
+      const b = map.getBounds();
+      const box = [Math.max(-180,b.getWest()),Math.max(-89,b.getSouth()),Math.min(180,b.getEast()),Math.min(89,b.getNorth())];
+      const params = filters(communes);
+      const data = [];
+      try {
+        if (box[0] < box[2] && box[1] < box[3]) {
+          params.set("bbox",box.join(","));
+          let cursor;
+          do {
+            if (cursor) params.set("curseur",cursor);
+            const url = scopeBody ? "/api/consultation/couches/"+key : item.spec.couche;
+            const page = await read(url+"?"+params,signal,{body:scopeBody});
+            data.push(...page.features); cursor = page.suite;
+            if (cursor && data.length >= 2000) throw new Error(item.spec.titre+" · Rapprochez la carte pour afficher cette couche.");
+          } while (cursor);
+        }
+        if (signal.aborted) return;
+        item.features = data; paint(key);
+      } catch (error) {
+        if (!signal.aborted) { item.features = []; paint(key); report(error); }
+      }
+    }
+    let viewportVersion = 0;
+    function refresh() {
+      const version = ++viewportVersion;
+      map.getContainer().setAttribute("aria-busy",String(ready));
+      clearTimeout(timer);
+      for (const key of layers.keys()) cancel(key);
+      timer = setTimeout(async () => {
+        // Laisser les interactions utilisateur passer entre deux couches de fond.
+        for (const [key,item] of layers) {
+          if (!ready || version !== viewportVersion) return;
+          if (item.toggle.checked) await loadLayer(key);
+        }
+        if (version === viewportVersion) map.getContainer().setAttribute("aria-busy","false");
+      },90);
+    }
+    map.on("movestart", () => { viewportVersion++; for (const key of layers.keys()) cancel(key); });
+    function syncUrl() {
+      if (!ready || !identity || !initialFrameDone) return;
+      const mode = preferences.urlMode.value;
+      const center = map.getCenter();
+      const url = EntityNavigation.automaticUrl(location.href,{view:"map",mode,
+        position:{lat:center.lat,lon:center.lng,zoom:map.getZoom()},
+        selected:active && {entityClass:active.famille,id:active.id}});
+      history.replaceState(history.state,"",url);
+    }
+    const preferences = AppHeader.bindPreferences({getAccount:() => identity, onUrlChange:syncUrl,
+      onSelectionChange(enabled) {
+        publishScope?.(heritage.getSelection());
+        if (!enabled || !identity) return;
+        if (selectedObject) window.InterPageBus?.publish("map-selection",{famille:selectedObject.resource,
+          id:selectedObject.item.id,libelle:selectedObject.item.libelle});
+      },
+    });
+    map.on("moveend",() => { refresh(); syncUrl(); });
+    $(".view-switcher").addEventListener("click",event => {
+      if (!identity || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const newTab = preferences.newTab.checked;
+      const target = new URL("/base",location.origin);
+      if (selectedObject && preferences.sync.checked) {
+        target.searchParams.set("entity",selectedObject.resource);
+        target.searchParams.set("id",selectedObject.item.id);
+      }
+      event.preventDefault();
+      if (newTab) window.open(target.href,"gemapi-base")?.focus();
+      else location.assign(target.href);
+    });
+    function fit(box) {
+      if (!box) return false;
+      map.invalidateSize({pan:false,animate:false});
+      map.fitBounds([[box[1],box[0]],[box[3],box[2]]],{padding:[25,25],maxZoom:17,animate:false});
+      return true;
+    }
+    async function zoom(key,id,{revision = ++cameraRevision, quiet = false} = {}) {
+      const response = await read("/api/consultation/"+key+"/"+id+"/emprise",begin("zoom"));
+      if (revision !== cameraRevision) return false;
+      if (fit(response.bbox)) return true;
+      if (!quiet) status.textContent = "Cet objet ne porte pas de géométrie. Consultez ses rattachements.";
+      return false;
+    }
+    const heritage = HeritagePanel.createController({
+      fetchJson:url => read(url,begin("arbre")),
+      canZoom:() => Boolean(identity),
+      onZoom:(kind,item,ids,resource) => perform(zoom(canonical(resource),item.id)),
+      onScopeChange:(selection, {origin}) => {
+        scopeBody = Object.keys(selection.excluded).length ? JSON.stringify({heritage_exclusions:selection.excluded}) : undefined;
+        for (const item of layers.values()) { item.features = []; item.group.clearLayers(); }
+        paintSelection();
+        refresh();
+        if (origin !== "remote") publishScope?.(selection);
+      },
+      onSelection:({item,resource}) => inspect(canonical(resource),item.id),
+      onDataChange:() => { if (selectedObject) heritage.focusResource(selectedObject.resource,selectedObject.item.id); },
+    });
+    function setNavigationPanel(name) {
+      const treeOpen = name === "heritage", legendOpen = name === "legend";
+      if (treeOpen !== main.classList.contains("heritage-open")) heritage.setOpen(treeOpen, {loadTree: Boolean(identity)});
+      if (legendOpen) heritage.panel.hidden = true;
+      main.classList.toggle("heritage-open",treeOpen);
+      main.classList.toggle("legend-open",legendOpen);
+      legend.hidden = !legendOpen;
+      legendButton.setAttribute("aria-expanded",String(legendOpen));
+      legendButton.title = legendOpen ? "Fermer la légende" : "Ouvrir la légende";
+    }
+    for (const [name,tab,close] of [
+      ["heritage",heritage.toggleButton,heritage.closeButton],["legend",legendButton,$("#close-map-legend")],
+    ]) {
+      tab.disabled = false;
+      tab.addEventListener("click", () => setNavigationPanel(tab.getAttribute("aria-expanded") === "true" ? null : name));
+      close.addEventListener("click", () => { setNavigationPanel(null); tab.focus(); });
+    }
+    // Sur un espace étroit, l'éditeur a priorité et garde son brouillon.
+    const narrow = matchMedia("(max-width: 960px)");
+    function leaveRoomForEditor() {
+      if (narrow.matches && !editor.hidden && (!legend.hidden || main.classList.contains("heritage-open")))
+        setNavigationPanel(null);
+    }
+    narrow.addEventListener("change", leaveRoomForEditor);
+    new MutationObserver(leaveRoomForEditor).observe(editor,{attributes:true, attributeFilter:["hidden"]});
+    const legendHost = $("#legend-business-layers"), territoryControls = $("#legend-territory-controls");
+    const tronconLabel = $('[data-legend-category="troncons"]');
+    const disorderBlock = $(".legend-disorders-group");
+    function buildLegend() {
+      for (const [title,entries] of Object.entries(groups)) {
+        const section = title === "Contexte" ? territoryControls : document.createElement("details");
+        if (section !== territoryControls) {
+          const heading = document.createElement("summary");
+          section.open = true; heading.textContent = title; section.append(heading); legendHost.append(section);
+        }
+        for (const [key,label] of Object.entries(entries)) {
+          const group = L.layerGroup();
+          let toggle;
+          if (key === "desordres" || key === "troncons") {
+            const row = key === "desordres" ? disorderBlock : tronconLabel;
+            section.append(row); toggle = row.querySelector("input"); toggle.checked = false;
+          } else {
+            ({toggle} = MapLayerControls.createBusinessLayerToggle({map,layer:group,label,
+              geometryTypes:shapes(key),category:category(key),symbolClass:"",checked:false,container:section}));
+          }
+          toggle.dataset.mapLayer = key;
+          toggle.onchange = () => {
+            preference(key,toggle.checked);
+            if (toggle.checked) group.addTo(map);
+            else { map.removeLayer(group); layers.get(key).features = []; paint(key); }
+            void loadLayer(key);
+          };
+          layers.set(key,{group,toggle,features:[]});
+          if (key === "desordres") {
+            const item = layers.get(key);
+            item.choices = new Map();
+            item.choiceKey = feature => DisorderUrgencyStyle.featureKey(feature) ?? "sans-observation";
+            for (const choice of disorderBlock.querySelectorAll("input[data-urgency]")) {
+              const level = choice.dataset.urgency;
+              item.choices.set(level,choice);
+              choice.onchange = () => { preference(key+"."+level,choice.checked); paint(key); };
+            }
+          }
+          if (key === "prestations") {
+            const detail = document.createElement("details"), summary = document.createElement("summary");
+            summary.textContent = "Statuts des prestations"; detail.append(summary); section.append(detail);
+            const statuses = ["Planifié", "En cours", "Terminé", "Annulé"];
+            const choices = new Map();
+            const item = layers.get(key);
+            item.choices = choices;
+            item.choiceKey = feature => statuses.includes(feature.properties.statut) ? feature.properties.statut : "autre";
+            for (const status of [...statuses,"autre"]) {
+              const label = document.createElement("label"), choice = document.createElement("input");
+              choice.type = "checkbox";
+              choice.onchange = () => { preference(key+"."+status,choice.checked); paint(key); };
+              label.append(choice,status === "autre" ? "Statut absent ou inconnu" : status);
+              detail.append(label);
+              choices.set(status,choice);
+            }
+          }
+        }
+      }
+    }
+    buildLegend();
+    fitRowsBesideTabs([legend, heritage.panel]);
+    function syncLegend() {
+      for (const [key,item] of layers) {
+        item.spec = catalogue.get(key);
+        item.toggle.disabled = !item.spec;
+        item.toggle.checked = Boolean(item.spec && (preference(key) ?? item.spec.initial));
+        if (item.toggle.checked) item.group.addTo(map);
+        for (const [type,choice] of item.choices || []) {
+          choice.disabled = !item.spec;
+          choice.checked = Boolean(item.spec && (preference(key+"."+type) ?? true));
+        }
+      }
+      for (const entry of Object.values(territoryLayers)) {
+        entry.checkbox.disabled = entry.range.disabled = !identity;
+      }
+    }
+    syncLegend();
+    function closePhoto() {
+      cancel("photo"); $("#photo-lightbox").hidden = true;
+      $("#lightbox-image").removeAttribute("src");
+      $("#lightbox-title").textContent = ""; $("#lightbox-caption").textContent = "";
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      photoUrl = null;
+    }
+    async function showPhoto(index) {
+      closePhoto(); photoIndex = index;
+      const item = gallery[index]; if (!item) return;
+      $("#photo-lightbox").hidden = false; $("#lightbox-title").textContent = item.libelle;
+      $("#lightbox-image").hidden = true; $("#lightbox-unavailable").hidden = true;
+      $("#previous-photo").hidden = index === 0; $("#next-photo").hidden = index+1 >= gallery.length;
+      const signal = begin("photo");
+      try {
+        const blob = await read(item.media || "/api/photos/"+item.id+"/content",signal,{binary:true});
+        photoUrl = URL.createObjectURL(blob); const image = $("#lightbox-image");
+        image.src = photoUrl; image.alt = item.libelle; image.hidden = false;
+      } catch (err) { if (!signal.aborted) { $("#lightbox-unavailable").hidden = false; report(err); } }
+    }
+    $("#close-lightbox").onclick = closePhoto;
+    $("#previous-photo").onclick = () => void showPhoto(photoIndex-1);
+    $("#next-photo").onclick = () => void showPhoto(photoIndex+1);
+    function invalidateRelief(family) {
+      if (["systemes","digues","troncons","ah","ah_ouvrage","ah_stockage"].includes(family))
+        dispatchEvent(new Event("gemapi:patrimoine-lidar"));
+    }
+    const formEditor=MapEditing.mount({map,host,panel:editor,
+      onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
+      onSave:(key,id)=>{
+        invalidateRelief(key);
+        closeDetail();refresh();perform(heritage.invalidate());
+        window.InterPageBus?.publish("edition-validee",{famille:key,id});
+        if(id)perform(inspect(key,id));
+      }});
+    function closeDetail(force=false) {
+      if (!formEditor.discard(force===true)) return false;
+      closePhoto(); gallery = []; active = null; selectionGeometry = null; descendants = [];
+      cancel("detail"); cancel("zoom"); highlight.clearLayers(); host.replaceChildren(); host.hidden = editor.hidden = true;
+      main.classList.remove("editor-open"); map.invalidateSize(); syncUrl(); return true;
+    }
+    function publishSelection() {
+      if (selectedObject && preferences.sync.checked)
+        window.InterPageBus?.publish("map-selection", {famille:selectedObject.resource,
+          id:selectedObject.item.id,libelle:selectedObject.item.libelle});
+    }
+    async function inspect(key,id,{focusDetail = false, announce = true} = {}) {
+      if (!catalogue.has(key)) return false;
+      if (!closeDetail()) return false; const signal = begin("detail");
+      const data = await read(catalogue.get(key).fiche+encodeURIComponent(id),signal);
+      dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
+      active = data; selectedObject = {resource:key,item:{id,libelle:data.libelle}}; syncUrl();
+      if (status) status.textContent = "";
+      selectionGeometry = data.geometry && {type:"Feature", geometry:data.geometry,properties:data.champs};
+      const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre",
+        rattachement:"Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
+      const fields = {};
+      for (const name of Object.keys(values)) {
+        if (/^photo_[12]_presente$/.test(name) || (name.endsWith("_id") && name.slice(0,-3) in values)) continue;
+        const validation = EntityFormView.validationLabel(name,key);
+        const section = validation ? "technical" : name === "geometry" ? "geometry" : ["identite","nom","designation","libelle","intitule"].includes(name)
+          ? "identification" : name.endsWith("_id") ? "classification" : "characteristics";
+        (fields[section] ||= []).push({name,kind:"output",label:validation || fieldLabel(name)});
+      }
+      const view = EntityFormView.create({descriptor:{family:key,fields},id:"map-read-detail",submitAction:false,
+        onClose:closeDetail,onCancel:closeDetail});
+      view.sync({mode:"read",objectId:id}); view.setSubject({objectName:data.libelle});
+      for (const [name,control] of view.controls) {
+        const value = values[name];
+        control.textContent = typeof value === "boolean" ? (value ? "Oui" : "Non")
+          : (DisplayDate.isField(name) ? DisplayDate.format(value) : value) ?? "Non renseigné";
+      }
+      host.replaceChildren(view.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
+      if (focusDetail) view.element.querySelector("[data-role=close]")?.focus({preventScroll:true});
+      map.invalidateSize(); paintSelection(); if (announce) publishSelection();
+      if (data.localisable)
+        view.extensions.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
+      if (GemapiEditing.capabilities.get(key)?.edition)
+        view.extensions.prepend(button("Modifier",()=>perform(formEditor.open(key,id))));
+      if (key === "photos") {
+        gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
+      }
+      if (key === "prestations") {
+        for (const slot of [1,2]) {
+          if (!data.champs["photo_"+slot+"_presente"]) continue;
+          const title = data.champs["photo_"+slot+"_commentaire"] || "Photographie "+slot;
+          const index = gallery.push({libelle:title,media:"/api/consultation/prestations/"+id+"/photos/"+slot})-1;
+          view.extensions.append(button("Voir la photographie "+slot,() => void showPhoto(index)));
+        }
+      }
+      const objectLink = row => button(catalogue.get(row.famille).titre+" · "+row.libelle,
+        () => perform(inspect(row.famille,row.id)));
+      if (data.parent) {
+        const parentHeading = document.createElement("h3"); parentHeading.textContent = "Rattachement";
+        view.extensions.append(parentHeading,objectLink(data.parent));
+        if (!data.geometry) view.extensions.append(button("Localiser le rattachement", () =>
+          perform(zoom(data.parent.famille,data.parent.id))));
+      }
+      const heading = document.createElement("h3");
+      heading.textContent = data.parent ? "Autres objets liés" : "Objets liés";
+      view.extensions.append(heading);
+      async function relations(offset) {
+        const page = await read("/api/consultation/"+key+"/"+id+"/relations?offset="+offset,signal);
+        const items = page.items.filter(row => row.famille !== data.parent?.famille || row.id !== data.parent?.id);
+        if (!items.length && !offset && page.suite === null)
+          heading.textContent = data.parent ? "Aucun autre objet lié" : "Aucun objet lié";
+        for (const row of items) {
+          const line = document.createElement("div"); line.className = "map-read-relation";
+          line.append(objectLink(row));
+          if (!data.geometry && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite")))
+            line.append(button("Localiser le rattachement",() => perform(zoom(row.famille,row.id))));
+          if (row.famille === "photos") {
+            const index = gallery.push(row)-1; line.append(button("Voir la photographie",() => void showPhoto(index)));
+          }
+          view.extensions.append(line);
+        }
+        paintSelection();
+        if (page.suite !== null) {
+          const more = button("Autres objets liés",() => { more.remove(); perform(relations(page.suite)); });
+          view.extensions.append(more);
+        }
+      }
+      await relations(0);
+      if (["systemes","digues","ah"].includes(key)) {
+        descendants = (await read("/api/consultation/"+key+"/"+id+"/descendants",signal)).features;
+        paintSelection();
+      }
+      heritage.focusResource(key,id);
+      return true;
+    }
+    async function search(offset = 0) {
+      const params = searchPicker.hidden ? new URLSearchParams() : filters(searchCommunes);
+      if (!form.elements.archives.disabled && form.elements.archives.checked) params.set("archives","true");
+      params.set("q",form.elements.q.value.trim()); params.set("offset",offset);
+      if (form.elements.family.value) params.set("famille",form.elements.family.value);
+      if (!offset) results.replaceChildren();
+      const page = await read("/api/consultation/recherche?"+params,begin("recherche"));
+      if (!page.items.length && !offset) results.textContent = "Aucun résultat.";
+      for (const row of page.items) {
+        results.append(button(catalogue.get(row.famille).titre+" · "+row.libelle,() => {
+          setSearchOpen(false, true);
+          perform(inspect(row.famille,row.id,{focusDetail:true}));
+        }));
+      }
+      if (page.suite !== null) {
+        const more = button("Résultats suivants",() => { more.remove(); perform(search(page.suite)); }); results.append(more);
+      }
+    }
+    form.onsubmit = event => { event.preventDefault(); perform(search()); };
+    function updateSearchFields() {
+      const family = form.elements.family.value;
+      searchPicker.hidden = family === "communes";
+      if (searchPicker.hidden) searchPicker.open = false;
+      const archives = form.elements.archives;
+      archives.disabled = Boolean(family && family !== "desordres");
+      archives.closest("label").hidden = archives.disabled;
+    }
+    form.elements.family.onchange = updateSearchFields;
+    form.addEventListener("input", () => { cancel("recherche"); results.replaceChildren(); });
+    function reset() {
+      dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:null}));
+      selectedObject = null; BaseAccess.reset(null);
+      ready = false; viewportVersion++; clearTimeout(timer); identity = null; preferenceKey = null; queue = Promise.resolve();
+      preferences.refresh();
+      map.getContainer().setAttribute("aria-busy","false");
+      for (const slot of requests.keys()) cancel(slot);
+      closeDetail(true); createList.replaceChildren(); createToggle.disabled=true; openCreate(false); heritage.reset();
+      $("#heritage-loading").textContent = "Connectez-vous pour consulter le patrimoine.";
+      setSearchOpen(false); searchButton.disabled = true;
+      setPrivateTools(false);
+      for (const item of layers.values()) { item.features = []; item.group.clearLayers(); map.removeLayer(item.group); }
+      for (const key of overlays.keys()) hideOverlay(key);
+      resetTerritories();
+      catalogue.clear(); syncLegend(); loadTerritoryPreferences(); results.replaceChildren(); form.reset();
+      form.elements.family.options.length = 1; communes.clear(); pendingCommunes?.clear(); closeTerritory();
+      $("#territoire-query").value = ""; searchCommunes.clear(); searchCount(); searchPicker.open = false;
+      $("#search-commune-choices").replaceChildren(); updateSearchFields();
+      if (status) status.textContent = "";
+    }
+    async function start(account) {
+      scopeBody = undefined; reset(); publishScope = null;
+      if (!account) return;
+      identity = account; preferences.refresh(); BaseAccess.reset(account); map.getContainer().setAttribute("aria-busy","true");
+      const signal = begin("démarrage");
+      if (crypto.subtle) {
+        const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(location.origin + "/" + account.login));
+        if (signal.aborted) return;
+        preferenceKey = "gemapi:carte:couches:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2,"0")).join("");
+        try {
+          const prefs = JSON.parse(localStorage.getItem(preferenceKey) || "{}");
+          const obsolete = ["prestations.Point","prestations.LineString","prestations.Polygon"].filter(k => Object.hasOwn(prefs,k));
+          if (obsolete.length) {
+            for (const key of obsolete) delete prefs[key];
+            localStorage.setItem(preferenceKey,JSON.stringify(prefs));
+          }
+        } catch { /* Stockage facultatif. */ }
+      }
+      const items = await read("/api/consultation/catalogue-carte",signal);
+      for (const spec of items) {
+        catalogue.set(spec.famille,spec); form.elements.family.add(new Option(spec.titre,spec.famille));
+      }
+      loadTerritoryPreferences();
+      syncLegend();
+      $("#heritage-loading").textContent = "Ouvrez le module pour charger l’arbre.";
+      if (!heritage.panel.hidden) void heritage.load();
+      searchButton.disabled = false;
+      setPrivateTools(true);
+      let permissions = new Map();
+      try { permissions = await GemapiEditing.permissions(); }
+      catch (error) { if (!signal.aborted) report(error); }
+      if (signal.aborted) return;
+      createList.replaceChildren();
+      for (const [label, keys] of Object.entries(createGroups)) {
+        const permitted = keys.filter(key => permissions.get(key)?.creation);
+        if (!permitted.length) continue;
+        const group = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = label;
+        group.append(summary);
+        for (const key of permitted) {
+          const label = createLabels[key] || EntityFormView.familyLabel(key) || catalogue.get(key).titre;
+          const entry = button(label, () => {
+            openCreate(false);
+            if (closeDetail()) perform(formEditor.open(key));
+          });
+          entry.dataset.createType = key;
+          entry.setAttribute("role","menuitem");
+          group.append(entry);
+        }
+        createList.append(group);
+      }
+      createToggle.disabled=!createList.children.length;
+      window.InterPageBus?.subscribe("edition-validee",item=>{
+        invalidateRelief(item?.famille);
+        refresh();perform(heritage.invalidate());
+        if(active?.id===item?.id && !host.querySelector("#terrain-edition"))perform(inspect(item.famille,item.id));
+      });
+      window.InterPageBus?.subscribe("territoire-modifie",territoryChanged);
+      window.InterPageBus?.subscribe("request-selection",publishSelection);
+      window.InterPageBus?.subscribe("base-selection",item => {
+        if (HeritageSelectionSync.readPreference() && catalogue.has(item?.famille)
+            && (active?.id !== item.id || active.famille !== item.famille) && !host.querySelector("#terrain-edition"))
+          perform(inspect(item.famille,item.id,{announce:false}));
+      });
+      publishScope = HeritageSelectionSync.bindScope(window.InterPageBus, account.context, heritage);
+      window.InterPageBus?.subscribe("locate-selection", item => {
+        if (catalogue.has(item?.famille)) perform(zoom(item.famille,item.id));
+      });
+      ready = true;
+      try {
+        if (await formEditor.resume()) return;
+        if (initialFrameDone || signal.aborted || cameraRevision) return;
+        if (incomingTarget) {
+          const family = canonical(incomingTarget.entityClass), id = incomingTarget.id;
+          try {
+            if (await inspect(family,id) && !cameraRevision && !signal.aborted &&
+                await zoom(family,id,{revision:0,quiet:true})) return;
+          } catch (error) { report(error); }
+        }
+        if (incomingPosition || cameraRevision || signal.aborted) return;
+        const initial = await read("/api/consultation/emprise-initiale",signal);
+        if (!cameraRevision && !signal.aborted) fit(initial.bbox);
+      } finally {
+        if (!signal.aborted) {
+          initialFrameDone = true;
+          refresh(); syncUrl();
+          for (const [key,entry] of Object.entries(territoryLayers))
+            if (entry.checkbox.checked) perform(showTerritoryLayer(key));
+        }
+      }
+    }
+    window.FieldTerrain?.mount(map,()=>active && {famille:active.famille,id:active.id},()=>{
+      refresh();
+      perform(heritage.invalidate());
+      if (active && !host.querySelector("#terrain-edition")) perform(inspect(active.famille,active.id));
+    });
+    addEventListener("gemapi:session",event => perform(start(event.detail)));
+  }
+  window.MapConsultation = {attach};
+})();

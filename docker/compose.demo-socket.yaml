@@ -1,0 +1,9 @@
+services:
+  app:
+    volumes:
+      - type: bind
+        source: ${GEMAPI_PG_SOCKET:?}
+        target: /run/gemapi-pg
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,7 @@
+import /etc/caddy/routes.caddy
+
+http:// {
+	@canonical host gemapi.dev
+	redir @canonical https://gemapi.dev{uri} 308
+	respond 404
+}

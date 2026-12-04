@@ -1,0 +1,80 @@
+# Identifiant historique du projet par défaut et de ses volumes.
+name: gemapi-dev
+services:
+  app:
+    build: .
+    environment:
+      AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${GEMAPI_PORT:-8080}}
+      FIELD_INSTANCE_ID: ${FIELD_INSTANCE_ID:-}
+      FIELD_DATA_EPOCH: ${FIELD_DATA_EPOCH:-}
+      AUTH_READER_GROUP: ${AUTH_READER_GROUP:-milieux_consultation}
+      AUTH_MAX_SESSIONS: ${AUTH_MAX_SESSIONS:-20}
+      AUTH_TECHNICAL_RESERVE: ${AUTH_TECHNICAL_RESERVE:-1}
+      AUTH_CONNECTION_BUDGET: ${AUTH_CONNECTION_BUDGET:-21}
+      AUTH_PER_ACCOUNT: ${AUTH_PER_ACCOUNT:-3}
+      AUTH_MAX_HANDSHAKES: ${AUTH_MAX_HANDSHAKES:-3}
+      AUTH_IDLE_SECONDS: ${AUTH_IDLE_SECONDS:-7200}
+      AUTH_ABSOLUTE_SECONDS: ${AUTH_ABSOLUTE_SECONDS:-43200}
+      AUTH_ATTEMPTS_PER_MINUTE: ${AUTH_ATTEMPTS_PER_MINUTE:-10}
+      AUTH_GLOBAL_ATTEMPTS_PER_MINUTE: ${AUTH_GLOBAL_ATTEMPTS_PER_MINUTE:-60}
+      AUTH_DEPLOYMENT: ${AUTH_DEPLOYMENT:-production}
+      AUTH_DEMO_PREFILL: ${AUTH_DEMO_PREFILL:-0}
+      AUTH_DEMO_LOGIN: ${AUTH_DEMO_LOGIN:-}
+      AUTH_DEMO_PASSWORD: ${AUTH_DEMO_PASSWORD:-}
+      AUTH_DEMO_PER_ACCOUNT: ${AUTH_DEMO_PER_ACCOUNT:-3}
+      DATABASE_SCHEMA: ${DATABASE_SCHEMA:-gemapi}
+      DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_READONLY_URL: ${DATABASE_READONLY_URL:-}
+      DATABASE_AI_READONLY_URL: ${DATABASE_AI_READONLY_URL:-}
+      MEDIA_BACKEND: filesystem
+      MEDIA_ROOT: /var/lib/gemapi/media
+      BASEMAP_RASTER_URL: http://basemap:8788
+      BASEMAP_ADMIN_URL: ${BASEMAP_ADMIN_URL:-}
+      BASEMAP_ADMIN_TOKEN: ${BASEMAP_ADMIN_TOKEN:-}
+      LIDAR_INTERNAL_TOKEN: ${LIDAR_INTERNAL_TOKEN:-}
+      LIDAR_PROTOTYPE_ENABLED: ${LIDAR_PROTOTYPE_ENABLED:-0}
+      GEMAPI_ENVIRONMENT: ${GEMAPI_ENVIRONMENT:-}
+      ENVIRONMENT_CACHE_ROOT: /var/cache/gemapi/environment
+      INFOCLIMAT_API_KEY: ${INFOCLIMAT_API_KEY:-}
+      INFOCLIMAT_MARGIN_KM: ${INFOCLIMAT_MARGIN_KM:-10}
+      INFOCLIMAT_BATCH_SIZE: ${INFOCLIMAT_BATCH_SIZE:-26}
+      INFOCLIMAT_LICENSES: ${INFOCLIMAT_LICENSES:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      ARPEGE_API_KEY: ${ARPEGE_API_KEY:-}
+      AROME_API_KEY: ${AROME_API_KEY:-}
+      LEGIFRANCE_ENV: ${LEGIFRANCE_ENV:-sandbox}
+      LEGIFRANCE_CLIENT_ID: ${LEGIFRANCE_CLIENT_ID:-}
+      LEGIFRANCE_CLIENT_SECRET: ${LEGIFRANCE_CLIENT_SECRET:-}
+    volumes:
+      - environment-cache:/var/cache/gemapi/environment
+      - media:/var/lib/gemapi/media
+
+  basemap:
+    build: ./services/plan-ign-raster
+    environment:
+      CACHE_ROOT: /var/cache/gemapi/basemaps
+      BASEMAP_CATALOG_FILE: /srv/plan-ign-raster/basemaps.toml
+      CARTOGRAPHIC_CACHE_PRODUCTS_FILE: /srv/plan-ign-raster/cartographic_caches.json
+      CACHE_GENERATION: ${BASEMAP_CACHE_GENERATION:-2026-09}
+      BASEMAP_ADMIN_TOKEN: ${BASEMAP_ADMIN_TOKEN:-}
+      LIDAR_INTERNAL_TOKEN: ${LIDAR_INTERNAL_TOKEN:-}
+    volumes:
+      - basemap-cache:/var/cache/gemapi/basemaps
+      - ./webapp/backend/gemapi_webapp/basemaps.toml:/srv/plan-ign-raster/basemaps.toml:ro
+      - ./webapp/backend/gemapi_webapp/cartographic_caches.json:/srv/plan-ign-raster/cartographic_caches.json:ro
+    stop_grace_period: 90s
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:${GEMAPI_PORT:-8080}:8080"
+    depends_on:
+      - app
+      - basemap
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+  media:
+  basemap-cache:
+  environment-cache:

@@ -1,0 +1,22 @@
+/* Le shell attend la vérification SQL avant sa première peinture. */
+body[data-session-screen] > :not(#session-login) { display: none !important; }
+body[data-session-screen], body:has(> main.session-login) { margin: 0; background: #f5f3e7; }
+.session-login[hidden], .session-login [hidden] { display: none !important; }
+.session-login {
+  position: fixed; inset: 0; display: grid; overflow: auto; padding: 1rem;
+  color: #23443d; background: #f5f3e7; font: 1rem/1.5 system-ui, sans-serif;
+}
+.session-login, .session-login * { box-sizing: border-box; }
+.session-login-card { margin: auto; width: min(26rem, 100%); background: white; border: 1px solid #cbd2c8;
+  border-radius: .65rem; padding: clamp(1.5rem, 5vw, 2.5rem); }
+.session-login img { display: block; width: 12rem; height: auto; max-width: 100%; }
+.session-login h1 { margin: 1.6rem 0 .9rem; font-size: 1.55rem; }
+.session-login form { display: grid; }
+.session-login label { margin: .65rem 0 .25rem; font-weight: 600; }
+.session-login :is(input, button) { min-height: 2.8rem; padding: .6rem .75rem; font: inherit; border-radius: .3rem; }
+.session-login input { width: 100%; border: 1px solid #778d80; }
+.session-login button { border: 0; margin-top: 1.5rem; color: white; background: #23443d; cursor: pointer; }
+.session-login :focus-visible { outline: 3px solid #18728d; outline-offset: 2px; }
+.session-login button:disabled { opacity: .65; }
+.session-login [role=status] { margin: .8rem 0 0; }
+.session-login [role=status]:empty { margin: 0; }

@@ -1,0 +1,23 @@
+services:
+  app:
+    restart: unless-stopped
+    environment:
+      GEMAPI_PUBLIC_ORIGIN: ${AUTH_ORIGIN:?}
+  basemap:
+    restart: unless-stopped
+  caddy:
+    restart: unless-stopped
+    environment:
+      GEMAPI_CADDY_SITE: ${AUTH_ORIGIN:?}
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/caddy/Caddyfile.public:/etc/caddy/Caddyfile:ro
+      - ./docker/caddy/Caddyfile:/etc/caddy/routes.caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,11 @@
+services:
+  app:
+    image: gemapi-app
+    build:
+      labels:
+        org.opencontainers.image.source: https://github.com/jln-codes/gemapi-app
+  basemap:
+    image: gemapi-basemap
+    build:
+      labels:
+        org.opencontainers.image.source: https://github.com/jln-codes/gemapi-app
