@@ -42,7 +42,11 @@ for service in app basemap; do
     published=$(digest "$repo:$tag")
     [[ "$published" =~ ^sha256:[0-9a-f]{64}$ ]]
     manifest=$(docker buildx imagetools inspect --raw "$repo@$published")
-    test "$(jq -r '.config.digest' <<<"$manifest")" = "$(docker image inspect --format '{{.Id}}' "$image")"
+    # Le magasin containerd identifie l'image par son manifeste, le magasin classique par sa configuration.
+    local_id=$(docker image inspect --format '{{.Id}}' "$image")
+    config_digest=$(jq -er '.config.digest' <<<"$manifest")
+    [[ "$config_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+    [[ "$local_id" == "$published" || "$local_id" == "$config_digest" ]]
     after=$(digest "$repo:latest")
     test "$after" = "${previous[$service]}"
     printf '%s\t%s\t%s\t%s\t%s\n' "$repo" "$tag" "$published" "${previous[$service]}" "$after" >> "$RUNNER_TEMP/ghcr-rebaseline.tsv"

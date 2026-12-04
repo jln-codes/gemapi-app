@@ -15,7 +15,9 @@ with (root / 'calls').open('a') as f: f.write(json.dumps(a) + '\n')
 mode = os.environ.get('TEST_MODE', '')
 if a[0] == 'login': sys.stdin.read(); sys.exit(0)
 if a[:2] == ['image', 'inspect']:
-    if '--format' in a: print('sha256:' + 'a' * 64)
+    if '--format' in a:
+        value = {'manifest-id': 'b', 'different-image': 'e'}.get(mode, 'a')
+        print('sha256:' + value * 64)
     else: print(json.dumps([{'Os': 'linux', 'Architecture': 'amd64', 'Config': {'Labels': {
         'org.opencontainers.image.revision': os.environ['GITHUB_SHA'],
         'org.opencontainers.image.source': 'https://github.com/jln-codes/gemapi-app'}}}]))
@@ -75,6 +77,16 @@ class PublicationBoundary(unittest.TestCase):
                 result, calls, _ = self.invoke(TEST_MODE=mode)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(any(c[0] in ("tag", "push") for c in calls))
+
+    def test_local_manifest_id_matches_published_manifest(self):
+        result, _, report = self.invoke(TEST_MODE="manifest-id")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(report.splitlines()), 3)
+
+    def test_different_image_is_rejected(self):
+        result, calls, _ = self.invoke(TEST_MODE="different-image")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(sum(call[0] == "push" for call in calls), 1)
 
     def test_external_latest_change_fails_qualification(self):
         result, _, _ = self.invoke(TEST_MODE="latest-moved")
