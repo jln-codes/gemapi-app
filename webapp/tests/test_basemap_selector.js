@@ -67,9 +67,9 @@ function harness(initial = catalogue(), embedded = false) {
   const layers = [];
   const L = { tileLayer(url, options) {
     const handlers = new Map();
-    const layer = { url, options, on(name, callback) { handlers.set(name, callback); return this; },
+    const layer = { url, options, on(names, callback) { for (const name of names.split(" ")) handlers.set(name, callback); return this; },
       off(name) { handlers.delete(name); return this; },
-      fire(name) { handlers.get(name)?.(); },
+      fire(name, event) { handlers.get(name)?.(event); },
       addTo(target) { target.layers.add(this); return this; } };
     layers.push(layer);
     return layer;
@@ -86,7 +86,7 @@ function harness(initial = catalogue(), embedded = false) {
       tilejson.push(url);
       if (failTilejson === url) throw new Error("HTTP 503");
       const selected = published.basemaps.find((item) => item.delivery.url === url);
-      return { url: `https://app.test/basemap/${selected.id}/tiles/{z}/{x}/{y}.png`,
+      return { url: `${win.location.origin}/basemap/${selected.id}/tiles/{z}/{x}/{y}.png`,
         options: { minZoom: selected.zoom.native_min, maxNativeZoom: selected.zoom.native_max,
           maxZoom: selected.zoom.display_max, attribution: selected.attribution } };
     },
@@ -100,6 +100,32 @@ function harness(initial = catalogue(), embedded = false) {
     requested, tilejson, changes, publish(value) { published = value; },
     fail(url) { failTilejson = url; }, localState(value) { local = value; } };
 }
+
+test("HTTP basemap leaves connections available and drops retired tiles", async () => {
+  const h = harness();
+  h.win.location = new URL("http://app.test/carte");
+  await h.selector.start("/basemap/plan-ign.json");
+  const layer = h.layers[0];
+  layer.getTileUrl = id => "/basemap/" + id;
+  const completed = [];
+  const tiles = Array.from({ length: 8 }, (_, id) =>
+    layer.createTile(id, error => completed.push([id, Boolean(error)])));
+  assert.deepEqual(tiles.map(tile => tile.src), [
+    "/basemap/0", "/basemap/1", "/basemap/2", "/basemap/3",
+    undefined, undefined, undefined, undefined,
+  ]);
+  layer.fire("tileunload", { tile: tiles[4] });
+  tiles[0].fire("load");
+  assert.equal(tiles[5].src, "/basemap/5");
+  tiles[1].fire("error");
+  assert.equal(tiles[6].src, "/basemap/6");
+  layer.fire("tileabort", { tile: tiles[2] });
+  tiles[2].fire("load");
+  await Promise.resolve();
+  assert.equal(tiles[7].src, "/basemap/7");
+  assert.equal(tiles[4].src, undefined);
+  assert.deepEqual(completed, [[0, false], [1, true]]);
+});
 
 test("catalogue validates the public contract and sorts a fourth configured fund", () => {
   const payload = catalogue(["other-raster", "ign-ortho", "ign-plan", "ign-epure"]);

@@ -5,6 +5,13 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
   await page.goto("/");
   await expect(page.getByLabel("Identifiant PostgreSQL")).toHaveValue("gemapi_demo_montagny_web");
   await page.getByRole("button", {name: "Se connecter"}).click();
+  await page.waitForURL(url => url.pathname === "/carte");
+  const failedSessionReads = [];
+  page.on("requestfailed", request => {
+    if (new URL(request.url()).pathname === "/api/auth/me") {
+      failedSessionReads.push(request.failure()?.errorText);
+    }
+  });
   await expect(page.locator("#map")).toHaveAttribute("aria-busy", "false", {timeout: 60000});
   await expect.poll(() => page.locator("img.leaflet-tile-loaded").evaluateAll(
     tiles => tiles.filter(tile => tile.naturalWidth > 0 && tile.src.includes("/basemap/")).length
@@ -28,11 +35,12 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
   await expect(photo).toBeVisible();
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await page.locator("#close-lightbox").click();
+  expect(failedSessionReads).toEqual([]);
   await page.goto("/base");
   await expect(page.locator("#family-statistics section")).toHaveCount(8);
   await page.getByRole("button", {name:/Se déconnecter$/}).click();
+  await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
   if (baseURL === "https://gemapi.dev") {
-    await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
     await context.setOffline(true);
     const shell = await page.goto("/carte");
     expect(shell.fromServiceWorker() && shell.ok()).toBe(true);

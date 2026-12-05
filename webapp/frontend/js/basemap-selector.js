@@ -39,6 +39,41 @@
     return { entries, defaultId: payload.default_basemap_id || entries[0]?.id || null };
   }
 
+  // En HTTP/1.1 les tuiles froides et la session utilisent les mêmes connexions.
+  function limitHttpTiles(layer, doc) {
+    const pending = new Map();
+    const active = new Set();
+
+    function startTiles() {
+      for (const [tile, url] of pending) {
+        if (active.size >= 4) break;
+        pending.delete(tile);
+        active.add(tile);
+        tile.src = url;
+      }
+    }
+
+    layer.createTile = (coords, done) => {
+      const tile = doc.createElement("img");
+      tile.alt = "";
+      function finish(error) {
+        if (!active.delete(tile)) return;
+        done(error, tile);
+        startTiles();
+      }
+      tile.addEventListener("load", () => finish(null), { once: true });
+      tile.addEventListener("error", finish, { once: true });
+      pending.set(tile, layer.getTileUrl(coords));
+      startTiles();
+      return tile;
+    };
+
+    layer.on("tileabort tileunload", ({ tile }) => {
+      pending.delete(tile);
+      if (active.delete(tile)) queueMicrotask(startTiles);
+    });
+  }
+
   function create({ map, L, container, basemapApi, documentObject, embedded = false,
     runtime, fetchImpl, offlineSource, onChange = () => {}, logger = console } = {}) {
     if (!map || !L?.tileLayer || !container || !basemapApi?.loadStrict || !basemapApi?.load) {
@@ -186,6 +221,7 @@
       const center = map.getCenter();
       const previousZoom = map.getZoom();
       const layer = L.tileLayer(descriptor.url, { ...descriptor.options, pane: "tilePane" });
+      if (entry && !offline && win.location.protocol === "http:") limitHttpTiles(layer, doc);
       const tileError = () => {
         if (activeLayer === layer) {
           setIssue(`Certaines tuiles de ${entry?.name || "ce fond"} sont indisponibles. Les couches métier restent visibles.`);
