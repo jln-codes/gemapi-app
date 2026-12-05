@@ -134,7 +134,7 @@ def register_edit_routes(app, auth):
     @app.get("/api/edition/{famille}/formulaire")
     def edition_formulaire(famille: str, request: Request, id: UUID | None = None):
         with access(request, True) as db:
-            result = {"champs": editing.describe(db, famille)}
+            result = {"champs": editing.describe(db, famille), "srid": db.crs.srid}
             if id:
                 result["objet"] = editing.snapshot(db, famille, id)
             return result

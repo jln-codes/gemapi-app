@@ -276,7 +276,9 @@
             .join(", ");
         records.append(note);
       }
-      const g = record.detail?.geometry || record.state.champs.geometry || record.state.champs.geom;
+      const detail = ops.spatialDetail(record, data);
+      EntityGeometryDraft.mountReadDetail(records,detail,() => vault === active && generation === seq && title.isConnected);
+      const g = detail.geometry;
       if (g)
         button(records, "Localiser la géométrie préparée", () => {
           const layer = L.geoJSON(g).addTo(map);

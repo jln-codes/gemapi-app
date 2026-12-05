@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const owners = new WeakMap();
-  function create({ map, panel, view, field, types, key, button, original, available, changed }) {
+  function create({ map, panel, view, field, types, key, srid, button, original, originalAxis, available, changed }) {
     const controls = view.geometry;
     const main = document.querySelector("main");
     const bar = document.querySelector("#editor-map-interaction");
@@ -22,12 +22,14 @@
       gps,
       disposed = false;
     const effective = () => (value === undefined ? original() : value);
-    const mayStart = () => !disposed && available() && !owners.has(map);
+    const entry = controls.coordinateEntry;
+    const mayStart = () => !disposed && available() && !owners.has(map) && !entry?.hasDraft?.();
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
       adjust.hidden = !effective();
       gps?.refresh();
+      entry?.refresh?.();
     }
     function begin(kind, trigger, instruction, abort, accept) {
       if (!mayStart()) return false;
@@ -319,6 +321,23 @@
         changed();
       },
     });
+    if (entry) {
+      const crs = EntityGeometryDraft.businessCRS(srid);
+      const site = view.controls.get("site_terrestre_id");
+      EntityGeometryDraft.bindCoordinates({
+        view, getCRS:() => crs, loadCRS:async () => crs, project:window.proj4,
+        getGeometry:effective, showReading:false,
+        canApply:() => {
+          const shape = effective();
+          return !disposed && available() && !owners.has(map) && !shape?.type.startsWith("Multi") &&
+            !(shape?.type === "Polygon" && shape.coordinates.length > 1) &&
+            !(key === "prestations" && site?.value);
+        },
+        applyGeometry:commit,
+      });
+      entry.sync({writable:true,busy:false});
+      view.form.addEventListener("change", () => entry.refresh());
+    }
     draw.renderOriginal();
     refresh();
     function capture() {
@@ -328,7 +347,7 @@
       if (["point", "adjust"].includes(active?.kind))
         interaction = { kind: active.kind, shape: layer.toGeoJSON(false).features[0].geometry };
       if (active?.kind === "drag") interaction = { kind: "adjust", shape: preview.toGeoJSON(false).geometry };
-      return { editedGeometry: value, axis, geometry: draw.capture(), gps: gps.getState(), interaction };
+      return { editedGeometry: value, numeric:entry?.capture(), axis, geometry: draw.capture(), gps: gps.getState(), interaction };
     }
     function restore(held) {
       value = held.editedGeometry;
@@ -345,6 +364,7 @@
           held.interaction.shape,
           held.interaction.kind === "point" ? position : adjust,
         );
+      entry?.restore(held.numeric);
       if (!active) gps.restoreSuspended(held.gps);
       refresh();
     }
@@ -377,12 +397,23 @@
       active: () => !!active,
       changes(multi) {
         const result = {};
-        if (value !== undefined)
-          result[field.name] =
-            value && multi && !value.type.startsWith("Multi")
-              ? { type: "Multi" + value.type, coordinates: [value.coordinates] }
-              : value;
-        if (axis) result.geometry_reperage = axis;
+        const shape = effective();
+        const selected = name => view.controls.get(name)?.value;
+        const requiredTrunk = key === "troncons" && selected("valid") === "true" &&
+          ["RISBERME","FRANC_BORD"].includes(selected("type_troncon_id"));
+        if (requiredTrunk && !["LineString","Polygon"].includes(shape?.type))
+          throw new Error("Un tronçon valide de ce type exige une ligne ou un polygone.");
+        if (key === "prestations" && !shape &&
+            ["site_terrestre_id","digue_id","troncon_id","cours_eau_id","ah_section_id"].some(selected))
+          throw new Error("Ce rattachement de prestation exige une géométrie propre.");
+        if (value !== undefined) {
+          const proposed = value && multi && !value.type.startsWith("Multi")
+            ? {type:"Multi" + value.type, coordinates:[value.coordinates]} : value;
+          if (!EntityGeometryDraft.sameGeometry(proposed, original())) result[field.name] = proposed;
+        } else if (multi && shape && !shape.type.startsWith("Multi")) {
+          throw new Error("Ce rattachement exige une géométrie multiple. Confirmez son remplacement sur la carte.");
+        }
+        if (axis && !EntityGeometryDraft.sameGeometry(axis, originalAxis())) result.geometry_reperage = axis;
         return result;
       },
       saved() {

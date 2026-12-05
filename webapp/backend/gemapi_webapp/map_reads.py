@@ -530,10 +530,12 @@ class MapReader:
             )
         if labels:
             fields += ", " + ", ".join(labels)
-        geo = f"ST_AsGeoJSON(ST_Transform(t.{spec.geom},4326))::json" if spec.geom else "NULL"
+        geo = f"ST_AsGeoJSON(ST_Transform(t.{spec.geom},4326),15)::json" if spec.geom else "NULL"
+        if family == "troncons":
+            fields += ", ST_AsGeoJSON(ST_Transform(t.geometry_reperage,4326),15)::json AS geometry_reperage"
         if family in ("observations", "photos"):
             joins += " " + self.observation_location(family)
-            geo = "ST_AsGeoJSON(ST_Transform(cible.geom,4326))::json"
+            geo = "ST_AsGeoJSON(ST_Transform(cible.geom,4326),15)::json"
             fields += ", cible.famille AS famille_cible, cible.id AS id_cible"
         if family in ("systemes", "digues", "ah"):
             fields += f", EXISTS ({self.children_sql(family, 't.id')}) AS descendants_localisables"
@@ -557,6 +559,7 @@ class MapReader:
         geometry = row.pop("geometry")
         parent = row.pop("parent", None)
         localisable = geometry is not None or row.pop("descendants_localisables", False)
+        axis = {"geometry_reperage": row.pop("geometry_reperage")} if family == "troncons" else {}
         origin = geometry_origin(family, row.get("origine_mesures"), geometry is not None)
         return {
             "famille": family,
@@ -566,6 +569,8 @@ class MapReader:
             "geometry": geometry,
             "localisable": localisable,
             "origine": origin,
+            "srid": self.crs.srid,
+            **axis,
             **({"parent": parent} if family in PATRIMONY_ELEMENTS else {}),
         }
 

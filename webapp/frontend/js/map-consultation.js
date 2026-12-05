@@ -883,6 +883,7 @@
         control.textContent = typeof value === "boolean" ? (value ? "Oui" : "Non")
           : (DisplayDate.isField(name) ? DisplayDate.format(value) : value) ?? "Non renseigné";
       }
+      EntityGeometryDraft.mountReadDetail(view.extensions, data, () => active === data && view.element.isConnected);
       host.replaceChildren(view.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
       if (focusDetail) view.element.querySelector("[data-role=close]")?.focus({preventScroll:true});
       map.invalidateSize(); paintSelection(); if (announce) publishSelection();

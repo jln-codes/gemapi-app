@@ -19,6 +19,15 @@
     })),
   });
 
+  function businessCRS(srid) {
+    return Object.hasOwn(PROJECTED, srid) ? {authority:"EPSG", srid, code:"EPSG:" + srid} : null;
+  }
+
+  function sameGeometry(left, right) {
+    if (!left || !right) return left == null && right == null;
+    return left.type === right.type && JSON.stringify(left.coordinates) === JSON.stringify(right.coordinates);
+  }
+
   function coordinateLabels(crs) {
     return crs === "EPSG:4326" ? ["Longitude", "Latitude"] : [`X (${crs})`, `Y (${crs})`];
   }
@@ -46,7 +55,7 @@
     return { type, coordinates: [pairs[0], ...middle, pairs[1]] };
   }
 
-  function renderRead({ container, geometry, values = {}, request, isCurrent = () => true }) {
+  function renderRead({ container, geometry, values = {}, request, crs, isCurrent = () => true }) {
     const documentTarget = container.ownerDocument;
     container.replaceChildren();
     const heading = documentTarget.createElement("h2");
@@ -55,28 +64,23 @@
     const fields = documentTarget.createElement("dl");
     fields.className = "data-entity-detail-fields";
     container.append(fields);
-    const add = (label, value) => {
+    const add = (label, value, target = fields) => {
       const row = documentTarget.createElement("div");
       const term = documentTarget.createElement("dt"), output = documentTarget.createElement("dd");
       term.textContent = label; output.textContent = String(value ?? "").trim() || "Non renseigné";
-      row.append(term, output); fields.append(row);
+      row.append(term, output); target.append(row);
       return output;
     };
-    const points = [];
-    function vertices(coordinates, path = []) {
+    function* vertices(coordinates, path = []) {
       if (!Array.isArray(coordinates)) return;
-      if (coordinates.length >= 2 && coordinates.every(Number.isFinite)) {
-        points.push({ coordinates, label: path.length ? `Sommet ${path.join(".")}` : "Position" });
-      } else coordinates.forEach((part, index) => vertices(part, [...path, index + 1]));
+      if (coordinates.length && !Array.isArray(coordinates[0])) {
+        if (coordinates.length >= 2 && coordinates.every(Number.isFinite))
+          yield {coordinates, label:path.length ? "Sommet " + path.join(".") : "Position"};
+        return;
+      }
+      for (let i = 0; i < coordinates.length; i++)
+        yield* vertices(coordinates[i], [...path, i + 1]);
     }
-    vertices(geometry?.coordinates);
-    if (!points.length) add("Coordonnées", geometry ? "Géométrie sans coordonnées affichables" : "Géométrie non renseignée");
-    const projected = points.map(({ coordinates, label }) => {
-      add(`${label} — longitude (EPSG:4326)`, coordinates[0]);
-      add(`${label} — latitude (EPSG:4326)`, coordinates[1]);
-      if (coordinates.length > 2) add(`${label} — Z`, coordinates[2]);
-      return add(`${label} — X/Y (CRS métier)`, "Chargement…");
-    });
     const rep = values.reperage;
     if (rep) {
       for (const [key, label] of [
@@ -88,37 +92,126 @@
       ]) add(label, rep[key]);
       if (rep.motif_indisponibilite) add("Disponibilité du repérage", rep.motif_indisponibilite);
     }
-    if (!points.length) return;
-    // Per-detail metadata, guarded like the detail itself: no CRS/cache shared
-    // between bases, and no late response written into a newly opened object.
-    const live = isCurrent;
-    void (async () => {
+    const sequence = vertices(geometry?.coordinates);
+    let next = sequence.next();
+    if (next.done) {
+      add("Coordonnées", geometry ? "Géométrie sans coordonnées affichables" : "Géométrie non renseignée");
+      return;
+    }
+    const rows = documentTarget.createElement("dl");
+    rows.className = fields.className;
+    container.append(rows);
+    const pages = [];
+    let page = 0, projection = crs, loading = crs === undefined;
+    const nav = documentTarget.createElement("div");
+    const control = (label, step) => {
+      const button = documentTarget.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.onclick = () => { if (isCurrent()) { page += step; display(); } };
+      nav.append(button);
+      return button;
+    };
+    const previous = control("Sommets précédents", -1);
+    const following = control("Sommets suivants", 1);
+    const range = documentTarget.createElement("span");
+    range.setAttribute("role","status");
+    nav.append(range);
+    container.append(nav);
+    const pageSize = 50;
+    function display() {
+      if (!pages[page]) {
+        const batch = [];
+        while (!next.done && batch.length < pageSize) {
+          batch.push(next.value);
+          next = sequence.next();
+        }
+        pages.push(batch);
+      }
+      rows.replaceChildren();
+      for (const {coordinates, label} of pages[page]) {
+        add(label + " — longitude (EPSG:4326)", coordinates[0], rows);
+        add(label + " — latitude (EPSG:4326)", coordinates[1], rows);
+        if (coordinates.length > 2) add(label + " — Z", coordinates[2], rows);
+        let text = loading ? "Chargement…" : "Coordonnées projetées indisponibles";
+        const definition = PROJECTED[projection?.srid];
+        if (definition && typeof globalThis.proj4 === "function") {
+          try {
+            const xy = globalThis.proj4("EPSG:4326", definition, coordinates.slice(0, 2));
+            if (xy.every(Number.isFinite))
+              text = `X : ${xy[0].toFixed(3)} · Y : ${xy[1].toFixed(3)} (${projection.code})`;
+          } catch { /* La lecture WGS84 reste disponible hors domaine de projection. */ }
+        }
+        add(label + " — X/Y (CRS métier)", text, rows);
+      }
+      previous.disabled = page === 0;
+      following.disabled = page === pages.length - 1 && next.done;
+      nav.hidden = previous.disabled && following.disabled;
+      range.textContent = `Sommets ${page * pageSize + 1} à ${page * pageSize + pages[page].length}`;
+    }
+    display();
+    if (loading) void (async () => {
       try {
         const summary = await request("/api/base-summary");
-        if (!live()) return;
-        const crs = globalThis.LocalProjection.validateBusinessCRS(summary?.crs);
-        const definition = PROJECTED[crs.srid];
-        if (!definition || typeof globalThis.proj4 !== "function") throw new Error("Projection indisponible");
-        points.forEach(({ coordinates }, index) => {
-          const xy = globalThis.proj4("EPSG:4326", definition, coordinates.slice(0, 2));
-          projected[index].textContent = `X : ${xy[0].toFixed(3)} · Y : ${xy[1].toFixed(3)} (${crs.code})`;
-        });
-      } catch (_failure) {
-        if (live()) projected.forEach(output => { output.textContent = "Coordonnées projetées indisponibles"; });
-      }
+        projection = globalThis.LocalProjection.validateBusinessCRS(summary?.crs);
+      } catch { projection = null; }
+      loading = false;
+      if (isCurrent()) display();
     })();
+  }
+
+  function mountReadDetail(container, detail, isCurrent) {
+    const doc = container.ownerDocument;
+    const source = {propre:"Géométrie propre", rattachement:"Géométrie du rattachement",
+      référence:"Géométrie de référence", aucune:"Sans géométrie"};
+    function section(label, shape) {
+      const disclosure = doc.createElement("details");
+      disclosure.dataset.spatialRead = "";
+      const summary = doc.createElement("summary");
+      summary.textContent = label;
+      disclosure.append(summary);
+      disclosure.addEventListener("toggle", () => {
+        if (!disclosure.open || disclosure.childElementCount > 1 || !isCurrent()) return;
+        const content = doc.createElement("div");
+        disclosure.append(content);
+        if (detail.spatialNotice) {
+          const note = doc.createElement("p");
+          note.textContent = detail.spatialNotice;
+          disclosure.append(note);
+        }
+        const referenceState = detail.champs?.etat_reference ?? detail.champs?.etat_referentiel;
+        if (!detail.spatialNotice && detail.origine === "référence" && referenceState) {
+          const state = doc.createElement("p");
+          state.textContent = "État de la référence · " + referenceState;
+          disclosure.append(state);
+        }
+        if (shape) {
+          const type = doc.createElement("p");
+          type.textContent = shape.type + (shape.type === "Polygon" ? " · anneau.sommet"
+            : shape.type === "MultiPolygon" ? " · partie.anneau.sommet"
+            : shape.type === "MultiLineString" ? " · partie.sommet" : "");
+          summary.after(type);
+        }
+        renderRead({container:content, geometry:shape, crs:businessCRS(detail.srid), isCurrent});
+      });
+      container.append(disclosure);
+    }
+    section(detail.famille === "troncons" ? "Coordonnées de la géométrie physique" :
+      "Coordonnées · " + (source[detail.origine] || "Localisation"), detail.geometry);
+    if (detail.famille === "troncons") section("Coordonnées de l’axe de repérage", detail.geometry_reperage);
   }
 
   // Confirmed coordinates join the existing cartographic draft. Before
   // confirmation, the form protects the input as part of the same session.
-  function bindCoordinates({ view, getCRS, loadCRS, project, request, getGeometry, canApply, applyGeometry }) {
+  function bindCoordinates({ view, getCRS, loadCRS, project, request, getGeometry, canApply, applyGeometry, showReading = true }) {
     const { geometry, form } = view;
     const { coordinateEntry: entry, type, modeChoices, canvas } = geometry;
     const { endpoints, start, end, panel, accept, cancel, status, bornage } = entry;
     const reading = form.ownerDocument.createElement("section");
-    reading.dataset.spatialRead = ""; geometry.block.append(reading);
+    reading.dataset.spatialRead = ""; if (showReading) geometry.block.append(reading);
     let readSignature = null, readRuntime = null, readSequence = 0;
     function syncReading() {
+      if (!showReading) return;
       const shape = getGeometry(), runtime = globalThis.BusinessRuntime;
       const signature = JSON.stringify(shape ?? null);
       if (signature === readSignature && runtime === readRuntime) return;
@@ -146,7 +239,8 @@
     const selected = () => radios.find(input => input.checked)?.value || "map";
     const currentCRS = () => getCRS();
     const definition = () => PROJECTED[currentCRS()?.srid];
-    const supported = () => writable && ["Point", "LineString"].includes(type.value) && canApply();
+    const supported = () => writable && canApply() && ["Point", "LineString"].includes(type.value);
+    const supportsVertices = () => writable && canApply() && Boolean(entry.vertices);
     const draftBasis = () => JSON.stringify([getGeometry(), activeMode === "xy" ? currentCRS()?.code : null,
       activeMode === "bornage" ? [referenceId, referenceOptions?.systeme_reperage_id] : null]);
 
@@ -210,7 +304,14 @@
     function fill() {
       const projected = activeMode === "xy";
       const labels = coordinateLabels(projected ? currentCRS()?.code : "EPSG:4326");
-      const points = positions(getGeometry());
+      const shape = getGeometry();
+      if (activeMode === "vertices") {
+        const coords = shape?.type !== type.value ? [] : shape.type === "Point" ? [shape.coordinates]
+          : shape.type === "Polygon" ? shape.coordinates[0] : shape.coordinates;
+        entry.vertices.value = coords.map(point => point.join(" ")).join("\n");
+        return;
+      }
+      const points = positions(shape);
       endpoints.forEach((controls, index) => {
         const point = points[index];
         const coordinates = point && projected ? project("EPSG:4326", definition(), point.slice(0, 2)) : point;
@@ -228,13 +329,15 @@
       geometry.setModeAvailability({
         xy: (allowed && Boolean(definition() && project)) || (pending && activeMode === "xy"),
         lonlat: allowed || (pending && activeMode === "lonlat"),
+        ...(entry.vertices ? {vertices: supportsVertices() || (pending && activeMode === "vertices")} : {}),
         ...(bornage ? { bornage: allowed && Boolean(referenceOptions) } : {}),
       }, { locked: busy || calculating });
       const mode = selected();
       const numeric = ["xy", "lonlat"].includes(mode);
+      const vertexMode = mode === "vertices";
       const relative = mode === "bornage";
       const line = type.value === "LineString";
-      if (numeric && !pending && (refill || activeMode !== mode || activeType !== type.value)) {
+      if ((numeric || vertexMode) && !pending && (refill || activeMode !== mode || activeType !== type.value)) {
         activeMode = mode;
         fill();
       }
@@ -243,12 +346,17 @@
         activeType = type.value;
       }
       canvas.hidden = mode !== "map";
-      panel.hidden = !numeric;
+      panel.hidden = !numeric && !vertexMode;
+      start.hidden = vertexMode;
+      if (entry.vertices) {
+        entry.vertices.parentElement.hidden = !vertexMode;
+        entry.vertices.disabled = !vertexMode || busy;
+      }
       start.classList.toggle("entity-form__coordinate-pair", !line);
       start.firstElementChild.hidden = !line;
       if (line) start.removeAttribute("aria-label");
       else start.setAttribute("aria-label", "Coordonnées du Point");
-      end.hidden = !line;
+      end.hidden = !line || vertexMode;
       for (const { input } of endpoints[0]) input.disabled = !numeric || busy;
       for (const { input } of endpoints[1]) input.disabled = !numeric || !line || busy;
       accept.disabled = !pending || busy;
@@ -290,6 +398,22 @@
         void loadCRS().then(() => render(), () => {});
       }
     };
+    entry.refresh = () => render({refill:true});
+    entry.capture = () => ({mode:activeMode, pending, basis,
+      fields:fields.map(input => input.value), vertices:entry.vertices?.value});
+    entry.restore = snapshot => {
+      if (!snapshot || !modeChoices.has(snapshot.mode)) return;
+      activeMode = snapshot.mode;
+      activeType = type.value;
+      modeChoices.get(activeMode).input.checked = true;
+      pending = snapshot.pending;
+      basis = snapshot.basis;
+      if (pending) {
+        fields.forEach((input,i) => { input.value = snapshot.fields[i]; });
+        if (entry.vertices) entry.vertices.value = snapshot.vertices || "";
+      }
+      render({refill:true});
+    };
     entry.hasDraft = () => pending;
     entry.reset = reset;
     form.addEventListener("reset", reset);
@@ -320,22 +444,28 @@
       form.dispatchEvent(new Event("input", { bubbles: true }));
     });
     accept.addEventListener("click", () => {
-      if (!pending || busy || !supported()) return;
+      if (!pending || busy || !(activeMode === "vertices" ? supportsVertices() : supported())) return;
       try {
         const original = getGeometry();
         if (basis !== draftBasis()) {
           throw new Error("La géométrie a changé. Annulez la saisie pour relire ses coordonnées.");
         }
-        const points = positions(original);
-        const pairs = endpoints.slice(0, type.value === "LineString" ? 2 : 1).map((controls, index) => {
-          const pair = readCoordinatePair(controls.map(({ input }) => input.value));
-          if (activeMode !== "xy") return pair;
-          const point = points[index];
-          if (point && project("EPSG:4326", definition(), point.slice(0, 2))
-            .every((value, axis) => value === pair[axis])) return point;
-          return project(definition(), "EPSG:4326", pair);
-        });
-        if (applyGeometry(geometryFromCoordinates(type.value, pairs, original)) === false) return;
+        let proposed;
+        if (activeMode === "vertices") {
+          proposed = globalThis.TronconForm.vertexGeometry(type.value, entry.vertices.value, 2);
+        } else {
+          const points = positions(original);
+          const pairs = endpoints.slice(0, type.value === "LineString" ? 2 : 1).map((controls, index) => {
+            const pair = readCoordinatePair(controls.map(({ input }) => input.value));
+            if (activeMode !== "xy") return pair;
+            const point = points[index];
+            if (point && project("EPSG:4326", definition(), point.slice(0, 2))
+              .every((value, axis) => value === pair[axis])) return point;
+            return project(definition(), "EPSG:4326", pair);
+          });
+          proposed = geometryFromCoordinates(type.value, pairs, original);
+        }
+        if (!sameGeometry(proposed, original) && applyGeometry(proposed) === false) return;
         pending = false;
         basis = null;
         render({ refill: true });
@@ -842,7 +972,7 @@
       isDrawing: () => drawing, isChanged: () => changed };
   }
 
-  return { projectedCRS: PROJECTED, renderRead, create, beginAcquisition, syncDrawingControls, geometryFromVertices, readContract, bindCoordinates, coordinateLabels,
+  return { mountReadDetail, businessCRS, sameGeometry, projectedCRS: PROJECTED, renderRead, create, beginAcquisition, syncDrawingControls, geometryFromVertices, readContract, bindCoordinates, coordinateLabels,
     readCoordinatePair, geometryFromCoordinates,
     supportedTypes: Object.freeze(Object.keys(MIN_VERTICES)) };
 });

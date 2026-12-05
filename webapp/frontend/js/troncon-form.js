@@ -181,8 +181,12 @@
     const mode=form.elements.geometry_mode.value;
     if (mode==='garder') return undefined;
     if (mode==='effacer') return null;
-    const type=form.elements.geometry_type_input.value;
-    const points=parseCoordinates(form.elements.geometry_sommets.value);
+    return vertexGeometry(form.elements.geometry_type_input.value, form.elements.geometry_sommets.value);
+  }
+  function vertexGeometry(type, text, dimensions) {
+    const points=parseCoordinates(text);
+    if (dimensions && points.some(point => point.length !== dimensions))
+      throw new Error('Deux coordonnées par sommet sont requises.');
     if (type==='Point'&&points.length!==1 || type==='LineString'&&points.length<2
         || type==='Polygon'&&(points.length<4||JSON.stringify(points[0])!==JSON.stringify(points.at(-1)))) {
       throw new Error('Nombre de sommets ou fermeture de surface invalide.');
@@ -224,5 +228,5 @@
     const initial=snapshots.get(form);return Boolean(initial&&[...initial].some(([key,before])=>value(form.elements[key])!==before));
   }
   return {TYPES,REFERENCES,MEASURES,PARENTS,profile,readFields,visibleFields,readSections,typeLabel,geometrySummary,
-    composition,loadChoices,fill,updateConditional,payload,isDirty,parseCoordinates,geometry};
+    composition,loadChoices,fill,updateConditional,payload,isDirty,parseCoordinates,vertexGeometry,geometry};
 });

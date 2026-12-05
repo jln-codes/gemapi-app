@@ -39,6 +39,35 @@
       medias: data.records[key]?.medias || {},
     };
   }
+  function spatialDetail(record, data) {
+    const fields = record.state.champs;
+    const prepared = record.detail;
+    const own = fields.geometry ?? fields.geom;
+    const derived = ["rattachement", "référence"].includes(prepared?.origine);
+    const hasPhysicalField = "geometry" in fields || "geom" in fields;
+    const geometry = own ?? (derived || !hasPhysicalField ? prepared?.geometry : null);
+    const result = {
+      famille: record.family, srid: data.identite.srid ?? 3950, geometry, champs: prepared?.champs,
+      origine: own ? "propre" : (derived || geometry ? prepared.origine : "aucune"),
+      spatialNotice: !own && prepared?.spatialNotice,
+      geometry_reperage: fields.geometry_reperage,
+    };
+    if (own || !["observations", "photos", "prestations"].includes(record.family)) return result;
+    // Les cibles localisables du dossier sont déjà décrites par le formulaire préparé.
+    const reference = data.forms[record.family]?.champs.find(field => fields[field.name] && (
+      record.family === "photos" ? field.name === "observation_id" :
+      record.family === "observations" ? field.parent_unique || EntityNavigation.ENTITY_CLASSES.includes(field.reference) :
+      ["ah_stockage_id", "ah_ouvrage_id", "mobilier_id", "cheminement_id", "vegetation_id"].includes(field.name)
+    ));
+    const target = reference && data.records[entity(reference.reference, fields[reference.name])];
+    if (target) {
+      const parent = spatialDetail(target, data);
+      result.geometry = parent.geometry;
+      result.origine = parent.geometry ? "rattachement" : "aucune";
+      result.spatialNotice = parent.spatialNotice;
+    }
+    return result;
+  }
   function label(record) {
     return (
       ["libelle", "nom", "intitule", "designation"].map((k) => record.state.champs[k]).find(Boolean) ||
@@ -117,6 +146,11 @@
       else state.objets_lies.push({ ...change, revision: state.revision });
     }
     const record = { ...prior, family, state, medias: { ...prior?.medias } };
+    if (["rattachement","référence"].includes(record.detail?.origine) &&
+        Object.keys(fields).some(k => old?.champs[k] !== fields[k] &&
+          (data.forms[family].champs.some(f => f.name === k && f.parent_unique) ||
+           ["observation_id","desordre_id","riviere_id","cours_eau_id","debut_fraction","fin_fraction"].includes(k))))
+      record.detail = {...record.detail, geometry:null, spatialNotice:"Localisation à préparer pour le nouveau rattachement ou la nouvelle référence."};
     if (media) record.medias[media.slot] = media;
     data.records[key] = record;
     data.operations.push(op);
@@ -172,7 +206,7 @@
           champs = champs.map(field => EntityNavigation.ENTITY_CLASSES.includes(field.reference)
             ? {...field, parent_unique:true} : field);
         }
-        return { champs, objet: record?.state };
+        return { champs, objet: record?.state, srid: data.identite.srid ?? 3950 };
       },
       mutation: (key, old, changes, extra) => vault.update((d) => intent(d, key, old, changes, extra)),
       async upload(key, state, slot, file) {
@@ -281,5 +315,5 @@
       { wait: true },
     );
   }
-  window.FieldOperations = { initial, checkOwner, install, label, adapter, synchronize };
+  window.FieldOperations = { initial, checkOwner, install, spatialDetail, label, adapter, synchronize };
 })();

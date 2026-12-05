@@ -29,7 +29,7 @@
   });
   const CONTEXTS = Object.freeze({ "photo-localisation": "Localisation du photographe", "troncon-reperage": "Gestion du repérage" });
   const CONTEXT_FAMILIES = Object.freeze({ "photo-localisation": "photos", "troncon-reperage": "troncons" });
-  const MODES = Object.freeze({ map: "Carto", xy: "X/Y", lonlat: "Lat/Lon", bornage: "Bornage",
+  const MODES = Object.freeze({ map: "Carto", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
     point: "Carto / coordonnées", pr: "PR", effacer: "Effacer la localisation" });
   const KINDS = new Set(["text", "textarea", "date", "number", "checkbox", "select", "relation", "file", "output", "image", "button", "hidden", "datetime-local"]);
   const RELATION_RESOURCES = Object.freeze({
@@ -87,7 +87,7 @@
       }
     }
     if (descriptor.geometry) {
-      keys(descriptor.geometry, ["types", "typeName", "required", "editable", "controls", "fields", "modes", "modeName", "operations", "groupLayouts", "coordinates", "reperageParent"], "géométrie");
+      keys(descriptor.geometry, ["types", "typeName", "required", "editable", "controls", "fields", "modes", "modeName", "operations", "groupLayouts", "coordinates", "vertexCoordinates", "reperageParent"], "géométrie");
       if (descriptor.geometry.typeName && (!/^[a-z][a-z0-9_]*$/.test(descriptor.geometry.typeName)
           || names.has(descriptor.geometry.typeName))) throw new TypeError("Nom du contrôle géométrique invalide ou dupliqué.");
       if (!Array.isArray(descriptor.geometry.types) || !descriptor.geometry.types.length
@@ -383,7 +383,7 @@
       const modeChoices = new Map();
       const modeOptions = node("div", "mode-options");
       const modes = spec.modes || (spec.coordinates
-        ? ["map", "xy", "lonlat", ...(spec.reperageParent ? ["bornage"] : [])] : []);
+        ? ["map", "xy", "lonlat", ...(spec.vertexCoordinates ? ["vertices"] : []), ...(spec.reperageParent ? ["bornage"] : [])] : []);
       for (const [index, mode] of modes.entries()) {
         const choice = node("label", "mode-choice");
         const input = node("input");
@@ -433,6 +433,14 @@
           [1, 2].map(axis => ({ name: `coordinate_${endpoint}_${axis}`, label: axis === 1 ? "X" : "Y",
             kind: "number", numberControl: "coordinate", step: "any", inputMode: "decimal", group: `coordinates/${endpoint}` })));
         appendFields(panel, endpoints.flat(), { coordinates: "endpoints" });
+        let vertices = null;
+        if (spec.vertexCoordinates) {
+          vertices = node("textarea");
+          vertices.rows = 5;
+          const label = node("label", "field", "Sommets — longitude latitude, une ligne par sommet");
+          label.append(vertices);
+          panel.append(label);
+        }
         const actions = node("div", "geometry-actions");
         const accept = button("confirm-coordinates", "Confirmer les coordonnées");
         const cancel = button("cancel-coordinates", "Annuler la saisie");
@@ -471,7 +479,7 @@
         }
         // The same state message serves all methods of the local draft.
         component.append(status);
-        coordinateEntry = { panel, actions, accept, cancel, status,
+        coordinateEntry = { panel, actions, accept, cancel, status, vertices,
           bornage,
           endpoints: endpoints.map(fields => fields.map(({ name }) => ({
             input: controls.get(name), label: fieldGroups.get(name).firstElementChild,

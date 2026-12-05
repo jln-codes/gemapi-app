@@ -76,7 +76,12 @@
         files[slot] = null;
       }
       const descriptor = { family: key, fields };
-      if (geom) descriptor.geometry = { types, editable: true, required: geom.required, controls: "draft" };
+      if (geom) descriptor.geometry = {
+        types, editable: true, required: geom.required, controls: "draft",
+        coordinates: geom.types.some(t => ["Point", "LineString"].includes(t)) &&
+          (key !== "desordres" || !PwaGeolocation.isStandalone()),
+        vertexCoordinates: key === "troncons" && Boolean(id),
+      };
       const close = () => {
         if (discard()) onReturn(key, state?.id);
       };
@@ -282,10 +287,12 @@
           panel,
           view,
           field: geom,
+          srid: spec.srid,
           types,
           key,
           button: api.button,
           original: () => state?.champs[geom.name] || null,
+          originalAxis: () => state?.champs.geometry_reperage,
           available: () => live() && !editor.pending && !editor.uncertain,
           changed,
         });

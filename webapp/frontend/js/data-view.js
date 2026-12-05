@@ -64,6 +64,7 @@
   }
   function extensions(view,item,navigate,isCurrent,createRelated) {
     const {resource:key,id} = item;
+    EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     function append(page) {
