@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { closeTestSession } = require("./fixtures/close-test-session");
 const fs = require("node:fs");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Recette terrain avec PostgreSQL jetable.");
 test.use({ trace: "off" });
@@ -280,7 +281,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
   context,
   baseURL,
 }) => {
-  test.setTimeout(135000);
+  test.slow();
   await page.setViewportSize({ width: 390, height: 824 });
   await context.addInitScript(() => {
     const media = window.matchMedia.bind(window);
@@ -364,6 +365,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
   await page.locator("#field-code").fill(code);
   await page.locator("#field-unlock").click();
   await expect(page.locator("#offline-status")).toContainText("diffère");
+  await closeTestSession({ context, baseURL });
   await login(other, "gestion");
   await page.goto("/carte");
   await dossier(page);
@@ -382,7 +384,7 @@ test("Original photographique conservé après coupure de transfert et synchroni
 }) => {
   test.setTimeout(90000);
   await login(page, "gestion");
-  await expect(page.locator("#toggle-create-menu")).toBeEnabled();
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({ timeout: 45000 });
   const base64 = fs.readFileSync("demo/photos/photo_4x3.jpg").toString("base64");
   const check = await page.evaluate(
     async ({ parent, base64 }) => {

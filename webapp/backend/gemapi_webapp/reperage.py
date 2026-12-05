@@ -16,6 +16,7 @@ from fastapi import Depends, Header, HTTPException
 from psycopg import DataError, IntegrityError, InternalError, sql
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, model_validator
 
+from . import axis_reference
 from .database import business_crs_payload, read_business_crs
 from .resource_journal import mutation_origin
 from .resource_mutations import execute_mutation
@@ -426,12 +427,10 @@ def calculate(connection, identifier, command):
 
 # All axis predicates and geometry below are evaluated in one SQL snapshot.
 # This also works on the real READ ONLY connections (no row-lock writes).
-IMPLICIT_AXIS_SQL = """WITH raw AS (SELECT id,version,coalesce(geometry_reperage,geometry) g
+IMPLICIT_AXIS_SQL = f"""WITH raw AS (SELECT id,version,coalesce(geometry_reperage,geometry) g
  FROM public.troncons WHERE id=%s),axis AS (SELECT *,
  CASE WHEN GeometryType(g)='LINESTRING' THEN ST_Length(g) ELSE NULL END length,
- CASE WHEN GeometryType(g)='LINESTRING' THEN ST_SRID(g)=%s AND NOT ST_IsEmpty(g)
- AND ST_IsValid(g) AND ST_Length(g)>0 AND ST_Length(g)::text NOT IN ('NaN','Infinity','-Infinity')
- ELSE false END usable FROM raw) """
+ {axis_reference.usable("g", "%s")} AS usable FROM raw) """
 
 
 def implicit_calculation(connection,identifier,command):
@@ -439,7 +438,7 @@ def implicit_calculation(connection,identifier,command):
     if command.mode=='abscisse':
         row=connection.execute(IMPLICIT_AXIS_SQL+"SELECT version,length,usable,"
             "CASE WHEN usable AND %s BETWEEN 0 AND length THEN "
-            "ST_AsGeoJSON(ST_Force2D(ST_LineInterpolatePoint(g,%s/length)))::jsonb ELSE NULL END FROM axis",
+            f"ST_AsGeoJSON(ST_Force2D({axis_reference.interpolate('g', '%s', 'length')}))::jsonb ELSE NULL END FROM axis",
             (identifier,srid,command.abscisse_m,command.abscisse_m)).fetchone()
         if not row:raise HTTPException(404,'Tronçon absent de cette base.')
         if not row[2]:raise HTTPException(422,{'code':'reperage-axis-unavailable','message':'Axe linéaire exploitable absent ; aucune ligne déduite du contour.'})
@@ -447,23 +446,18 @@ def implicit_calculation(connection,identifier,command):
         return {'troncon_id':str(identifier),'version':row[0],'reference':'implicite','statut':'OK',
             'abscisse_m':command.abscisse_m,'longueur_m':row[1],'srid':srid,'geometry':row[3]}
     point=_coordinates(connection,command.coordinates,command.srid,'Point')
-    row=connection.execute(IMPLICIT_AXIS_SQL+",p AS (SELECT ST_GeomFromEWKB(%s) g),"
-        "projected AS (SELECT axis.*,p.g point,CASE WHEN usable AND ST_IsSimple(axis.g) AND NOT ST_IsClosed(axis.g) "
-        "THEN ST_LineLocatePoint(axis.g,p.g) END fraction FROM axis,p),"
-        "segments AS (SELECT (ST_DumpSegments(g)).geom g FROM projected WHERE fraction IS NOT NULL),"
-        "distances AS (SELECT ST_Distance(s.g,p.g) distance,ST_ClosestPoint(s.g,p.g) point FROM segments s,p),"
-        "nearest AS (SELECT d.point FROM distances d WHERE d.distance<=(SELECT min(distance) FROM distances)+1e-8) "
-        "SELECT version,length,usable,fraction,CASE WHEN fraction IS NOT NULL THEN "
-        "(SELECT max(ST_LineLocatePoint(g,n.point)*length)-min(ST_LineLocatePoint(g,n.point)*length) FROM nearest n) END ambiguity,"
-        "CASE WHEN fraction IS NOT NULL THEN ST_Distance(g,point) END,"
-        "CASE WHEN fraction IS NOT NULL THEN ST_AsGeoJSON(ST_Force2D(ST_LineInterpolatePoint(g,fraction)))::jsonb END FROM projected",
+    row=connection.execute(IMPLICIT_AXIS_SQL+f""",p AS (SELECT ST_GeomFromEWKB(%s) g)
+        SELECT version,length,usable,fraction,ecart,
+               ST_AsGeoJSON(ST_Force2D(ST_LineInterpolatePoint(axis.g,fraction)))::jsonb
+        FROM axis CROSS JOIN p LEFT JOIN LATERAL
+        ({axis_reference.projection("CASE WHEN usable THEN axis.g END","p.g")}) measure ON true""",
         (identifier,srid,point)).fetchone()
     if not row:raise HTTPException(404,'Tronçon absent de cette base.')
     if not row[2]:raise HTTPException(422,{'code':'reperage-axis-unavailable','message':'Axe linéaire exploitable absent.'})
-    if row[3] is None or row[4]>1e-8:
+    if row[3] is None:
         raise HTTPException(422,{'code':'reperage-ambigu','message':'Projection XY non univoque ; fournir une abscisse orientée.'})
     return {'troncon_id':str(identifier),'version':row[0],'reference':'implicite','statut':'OK',
-        'abscisse_m':row[3]*row[1],'longueur_m':row[1],'distance_axe_m':row[5],'geometry':row[6],'srid':srid}
+        'abscisse_m':row[3]*row[1],'longueur_m':row[1],'distance_axe_m':row[4],'geometry':row[5],'srid':srid}
 
 
 def register_routes(app):

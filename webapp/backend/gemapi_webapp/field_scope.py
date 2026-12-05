@@ -5,6 +5,7 @@ import json
 import os
 from uuid import UUID
 
+from . import axis_reference
 from . import editing
 from .database import MODEL_SIGNATURE, MODEL_STRUCTURE, quote_identifier
 from .map_reads import FAMILIES, fail
@@ -95,16 +96,7 @@ def prepare(db, family, identifier):
         if family == "cours_eau"
         else state["champs"].get("riviere_id") or state["champs"].get("cours_eau_id")
     )
-    previews = (
-        db.rows(
-            f"""SELECT id, nom, md5(encode(ST_AsEWKB(geom),'hex')) AS signature,
-            ST_AsGeoJSON(ST_Transform(geom,4326))::json AS geometry FROM {db.schema}.cours_eau
-            WHERE id=%s AND {db.schema}.cours_eau_reference_admissible(geom,direction,valide)""",
-            (river,),
-        )
-        if river
-        else []
-    )
+    previews = axis_reference.river_preview(db, river) if river else []
     return {
         "apercu": previews[0] if previews else None,
         "identite": identity(db),

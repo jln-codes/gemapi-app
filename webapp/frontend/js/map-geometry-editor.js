@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const owners = new WeakMap();
-  function create({ map, panel, view, field, types, key, srid, button, original, originalAxis, available, changed }) {
+  function create({ map, panel, view, field, types, key, srid, request, button, original, originalAxis, available, changed }) {
     const controls = view.geometry;
     const main = document.querySelector("main");
     const bar = document.querySelector("#editor-map-interaction");
@@ -23,6 +23,7 @@
       disposed = false;
     const effective = () => (value === undefined ? original() : value);
     const entry = controls.coordinateEntry;
+    let metricPreview;
     const mayStart = () => !disposed && available() && !owners.has(map) && !entry?.hasDraft?.();
     function refresh() {
       if (disposed) return;
@@ -326,7 +327,12 @@
       const site = view.controls.get("site_terrestre_id");
       EntityGeometryDraft.bindCoordinates({
         view, getCRS:() => crs, loadCRS:async () => crs, project:window.proj4,
-        getGeometry:effective, showReading:false,
+        getGeometry:effective, showReading:false, request,
+        previewGeometry:shape => {
+          metricPreview?.remove();
+          metricPreview = shape && L.geoJSON(shape, {interactive:false, style:{dashArray:"5 5"},
+            pointToLayer:(_, latlng) => L.circleMarker(latlng, {interactive:false})}).addTo(map);
+        },
         canApply:() => {
           const shape = effective();
           return !disposed && available() && !owners.has(map) && !shape?.type.startsWith("Multi") &&
@@ -382,6 +388,7 @@
       displayMode.removeEventListener("change", updateMode);
       window.removeEventListener("pagehide", leavePage);
       disposed = true;
+      metricPreview?.remove();
       map.off("editable:editing dragend", editingChanged);
       if (active?.kind === "candidate") candidate.cancel();
       if (active?.kind === "axis" || active?.kind === "adjust" || active?.kind === "point") active.abort();

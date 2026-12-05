@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .territorial_routes import register_territorial_routes
 from .edit_media import register_media_routes
-from . import editing, field_scope
+from . import axis_reference, editing, field_scope
 from .map_reads import FAMILIES, MapReader, fail
 from .protected_routes import PROTECTED_ROUTES
 
@@ -152,15 +152,20 @@ def register_edit_routes(app, auth):
             items = editing.options(db, famille, champ, q, offset, id)
             return {"items": items[:50], "suite": offset + 50 if len(items) > 50 else None}
 
+    @app.get("/api/edition/troncons/{identifier}/axe")
+    def axe_troncon(identifier: UUID, request: Request,
+                    origine: Literal["debut", "fin"] | None = None,
+                    distance: float | None = Query(None, ge=0, allow_inf_nan=False),
+                    origine_fin: Literal["debut", "fin"] | None = None,
+                    distance_fin: float | None = Query(None, ge=0, allow_inf_nan=False),
+                    signature: str | None = Query(None, pattern="^[0-9a-f]{32}$")):
+        with access(request, True) as db:
+            return axis_reference.axis_position(db, identifier, signature, origine, distance, origine_fin, distance_fin)
+
     @app.get("/api/edition/reference/{riviere}/apercu")
     def edition_reference(riviere: UUID, request: Request):
         with access(request, True) as db:
-            rows = db.rows(
-                f"""SELECT id, nom, md5(encode(ST_AsEWKB(geom),'hex')) AS signature,
-                ST_AsGeoJSON(ST_Transform(geom,4326))::json AS geometry FROM {db.schema}.cours_eau
-                WHERE id=%s AND {db.schema}.cours_eau_reference_admissible(geom,direction,valide)""",
-                (riviere,),
-            )
+            rows = axis_reference.river_preview(db, riviere)
             if not rows:
                 fail(422, "Ce cours d’eau ne fournit pas de référence admissible.")
             return rows[0]

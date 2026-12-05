@@ -87,7 +87,7 @@
       }
     }
     if (descriptor.geometry) {
-      keys(descriptor.geometry, ["types", "typeName", "required", "editable", "controls", "fields", "modes", "modeName", "operations", "groupLayouts", "coordinates", "vertexCoordinates", "reperageParent"], "géométrie");
+      keys(descriptor.geometry, ["types", "typeName", "required", "editable", "controls", "fields", "modes", "modeName", "operations", "groupLayouts", "coordinates", "vertexCoordinates", "reperageParent", "metricAxis"], "géométrie");
       if (descriptor.geometry.typeName && (!/^[a-z][a-z0-9_]*$/.test(descriptor.geometry.typeName)
           || names.has(descriptor.geometry.typeName))) throw new TypeError("Nom du contrôle géométrique invalide ou dupliqué.");
       if (!Array.isArray(descriptor.geometry.types) || !descriptor.geometry.types.length
@@ -110,7 +110,7 @@
       }
       if (descriptor.geometry.reperageParent && (!descriptor.geometry.coordinates
           || !descriptor.fields.attachments?.some(field => field.name === descriptor.geometry.reperageParent
-            && field.kind === "relation"))) throw new TypeError("Rattachement de bornage invalide.");
+            && (field.kind === "relation" || (descriptor.geometry.metricAxis && field.kind === "select"))))) throw new TypeError("Rattachement de bornage invalide.");
     }
     if (descriptor.observations) {
       keys(descriptor.observations, ["resource", "read", "create"], "observations");
@@ -460,16 +460,20 @@
             { name: `bornage_${endpoint}_borne`, label: "Borne", kind: "select", group: `bornage/${endpoint}` },
             { name: `bornage_${endpoint}_distance`, label: "Distance (m)", kind: "number", numberControl: "metres",
               inputMode: "decimal", group: `bornage/${endpoint}` },
-            { name: `bornage_${endpoint}_sense`, label: "Sens", kind: "select", options: senses, group: `bornage/${endpoint}` },
+            ...(!spec.metricAxis ? [{ name: `bornage_${endpoint}_sense`, label: "Sens", kind: "select", options: senses, group: `bornage/${endpoint}` }] : []),
           ], { bornage: "endpoints" });
           const actions = node("div", "geometry-actions");
           const confirm = button("confirm-bornage", "Confirmer le bornage");
           const cancel = button("cancel-bornage", "Annuler la saisie");
-          const notice = node("p", "help", "La confirmation remplace le dessin par la géométrie calculée depuis les bornes.");
+          const preview = spec.metricAxis && button("preview-bornage", "Prévisualiser le bornage");
+          if (preview) actions.append(preview);
+          const notice = node("p", "help", spec.metricAxis ? "Distance le long de l’axe, depuis son premier ou son dernier sommet." : "La confirmation remplace le dessin par la géométrie calculée depuis les bornes.");
           actions.append(confirm, cancel);
           panel.append(notice, actions);
           component.append(reference, panel);
-          bornage = { panel, confirm, cancel, reference, referenceInput: controls.get("bornage_reference"),
+          const retry = spec.metricAxis && button("retry-bornage-axis", "Relire l’axe du tronçon");
+          if (retry) { retry.hidden = true; component.append(retry); }
+          bornage = { panel, confirm, cancel, preview, notice, retry, reference, referenceInput: controls.get("bornage_reference"),
             parent: controls.get(spec.reperageParent),
             start: groups.get("bornage/start"), end: groups.get("bornage/end"),
             endpoints: ["start", "end"].map(endpoint => ({

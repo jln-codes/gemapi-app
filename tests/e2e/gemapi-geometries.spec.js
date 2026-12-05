@@ -265,12 +265,19 @@ test.describe("Dessin tactile en PWA", () => {
       await draw.click();
       await expect(page.locator("#editor-panel")).toBeHidden();
       const map = page.locator("#map");
+      const count = page.locator("#editor-map-interaction-status");
       await map.tap({ position: { x: 90, y: 170 } });
+      await expect(count).toContainText("1 sommet");
       await page.setViewportSize({ width: 844, height: 390 });
       if (kind !== "Point") {
         await expect(page.locator("#editor-panel")).toHaveJSProperty("inert", true);
+        await expect.poll(() => map.evaluate(el => el.clientWidth)).toBeGreaterThan(390);
         await map.tap({ position: { x: 170, y: 175 } });
-        if (kind === "Polygon") await map.tap({ position: { x: 140, y: 225 } });
+        await expect(count).toContainText("2 sommet");
+        if (kind === "Polygon") {
+          await map.tap({ position: { x: 140, y: 225 } });
+          await expect(count).toContainText("3 sommet");
+        }
       }
       await finish(page).click();
       await expect(draw).toBeFocused();

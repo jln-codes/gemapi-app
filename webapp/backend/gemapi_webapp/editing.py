@@ -4,6 +4,7 @@ import math
 
 from psycopg.types.json import Jsonb
 
+from .axis_reference import geometry_signature
 from .base_reads import label
 from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, fail
 
@@ -336,7 +337,7 @@ def save(
 
 def verify_river(db, river, signature):
     data = db.rows(
-        f"""SELECT md5(encode(ST_AsEWKB(geom),'hex')) AS signature
+        f"""SELECT {geometry_signature("geom")} AS signature
         FROM {db.schema}.cours_eau WHERE id=%s FOR SHARE""",
         (river,),
     )

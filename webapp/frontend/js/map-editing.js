@@ -82,6 +82,10 @@
           (key !== "desordres" || !PwaGeolocation.isStandalone()),
         vertexCoordinates: key === "troncons" && Boolean(id),
       };
+      if (descriptor.geometry?.coordinates && !api.local && !PwaGeolocation.isStandalone() &&
+          inputs.some(field => field.name === "troncon_id")) {
+        Object.assign(descriptor.geometry, {reperageParent:"troncon_id", metricAxis:true});
+      }
       const close = () => {
         if (discard()) onReturn(key, state?.id);
       };
@@ -288,6 +292,7 @@
           view,
           field: geom,
           srid: spec.srid,
+          request: api.send,
           types,
           key,
           button: api.button,

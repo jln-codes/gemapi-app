@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from . import axis_reference
 from .database import quote_identifier, read_business_crs
 from .territoire import CONTOURS
 
@@ -533,6 +534,10 @@ class MapReader:
         geo = f"ST_AsGeoJSON(ST_Transform(t.{spec.geom},4326),15)::json" if spec.geom else "NULL"
         if family == "troncons":
             fields += ", ST_AsGeoJSON(ST_Transform(t.geometry_reperage,4326),15)::json AS geometry_reperage"
+        metric = spec.geom and "troncon_id" in PARENTS.get(family, {})
+        if metric:
+            joins += f" LEFT JOIN {self.schema}.troncons axe ON axe.id=t.troncon_id"
+            fields += ", " + axis_reference.projected_positions("axe.geometry_reperage", f"t.{spec.geom}", self.crs.srid) + " AS reperage_metrique"
         if family in ("observations", "photos"):
             joins += " " + self.observation_location(family)
             geo = "ST_AsGeoJSON(ST_Transform(cible.geom,4326),15)::json"
@@ -560,6 +565,7 @@ class MapReader:
         parent = row.pop("parent", None)
         localisable = geometry is not None or row.pop("descendants_localisables", False)
         axis = {"geometry_reperage": row.pop("geometry_reperage")} if family == "troncons" else {}
+        positions = row.pop("reperage_metrique", None)
         origin = geometry_origin(family, row.get("origine_mesures"), geometry is not None)
         return {
             "famille": family,
@@ -571,6 +577,7 @@ class MapReader:
             "origine": origin,
             "srid": self.crs.srid,
             **axis,
+            **({"reperage_metrique": positions} if positions else {}),
             **({"parent": parent} if family in PATRIMONY_ELEMENTS else {}),
         }
 

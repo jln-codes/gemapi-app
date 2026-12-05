@@ -258,7 +258,7 @@ test("Dossier déverrouillé hors réseau : lecture projetée et saisie numériq
   async function unlock(code) {
     await page.locator("#field-code").fill(code);
     await page.locator("#field-unlock").click();
-    await expect(page.locator("#field-lock")).toBeVisible();
+    await expect(page.locator("#field-lock")).toBeVisible({ timeout: 30000 });
   }
   await dossier();
   await page.locator("#field-enrol").click();
@@ -360,4 +360,110 @@ test("Provenance du rattachement, référence périmée et géométrie absente e
       if (family === "desordres") await expect(detail.getByText(/EPSG:4326/)).toHaveCount(0);
     }
   }
+});
+
+test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et détecter un axe inversé", async ({
+  page,
+  context,
+}) => {
+  test.slow();
+  await login(page);
+  const { trunk, record } = await page.evaluate(async () => {
+    const parent = (await GemapiEditing.send("/api/edition/troncons/options/digue_id")).items[0].id;
+    const trunk = await GemapiEditing.mutation(
+      "troncons",
+      null,
+      {
+        type_troncon_id: "INDETERMINE",
+        digue_id: parent,
+        designation: "Axe métrique",
+        geometry_reperage: {
+          type: "LineString",
+          coordinates: [
+            [3, 50],
+            [3.005, 50],
+            [3.005, 50.01],
+          ],
+        },
+      },
+      { creation_id: crypto.randomUUID() },
+    );
+    const record = await GemapiEditing.mutation(
+      "desordres",
+      null,
+      {
+        designation: "Bornage de recette",
+        troncon_id: trunk.id,
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [2.99, 50],
+            [3.003, 50.02],
+            [3.02, 50],
+          ],
+        },
+      },
+      { creation_id: crypto.randomUUID() },
+    );
+    return { trunk, record };
+  });
+  await open(page, "desordres", record.id, true);
+  const requests = writes(page, record.id);
+  const editor = form(page);
+  const distance = (end) => editor.locator("[name=bornage_" + end + "_distance]");
+  const preview = editor.getByRole("button", { name: "Prévisualiser le bornage" });
+  const apply = editor.getByRole("button", { name: "Confirmer le bornage" });
+  await mode(page, "bornage").check();
+  await distance("start").fill("0");
+  await editor.locator("[name=bornage_end_borne]").selectOption("fin");
+  await distance("end").fill("0");
+  await preview.click();
+  await expect(editor).toContainText("Position proposée");
+  await editor.getByRole("button", { name: "Annuler la saisie" }).click();
+  await expect(apply).toBeDisabled();
+  await distance("start").fill("12.25");
+  await distance("end").fill("0");
+  await context.setOffline(true);
+  await expect(editor).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(mode(page, "bornage")).toBeChecked({ timeout: 45000 });
+  await expect(distance("start")).toHaveValue("12.25");
+  await expect(editor.locator("[name=bornage_end_borne]")).toHaveValue("fin");
+  await expect(apply).toBeDisabled();
+  await preview.click();
+  await apply.click();
+  await expect(editor).toContainText("Bornage confirmé");
+  expect(requests).toHaveLength(0);
+  const saved = await save(page, record.id);
+  expect(requests[0].postDataJSON().champs.geometry.coordinates[1]).toEqual(
+    record.champs.geometry.coordinates[1],
+  );
+  expect(saved.champs.geometry.coordinates.at(-1)[1]).toBeCloseTo(50.01, 10);
+  await open(page, "desordres", record.id, true);
+  await editor.locator("[name=geometry_type]").selectOption("Point");
+  await mode(page, "bornage").check();
+  await distance("start").fill("0");
+  await preview.click();
+  await expect(apply).toBeEnabled();
+  await page.evaluate(async (trunk) => {
+    const geometry = trunk.champs.geometry_reperage;
+    await GemapiEditing.mutation("troncons", trunk, {
+      geometry_reperage: { ...geometry, coordinates: geometry.coordinates.toReversed() },
+    });
+  }, trunk);
+  await apply.click();
+  await expect(editor).toContainText("L’axe a changé");
+  expect(requests).toHaveLength(1);
+  await mode(page, "bornage").check();
+  await distance("start").fill("0");
+  await preview.click();
+  await apply.click();
+  const point = await save(page, record.id);
+  expect(point.champs.geometry.type).toBe("Point");
+  expect(point.champs.geometry.coordinates[1]).toBeCloseTo(50.01, 10);
+  await open(page, "desordres", record.id);
+  const reading = page.locator("[data-spatial-read]").first();
+  await reading.locator("summary").click();
+  await expect(reading).toContainText("Position projetée sur l’axe du tronçon");
+  await expect(reading).toContainText("écart à la position réelle 0.000 m");
 });

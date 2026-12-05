@@ -52,6 +52,9 @@
       spatialNotice: !own && prepared?.spatialNotice,
       geometry_reperage: fields.geometry_reperage,
     };
+    const pendingAxis = data.operations?.some(op => op.status !== "confirmee" &&
+      op.family === "troncons" && op.id === fields.troncon_id && "geometry_reperage" in op.champs);
+    if (!pendingAxis) result.reperage_metrique = prepared?.reperage_metrique;
     if (own || !["observations", "photos", "prestations"].includes(record.family)) return result;
     // Les cibles localisables du dossier sont déjà décrites par le formulaire préparé.
     const reference = data.forms[record.family]?.champs.find(field => fields[field.name] && (
@@ -146,6 +149,14 @@
       else state.objets_lies.push({ ...change, revision: state.revision });
     }
     const record = { ...prior, family, state, medias: { ...prior?.medias } };
+    if (record.detail?.reperage_metrique && ["geometry", "geom", "troncon_id"].some(key => key in fields))
+      record.detail = {...record.detail, reperage_metrique:null};
+    if (family === "troncons" && "geometry_reperage" in fields) {
+      for (const child of Object.values(data.records)) {
+        if (child.state.champs.troncon_id === id && child.detail?.reperage_metrique)
+          child.detail = {...child.detail, reperage_metrique:null};
+      }
+    }
     if (["rattachement","référence"].includes(record.detail?.origine) &&
         Object.keys(fields).some(k => old?.champs[k] !== fields[k] &&
           (data.forms[family].champs.some(f => f.name === k && f.parent_unique) ||

@@ -185,6 +185,22 @@
           state.textContent = "État de la référence · " + referenceState;
           disclosure.append(state);
         }
+        if (detail.reperage_metrique) {
+          for (const [i, measure] of detail.reperage_metrique.entries()) {
+            const row = doc.createElement("p");
+            const label = detail.reperage_metrique.length === 1 ? "Position" : (i ? "Fin" : "Début");
+            if (measure.depuis_debut_m == null) {
+              row.textContent = label + " · projection sur l’axe non univoque.";
+              disclosure.append(row);
+              continue;
+            }
+            row.textContent = label + " projetée sur l’axe du tronçon · " +
+              measure.depuis_debut_m.toFixed(3) + " m depuis le début · " +
+              measure.depuis_fin_m.toFixed(3) + " m depuis la fin · écart à la position réelle " +
+              measure.ecart_m.toFixed(3) + " m";
+            disclosure.append(row);
+          }
+        }
         if (shape) {
           const type = doc.createElement("p");
           type.textContent = shape.type + (shape.type === "Polygon" ? " · anneau.sommet"
@@ -203,7 +219,7 @@
 
   // Confirmed coordinates join the existing cartographic draft. Before
   // confirmation, the form protects the input as part of the same session.
-  function bindCoordinates({ view, getCRS, loadCRS, project, request, getGeometry, canApply, applyGeometry, showReading = true }) {
+  function bindCoordinates({ view, getCRS, loadCRS, project, request, getGeometry, canApply, applyGeometry, previewGeometry, showReading = true }) {
     const { geometry, form } = view;
     const { coordinateEntry: entry, type, modeChoices, canvas } = geometry;
     const { endpoints, start, end, panel, accept, cancel, status, bornage } = entry;
@@ -232,6 +248,13 @@
     let parentSignature = "";
     let referenceId = "";
     let referenceOptions = null;
+    let previewBasis = null;
+    let heldMetric = null;
+    function clearMetricPreview() {
+      previewBasis = null;
+      previewGeometry?.(null);
+    }
+    const identityOf = options => options?.signature ?? options?.systeme_reperage_id;
     let referenceSequence = 0;
     let calculationSequence = 0;
     let calculating = false;
@@ -242,21 +265,22 @@
     const supported = () => writable && canApply() && ["Point", "LineString"].includes(type.value);
     const supportsVertices = () => writable && canApply() && Boolean(entry.vertices);
     const draftBasis = () => JSON.stringify([getGeometry(), activeMode === "xy" ? currentCRS()?.code : null,
-      activeMode === "bornage" ? [referenceId, referenceOptions?.systeme_reperage_id] : null]);
+      activeMode === "bornage" ? [referenceId, identityOf(referenceOptions)] : null]);
 
     function invalidateBornage() {
       referenceSequence++;
       calculationSequence++;
       calculating = false;
       referenceOptions = null;
+      clearMetricPreview();
       if (activeMode === "bornage") {
-        pending = false;
-        basis = null;
+        pending = Boolean(heldMetric?.pending);
+        basis = heldMetric?.basis ?? null;
       }
       for (const controls of bornage.endpoints) {
         controls.borne.replaceChildren();
         EntityFormView.setMetreDistance(controls.distance, "");
-        controls.sense.value = "SUR_BORNE";
+        if (controls.sense) controls.sense.value = "SUR_BORNE";
       }
     }
 
@@ -276,6 +300,8 @@
       const next = selectedOptions.length === 1 ? selectedOptions[0].value
         : bornage.referenceInput.value;
       if (next === referenceId) return;
+      if (bornage.retry) bornage.retry.hidden = true;
+      if (heldMetric && heldMetric.metric.id !== next) heldMetric = null;
       const hadReference = Boolean(referenceId);
       referenceId = next;
       invalidateBornage();
@@ -283,15 +309,25 @@
         "Les références du tronçon précédent ont été retirées. Les attributs et la géométrie sont conservés.";
       if (!next) return;
       const sequence = referenceSequence;
-      void request(`/api/troncons/${encodeURIComponent(next)}/reperage-options`).then(options => {
+      const path = bornage.preview ? `/api/edition/troncons/${encodeURIComponent(next)}/axe` :
+        `/api/troncons/${encodeURIComponent(next)}/reperage-options`;
+      void request(path).then(options => {
         if (sequence !== referenceSequence || next !== referenceId) return;
-        if (options.troncon_id !== next || !options.systeme_reperage_id || !options.bornes?.length) return;
+        if (options.troncon_id !== next || !identityOf(options)) return;
+        const choices = bornage.preview ? [{id:"debut", libelle:"Début de l’axe"}, {id:"fin", libelle:"Fin de l’axe"}] : options.bornes;
+        if (!choices?.length) return;
         referenceOptions = options;
         for (const controls of bornage.endpoints) controls.borne.replaceChildren(
-          ...options.bornes.map(borne => new Option(borne.libelle_affichage || borne.libelle, borne.id)));
+          ...choices.map(borne => new Option(borne.libelle_affichage || borne.libelle, borne.id)));
+        if (bornage.preview) {
+          bornage.notice.textContent = "Longueur de l’axe · " + options.longueur + " m";
+          if (heldMetric) restoreMetric();
+        }
         render();
       }, error => {
-        if (sequence === referenceSequence) status.textContent = error.message;
+        if (sequence !== referenceSequence) return;
+        if (bornage.retry && (error.status !== 404 || pending)) bornage.retry.hidden = false;
+        if (!bornage.preview || error.status !== 404 || pending) status.textContent = error.message;
       });
     }
 
@@ -330,7 +366,7 @@
         xy: (allowed && Boolean(definition() && project)) || (pending && activeMode === "xy"),
         lonlat: allowed || (pending && activeMode === "lonlat"),
         ...(entry.vertices ? {vertices: supportsVertices() || (pending && activeMode === "vertices")} : {}),
-        ...(bornage ? { bornage: allowed && Boolean(referenceOptions) } : {}),
+        ...(bornage ? { bornage: allowed && Boolean(referenceOptions) || (pending && activeMode === "bornage") } : {}),
       }, { locked: busy || calculating });
       const mode = selected();
       const numeric = ["xy", "lonlat"].includes(mode);
@@ -366,9 +402,10 @@
         bornage.end.hidden = !line;
         bornage.start.firstElementChild.hidden = !line;
         for (const [index, controls] of bornage.endpoints.entries()) {
-          for (const control of Object.values(controls)) control.disabled = !relative || busy || calculating || (index === 1 && !line);
+          for (const control of Object.values(controls).filter(Boolean)) control.disabled = !relative || busy || calculating || (bornage.preview && !referenceOptions) || (index === 1 && !line);
         }
-        bornage.confirm.disabled = !pending || busy || calculating;
+        if (bornage.preview) bornage.preview.disabled = !pending || !referenceOptions || busy || calculating;
+        bornage.confirm.disabled = !pending || busy || calculating || (bornage.preview && !previewBasis);
         bornage.cancel.hidden = !pending;
       }
     }
@@ -399,10 +436,47 @@
       }
     };
     entry.refresh = () => render({refill:true});
-    entry.capture = () => ({mode:activeMode, pending, basis,
-      fields:fields.map(input => input.value), vertices:entry.vertices?.value});
+    entry.capture = () => heldMetric || ({mode:activeMode, pending, basis,
+      fields:fields.map(input => input.value), vertices:entry.vertices?.value,
+      metric:bornage?.preview && activeMode === "bornage" ? {id:referenceId, signature:identityOf(referenceOptions),
+        values:bornage.endpoints.map(c => [c.borne.value,c.distance.value])} : undefined});
+    function restoreMetric() {
+      const snapshot = heldMetric;
+      heldMetric = null;
+      if (snapshot.metric.id !== referenceId) {
+        status.textContent = "L’axe a changé. Vérifiez le bornage.";
+        return;
+      }
+      activeMode = "bornage";
+      modeChoices.get(activeMode).input.checked = true;
+      snapshot.metric.values.forEach(([borne, distance], i) => {
+        bornage.endpoints[i].borne.value = borne;
+        EntityFormView.setMetreDistance(bornage.endpoints[i].distance, distance);
+      });
+      pending = snapshot.pending;
+      basis = snapshot.basis;
+      if (snapshot.metric.signature !== identityOf(referenceOptions)) {
+        clearMetricPreview();
+        status.textContent = "L’axe a changé. Prévisualisez de nouveau les distances saisies.";
+        basis = draftBasis();
+      }
+      render();
+    }
     entry.restore = snapshot => {
       if (!snapshot || !modeChoices.has(snapshot.mode)) return;
+      if (snapshot.metric && bornage?.preview) {
+        heldMetric = snapshot;
+        render();
+        if (heldMetric && referenceOptions) restoreMetric();
+        else if (heldMetric) {
+          activeMode = snapshot.mode;
+          activeType = type.value;
+          pending = snapshot.pending;
+          modeChoices.get(activeMode).input.checked = true;
+          render();
+        }
+        return;
+      }
       activeMode = snapshot.mode;
       activeType = type.value;
       modeChoices.get(activeMode).input.checked = true;
@@ -476,14 +550,20 @@
       }
     });
     if (bornage) {
+      if (bornage.retry) bornage.retry.onclick = () => { referenceId = ""; render(); };
       bornage.parent.addEventListener("change", () => render());
       bornage.referenceInput.addEventListener("change", () => render());
       bornage.panel.addEventListener("input", () => {
+        clearMetricPreview();
+        calculationSequence++;
+        calculating = false;
         if (!pending) basis = draftBasis();
         pending = true;
         render();
       });
       bornage.cancel.addEventListener("click", () => {
+        clearMetricPreview();
+        heldMetric = null;
         calculationSequence++;
         calculating = false;
         pending = false;
@@ -493,7 +573,59 @@
         status.textContent = "";
         form.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      async function calculateMetric(confirm) {
+        if (!pending || !supported() || !referenceOptions || calculating || busy) return;
+        const stamp = ++calculationSequence;
+        const shape = type.value, id = referenceId;
+        const params = new URLSearchParams({signature:referenceOptions.signature});
+        const inputs = bornage.endpoints.slice(0, shape === "LineString" ? 2 : 1);
+        for (const [i, controls] of inputs.entries()) {
+          const metres = controls.distance.valueAsNumber;
+          if (!Number.isFinite(metres) || metres < 0 || metres > referenceOptions.longueur) {
+            status.textContent = "Distance hors de la longueur de l’axe.";
+            return;
+          }
+          params.set(i ? "origine_fin" : "origine", controls.borne.value);
+          params.set(i ? "distance_fin" : "distance", String(metres));
+        }
+        const query = params.toString();
+        if (confirm && previewBasis !== query) return;
+        calculating = true;
+        render();
+        try {
+          const result = await request(`/api/edition/troncons/${id}/axe?${query}`);
+          if (stamp !== calculationSequence || !supported() || referenceId !== id || basis !== draftBasis()) return;
+          const proposed = geometryFromCoordinates(shape, result.points.map(p => p.coordinates), getGeometry());
+          if (confirm) {
+            clearMetricPreview();
+            if (!sameGeometry(proposed, getGeometry())) applyGeometry(proposed);
+            pending = false;
+            basis = null;
+            status.textContent = "Bornage confirmé dans le brouillon.";
+            form.dispatchEvent(new Event("input", {bubbles:true}));
+          } else {
+            previewBasis = query;
+            previewGeometry(proposed);
+            status.textContent = "Position proposée (longitude, latitude) · " +
+              result.points.map(p => p.coordinates.join(", ")).join(" / ");
+          }
+        } catch (error) {
+          if (stamp !== calculationSequence) return;
+          clearMetricPreview();
+          if ([404,409].includes(error.status)) {
+            heldMetric = entry.capture();
+            referenceId = "";
+            invalidateBornage();
+          }
+          status.textContent = error.message;
+        } finally {
+          if (stamp === calculationSequence) calculating = false;
+          render();
+        }
+      }
+      if (bornage.preview) bornage.preview.onclick = () => calculateMetric(false);
       bornage.confirm.addEventListener("click", async () => {
+        if (bornage.preview) return calculateMetric(true);
         if (!pending || busy || calculating || !supported() || !referenceOptions) return;
         const params = new URLSearchParams({ systeme_reperage_id: referenceOptions.systeme_reperage_id });
         const shape = type.value;

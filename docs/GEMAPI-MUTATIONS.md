@@ -41,3 +41,13 @@ python -m gemapi_webapp.inspect_photo_storage --schema NOM_SCHEMA --medias /var/
 ```
 
 Le détachement conserve les octets. Les sauvegardes englobent SQL et médias. Les brouillons en mémoire restent liés à l’onglet du détenteur durant le fonctionnement du backend et de PostgreSQL. La fermeture complète de l’onglet, le redémarrage et la restauration relèvent des garanties distinctes d’INIT-09.
+
+## Localisation numérique et bornes implicites du tronçon
+
+Dans Carte web, les champs compatibles acceptent la saisie X/Y du schéma ou longitude/latitude WGS84. Pour une ligne, la saisie porte sur ses extrémités et conserve les sommets intermédiaires. Le formulaire de modification d’un tronçon propose également la liste des sommets de sa géométrie physique simple. La fiche de consultation présente séparément cette géométrie et l’axe de repérage.
+
+Le mode **Bornage** s’applique aux Points et LineString simples directement rattachés à un tronçon dont l’axe est exploitable. Le premier et le dernier sommet de `geometry_reperage` constituent les deux origines. Une distance positive ou nulle est comptée vers l’intérieur de la ligne depuis l’origine choisie. Le serveur lit l’axe dans le CRS métrique de l’instance. Les distances doivent appartenir à l’intervalle fermé de zéro à la longueur totale. L’axe doit être une ligne valide de longueur finie et strictement positive. La lecture inverse exige une projection univoque et signale les cas ambigus, notamment les axes fermés ou auto-intersectés. L’ordre des sommets suffit au calcul.
+
+La prévisualisation et la confirmation interrogent `GET /api/edition/troncons/{id}/axe` dans la session individuelle. Une signature de la géométrie protège le calcul contre une modification de la longueur, de l’orientation ou du tracé entre ces étapes. La confirmation alimente le brouillon. L’enregistrement général conserve la géométrie obtenue. La distance et la fraction sont des valeurs de calcul. Une modification ultérieure de l’axe conserve la position réelle et actualise son repérage lors de la prochaine consultation en ligne.
+
+Carte et Base indiquent, pour une position ou les extrémités d’une ligne, les distances projetées depuis les deux bornes et l’écart entre l’objet et l’axe. Le dossier terrain peut relire les mesures de la fiche préparée. La saisie par bornage demande le calcul serveur. Les commandes de coordonnées et d’acquisition terrain restent disponibles selon le formulaire.
