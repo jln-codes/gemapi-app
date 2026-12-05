@@ -609,6 +609,30 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
     await expect(pane.locator("h1")).toHaveText(title);
     await expect(action).toBeFocused();
   });
+
+  // Vérifier aussi le rattachement effectivement enregistré, après relecture depuis le serveur.
+  const mobilier = parents.find(parent => parent.family === "mobilier");
+  expect(mobilier.field).toBe("mobilier_id");
+  await directFiche(page, "mobilier", mobilier.id);
+  await pane.getByRole("button", {name: "Ajouter une observation"}).click();
+  const designation = "Observation de recette du mobilier";
+  await editor.locator('[name="designation"]').fill(designation);
+  await editor.locator('[name="date_observation"]').fill("2026-01-17");
+  await editor.getByRole("button", {name: "Enregistrer"}).click();
+  const observation = pane.locator("[data-observation-id]").filter({hasText: designation});
+  await expect(observation).toHaveCount(1);
+  const observationId = await observation.getAttribute("data-observation-id");
+  const detail = page.waitForResponse(response =>
+    new URL(response.url()).pathname === `/api/observations/${observationId}` && response.request().method() === "GET");
+  await observation.locator("summary").click();
+  await observation.getByRole("button", {name: "Ouvrir l’observation"}).click();
+  const response = await detail;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({
+    id: observationId, famille: "observations", libelle: designation,
+    champs: {famille_cible: "mobilier", id_cible: mobilier.id},
+  });
+  await expect(pane.locator("h1")).toHaveText(`Observations — ${designation}`);
 });
 
 test.describe("Fenêtre étroite",()=>{

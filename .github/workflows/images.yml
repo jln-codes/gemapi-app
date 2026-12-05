@@ -27,6 +27,11 @@ jobs:
           persist-credentials: false
       - name: Construire et examiner les deux images amd64
         run: bash .github/ghcr/build.sh
+      - name: Vérifier les accès au diagnostic interne des caches
+        run: |
+          docker run --rm --network none --entrypoint node \
+            -v "$PWD/services/plan-ign-raster/cache-admin.test.mjs:/srv/plan-ign-raster/cache-admin.test.mjs:ro" \
+            "gemapi-basemap:sha-$GITHUB_SHA" --test cache-admin.test.mjs
       - name: Préparer les outils de recette du runner
         run: |
           # Les outils du runner utilisent les mêmes archives Ubuntu signées.
@@ -40,6 +45,10 @@ jobs:
           sudo apt-get install -y postgresql-16-postgis-3 postgresql-16
           npm ci
           npx playwright install --with-deps chromium
+      - name: Vérifier les unités frontend
+        run: node --test tests/*.test.cjs
+      - name: Vérifier la suite frontend étendue
+        run: node --test --test-concurrency=1 webapp/tests/test_*.js
       - name: Registre privé éphémère sur boucle locale
         id: registry
         run: |

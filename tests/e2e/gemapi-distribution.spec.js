@@ -52,3 +52,26 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
     expect(manifest.icons.some(icon => icon.sizes === "512x512")).toBe(true);
   }
 });
+
+test("le catalogue public est disponible et les diagnostics restent internes", async ({page}) => {
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const catalogue = await fetch("/api/basemaps");
+    const paths = ["/caches", "/diagnostics", "/admin-assets/basemap-caches.js",
+      "/internal/cache-admin", "/basemap/internal/cache-admin", "/api/admin/basemap-caches"];
+    const statuses = {};
+    for (const path of paths) {
+      const response = await fetch(path);
+      statuses[path] = response.status;
+      if (path === "/api/admin/basemap-caches") statuses.cacheControl = response.headers.get("cache-control");
+    }
+    return {catalogue: catalogue.status, fonds: (await catalogue.json()).basemaps.map(fond => fond.id), statuses};
+  });
+  expect(result.catalogue).toBe(200);
+  expect(result.fonds).toContain("ign-plan");
+  expect(result.statuses).toEqual({
+    "/caches": 404, "/diagnostics": 404, "/admin-assets/basemap-caches.js": 404,
+    "/internal/cache-admin": 404, "/basemap/internal/cache-admin": 404,
+    "/api/admin/basemap-caches": 403, cacheControl: "no-store",
+  });
+});

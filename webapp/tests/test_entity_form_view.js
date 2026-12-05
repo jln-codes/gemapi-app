@@ -8,7 +8,7 @@ const MobilierForm = require('../frontend/js/mobilier-form.js');
 const descriptor = () => MobilierForm.composition(MobilierForm.profile('mobilier'));
 
 test('les sections sont fermées et leur ordre est immuable', () => {
-  assert.deepEqual(View.SECTIONS, ['identification', 'classification', 'characteristics', 'attachments', 'geometry', 'historical', 'actions']);
+  assert.deepEqual(View.SECTIONS, ['identification', 'classification', 'characteristics', 'attachments', 'geometry', 'historical', 'technical', 'actions']);
   assert.ok(Object.isFrozen(View.SECTIONS));
   assert.equal(View.validate(descriptor()).family, 'mobilier');
   for (const key of ['renderForm', 'html', 'header', 'tabs', 'className', 'style', 'order']) {
