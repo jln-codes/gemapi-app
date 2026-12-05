@@ -361,6 +361,7 @@
     function render({ refill = false } = {}) {
       syncReading();
       refreshReferences();
+      geometry.setCoordinateCalculation?.(calculating);
       const allowed = supported();
       geometry.setModeAvailability({
         xy: (allowed && Boolean(definition() && project)) || (pending && activeMode === "xy"),

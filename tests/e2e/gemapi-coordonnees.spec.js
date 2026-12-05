@@ -457,7 +457,21 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
   await mode(page, "bornage").check();
   await distance("start").fill("0");
   await preview.click();
-  await apply.click();
+  await expect(apply).toBeEnabled();
+  const endpoint = "**/troncons/" + trunk.id + "/axe?*";
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  await page.route(endpoint, async route => { await hold; await route.continue(); }, {times:1});
+  const calculating = page.waitForRequest(endpoint);
+  try {
+    await apply.click();
+    await calculating;
+    await expect(editor.getByRole("button", {name:"Enregistrer", exact:true})).toBeDisabled();
+    expect(requests).toHaveLength(1);
+  } finally {
+    release();
+  }
+  await expect(editor).toContainText("Bornage confirmé");
   const point = await save(page, record.id);
   expect(point.champs.geometry.type).toBe("Point");
   expect(point.champs.geometry.coordinates[1]).toBeCloseTo(50.01, 10);

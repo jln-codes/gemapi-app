@@ -354,6 +354,11 @@
       fieldset.append(block);
     }
     let drawingActive = false;
+    let calculatingCoordinates = false;
+    let saveBlocked = true;
+    function updateSaveButton() {
+      save.disabled = saveBlocked || drawingActive || calculatingCoordinates;
+    }
     let geometry = null;
     if (descriptor.fields.geometry?.length) {
       const block = section("geometry"); appendFields(block, descriptor.fields.geometry); fieldset.append(block);
@@ -570,7 +575,12 @@
         },
         setDrawingActive(active) {
           drawingActive = active;
-          save.disabled = active || state.pending || state.loading || state.uncertain || state.forbidden || state.conflict;
+          saveBlocked = save.hidden || state.pending || state.loading || state.uncertain || state.forbidden || state.conflict;
+          updateSaveButton();
+        },
+        setCoordinateCalculation(active) {
+          calculatingCoordinates = active;
+          updateSaveButton();
         },
         contractStatus, setTypes, setRequirement };
       fieldset.append(block);
@@ -675,7 +685,9 @@
         : state.error ? "error" : !writable ? "readonly" : state.dirty ? "dirty" : "ready";
       element.dataset.state = phase;
       element.setAttribute("aria-busy", String(busy)); fieldset.disabled = busy || state.uncertain || !writable;
-      save.hidden = !writable || !submitAction; save.disabled = !submitAction || drawingActive || busy || blocked || !writable;
+      save.hidden = !writable || !submitAction;
+      saveBlocked = save.hidden || busy || blocked;
+      updateSaveButton();
       save.dataset.requires = state.mode === "create" ? "business.create" : "business.update";
       save.textContent = state.pending ? "Enregistrement…" : state.uncertain
         ? (state.retryUncertain ? "Réessayer l'enregistrement" : "Résultat non confirmé") : "Enregistrer";
@@ -729,7 +741,7 @@
       notice.textContent = text;
     }
     form.addEventListener("submit", event => {
-      if (!drawingActive) return;
+      if (!drawingActive && !calculatingCoordinates) return;
       event.preventDefault(); event.stopImmediatePropagation();
     }, true);
     function setStatus(message, failed = false) { status.textContent = message; status.classList.toggle("error", failed); }
