@@ -450,7 +450,8 @@ test("Remplacement ponctuel annulé après placement : toutes les parties du Mul
   await cancel(page).click();
   const g = await save();
   const payload = writes[0].postDataJSON().champs.geometry;
-  expect(payload).toEqual(baseline);
+  expect(payload).toBeUndefined();
+  expect(g).toEqual(baseline);
   expect(g.type).toBe("MultiPolygon");
   expect(g.coordinates.map((polygon) => polygon.map((ring) => ring.length))).toEqual([[5, 5], [4]]);
 });

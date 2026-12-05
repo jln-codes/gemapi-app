@@ -35,7 +35,7 @@ class Fixture(DisposableDemo, unittest.TestCase):
     pass
 
 
-def browser(env, folder):
+def browser(env, folder, suites, pattern):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -68,11 +68,10 @@ def browser(env, folder):
                     "test",
                     "--workers=1",
                     "--grep",
-                    "GPS",
+                    pattern,
                     "--output",
                     str(folder / "browser"),
-                    "gemapi-editing.spec.js",
-                    "gemapi-field.spec.js",
+                    *suites,
                 ],
                 env=env,
                 cwd=ROOT,
@@ -120,6 +119,12 @@ def verify_http(db, srid, controls, folder):
             result = reader.get("/api/desordres", params={"bbox": box}).json()
             feature = next(f for f in result["features"] if f["id"] == uid)
             assert math.dist(feature["geometry"]["coordinates"], (lon, lat)) < 1e-8
+        geometry_bytes = "SELECT ST_AsEWKB(geometry) FROM desordres WHERE id=%s"
+        before = db.execute(geometry_bytes, (uid,)).fetchone()[0]
+        updated = api.put("/api/desordres/" + uid, json={"champs": {"commentaire": "Attribut seul"}},
+                          headers={"If-Match": '"' + made.json()["revision"] + '"'})
+        assert updated.status_code == 200, updated.text
+        assert db.execute(geometry_bytes, (uid,)).fetchone()[0] == before
         result = reader.post(
             "/api/data/export-gpkg",
             json={"root": "desordres", "fields": [{"table": "desordres", "field": "designation"}]},
@@ -381,7 +386,9 @@ def qualify(srid, options, folder):
                 created = next(f for f in features if f["id"] == uid)
                 assert math.dist(created["geometry"]["coordinates"], selected[1]["lonlat"]) < 1e-8
         if options.browser:
-            browser(env, folder)
+            browser(env, folder, ["gemapi-editing.spec.js", "gemapi-field.spec.js"], "GPS")
+        if options.coordinates:
+            browser(dict(env, GEMAPI_TEST_COORDINATE_SRID=str(srid)), folder, ["gemapi-coordonnees.spec.js"], "Point X/Y")
     print(f"EPSG:{srid} OK", flush=True)
 
 
@@ -389,6 +396,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--browser", action="store_true")
     cli.add_argument("--qgis", action="store_true")
+    cli.add_argument("--coordinates", action="store_true", help="Qualifier la saisie numérique dans le schéma installé.")
     cli.add_argument("--srid", nargs="+", type=int, choices=QUALIFIED_BUSINESS_CRS)
     options = cli.parse_args()
     try:

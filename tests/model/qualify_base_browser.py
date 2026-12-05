@@ -118,7 +118,7 @@ def main():
                     except OSError:
                         time.sleep(.3)
                 subprocess.run(["npx","--no-install","playwright","test","--workers=1",
-                                "--output="+str(Path(folder) / "resultats"),*(sys.argv[1:] or ["gemapi-base.spec.js","gemapi-carte.spec.js","gemapi-shell.spec.js","gemapi-geometries.spec.js"])],
+                                "--output="+str(Path(folder) / "resultats"),*(sys.argv[1:] or ["gemapi-base.spec.js","gemapi-carte.spec.js","gemapi-shell.spec.js","gemapi-geometries.spec.js","gemapi-coordonnees.spec.js"])],
                                check=True,cwd=ROOT,env=env)
             finally:
                 server.terminate()
