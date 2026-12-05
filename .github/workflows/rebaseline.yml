@@ -61,7 +61,8 @@ jobs:
       - name: Qualifier Carte, Base, shell et pluviométrie dans Chromium
         run: |
           export PATH="$PWD/.venv/bin:$PATH"
-          .venv/bin/python tests/model/qualify_base_browser.py gemapi-base.spec.js gemapi-carte.spec.js gemapi-shell.spec.js gemapi-pluie-surfaces.spec.js gemapi-pluviometrie.spec.js
+          .venv/bin/python tests/model/qualify_base_browser.py gemapi-base.spec.js gemapi-carte.spec.js gemapi-shell.spec.js gemapi-pluie-surfaces.spec.js gemapi-pluviometrie.spec.js gemapi-geometries.spec.js
+          .venv/bin/python tests/model/qualify_base_browser.py gemapi-field.spec.js gemapi-editing.spec.js --grep 'GPS de terrain simulé|GPS simulé sur écran'
       - name: Qualifier les unités frontend
         run: node --test tests/*.test.cjs
       - name: Qualifier les unités frontend historiques

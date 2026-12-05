@@ -539,7 +539,7 @@
 
   function create({ map, L, panel, pathStyle, controls, allowedGeometryTypes,
     contractResource = null, getMode = () => "edit",
-    getOriginal, canStart, onDirty, setStatus, getGpsTracking, getOwnerState }) {
+    getOriginal, canStart, onDirty, onCommit, confirmPoint = false, setStatus, getGpsTracking, getOwnerState }) {
     if (!map || !L || !panel || !controls || !getOriginal || !canStart || !onDirty
         || !setStatus || !Array.isArray(allowedGeometryTypes) || (!allowedGeometryTypes.length && !contractResource)
         || allowedGeometryTypes.some(type => !Object.hasOwn(MIN_VERTICES, type))) {
@@ -582,7 +582,7 @@
       }
       syncDrawingControls({ ...controls, ownerState: getOwnerState?.() }, { drawing, type: selectedType, count: vertices.length, geometry });
       if (drawing) panel.updateGeometryDrawing(message,
-        selectedType !== "Point" && vertices.length >= minimum());
+        (selectedType !== "Point" || confirmPoint) && vertices.length >= minimum());
     }
 
     function stop() {
@@ -621,15 +621,28 @@
       }
     }
 
+    // Les formulaires à plusieurs méthodes gardent la géométrie validée dans
+    // leur champ commun. Le moteur ne conserve alors que le dessin en cours.
+    function completeDrawing() {
+      const result = draftGeometry();
+      changed = true;
+      if (!onCommit) onDirty();
+      stop();
+      if (onCommit) {
+        clearLayer();
+        vertices = [];
+        changed = false;
+        onCommit(result);
+        updateStatus();
+      }
+    }
+
     function captureVertex(event) {
       if (selectedType === "Point") vertices = [event.latlng];
       else vertices.push(event.latlng);
       redraw();
-      // A point is complete on its first vertex; consumers must observe the
-      // confirmed draft when notified, just as they do for lines/surfaces.
-      if (selectedType === "Point") changed = true;
-      onDirty();
-      if (selectedType === "Point") stop();
+      if (selectedType === "Point" && !confirmPoint) completeDrawing();
+      else onDirty();
       updateStatus();
     }
 
@@ -652,7 +665,7 @@
         onVertex: captureVertex, finish: confirmDraft, readDraft: () => previous,
         restoreDraft(before) {
           vertices = before.vertices; changed = before.changed; selectedType = before.selectedType;
-          drawing = false; redraw(); panel.finishGeometryDrawing(); onDirty(); updateStatus();
+          drawing = false; redraw(); panel.finishGeometryDrawing(); getGpsTracking()?.refresh(); onDirty(); updateStatus();
         } });
       panel.beginGeometryDrawing({
         instruction: "Dessinez sur la carte.",
@@ -668,10 +681,7 @@
         setStatus(`Ce dessin exige ${minimum()} sommet(s) minimum.`, true);
         return;
       }
-      changed = true;
-      onDirty();
-      stop();
-
+      completeDrawing();
     }
 
     function reset() {
@@ -684,8 +694,9 @@
     }
 
     function chooseOriginalType() {
-      selectedType = permitted(getOriginal()?.type)
-        ? getOriginal().type : allowedGeometryTypes[0];
+      const originalType = getOriginal()?.type;
+      const type = onCommit ? originalType?.replace(/^Multi/, "") : originalType;
+      selectedType = permitted(type) ? type : allowedGeometryTypes[0];
       typeControl.value = selectedType;
     }
 

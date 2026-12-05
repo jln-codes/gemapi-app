@@ -288,13 +288,16 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
       q === "(display-mode: standalone)"
         ? { matches: true, addEventListener() {}, removeEventListener() {} }
         : media(q);
+    window.fieldTracks = [];
+    navigator.geolocation.watchPosition = success => window.fieldTracks.push(success);
+    navigator.geolocation.clearWatch = () => {};
     navigator.geolocation.getCurrentPosition = (success) =>
       queueMicrotask(() =>
         success({ coords: { latitude: 50.2, longitude: 2.6, accuracy: 3 }, timestamp: Date.now() }),
       );
   });
   await login(page, "gestion");
-  await expect(page.locator("#toggle-create-menu")).toBeEnabled();
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({ timeout: 45000 });
   const base = await page.evaluate(async () =>
     GemapiEditing.mutation(
       "desordres",
@@ -319,7 +322,32 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
   await unlock(page, code);
   await page.locator("#field-records").getByRole("button", { name: "Modifier", exact: true }).click();
   const form = page.locator("#terrain-local-edition");
+  await form.locator("[name=designation]").fill("Brouillon GPS personnel");
+  await form.locator("[name=geometry_type]").selectOption("LineString");
+  const gps = page.locator("[data-gps-owner=desordres]").filter({has:page.locator("[data-gps=pause]:visible")});
+  await form.locator("[data-gps=start]").click();
+  await expect(page.locator("#offline-consultation-modal")).toBeHidden();
+  await page.waitForFunction(() => window.fieldTracks.length > 0);
+  await page.evaluate(() => {
+    const now = Date.now();
+    const receive = window.fieldTracks.at(-1);
+    receive({coords:{longitude:2.6,latitude:50.2,accuracy:3},timestamp:now-6000});
+    receive({coords:{longitude:2.6003,latitude:50.2,accuracy:3},timestamp:now});
+  });
+  // Même verrouillage que celui déclenché par la mise en arrière-plan.
+  await page.locator("#field-lock").evaluate(button => button.click());
+  await expect(form).toHaveCount(0);
+  await unlock(page, code);
+  await page.getByRole("button",{name:/Reprendre le brouillon/}).click();
+  await expect(gps.locator("[data-gps=pause]")).toHaveText("Reprendre");
+  await gps.locator("[data-gps=finish]").click();
+  await page.locator(".gps-geometry-tracking--floating [data-gps=confirm]").click();
+  await expect(form.locator("[name=designation]")).toHaveValue("Brouillon GPS personnel");
+  await expect(page.locator("[data-count=pending]")).toHaveText("0");
+  await form.locator("[name=geometry_type]").selectOption("Point");
   await form.getByRole("button", { name: "Utiliser ma position" }).click();
+  await page.locator("#gps-candidate-accept").click();
+  await page.locator("#finish-editor-map-interaction").click();
   await expect(form).toContainText("Position GPS reportée");
   await form.getByRole("button", { name: "Enregistrer" }).click();
   await expect(page.locator("[data-count=pending]")).toHaveText("1");
@@ -344,6 +372,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
   await page.locator("[data-synchronize-now]").click();
   await expect(page.locator("[data-count=synced]")).toHaveText("1", { timeout: 20000 });
   const result = await page.evaluate((id) => GemapiEditing.loadForm("desordres", id), base.id);
+  expect(result.objet.champs.designation).toBe("Brouillon GPS personnel");
   expect(result.objet.champs.geometry.type).toBe("Point");
   expect(result.objet.champs.geometry.coordinates[0]).toBeCloseTo(2.6, 5);
 });

@@ -4861,7 +4861,10 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .territoire-choices { max-height: min(46vh, 24rem); overflow-y: auto; }
 .territoire-dialog .territoire-choices label { display: flex; gap: .6rem; align-items: center; }
 .territoire-dialog .territoire-choices input { width: auto; }
+#offline-consultation-modal.map-acquisition-owner,
+.map-page main.editor-map-mode :is(.navigation-panel, .navigation-tabs) { display: none; }
 @media (max-width: 699px) {
+  .map-page main.editor-map-mode #editor-panel { display: none; }
   .map-page main.editor-open #editor-panel {
     position: absolute; inset: 0; width: 100%; max-width: 100%; background: white;
   }

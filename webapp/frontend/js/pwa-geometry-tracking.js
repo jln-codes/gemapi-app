@@ -143,7 +143,7 @@
 
   function createWidget({ root, map, L, container, ownerId = container.id, geometryType, getOriginal, onConfirm,
     getDraft = getOriginal, restoreDraft = onConfirm,
-    draftContext = () => null,
+    draftContext = () => null, formManaged = false,
     onState = () => {},
     canStart = () => true, geolocation = root.PwaGeolocation,
     settings = root.PwaMapSettings }) {
@@ -181,12 +181,14 @@
     let centeredOnFirstPoint = false, drawnGeometry = null, baselineGeometry = null;
     let editing = false, previousDoubleClickZoom = false;
     const drafts = root.PwaGeometryDrafts;
-    const runtime = root.BusinessRuntime;
-    const store = drafts?.createStore({ indexedDB: root.indexedDB, runtime });
+    // Le formulaire GEMAPI contrôle sa session (ou son coffre déverrouillé)
+    // via canStart et conserve le relevé dans son propre instantané.
+    const runtime = formManaged ? null : root.BusinessRuntime;
+    const store = !formManaged && drafts?.createStore({ indexedDB: root.indexedDB, runtime });
     let activeContext = null, savedDraft = null, invalidDraft = null, loadedKey = null;
     let loadGeneration = 0, loadingDraft = false, writeQueue = Promise.resolve(), lastWriteSignature = null;
     let destroyed = false, storageConflict = false;
-    let storageWarning = store ? null : "Relevé non sauvegardé localement dans ce contexte.";
+    let storageWarning = store || formManaged ? null : "Relevé non sauvegardé localement dans ce contexte.";
     function context() {
       const target = draftContext();
       if (!store || !runtime?.isActive() || !target || typeof root.GemapiGpsTerritoryKey !== "string") return null;
@@ -357,7 +359,7 @@
       loadedKey = identity;
       savedDraft = null;
       invalidDraft = null;
-      storageWarning = store ? null : "Relevé non sauvegardé localement dans ce contexte.";
+      storageWarning = store || formManaged ? null : "Relevé non sauvegardé localement dans ce contexte.";
       const generation = ++loadGeneration;
       loadingDraft = Boolean(target);
       if (!target) { render(); return; }
@@ -508,6 +510,7 @@
       focus() { section.focus?.({ preventScroll: true }); },
       refresh() { render(); loadDraft(); },
       setDisabled(value) { disabled = Boolean(value); render(); },
+      startButton: button("start"),
       isActive: () => controller.getState().phase !== "idle",
       getState: controller.getState,
       restoreSuspended(snapshot) {

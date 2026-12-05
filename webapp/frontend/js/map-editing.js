@@ -5,6 +5,7 @@
     let current = null,
       generation = 0;
     function discard(force = false) {
+      if (!force && MapGeometryEditor.busy(map)) return false;
       if (
         current &&
         !force &&
@@ -28,13 +29,13 @@
       const extra = firstRepere
         ? (await api.loadForm("digues_reperes")).champs.filter((f) => f.name !== "digue_id")
         : [];
-      if (seq !== generation) return;
+      if (seq !== generation || MapGeometryEditor.busy(map)) return;
       const owner = api.owner();
       let state = held?.state || spec.objet,
         signature = null,
         preview = null,
-        draft = null,
-        gps = null;
+        geometryEditor = null,
+        restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
       const columns = [...spec.champs.filter((f) => f.name !== "geometry_reperage"), ...extra];
       const geom = columns.find((f) => f.types);
@@ -46,9 +47,6 @@
       const initial = new Map(),
         linkChanges = [],
         files = {};
-      let editedGeometry,
-        vertexLayer = null,
-        axis;
       const parent = api.parentSelector(inputs);
       for (const field of inputs) {
         const section = field.reference
@@ -91,6 +89,7 @@
       });
       const live = () => current === editor && seq === generation;
       const changed = () => {
+        if (!live() || restoring) return;
         editor.dirty = true;
         if (api.local) editor.hold?.();
       };
@@ -98,13 +97,8 @@
         dirty: false,
         pending: false,
         dispose() {
-          editor.positionRequest?.cancel();
-          gps?.destroy();
-          draft?.dispose();
+          geometryEditor?.dispose();
           preview?.remove();
-          vertexLayer?.remove();
-          editor.stopAxis?.();
-          document.querySelector("#editor-map-interaction").hidden = true;
           view.element.remove();
           removeEventListener("beforeunload", warn);
         },
@@ -143,10 +137,11 @@
         view.controls.get("famille_patrimoniale")?.addEventListener("change", river.onchange);
         riverHost.append(
           api.button("Prévisualiser le cours d’eau", async () => {
+            if (MapGeometryEditor.busy(map)) return;
             try {
               const selected = river.value;
               const r = await api.send("/api/edition/reference/" + selected + "/apercu");
-              if (!live() || selected !== river.value) return;
+              if (!live() || selected !== river.value || MapGeometryEditor.busy(map)) return;
               signature = r.signature;
               preview?.remove();
               preview = L.geoJSON(r.geometry).addTo(map);
@@ -281,174 +276,21 @@
             }),
           );
       }
-      if (geom) {
-        const geometry = view.geometry;
-        const original = state?.champs[geom.name] || null;
-        const layerOptions = { color: "#c34427", weight: 4 };
-        const bar = document.querySelector("#editor-map-interaction"),
-          finish = bar.querySelector("#finish-editor-map-interaction");
-        const cancel = bar.querySelector("#cancel-editor-map-interaction"),
-          notice = bar.querySelector("p");
-        const geoPanel = {
-          beginGeometryDrawing({ instruction, cancel: onCancel, finish: onFinish }) {
-            notice.textContent = instruction;
-            bar.hidden = false;
-            finish.hidden = true;
-            finish.onclick = onFinish;
-            cancel.onclick = onCancel;
-            panel.hidden = true;
-            document.querySelector("main").classList.remove("editor-open");
-            map.invalidateSize();
-          },
-          finishGeometryDrawing() {
-            bar.hidden = true;
-            if (!live()) return;
-            panel.hidden = false;
-            document.querySelector("main").classList.add("editor-open");
-            map.invalidateSize();
-          },
-          updateGeometryDrawing(text, ready) {
-            notice.textContent = text;
-            finish.hidden = !ready;
-          },
-        };
-        const canStart = () => live() && !editor.pending;
-        draft = EntityGeometryDraft.create({
+      if (geom)
+        geometryEditor = MapGeometryEditor.create({
           map,
-          L,
-          panel: geoPanel,
-          pathStyle: layerOptions,
-          controls: geometry,
-          allowedGeometryTypes: types,
-          getOriginal: () => state?.champs[geom.name] || null,
-          canStart,
-          onDirty: changed,
-          setStatus: view.setStatus,
-          getGpsTracking: () => gps,
+          panel,
+          view,
+          field: geom,
+          types,
+          key,
+          button: api.button,
+          original: () => state?.champs[geom.name] || null,
+          available: () => live() && !editor.pending && !editor.uncertain,
+          changed,
         });
-        geometry.draw.onclick = () => {
-          if (original && !confirm("Remplacer la géométrie complète par un nouveau dessin ?")) return;
-          editedGeometry = undefined;
-          draft.start();
-        };
-        geometry.confirm.onclick = () => draft.confirm();
-        geometry.type.onchange = () => draft.changeType();
-        draft.renderOriginal();
-        if (original) {
-          view.extensions.append(
-            api.button("Ajuster les sommets existants", () => {
-              vertexLayer?.remove();
-              vertexLayer = L.geoJSON(editedGeometry || original, {
-                style: layerOptions,
-                pointToLayer: (_f, ll) => L.marker(ll),
-              }).addTo(map);
-              const baseline = editedGeometry;
-              const each = (fn) =>
-                vertexLayer.eachLayer((layer) => (layer.eachLayer ? layer.eachLayer(fn) : fn(layer)));
-              each((layer) => layer.enableEdit?.(map));
-              const done = (keep) => {
-                each((layer) => layer.disableEdit?.());
-                if (keep) {
-                  const shape = vertexLayer.toGeoJSON(false).features[0].geometry;
-                  editedGeometry =
-                    original.type === "Multi" + shape.type
-                      ? { type: original.type, coordinates: [shape.coordinates] }
-                      : shape;
-                  changed();
-                } else editedGeometry = baseline;
-                vertexLayer.remove();
-                vertexLayer = null;
-                geoPanel.finishGeometryDrawing();
-              };
-              geoPanel.beginGeometryDrawing({
-                instruction: "Ajustez les sommets puis validez.",
-                cancel: () => done(false),
-                finish: () => done(true),
-              });
-              geoPanel.updateGeometryDrawing("Ajustez les sommets puis validez.", true);
-            }),
-          );
-        }
-        if (!geom.required)
-          view.extensions.append(
-            api.button("Effacer la géométrie propre", () => {
-              if (confirm("Effacer la géométrie propre de cet objet ?")) {
-                draft.reset();
-                editedGeometry = null;
-                changed();
-              }
-            }),
-          );
-        if (key === "troncons")
-          view.extensions.append(
-            api.button("Dessiner l’axe de repérage", () => {
-              const vertices = [];
-              let acquisition;
-              const end = () => {
-                acquisition.stop();
-                editor.stopAxis = null;
-                geoPanel.finishGeometryDrawing();
-              };
-              acquisition = EntityGeometryDraft.beginAcquisition({
-                map,
-                getType: () => "LineString",
-                getVertices: () => vertices,
-                onVertex: (e) => {
-                  vertices.push(e.latlng);
-                  geoPanel.updateGeometryDrawing(vertices.length + " sommets de l’axe", vertices.length >= 2);
-                },
-                finish: () => {
-                  axis = EntityGeometryDraft.geometryFromVertices("LineString", vertices);
-                  changed();
-                  end();
-                },
-              });
-              geoPanel.beginGeometryDrawing({
-                instruction: "Dessinez l’axe, distinct de la géométrie physique.",
-                cancel: end,
-                finish: () => acquisition.finish(),
-              });
-              editor.stopAxis = end;
-            }),
-          );
-        gps = PwaGeometryTracking.createWidget({
-          root: window,
-          map,
-          L,
-          container: geometry.methods,
-          geometryType: () => geometry.type.value,
-          ownerId: key,
-          onState: (state) => {
-            if (state.phase !== "idle") changed();
-          },
-          getOriginal: () => state?.champs[geom.name] || null,
-          canStart: () => canStart() && !draft.isDrawing(),
-          onConfirm: (g) => draft.acceptGeometry(g),
-        });
-        if (PwaGeolocation.isStandalone() && types.includes("Point"))
-          geometry.methods.append(
-            api.button("Utiliser ma position", async () => {
-              try {
-                editor.positionRequest?.cancel();
-                editor.positionRequest = PwaGeolocation.requestCurrentPosition();
-                const p = await editor.positionRequest.promise;
-                if (
-                  live() &&
-                  draft.acceptGeometry({ type: "Point", coordinates: [p.longitude, p.latitude] })
-                ) {
-                  editedGeometry = undefined;
-                  view.setStatus("Position GPS reportée dans le brouillon.");
-                }
-              } catch (e) {
-                if (live()) view.setStatus(e.message, true);
-              } finally {
-                editor.positionRequest = null;
-              }
-            }),
-          );
-      }
       editor.hold = () => {
-        if (!editor.dirty && !editor.pending && !gps?.isActive()) return;
+        if (!editor.dirty && !editor.pending && !geometryEditor?.active()) return;
         const values = {},
           uploads = {};
         for (const [name, input] of view.controls) {
@@ -467,11 +309,8 @@
           uploads,
           initial: new Map(initial),
           signature,
-          axis,
-          editedGeometry,
+          ...geometryEditor?.capture(),
           links: [...linkChanges],
-          geometry: draft?.capture(),
-          gps: gps?.getState(),
           uncertain: editor.pending || editor.uncertain,
         });
       };
@@ -498,10 +337,7 @@
         }
         initial.clear();
         for (const entry of held.initial) initial.set(...entry);
-        draft?.restore(held.geometry);
-        gps?.restoreSuspended(held.gps);
-        axis = held.axis;
-        editedGeometry = held.editedGeometry;
+        geometryEditor?.restore(held);
         signature = held.signature;
         linkChanges.push(...held.links);
         editor.dirty = true;
@@ -514,10 +350,16 @@
         );
         api.forget(owner, "carte", held);
       }
+      restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
       async function save(event) {
         event.preventDefault();
-        if (!live() || editor.pending || editor.uncertain || !view.form.reportValidity()) return;
+        if (!live() || editor.pending || editor.uncertain) return;
+        if (MapGeometryEditor.busy(map)) {
+          view.setStatus("Terminez ou annulez le relevé en cours.", true);
+          return;
+        }
+        if (!view.form.reportValidity()) return;
         const changes = {},
           extras = state ? {} : { creation_id: creationId };
         try {
@@ -526,17 +368,12 @@
             if (input.value !== initial.get(field.name) || (!state && input.value !== ""))
               changes[field.name] = api.value(field, input);
           }
-          if (editor.positionRequest || draft?.isDrawing() || gps?.isActive())
-            throw new Error("Terminez ou annulez le relevé en cours.");
-          if (draft?.isChanged()) {
-            const g = draft.draftGeometry();
+          if (geometryEditor) {
             const multi =
               geom.types.every((t) => t.startsWith("Multi")) ||
               (key === "prestations" && view.controls.get("site_terrestre_id").value);
-            changes[geom.name] = g && multi ? { type: "Multi" + g.type, coordinates: [g.coordinates] } : g;
+            Object.assign(changes, geometryEditor.changes(multi));
           }
-          if (editedGeometry !== undefined) changes[geom.name] = editedGeometry;
-          if (axis) changes.geometry_reperage = axis;
           if (linkChanges.length) extras.liens = linkChanges;
           if (geom?.required && !state && !changes[geom.name])
             throw new Error("Renseignez la géométrie obligatoire.");
@@ -554,9 +391,7 @@
             if (!live()) return;
             for (const f of inputs) initial.set(f.name, view.controls.get(f.name).value);
             linkChanges.length = 0;
-            axis = undefined;
-            editedGeometry = undefined;
-            if (draft?.isChanged()) draft.reset();
+            geometryEditor?.saved();
           }
           for (const slot of Object.keys(files)) {
             const input = view.controls.get(slot),

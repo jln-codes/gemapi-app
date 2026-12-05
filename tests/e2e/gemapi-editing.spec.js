@@ -93,6 +93,8 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   await expect(parent.locator("option").nth(1)).toBeAttached();
   await parent.selectOption({ index: 1 });
   await form.getByRole("button", { name: "Utiliser ma position" }).click();
+  await page.locator("#gps-candidate-accept").click();
+  await page.locator("#finish-editor-map-interaction").click();
   await expect(form).toContainText("Position GPS reportée dans le brouillon.");
   const gps = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/desordres"),
