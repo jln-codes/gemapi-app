@@ -1,0 +1,37 @@
+name: Formulaires géométriques GEMAPI
+on:
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+jobs:
+  geometries:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Préparer PostgreSQL, GDAL et Chromium
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y postgresql-16 postgresql-16-postgis-3 python3-gdal python3-venv
+          /usr/bin/python3 -m venv --system-site-packages .venv
+          /usr/bin/python3 -c 'import numpy; print("numpy==" + numpy.__version__)' > "$RUNNER_TEMP/numpy.txt"
+          .venv/bin/python -m pip install -c "$RUNNER_TEMP/numpy.txt" -e '.[test]' -e ./webapp
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Vérifier les unités et le contrat du bornage métrique
+        run: |
+          node --test tests/*.test.cjs
+          python -m unittest discover -s tests/model -p test_axis_reference.py
+      - name: Qualifier les acquisitions, les éditions et les brouillons terrain
+        run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
+      - name: Qualifier la saisie et la consultation dans les deux projections
+        run: |
+          python tests/model/qualify_base_browser.py gemapi-coordonnees.spec.js
+          python tests/model/qualify_crs.py --srid 3950 --coordinates
