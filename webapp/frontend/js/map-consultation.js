@@ -185,7 +185,9 @@
           const title = document.createElement("span");
           title.textContent = f.properties.libelle;
           layer.bindTooltip(title);
-          layer.on("click", () => perform(inspect(key,f.id)));
+          layer.on("click", () => {
+            if (!MapGeometryEditor.busy(map)) perform(inspect(key,f.id));
+          });
         }});
     }
     map.createPane("gemapi-surfaces").style.zIndex = "390";

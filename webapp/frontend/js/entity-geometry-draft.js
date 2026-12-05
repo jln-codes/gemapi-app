@@ -721,6 +721,8 @@
     const zoomEnabled = zoom?.enabled();
     zoom?.disable();
     if(blockLayerClicks) map.editTools?.blockEvents();
+    // A viewport refresh can add new interactive layers after Editable blocked the old ones.
+    if (blockLayerClicks && !external) container?.classList?.add("geometry-drawing-surface");
     const minimum = () => MIN_VERTICES[getType()];
     function end() {
       if (!active) return;
@@ -731,6 +733,7 @@
       container?.removeEventListener("mouseup", secondClick, true);
       container?.removeEventListener("click", secondClick, true);
       if(blockLayerClicks) map.editTools?.unblockEvents();
+      if (blockLayerClicks && !external) container?.classList?.remove("geometry-drawing-surface");
       if (zoomEnabled) zoom.enable();
       // Native Editable can finish on the first mouseup over its end vertex.
       // Consume only the trailing dblclick; a fresh first mousedown removes it.

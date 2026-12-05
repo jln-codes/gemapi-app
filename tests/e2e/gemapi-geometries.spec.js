@@ -272,6 +272,11 @@ test.describe("Dessin tactile en PWA", () => {
       if (kind !== "Point") {
         await expect(page.locator("#editor-panel")).toHaveJSProperty("inert", true);
         await expect.poll(() => map.evaluate(el => el.clientWidth)).toBeGreaterThan(390);
+        const layerAtNextVertex = await map.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return !!document.elementFromPoint(rect.left + 170, rect.top + 175)?.closest(".leaflet-interactive");
+        });
+        expect(layerAtNextVertex).toBe(false);
         await map.tap({ position: { x: 170, y: 175 } });
         await expect(count).toContainText("2 sommet");
         if (kind === "Polygon") {

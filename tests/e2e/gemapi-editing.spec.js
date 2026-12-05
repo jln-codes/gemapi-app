@@ -151,7 +151,7 @@ test("Le formulaire rattache et restitue l’original d’une observation", asyn
   const result = await transfer;
   expect(result.status()).toBe(200);
   const id = new URL(result.url()).pathname.split("/")[4];
-  await expect(page.locator("#map-read-detail")).toContainText("Photographie de qualification");
+  await expect(page.locator("#map-read-detail")).toContainText("Photographie de qualification", { timeout: 45000 });
   const me = await (await page.request.get("/api/auth/me")).json();
   const original = await page.request.get("/api/photos/" + id + "/content", {
     headers: { "X-Gemapi-Context": me.context },

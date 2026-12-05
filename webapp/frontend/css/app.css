@@ -4863,6 +4863,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .territoire-dialog .territoire-choices input { width: auto; }
 #offline-consultation-modal.map-acquisition-owner,
 .map-page main.editor-map-mode :is(.navigation-panel, .navigation-tabs) { display: none; }
+.leaflet-container.geometry-drawing-surface .leaflet-pane .leaflet-interactive { pointer-events: none; }
 @media (max-width: 699px) {
   .map-page main.editor-map-mode #editor-panel { display: none; }
   .map-page main.editor-open #editor-panel {

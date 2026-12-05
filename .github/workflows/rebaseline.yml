@@ -63,7 +63,7 @@ jobs:
           export PATH="$PWD/.venv/bin:$PATH"
           .venv/bin/python tests/model/qualify_base_browser.py gemapi-base.spec.js gemapi-carte.spec.js gemapi-shell.spec.js gemapi-pluie-surfaces.spec.js gemapi-pluviometrie.spec.js gemapi-geometries.spec.js gemapi-coordonnees.spec.js
           .venv/bin/python tests/model/qualify_crs.py --srid 3950 --coordinates
-          .venv/bin/python tests/model/qualify_base_browser.py gemapi-field.spec.js gemapi-editing.spec.js --grep 'GPS de terrain simulé|GPS simulé sur écran'
+          .venv/bin/python tests/model/qualify_base_browser.py gemapi-field.spec.js gemapi-editing.spec.js
       - name: Qualifier les unités frontend
         run: node --test tests/*.test.cjs
       - name: Qualifier les unités frontend historiques
