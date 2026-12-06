@@ -29,7 +29,7 @@ def test_sources():
     assert sum(len(records) for _, records in territories()) == 66
     ds = ogr.Open(str(GPKG / "cours_eau.gpkg"), 0)
     reaches = ds.GetLayerByName("cours_eau")
-    assert reaches.GetFeatureCount() == len({f["id"] for f in reaches}) == 6
+    assert reaches.GetFeatureCount() == len({f["id"] for f in reaches}) == 105
     assert reaches.GetSpatialRef().GetAuthorityCode(None) == "2154"
 
 

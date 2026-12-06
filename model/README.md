@@ -43,4 +43,4 @@ python3 model/install.py territoires --database territoire --schema "Patrimoine 
     --groups milieux_consultation milieux_prestations milieux_patrimoine
 ```
 
-Le code métier de la webapp et les dossiers terrain antérieurs acceptent le modèle patrimonial avec ou sans ce complément. Le générateur QGIS détecte le même SRID et conserve ses 33 couches. L’outil de configuration de la webapp utilise les droits communs décrits dans [la matrice des rôles](roles.md).
+Le code métier de la webapp et les dossiers terrain antérieurs acceptent le modèle patrimonial avec ou sans ce complément. Le générateur QGIS détecte le même SRID et les deux tables territoriales accessibles via le service libpq. Il ajoute alors le groupe Territoire aux 33 couches PostgreSQL de base. Le kit de production généré hors connexion conserve les 33 couches de base. L’outil de configuration de la webapp utilise les droits communs décrits dans [la matrice des rôles](roles.md).

@@ -36,7 +36,7 @@ Pour une démonstration déjà installée, utiliser le ZIP et le QGZ fournis ave
 
 Depuis le clone, reconstruire la base locale et définir le service libpq `gemapi_demo` selon [la procédure démo](../demo/README.md). Pour ce lot QGIS, le schéma doit porter le nom `gemapi`. Utiliser un compte direct approprié et un profil attribué par le DBA. Les secrets du backend web restent dans l’instance web.
 
-Le groupe Digues comprend la table non spatiale Systèmes d’endiguement. Sa relation affiche les digues du système. La fiche de digue utilise un sélecteur de système obligatoire. Le projet comprend 33 couches PostgreSQL, un fond OSM et 71 relations.
+Le groupe Digues comprend la table non spatiale Systèmes d’endiguement. Sa relation affiche les digues du système. La fiche de digue utilise un sélecteur de système obligatoire. Le projet comprend 35 couches PostgreSQL, un fond OSM et 71 relations.
 
 Ouvrir `demo/prestations_demo.qgz` ou générer le projet dans le dossier de la démonstration pour conserver la résolution des chemins photographiques relatifs.
 

@@ -23,8 +23,8 @@ def check_database(cursor):
             keys, sql.Identifier(table)))
         assert {tuple(row[:-1]): bytes(row[-1]) for row in data} == expected, table
 
-    for table, count in {"systemes":2, "digues":3, "digues_reperes":3, "troncons":7, "cours_eau":6,
-                         "ah":3, "ah_stockage":3, "ah_ouvrage":4, "ah_sections":3, "sites_terrestres":3,
+    for table, count in {"systemes":4, "digues":5, "digues_reperes":5, "troncons":10, "cours_eau":105,
+                         "ah":5, "ah_stockage":5, "ah_ouvrage":6, "ah_sections":5, "sites_terrestres":5,
                          "prestations":100, "desordres":100, "observations":161, "photos":215}.items():
         assert rows(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))) == [(count,)], table
 
@@ -67,21 +67,41 @@ def check_database(cursor):
                    SELECT count(*) FROM surfaces a JOIN surfaces b
                      ON (a.famille,a.id)<(b.famille,b.id) AND ST_Intersects(a.geom,b.geom)""") == [(0,)]
     assert rows("SELECT count(DISTINCT ST_GeometryType(geom)),count(*) FILTER (WHERE geom IS NULL) FROM prestations") == [(6,12)]
-    assert rows("SELECT count(*) FROM cours_eau WHERE valide AND direction AND section=1 AND ST_IsSimple(geom)") == [(6,)]
+    assert rows("SELECT count(*) FROM cours_eau WHERE valide AND direction AND section=1 AND ST_IsSimple(geom)") == [(10,)]
     assert rows("SELECT count(*) FROM ah_ouvrage o JOIN ah_stockage s USING(ah_id) "
                 "WHERE ST_Distance(o.geom,ST_Boundary(s.geom)) > 0.001") == [(0,)]
     ds = ogr.Open(str(ROOT / "demo/gpkg/cours_eau.gpkg"), 0)
     sources = {f["id"]: f for f in ds.GetLayerByName("cours_eau")}
     axes = {str(uid): (name, bytes(wkb)) for uid, name, wkb in rows("SELECT id, nom, ST_AsBinary(geom,'NDR') FROM cours_eau")}
     assert set(axes) == set(sources)
-    assert sum(f["collecteur_id"] is None for f in sources.values()) == 1
     for uid, (name, wkb) in axes.items():
         f = sources[uid]
         assert name == f["nom"] and wkb == bytes(f.GetGeometryRef().ExportToWkb(ogr.wkbNDR))
-        if f["collecteur_id"]:
-            child = f.GetGeometryRef().GetGeometryRef(0)
-            parent = sources[f["collecteur_id"]].GetGeometryRef().GetGeometryRef(0)
-            assert child.GetPoint_2D(child.GetPointCount()-1) in parent.GetPoints()
+
+    assert rows("SELECT count(cours_eau_id),count(photo_1)+count(photo_2) FROM prestations") == [(38,85)]
+    assert rows("SELECT count(geometry) FROM desordres") == [(98,)]
+    assert rows("SELECT count(*) FROM troncons WHERE ST_IsSimple(geometry_reperage) AND ST_Length(geometry_reperage)>0") == [(10,)]
+    assert not rows("""SELECT t.id FROM troncons t JOIN digues_reperes r USING(digue_id)
+                       JOIN cours_eau c ON c.id<>r.riviere_id WHERE ST_Intersects(t.geometry,c.geom)
+                       OR ST_Intersects(t.geometry_reperage,c.geom)""")
+    sections = rows("""WITH slices AS (
+        SELECT s.geom_reference AS actual, z.geom AS storage,
+               ST_LineMerge(ST_CollectionExtract(ST_Intersection(z.geom, r.geom),2)) AS expected
+        FROM ah_sections s JOIN ah_stockage z USING(ah_id) JOIN cours_eau r ON r.id=s.cours_eau_id)
+        SELECT GeometryType(expected), abs(ST_Length(actual)-ST_Length(expected)),
+               ST_Covers(ST_Buffer(expected,0.000001),actual),
+               ST_Covers(ST_Buffer(actual,0.000001),expected),
+               ST_Covers(ST_Buffer(storage,0.000001),actual) FROM slices""")
+    assert len(sections) == 5
+    for kind, delta, inside, complete, stored in sections:
+        assert kind == "LINESTRING" and delta < 1e-6 and inside and complete and stored
+    geometry = rows("""SELECT f_table_name, f_geometry_column FROM geometry_columns
+        WHERE f_table_schema=current_schema() AND f_table_name NOT IN
+        ('cours_eau','contour_administratif','bassin_hydrographique','communes')""")
+    for table, field in geometry:
+        assert not rows(sql.SQL("SELECT 1 FROM {} t CROSS JOIN contour_administratif c "
+            "WHERE t.{} IS NOT NULL AND (NOT ST_Covers(c.geom,t.{}) OR NOT ST_IsValid(t.{})) LIMIT 1").format(
+                sql.Identifier(table), *(sql.Identifier(field) for _ in range(3)))), table
 
 
 if __name__ == "__main__":

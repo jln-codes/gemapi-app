@@ -195,6 +195,8 @@ Les fonds IGN, les communes, les stations Hub’Eau, les prévisions AROME et AR
 
 DEMO-02 livre sur `development` le jeu de données de démonstration situé autour de Montagny en Lambert-93. Les trois GeoPackages validés fournissent les 64 communes, le contour administratif et le bassin hydrographique. Les six cours d’eau du scénario reprennent des formes et des noms de l’ancien réseau fictif. La fourniture et la qualification du réseau réel relèvent du responsable.
 
+DEMO-HYDRO-06 transpose le jeu QGIS validé de Montagny. Les 105 cours d’eau réels servent de contexte aux cinq digues, cinq aménagements hydrauliques, cinq sites terrestres et 100 prestations. [Sources de la démonstration](../demo/data/SOURCES.md)
+
 | Chantier | Résultat attendu | Qualification attendue |
 |---|---|---|
 | **DEMO-02** | 2 systèmes, 3 digues, 7 tronçons, 3 aménagements et 3 sites. Les 100 prestations conservent leurs UUID. Les 100 désordres, les 161 observations et leurs 215 illustrations couvrent les parcours de suivi. | Examiner la carte, les fiches et les rapports de la candidate locale. Le remplacement de la démonstration permanente CC50 attend la validation humaine et la sauvegarde conjointe de la base et des médias. |

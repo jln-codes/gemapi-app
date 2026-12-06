@@ -16,6 +16,8 @@ DATA_SQL = tuple(f"demo/sql/{name}.sql" for name in (
 ))
 PUBLIC_FILES = {"docker/compose.demo-public.yaml", "docker/caddy/Caddyfile.public"}
 QGIS_FILES = {"qgis/gemapi-app.zip", "qgis/prestations_demo.qgz", "scripts/prepare_qgis_demo.py"}
+HYDRO_FILES = {"TODO.md", "demo/data/cours_eau_identites.csv", "demo/data/supports_montagny.csv",
+               "demo/data/prestataires_montagny.csv", "demo/data/extension_montagny.csv"}
 FILES = frozenset((
     ".env.example", "LICENSE", "NOTICE", "compose.yaml", "demo/data/SOURCES.md",
     "demo/data/import_demo.py", "docs/GEMAPI-DISTRIBUTION.md", "model/install.py",
@@ -27,10 +29,10 @@ FILES = frozenset((
     "scripts/demo_images.py", "scripts/demo_distribution.py", "scripts/demo_update.py",
     "webapp/backend/gemapi_webapp/basemaps.toml",
     "webapp/backend/gemapi_webapp/cartographic_caches.json",
-    *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES, *QGIS_FILES,
+    *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES, *QGIS_FILES, *HYDRO_FILES,
 ))
 # Les kits locaux antérieurs à DEPLOY-PUBLIC-01 restent actualisables.
-OPTIONAL_FILES = {"docs/GEMAPI-DISTRIBUTION.md", "scripts/release_02.py"} | PUBLIC_FILES
+OPTIONAL_FILES = {"docs/GEMAPI-DISTRIBUTION.md", "scripts/release_02.py"} | PUBLIC_FILES | HYDRO_FILES
 PHOTO = re.compile(r"demo/photos/[A-Za-z0-9_-]+\.jpg")
 
 

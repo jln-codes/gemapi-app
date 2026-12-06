@@ -53,11 +53,13 @@ def snapshot(cursor, schema):
         FROM {}.systemes s LEFT JOIN {}.digues d ON d.systeme_endiguement_id=s.id
         GROUP BY s.id ORDER BY s.id
     """).format(sql.Identifier(schema), sql.Identifier(schema)))
-    assert cursor.fetchall() == [
-        ("162c4869-a992-4ae2-8d95-32388a74076d", [
-            "0b603afc-4782-5b91-a191-1e679fcce037", "bf9fb1cd-2beb-5361-bd1f-c8d098ddc9a9"]),
-        ("cc364ffe-5975-4c6c-b726-669aa8f24307", ["ba6083cb-d831-5c29-9bdb-3db5c97b4433"]),
-    ]
+    from collections import defaultdict
+    import json
+    groups = defaultdict(list)
+    for table, record in json.loads((DIRECTORY / "14_patrimoine.json").read_text()):
+        if table == "digues":
+            groups[record["systeme_endiguement_id"]].append(record["id"])
+    assert cursor.fetchall() == sorted((uid, sorted(ids)) for uid, ids in groups.items())
     return hashes, structure, constraints
 
 

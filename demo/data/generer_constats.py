@@ -2,15 +2,11 @@
 import argparse
 from io import BytesIO
 from pathlib import Path
-import re
+import json
 
 from PIL import Image, ImageDraw
 
 DEMO = Path(__file__).resolve().parents[1]
-ROW = re.compile(r"INSERT INTO gemapi.photos .*?VALUES \('[0-9a-f-]+','([0-9a-f-]+)','([0-9-]+)'::date,"
-                 r"'[^']+','photos/(constat-[0-9a-f-]+-([12]).jpg)',true\);")
-
-
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--verifier", action="store_true")
@@ -20,7 +16,11 @@ def main():
     if len(originals) != 5:
         raise ValueError("Cinq illustrations sources attendues.")
     order = {}
-    captures = ROW.findall((DEMO / "sql/16_suivi.sql").read_text())
+    captures = []
+    for table, row in json.loads((DEMO / "data/16_suivi.json").read_text()):
+        if table == "photos":
+            name = Path(row["storage_key"]).name
+            captures.append((row["observation_id"], row["date_photo"], name, name[-5]))
     if len(captures) != 215 or len({r[2] for r in captures}) != len(captures):
         raise ValueError("215 références photographiques distinctes attendues.")
     for observation, day, filename, number in captures:

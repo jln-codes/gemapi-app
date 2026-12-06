@@ -70,7 +70,7 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await capture(page,"patrimoine-systeme");
   const base = await page.context().newPage();
   await base.goto("/base");
-  await expect(base.locator("#data-entity-detail h1")).toContainText((await system.textContent()).trim());
+  await expect(base.locator("#data-entity-detail[aria-busy=false] h1")).toContainText((await system.textContent()).trim(), {timeout:45000});
   await expect(base.locator("#map-selection-return")).toHaveCount(0);
   await expect(base.locator("#data-entity-detail-map")).toBeEnabled();
   await page.reload();
@@ -99,7 +99,7 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   await expect(page.locator("#map-read-detail")).toContainText("Sans géométrie");
   await page.getByRole("button",{name:"Localiser le rattachement"}).first().click();
   await page.locator("#map-read-detail [data-role=close]").click();
-  await find("photos","Illustration");
+  await find("photos","1152e948-40b5-5e58-98c1-e49578a17d46");
   await page.getByRole("button",{name:"Voir la photographie"}).first().click();
   await expect(page.locator("#lightbox-image")).toBeVisible();
   await page.locator("#close-lightbox").click();

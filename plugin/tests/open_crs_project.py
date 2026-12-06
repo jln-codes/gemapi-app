@@ -37,7 +37,7 @@ def main(path, srid, shared=False):
     target = QgsCoordinateReferenceSystem.fromEpsgId(srid)
     assert project.crs() == target
     layers = [layer for layer in project.mapLayers().values() if layer.providerType() == "postgres"]
-    assert len(layers) == 33
+    assert len(layers) == 35
     for layer in layers:
         assert layer.isValid(), layer.name()
         uri = QgsDataSourceUri(layer.source())

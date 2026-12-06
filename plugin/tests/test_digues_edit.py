@@ -256,7 +256,7 @@ def main():
             env = 'demo'
             source=(Path(sys.argv[1])/f'prestations_{env}.qgz') if len(sys.argv)>1 else ROOT/env/f'prestations_{env}.qgz'
             assert project.read(str(project_copy(source,Path(tmp)/(env+'.qgs'),port,'edit02_patrimoine')))
-            assert len([l for l in project.mapLayers().values() if l.providerType()=='postgres'])==33
+            assert len([l for l in project.mapLayers().values() if l.providerType()=='postgres'])==35
             assert len(project.relationManager().relations())==71
             layers={QgsDataSourceUri(l.source()).table():l for l in project.mapLayers().values() if l.providerType()=='postgres'}
             anchor=layers['digues_carte']
@@ -344,7 +344,7 @@ def main():
             ok(env+' : tables Actions, boutons de fiche AH/digue, création/modification/revalidation/suppression UI et droits')
             ah_sections.close_dialogs();digues.close_dialogs();QApplication.processEvents();project.clear()
             iface.window.close()
-            ok('QGZ : 33 couches PostgreSQL, 71 relations, aucune action ajoutée aux enfants AH')
+            ok('QGZ : 35 couches PostgreSQL, 71 relations, aucune action ajoutée aux enfants AH')
         (OUTPUT/'results.txt').write_text('\n'.join(passed)+'\n',encoding='utf-8')
         print(f'QGIS-EDIT-02 : {len(passed)} groupes de validations réussis',flush=True)
     finally:

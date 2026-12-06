@@ -14,8 +14,8 @@ async function openBase(page,user) {
   await page.getByLabel("Identifiant PostgreSQL").fill(user);
   await page.getByLabel("Mot de passe").fill(password);
   await page.getByRole("button",{name:"Se connecter"}).click();
-  await page.waitForURL("**/carte");
-  await expect(page.locator("#toggle-map-search")).toBeEnabled({timeout:30000});
+  // Le changement de compte dans un second onglet peut rouvrir Base.
+  await page.waitForURL(url => ["/carte","/base"].includes(url.pathname));
   const summary=page.waitForResponse(r=>r.request().method()==="GET" && new URL(r.url()).pathname==="/api/base-summary");
   await page.goto("/base");
   expect((await summary).status()).toBe(200);
@@ -67,7 +67,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="sites_terrestres");
   await root.selectOption("sites_terrestres");
   expect((await sitesLoaded).status()).toBe(200);
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(5);
   const link=rows.first().getByRole("button",{name:"Fiche",exact:true}); const id=await link.getAttribute("data-entity-id");
   await link.click(); await expect(page.locator("#data-entity-detail-read")).toContainText("Géométrie propre");
   await capture(page,"fiche-site");

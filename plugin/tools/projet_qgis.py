@@ -387,12 +387,30 @@ def installed_project(service, *, production_srid=None):
         app = QgsApplication([], False)
         app.initQgis()
     srid = production_srid
+    include_territory = False
     if srid is None:
         provider = QgsProviderRegistry.instance().providerMetadata("postgres")
         connection = provider.createConnection(f"service='{service}'", {})
         srid = installed_srid(connection)
+        include_territory = int(connection.executeSql("""
+            SELECT count(*) FROM information_schema.columns
+            WHERE table_schema='gemapi' AND column_name='geom'
+              AND table_name IN ('contour_administratif','bassin_hydrographique')
+        """)[0][0]) == 2
     template = archive(REFERENCE)
     root = template["root"]
+    if not include_territory:
+        # Les anciens schémas et le kit de production hors connexion gardent
+        # leur projet de base, sans exiger le complément territorial facultatif.
+        tree = root.find("layer-tree-group")
+        group = tree.find("layer-tree-group[@name='Territoire']")
+        ids = {node.get("id") for node in group.findall("layer-tree-layer")}
+        tree.remove(group)
+        for parent, key in [(root.find("projectlayers"), "maplayer"),
+                            (root.find("layerorder"), "layer"), (tree.find("custom-order"), "item")]:
+            for item in parent.findall(key):
+                if (item.get("id") or item.findtext("id") or item.text) in ids:
+                    parent.remove(item)
     if production_srid is not None:
         for key in ("saveUser", "saveUserFull"):
             root.attrib.pop(key, None)

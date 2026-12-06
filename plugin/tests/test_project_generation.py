@@ -24,7 +24,7 @@ class ProjetDemo(unittest.TestCase):
             self.assertEqual({e.filename: b for e,b in reference["members"] if e.filename.endswith(".db")},
                              {e.filename: b for e,b in built["members"] if e.filename.endswith(".db")})
             layers = built["root"].findall("./projectlayers/maplayer")
-            self.assertEqual(sum(l.findtext("provider")=="postgres" for l in layers), 33)
+            self.assertEqual(sum(l.findtext("provider")=="postgres" for l in layers), 35)
             for element in built["root"].iter():
                 for value in (*element.attrib.values(),element.text or ""):
                     if value.startswith(("dbname=", "service=")):
