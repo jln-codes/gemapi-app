@@ -32,6 +32,10 @@ par UUID.
 
 ## Projet de démonstration
 
+Le projet PostgreSQL utilise le service libpq `gemapi_demo`. Son générateur, `plugin/tools/projet_qgis.py`, conserve les styles du QGZ versionné. Dans le groupe **Objets liés**, les couches de mobilier, cheminements et végétation gardent leur filtre sur les objets rattachés à un site terrestre. Les couches temporaires que l’assistant crée pour sélectionner ou prévisualiser un objet sont propres à la session QGIS.
+
+Les ZIP PostgreSQL de gemapi-app et SpatiaLite de gemapi-qgis utilisent le même identifiant d’extension `gemapi_app`. Pour utiliser les deux éditions sur un poste, installer chaque ZIP dans un profil QGIS distinct.
+
 Pour une démonstration déjà installée, utiliser le ZIP et le QGZ fournis avec sa révision. L’administrateur peut préparer un service libpq personnel avec le profil Patrimoine par défaut. Le guide de distribution détaille le transfert des fichiers, le tunnel Windows et les photographies. [Connexion à la démo](../docs/GEMAPI-DISTRIBUTION.md#ouvrir-la-démonstration-dans-qgis-desktop)
 
 Depuis le clone, reconstruire la base locale et définir le service libpq `gemapi_demo` selon [la procédure démo](../demo/README.md). Pour ce lot QGIS, le schéma doit porter le nom `gemapi`. Utiliser un compte direct approprié et un profil attribué par le DBA. Les secrets du backend web restent dans l’instance web.

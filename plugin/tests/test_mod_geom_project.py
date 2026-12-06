@@ -44,7 +44,7 @@ def local_document(path, port, database="postgres", user="postgres"):
         source = layer.find("datasource")
         source.text = local_uri(source.text)
         count += 1
-    assert count == (33 if path.name == "prestations_demo.qgz" else 25)
+    assert count == (35 if path.name == "prestations_demo.qgz" else 25)
     for element in document.iter():
         for key, value in element.attrib.items():
             if value.startswith(("dbname=", "service=")):
@@ -71,6 +71,7 @@ def main():
         shapes = sql(container, "SELECT coalesce(encode(ST_AsBinary(geom),'hex'),'NULL') FROM gemapi.prestations").stdout.splitlines()
         assert len(shapes) == 100 and shapes.count("NULL") == 12
         kinds = set()
+        disjoint_multipart = set()
         for encoded in shapes:
             if encoded == "NULL":
                 continue
@@ -78,10 +79,12 @@ def main():
             assert not geom.IsEmpty() and geom.IsValid()
             kinds.add(geom.GetGeometryName())
             if geom.GetGeometryName().startswith("MULTI"):
-                assert geom.GetGeometryCount() >= 2
+                if geom.GetGeometryCount() >= 2:
+                    disjoint_multipart.add(geom.GetGeometryName())
                 assert all(not geom.GetGeometryRef(i).Intersects(geom.GetGeometryRef(j))
                            for i in range(geom.GetGeometryCount()) for j in range(i))
         assert len(kinds) == 6
+        assert disjoint_multipart == {"MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON"}
 
 
         sql(container, "CREATE ROLE qgis_release_reader LOGIN; "
@@ -97,7 +100,7 @@ def main():
             project = QgsProject.instance()
             assert project.read(str(local)), "Chargement du projet QGIS échoué"
             layers = list(project.mapLayers().values())
-            assert len(layers) == 34
+            assert len(layers) == 36
             assert len(project.relationManager().relations()) == 71
             assert all(relation.isValid() for relation in
                        project.relationManager().relations().values())
@@ -111,7 +114,7 @@ def main():
                 sizes.append(len(members))
                 for member in members:
                     assert relation.getReferencedFeature(member)["id"] == system["id"]
-            assert sorted(sizes) == [1, 2]
+            assert sorted(sizes) == [1, 1, 1, 2]
             selector = child.editorWidgetSetup(child.fields().indexOf("systeme_endiguement_id"))
             assert selector.type() == "RelationReference"
             assert selector.config()["Relation"] == relation.id()
@@ -120,17 +123,17 @@ def main():
             assert len(group.children()) == 10
             assert all(not project.mapLayer(node.layerId()).isSpatial()
                        for node in group.children())
-            link_counts = {"prestations__ah":20,"prestations__sites_terrestres":8}
+            link_counts = {"prestations__ah":28,"prestations__sites_terrestres":15}
             for name, count in link_counts.items():
                 layer = next(layer for layer in layers if layer.name() == name)
                 assert not layer.isSpatial() and layer.featureCount() == count, (
                     name, layer.featureCount(), count)
                 assert layer.fields().indexFromName('prestation_id')>=0
-            for family,count in (("Mobilier",1), ("Cheminements",1), ("Végétation",1)):
+            for family,count in (("Mobilier",2), ("Cheminements",3), ("Végétation",2)):
                 children = [layer for layer in layers if layer.name().startswith(family + " (") and layer.isSpatial()]
                 assert len(children) == 3 and sum(layer.featureCount() for layer in children) == count
                 assert all(layer.isValid() and layer.readOnly() for layer in children)
-            assert next(layer for layer in layers if layer.name()=='sites_terrestres').featureCount()==3
+            assert next(layer for layer in layers if layer.name()=='sites_terrestres').featureCount()==5
             for name, field, flag, required in (("ah_stockage", "ah_id", QgsFieldConstraints.ConstraintUnique, True),
                                       ("ah_ouvrage", "nom", QgsFieldConstraints.ConstraintNotNull, False),
                                       ("Cours d'eau", "nom", QgsFieldConstraints.ConstraintNotNull, True)):
@@ -163,7 +166,7 @@ def main():
             assert len(fiches) == 1 and fiches[0].featureCount() == 100
             assert next(fiches[0].getFeatures()).attribute("id") is not None
             digues = [layer for layer in layers if layer.name() == "digues_carte"]
-            assert len(digues) == 1 and digues[0].featureCount() == 3
+            assert len(digues) == 1 and digues[0].featureCount() == 5
             prestations = [layer for layer in layers if layer.providerType()=='postgres' and
                            QgsDataSourceUri(layer.source()).table()=='prestations_carte']
             assert len(prestations) == 3

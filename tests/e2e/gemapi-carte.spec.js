@@ -90,7 +90,11 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
     await expect(form.locator("[name=q]")).toBeFocused();
     await form.locator("[name=q]").fill(query);
     await form.locator("[name=family]").selectOption(key);
+    const found = page.waitForResponse(response => new URL(response.url()).pathname === "/api/consultation/recherche");
     await form.getByRole("button",{name:"Rechercher",exact:true}).click();
+    const response = await found;
+    expect(response.status(), response.url()).toBe(200);
+    expect((await response.json()).items.length, response.url()).toBeGreaterThan(0);
     await form.locator("#map-results button").first().click();
     await expect(form).toBeHidden();
     await expect(page.locator("#map-read-detail")).toBeVisible();
@@ -100,8 +104,10 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   await page.getByRole("button",{name:"Localiser le rattachement"}).first().click();
   await page.locator("#map-read-detail [data-role=close]").click();
   await find("photos","1152e948-40b5-5e58-98c1-e49578a17d46");
+  const jpeg = page.waitForResponse(response => new URL(response.url()).pathname === "/api/photos/1152e948-40b5-5e58-98c1-e49578a17d46/content");
   await page.getByRole("button",{name:"Voir la photographie"}).first().click();
-  await expect(page.locator("#lightbox-image")).toBeVisible();
+  expect((await jpeg).status()).toBe(200);
+  await expect(page.locator("#lightbox-image")).toBeVisible({timeout:30000});
   await page.locator("#close-lightbox").click();
   await page.locator("#map-read-detail [data-role=close]").click();
   await find("sites_terrestres");

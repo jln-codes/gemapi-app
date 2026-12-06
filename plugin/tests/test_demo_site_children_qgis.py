@@ -45,8 +45,9 @@ def qualify(directory, project_path):
     app.initQgis()
     project = QgsProject.instance()
     assert project.read(str(project_path))
-    assert all(layer.isValid() for layer in project.mapLayers().values())
-    assert len(project.mapLayers()) == 34
+    invalid = [layer.name() for layer in project.mapLayers().values() if not layer.isValid()]
+    assert not invalid, invalid
+    assert len(project.mapLayers()) == 36
     relations = project.relationManager().relations()
     assert len(relations) == 71 and all(rel.isValid() for rel in relations.values())
     for layer in project.mapLayers().values():
@@ -117,7 +118,7 @@ def qualify(directory, project_path):
         form = CreationDialog(iface)
         assert not form._object_load_failures
         counts = Counter(obj[0] for obj in form.objects)
-        assert [counts[k] for k in SITE_CHILDREN] == [1, 1, 1]
+        assert [counts[k] for k in SITE_CHILDREN] == [2, 3, 2]
         assert "troncons" not in counts
         catalog = load_catalog(db, family)
         uid = catalog["patrimoine"][0][0]
@@ -189,7 +190,8 @@ def main():
         else:
             raise RuntimeError("PostGIS jetable indisponible")
         install_demo(container, dedicated_postgis=dedicated)
-        setup = (ROOT / "model/roles.sql").read_text() + "\nCREATE ROLE qgis_technicien LOGIN IN ROLE milieux_prestations;\n"
+        setup = (ROOT / "model/roles.sql").read_text() + (ROOT / "model/territoires_roles.sql").read_text()
+        setup += "\nCREATE ROLE qgis_technicien LOGIN IN ROLE milieux_prestations;\n"
         for table, col, code in (("mobilier", "type_id", "PAN"), ("cheminements", "type_cheminement_id", "PAS"),
                                ("vegetation", "famille_vegetation", "ARBRES")):
             setup += (f"INSERT INTO gemapi.{table}(designation,{col},geometry,ah_section_id) "

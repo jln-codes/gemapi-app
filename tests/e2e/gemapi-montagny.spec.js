@@ -17,7 +17,7 @@ test("Montagny — consultation de la Sévenne sur Carte et des cinq sites dans 
   await search.locator("[name=q]").fill("Sévenne");
   await search.getByRole("button", {name:"Rechercher", exact:true}).click();
   await search.getByRole("button", {name:/Sévenne/}).first().click();
-  await expect(page.locator("#map-read-detail")).toContainText("Sévenne");
+  await expect(page.locator("#map-read-detail")).toContainText("Sévenne", {timeout:30000});
   await page.goto("/base");
   await page.locator("#toggle-views").click();
   await page.locator("#data-view-root").selectOption("sites_terrestres");

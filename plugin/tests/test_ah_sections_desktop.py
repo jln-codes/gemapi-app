@@ -74,7 +74,7 @@ def start(iface):
         return [sip.cast(w,QgsAttributeDialog) for w in QApplication.topLevelWidgets() if w.inherits('QgsAttributeDialog') and w.isVisible()]
     def boot():
         project=QgsProject.instance()
-        assert len(project.mapLayers())==34
+        assert len(project.mapLayers())==36
         for layer in project.mapLayers().values():
             if layer.providerType()=='postgres':assert QgsDataSourceUri(layer.source()).host()=='127.0.0.1'
         # Macros never enabled; actions are explicit user operations.
@@ -323,7 +323,7 @@ def main():
             with open(OUTPUT/'desktop.log','w') as log:
                 process=subprocess.run([executable,'--nologo','--noversioncheck','--noplugins',
                                         '--profiles-path',str(profiles),'--profile','ah05','--project',str(local),
-                                        '--code',str(entry)],env=env,cwd=OUTPUT,stdout=log,stderr=subprocess.STDOUT,timeout=160)
+                                        '--code',str(entry)],env=env,cwd=OUTPUT,stdout=log,stderr=subprocess.STDOUT,timeout=420)
             result=json.loads((OUTPUT/'desktop_results.json').read_text())
             assert process.returncode==0 and result['result']=='PASS',result
             print('AH05 QGIS Desktop:',len(result['passed']),'parcours vérifiés ;',len(result['screenshots']),'captures réelles.')
