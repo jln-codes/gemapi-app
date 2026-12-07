@@ -27,7 +27,6 @@
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
   const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
     equipements_mesure:"equipements-mesure"})[key] || key;
-  const canonical = key => ({amenagements_hydrauliques:"ah", zones_stockage:"ah_stockage"})[key] || key;
   const labels = {nom:"Nom", libelle:"Libellé", designation:"Désignation", intitule:"Intitulé", insee:"Code INSEE",
     etat_reference:"État de la référence", origine_mesures:"Source des mesures",
     surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
@@ -698,7 +697,7 @@
     const heritage = HeritagePanel.createController({
       fetchJson:url => read(url,begin("arbre")),
       canZoom:() => Boolean(identity),
-      onZoom:(kind,item,ids,resource) => perform(zoom(canonical(resource),item.id)),
+      onZoom:(kind,item,ids,resource) => perform(zoom(resource,item.id)),
       onScopeChange:(selection, {origin}) => {
         scopeBody = Object.keys(selection.excluded).length ? JSON.stringify({heritage_exclusions:selection.excluded}) : undefined;
         for (const item of layers.values()) { item.features = []; item.group.clearLayers(); }
@@ -706,7 +705,7 @@
         refresh();
         if (origin !== "remote") publishScope?.(selection);
       },
-      onSelection:({item,resource}) => inspect(canonical(resource),item.id),
+      onSelection:({item,resource}) => inspect(resource,item.id),
       onDataChange:() => { if (selectedObject) heritage.focusResource(selectedObject.resource,selectedObject.item.id); },
     });
     function setNavigationPanel(name) {
@@ -841,9 +840,11 @@
       onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
       onSave:(key,id)=>{
         invalidateRelief(key);
-        closeDetail();void loadLayer(key);perform(heritage.invalidate());
+        closeDetail();
+        if (id) perform(inspect(key,id));
+        void loadLayer(key);
+        perform(heritage.invalidate());
         window.InterPageBus?.publish("edition-validee",{famille:key,id});
-        if(id)perform(inspect(key,id));
       }});
     function closeDetail(force=false) {
       if (!formEditor.discard(force===true)) return false;
@@ -858,8 +859,15 @@
     }
     async function inspect(key,id,{focusDetail = false, announce = true} = {}) {
       if (!catalogue.has(key)) return false;
-      if (!closeDetail()) return false; const signal = begin("detail");
+      const updating = active?.famille === key && active.id === id && !formEditor.isOpen();
+      if (!updating && !closeDetail()) return false;
+      const signal = begin("detail");
       const data = await read(catalogue.get(key).fiche+encodeURIComponent(id),signal);
+      if (updating) {
+        if (formEditor.isOpen()) return false;
+        closePhoto();
+        gallery = [];
+      }
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
       active = data; selectedObject = {resource:key,item:{id,libelle:data.libelle}}; syncUrl();
       if (status) status.textContent = "";
@@ -1068,7 +1076,7 @@
         if (await formEditor.resume()) return;
         if (initialFrameDone || signal.aborted || cameraRevision) return;
         if (incomingTarget) {
-          const family = canonical(incomingTarget.entityClass), id = incomingTarget.id;
+          const family = incomingTarget.entityClass, id = incomingTarget.id;
           try {
             if (await inspect(family,id) && !cameraRevision && !signal.aborted &&
                 await zoom(family,id,{revision:0,quiet:true})) return;

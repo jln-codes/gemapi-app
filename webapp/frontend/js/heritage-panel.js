@@ -31,7 +31,6 @@
     return normalized;
   }
 
-  const aliases = {amenagements_hydrauliques: "ah", zones_stockage: "ah_stockage"};
   const equipment = [
     ["ouvrages_hydrauliques", "Ouvrage hydraulique"], ["ouvrages_particuliers", "Ouvrage particulier"],
     ["equipements_mesure", "Équipement de mesure"],
@@ -180,7 +179,7 @@
       return true;
     }
     function createNode(kind, item, parent, children, level, { showKindIcon = false, resource = null, typeLabel = null } = {}) {
-      resource ||= { "Système d'endiguement": "systemes", Digue: "digues", "Tronçon": "troncons" }[kind];
+      resource ||= { "Système d'endiguement": "systemes", Digue: "digues" }[kind];
       const node = document.createElement("div");
       node.className = "tree-node";
       node.dataset.pathKey = `${kind}:${item.id}:${parent?.id || ""}`;
@@ -222,7 +221,7 @@
       const tronconIds = descendantTronconIds(kind, item);
       const actions = document.createElement("div");
       actions.className = "tree-row-actions";
-      const key = (aliases[resource] || resource) + ":" + item.id;
+      const key = resource + ":" + item.id;
       objectKeys.add(key);
       const keys = [...new Set([key, ...children.flatMap(child => branchKeys.get(child))])];
       branchKeys.set(node, keys);
@@ -311,12 +310,12 @@
       for (const ah of data.amenagements_hydrauliques || []) {
         const children = [
           ...(ah.zones_stockage || []).map(zone => createNode("Zone de stockage", zone, ah, elementNodes(zone, 3), 2,
-            { showKindIcon: true, resource: "zones_stockage", typeLabel: "Zone" })),
+            { showKindIcon: true, resource: "ah_stockage", typeLabel: "Zone" })),
           ...(ah.ouvrages || []).map(o => createNode("Ouvrage d’aménagement",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_ouvrage"})),
           ...(ah.sections || []).map(o => createNode("Section",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_sections"})),
         ];
         ahBranch.append(createNode("Aménagement hydraulique", ah, null, children, 1,
-          { showKindIcon: true, resource: "amenagements_hydrauliques" }));
+          { showKindIcon: true, resource: "ah" }));
       }
       for (const [key,title,kind,children] of [
         ["cours_eau","Hydrographie","Cours d’eau",[["digues","Digue","digues"],["ah","Aménagement hydraulique","ah"]]],
@@ -493,7 +492,7 @@
         tree.replaceChildren(); selectionSummary?.replaceChildren(); loading.textContent="";
       },
       focusResource(resource, id) {
-        const match = button => (aliases[button.dataset.objectResource] || button.dataset.objectResource) === resource
+        const match = button => button.dataset.objectResource === resource
           && button.dataset.objectId === String(id);
         if (selectedButton?.isConnected && match(selectedButton)) return;
         const button = [...tree.querySelectorAll(".tree-name")].find(match);

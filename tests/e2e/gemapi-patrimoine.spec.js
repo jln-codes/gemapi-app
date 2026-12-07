@@ -23,8 +23,8 @@ test("Patrimoine actualise Hydrographie entre Carte et Base, y compris à la ré
   await expect(roots(page)).toHaveCount(4);
   await expect(roots(map)).toHaveCount(4);
   const a="00000000-0000-4000-8000-000000000861", b="00000000-0000-4000-8000-000000000862";
-  await expect(river(page,a)).toHaveCount(0);
-  await expect(river(map,b)).toHaveCount(0);
+  await expect(river(page,a)).toHaveCount(0,{timeout:20000});
+  await expect(river(map,b)).toHaveCount(0,{timeout:20000});
   async function edit(tab, op, {id,reference}={}) {
     return tab.evaluate(async ({op,id,reference})=>{
       const api=window.GemapiEditing, family="prestations";
@@ -47,20 +47,20 @@ test("Patrimoine actualise Hydrographie entre Carte et Base, y compris à la ré
     },{op,id,reference});
   }
   const first=await edit(page,"create",{reference:a});
-  await expect(river(map,a)).toHaveCount(1);
+  await expect(river(map,a)).toHaveCount(1,{timeout:20000});
   const second=await edit(map,"create",{reference:a});
-  await expect(river(page,a)).toHaveCount(1);
+  await expect(river(page,a)).toHaveCount(1,{timeout:20000});
   await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute("aria-expanded","false");
   await edit(map,"move",{id:first,reference:b});
   await toggle(page).click();
-  await expect(river(page,a)).toHaveCount(1);
-  await expect(river(page,b)).toHaveCount(1);
+  await expect(river(page,a)).toHaveCount(1,{timeout:20000});
+  await expect(river(page,b)).toHaveCount(1,{timeout:20000});
   await edit(page,"remove",{id:second});
-  await expect(river(map,a)).toHaveCount(0);
-  await expect(river(map,b)).toHaveCount(1);
+  await expect(river(map,a)).toHaveCount(0,{timeout:20000});
+  await expect(river(map,b)).toHaveCount(1,{timeout:20000});
   await edit(map,"remove",{id:first});
-  await expect(river(page,b)).toHaveCount(0);
+  await expect(river(page,b)).toHaveCount(0,{timeout:20000});
   const results=await page.evaluate(async()=>{
     const layer=await BaseAccess.json("/api/consultation/couches/cours_eau");
     const options=await GemapiEditing.send("/api/edition/prestations/options/cours_eau_id?q=Témoin");

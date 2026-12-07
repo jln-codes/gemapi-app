@@ -175,7 +175,7 @@ test("filtre communal, tronçons virtuels, aménagements et archives depuis les 
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
   await page.locator("#map-read-detail [data-role=close]").click();
   await page.locator("#toggle-heritage").click();
-  await page.locator('[data-object-resource="amenagements_hydrauliques"]').first().click();
+  await page.locator('[data-object-resource="ah"]').first().click();
   await expect(page.locator("#map-read-detail")).toContainText("Aménagement hydraulique");
   await expect(page.locator(".map-read-relation").first()).toBeVisible();
   await page.locator("#map-read-detail [data-role=close]").click();

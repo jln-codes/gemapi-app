@@ -9,6 +9,8 @@
   const status = $("#status"), selectionSync = $("#sync-heritage-selection");
   const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help"),$("#url-content-mode")];
   const definitions = Object.create(null);
+  let statisticsDirty = false;
+  const subscriptions = [];
   let publishScope, account, preferenceKey, central = "statistics", scope, selected, remoteSelection, focusedRow;
   const {request,json} = BaseAccess;
   const followup = BaseFollowup.create({request,json});
@@ -22,8 +24,6 @@
     fetchJson:json, preference:prefs, onDatasetChange:data => exports.forEach(e => e.setDataset(data)),
     onOpenEntity:(key,id,_entities,row) => { focusedRow = row || id; void detail.open(key,id); },
   });
-  const canonical = k => ({amenagements_hydrauliques:"ah",zones_stockage:"ah_stockage"})[k] || k;
-  const geo = {aucune:"Sans localisation", propre:"Géométrie propre", calculée:"Tracé calculé sur la digue", rattachement:"Géométrie du rattachement"};
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
   function locate(key,id) {
     const url = objectUrl(key,id);
@@ -34,32 +34,8 @@
     }
     return true;
   }
-  async function read(key,id) {
-    const def = definitions[key];
-    const data = await json(def.fiche + encodeURIComponent(id));
-    const links = await json(`/api/consultation/${key}/${id}/relations`);
-    const values = {...data.champs, id, localisation:key === "prestations" && data.origine === "rattachement" ? "Géométrie capturée du rattachement" : geo[data.origine]};
-    const fields = [];
-    const captions = {cree_le:"Créé le",date_modification:"Dernière modification",modifie_par:"Modifié par",
-      localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence récente",origine_mesures:"Origine des mesures"};
-    for (const [name,value] of Object.entries(values)) {
-      const validation = EntityFormView.validationLabel(name,key);
-      if ((!validation && value == null) || value === "" || /^photo_[12]_presente$/.test(name) || ["id_cible", "famille_cible"].includes(name) ||
-          (value === data.libelle && ["designation","intitule","nom","libelle","digue_nom"].includes(name)) ||
-          (name === "dernier_niveau_urgence_id" && values.urgence_recente) ||
-          (name === "derniere_observation_id" && def.observationParent) ||
-          (name.endsWith("_id") && links.items.some(link => link.id === value)) ||
-          (name.endsWith("_id") && values[name.slice(0,-3)] != null)) continue;
-      const section = validation || ["version","cree_le","modifie_par","date_modification","id"].includes(name) ? "technical"
-        : name === "localisation" ? "geometry" : ["designation","intitule","nom","libelle"].includes(name)
-        ? "identification" : "characteristics";
-      fields.push({key:name,section,label:validation || BaseDetailView.fieldLabel(name,captions[name] || def.labels?.[name]),
-        format:validation || typeof value === "boolean" ? "boolean" : DisplayDate.isField(name) ? "date" :
-          typeof value === "number" ? "number" : "text", reference:name.endsWith("_id")});
-    }
-    return {resource:key,id, definition:def,payload:data,values,fields,links,relations:{},errors:[],
-      title:data.libelle,subtitle:def.group || "Consultation",map:data.localisable};
-  }
+  const repository = BaseDetailRepository.create({definitions, request:json,
+    fieldLabel:BaseDetailView.fieldLabel, validationLabel:EntityFormView.validationLabel, isDate:DisplayDate.isField});
   function extensions(view,item,navigate,isCurrent,createRelated) {
     const {resource:key,id} = item;
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
@@ -138,6 +114,7 @@
     central = mode; main.dataset.centralView = mode;
     statistics.hidden = mode !== "statistics"; detailPanel.hidden = mode !== "detail";
     builder.setOpen(mode === "views");
+    if (mode === "statistics" && statisticsDirty) void refreshStatistics();
     viewsButton.setAttribute("aria-expanded",String(mode === "views"));
     statsButton.setAttribute("aria-expanded",String(mode === "statistics"));
   }
@@ -148,15 +125,13 @@
     history.replaceState(history.state,"",current);
   }
   const detail = BaseDetailController.createController({
-    definitions, readOnly:true, createEditor:BaseEditing.create,
+    definitions, createEditor:BaseEditing.create,
     canEditResource:key=>Boolean(GemapiEditing.capabilities.get(key)?.edition),
     onMutationConfirmed:item=>{
-      if (central==="views") void builder.refresh();
-      void heritage.invalidate();
-      void refreshStatistics();
+      invalidateFamilies([item.famille], {detailChanged:false});
       window.InterPageBus?.publish("edition-validee",item);
     },
-    repository:{read}, readExtensions:extensions, onLocate:locate,
+    repository, readExtensions:extensions, onLocate:locate,
     getSource:() => central, onShow:() => { followup.clear(); setMode("detail"); },
     onReady:({entityClass:key,entityId:id}) => {
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
@@ -173,9 +148,9 @@
   });
   const heritage = HeritagePanel.createController({
     onDataChange:() => { if (selected) heritage.focusResource(selected.key,selected.id); },
-    fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,_ids,key) => locate(canonical(key),item.id),
+    fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,_ids,key) => locate(key,item.id),
     onSelection:async (s,{origin}) => {
-      if (origin !== "restore") return detail.open(canonical(s.resource),s.item.id);
+      if (origin !== "restore") return detail.open(s.resource,s.item.id);
       if (!selected) scope = s;
       return true;
     },
@@ -250,6 +225,7 @@
   async function refreshStatistics() {
     const identity=account, generation=++statsGeneration;
     if (!identity || !statsCatalog) return;
+    statisticsDirty = false;
     try {
       const excluded = heritage.getSelection().excluded;
       const options = Object.keys(excluded).length ? {method:"POST", headers:{"Content-Type":"application/json"},
@@ -261,7 +237,8 @@
     }
   }
   function reset() {
-    statsCatalog=null;++statsGeneration;
+    for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
+    statisticsDirty=false;statsCatalog=null;++statsGeneration;
     clearTimeout(communeTimer); communeList.replaceChildren();
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=scope=remoteSelection=null;
     focusedRow=null; followup.clear(); privateControls.forEach(c => c.disabled=true);
@@ -294,31 +271,22 @@
     const catalog=await json("/api/data/view-catalog");
     await GemapiEditing.permissions();
     if (identity !== account) return;
-    for (const item of mapCatalog) {
-      const table=catalog.tables.find(t=>t.id===item.famille);
-      definitions[item.famille]={label:item.titre,fiche:item.fiche,sections:BaseDetailRegistry.SECTIONS,
-        observationParent:catalog.observation_parents?.[item.famille],
-        hasChildren:catalog.parents_with_children?.includes(item.famille),
-        group:catalog.roots.find(r=>r.id===item.famille)?.group,labels:Object.fromEntries((table?.fields || []).map(f=>[f.id,f.label]))};
-    }
+    Object.assign(definitions, BaseDetailRegistry.fromCatalog(mapCatalog, catalog));
     privateControls.forEach(c=>c.disabled=false); workspace.hidden=false;
     const bus=window.InterPageBus;
     publishScope = HeritageSelectionSync.bindScope(bus, identity.context, heritage);
-    bus?.subscribe("edition-validee",item=>{
-      const related = ["observations","photos"].includes(item?.famille) &&
-        (definitions[selected?.key]?.observationParent || selected?.key === "observations");
-      if (selected && (item?.terrain || selected.id===item?.id || related)) void detail.reloadCurrent();
-      if (central==="views") void builder.refresh();
-      void heritage.invalidate();
-      void refreshStatistics();
-    });
-    bus?.subscribe("map-selection",async item=>{
+    if (bus) {
+      subscriptions.push(bus.subscribe("edition-validee", item => {
+        if (account === identity && item?.famille) invalidateFamilies([item.famille]);
+      }));
+      subscriptions.push(bus.subscribe("map-selection",async item=>{
       if (!selectionSync.checked || detail.getState().editing || !definitions[item?.famille]) return;
       if (item.famille === selected?.key && item.id === selected?.id) return;
       remoteSelection = item;
       try { await detail.open(item.famille,item.id); }
       finally { if (remoteSelection === item) remoteSelection = null; }
-    });
+      }));
+    }
     let link;
     try { link=EntityNavigation.fromSearch(location.search); } catch { status.textContent="Lien de consultation invalide."; }
     const back=history.state?.baseReturn;
@@ -333,7 +301,7 @@
       history.replaceState({...history.state,baseReturn:null},"");
       setMode("views"); await builder.restore(back.view);
       focusedRow=back.row; await detail.open(back.key,back.id,"views");
-    } else if (link && definitions[canonical(link.entityClass)]) await detail.open(canonical(link.entityClass),link.id);
+    } else if (link && definitions[link.entityClass]) await detail.open(link.entityClass,link.id);
     else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
     else if (selectionSync.checked) bus?.publish("request-selection",null);
     if (identity !== account) return;
@@ -358,15 +326,26 @@
       section.append(title,list); grid.append(section);
     }
   }
+  function invalidateFamilies(families, {detailChanged=true}={}) {
+    if (!statsCatalog || !families?.length) return;
+    const selection = builder.snapshot();
+    if (BaseDetailRegistry.viewAffected(statsCatalog, selection, heritage.getSelection().excluded, families))
+      void builder.refresh(); // Le constructeur marque aussi sa vue masquée pour la prochaine ouverture.
+    if (families.some(key => statsCatalog.roots.some(root => root.id === key))) {
+      statisticsDirty = true;
+      if (central === "statistics") void refreshStatistics();
+    }
+    if (families.some(key => statsCatalog.familles_patrimoine.includes(key)))
+      void heritage.invalidate();
+    if (detailChanged) {
+      const identity = account;
+      void detail.invalidate(families).catch(error => {
+        if (identity === account && error.name !== "AbortError") status.textContent = error.message;
+      });
+    }
+  }
   addEventListener("gemapi:modifications", ({detail:change}) => {
-    if (!statsCatalog || account?.context !== change.context) return;
-    if (central === "views") void builder.refresh();
-    if (central === "statistics") void refreshStatistics();
-    void heritage.invalidate();
-    const state = detail.getState();
-    if (state.editing || state.creatingChild) {
-      status.textContent = "Des données ont changé. Votre formulaire est conservé.";
-    } else if (selected) void detail.reloadCurrent();
+    if (account?.context === change.context) invalidateFamilies(change.families);
   });
   addEventListener("gemapi:session",e=>start(e.detail).catch(err=>{ if (e.detail===account && err.name!=="AbortError") status.textContent=err.message; }));
   const help = HelpPanel.mount({root:window,documentTarget:document,fetchImpl:request});

@@ -146,7 +146,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   await page.keyboard.press("Escape");await page.reload();await expect(tools).toBeEnabled({timeout:30000});
   await prefs.click();await expect(sync).not.toBeChecked();await expect(newTab).not.toBeChecked();
   await expect(page.locator("#url-content-mode")).toHaveValue("object");await sync.check();await page.keyboard.press("Escape");
-  for(const [resource,route] of [["systemes","systemes-endiguement"],["digues","digues"],["troncons","troncons"],["amenagements_hydrauliques","amenagements-hydrauliques"]]){
+  for(const [resource,route] of [["systemes","systemes-endiguement"],["digues","digues"],["parties_physiques","parties-physiques"],["ah","amenagements-hydrauliques"]]){
     await page.locator("#toggle-heritage").click();
     const tree=page.locator("#heritage-tree");
     const target=tree.locator('[data-object-resource="'+resource+'"]').first();

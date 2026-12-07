@@ -7,8 +7,8 @@ test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Une base de démonstration jetable
 test.use({trace:"off"});
 test.afterEach(closeTestSession);
 
-const resources = ["systemes","digues","troncons","digues_reperes","amenagements_hydrauliques",
-  "zones_stockage","ah_sections","ah_ouvrage","cours_eau","sites_terrestres","vegetation","mobilier",
+const resources = ["systemes","digues","parties_physiques","structures_constitutives","troncons_virtuels","ah",
+  "ah_stockage","ah_sections","ah_ouvrage","cours_eau","sites_terrestres","vegetation",
   "cheminements","ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"];
 const rowFor = (page, resource, id) => page.locator(".tree-row").filter({
   has:page.locator(`.tree-name[data-object-resource="${resource}"]${id ? '[data-object-id="'+id+'"]' : ''}`),
@@ -100,9 +100,8 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
       const row = rowFor(page,resource);
       const id = await row.locator(".tree-name").getAttribute("data-object-id");
       const local = row.getByRole("checkbox"), remote = rowFor(base,resource,id).getByRole("checkbox");
-      const effective = {amenagements_hydrauliques:"ah",zones_stockage:"ah_stockage"}[resource] || resource;
       const summary = base.waitForResponse(r => r.url().endsWith("/api/base-summary") &&
-        r.request().method()==="POST" && r.request().postDataJSON().heritage_exclusions[effective]?.includes(id));
+        r.request().method()==="POST" && r.request().postDataJSON().heritage_exclusions[resource]?.includes(id));
       await local.uncheck();
       await expect(remote).not.toBeChecked();
       expect((await summary).status()).toBe(200);

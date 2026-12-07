@@ -1,4 +1,4 @@
-"""Niveau A : contrats de lecture Base et couverture de migration (<5 s).
+"""Niveau A : contrats de lecture Base et dépendances des vues (<5 s).
 
 Sans ressource mutable externe ; les scénarios HTTP/SQL réels appartiennent
 au banc PostgreSQL dédié. Chaque programme isole ses ports et son runtime.
@@ -19,5 +19,5 @@ class BaseDetailContractTest(unittest.TestCase):
     def test_read_contract_navigation_and_invalidation(self):
         self.run_node('test_base_detail.js')
 
-    def test_all_previous_read_fields_remain_represented(self):
+    def test_catalog_driven_fields_and_dependencies(self):
         self.run_node('test_base_detail_coverage.js')

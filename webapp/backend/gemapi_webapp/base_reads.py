@@ -1,12 +1,14 @@
 """Constructeur de Vues 901. Une identité SQL par ligne, même en présence de N:N."""
 
 from collections import defaultdict
+from functools import cache
 from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
 
-from .map_reads import DETAIL_FIELDS, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS, fail, geometry_origin, HeritageScope
+from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
+                        fail, geometry_origin, HeritageScope)
 from .models import DataViewQueryRequest
 
 GROUPS = {
@@ -80,9 +82,68 @@ def compatible(a, b):
             or any({a, b} == {left, right} for _, _, left, _, right in LINKS))
 
 
+def view_sources(root, target):
+    """Familles SQL dont les valeurs ou les FK peuvent modifier cette colonne de vue."""
+    sources = {root, target}
+    for child, ancestor in ((root, target), (target, root)):
+        for path in lineage(child, ancestor):
+            sources.update(table for _, table in path)
+    for family in {root, target}:
+        sources.update(table for _, table in REFERENCE_FIELDS.get(family, ()))
+        if family == "prestations":
+            sources.update(("types_prestations", "statuts_prestations", "prestataires", "techniciens"))
+        if family == "troncons_virtuels":
+            sources.add("digues")
+    if {root, target} == {"prestations", "sites_terrestres"}:
+        sources.update(("ouvrages_particuliers", "cheminements", "vegetation"))
+    return sources
+
+
+def scope_sources(family, excluded):
+    """Tables traversées par HeritageScope lorsque cette famille est exclue."""
+    sources = {family} if family == excluded else set()
+    if family in ACTIVITY_FAMILIES:
+        for parent in PARENTS[family].values():
+            if parent == excluded:
+                sources.add(family)
+            elif parent in ACTIVITY_FAMILIES:
+                inherited = scope_sources(parent, excluded)
+                if inherited:
+                    sources.update({family, *inherited})
+    for _, _, left, _, right in LINKS:
+        if family == left and excluded == right:
+            sources.update(view_sources(left, right))
+    return sources
+
+
+def detail_sources(family):
+    """Origines des attributs, des relations, du suivi et des bilans de la fiche."""
+    sources = view_sources(family, family) | set(DETAIL_REFERENCES.get(family, {}).values())
+    sources.update(PARENTS.get(family, {}).values())
+    sources.update(child for child, parents in PARENTS.items() if family in parents.values())
+    for _, _, left, _, right in LINKS:
+        if family in (left, right):
+            sources.update(view_sources(left, right))
+    if family in PARENTS["observations"].values() or family in ("observations", "photos"):
+        sources.update(("observations", "photos", "urgences"))
+    if family in ("observations", "photos"):
+        sources.update(PARENTS["observations"].values())
+    if family in ("systemes", "digues", "ah"):
+        sources.update(child for child in FAMILIES if any(lineage(child, family)))
+    return sorted(sources)
+
+
+@cache
 def catalogue():
     return {
         "roots": [{"id": k, "label": FAMILIES[k].title, "group": g} for k, g in ROOTS.items()],
+        "familles_patrimoine": sorted(TREE_FAMILIES),
+        "dependances_selection": {
+            root: {parent: sorted(sources) for parent in TREE_FAMILIES
+                   if (sources := scope_sources(root, parent))} for root in ROOTS},
+        "dependances_fiche": {family: detail_sources(family) for family in FAMILIES},
+        "dependances_vue": {root: {target: sorted(view_sources(root, target)) for target in ROOTS
+                                  if compatible(root, target)} for root in ROOTS},
         "default_root": "desordres",
         "default_view": {"root": "desordres", "fields": [{"table": "desordres", "field": k} for k in
                           INITIAL_COLUMNS["desordres"]]},

@@ -1,20 +1,35 @@
-/* Migration de présentation, niveau A (<1 s), sans DOM/SQL mutable.
- * Garantit que chaque donnée sélectionnée par l'ancien lecteur a un chemin
- * explicite dans le nouveau contrat (y compris relations regroupées).
- */
-const test=require('node:test');
-const assert=require('node:assert/strict');
-const old=require('../frontend/js/data-entity-detail.js');
-const Registry=require('../frontend/js/base-detail-registry.js');
-test('les données de lecture des seize familles restent représentées sans héritage de la composition éditable',()=>{
- assert.deepEqual(Object.keys(Registry.definitions).sort(),Object.keys(old.ENTITY_CONFIGS).sort());
- for(const [resource,config]of Object.entries(old.ENTITY_CONFIGS)){
-  const fields=Registry.get(resource).fields;
-  for(const [key]of config.fields){
-   const represented=fields.some(field=>field.key===key||field.source===key||field.idsSource===key
-    ||key==='object_ids'&&field.source?.startsWith('object_ids.')
-    ||resource==='desordres'&&key==='troncons'&&field.source==='troncon_ids');
-   assert.ok(represented,`${resource}.${key} a été perdu`);
-  }
- }
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {fromCatalog,viewAffected}=require("../frontend/js/base-detail-registry.js");
+
+test("le catalogue 901 fournit les libellés, dépendances, parents de suivi et fiches",()=>{
+  const catalog={tables:[{id:"structures_constitutives",fields:[{id:"nom",label:"Nom"}]}],
+    roots:[{id:"structures_constitutives",group:"Patrimoine"}],observation_parents:{structures_constitutives:"structure_constitutive_id"},
+    parents_with_children:["structures_constitutives"],dependances_fiche:{structures_constitutives:["observations"]}};
+  const defs=fromCatalog([{famille:"structures_constitutives",titre:"Structures constitutives",fiche:"/fiches/"}],catalog);
+  assert.deepEqual(Object.keys(defs),["structures_constitutives"]);
+  const def=defs.structures_constitutives;
+  assert.equal(def.group,"Patrimoine");
+  assert.equal(def.fiche,"/fiches/");
+  assert.deepEqual(def.labels,{nom:"Nom"});
+  assert.equal(def.observationParent,"structure_constitutive_id");
+  assert.equal(def.hasChildren,true);
+  assert.deepEqual(def.dependencies,["observations"]);
+});
+test("une vue répond aux changements de ses colonnes, critères et exclusions",()=>{
+  const catalog={dependances_vue:{digues:{digues:["digues"],prestations:["parties_physiques","prestations"],
+    systemes:["digues","systemes"]}},dependances_fiche:{digues:["digues","cours_eau"]},
+    dependances_selection:{digues:{systemes:["digues","systemes"]},prestations:{sites_terrestres:["cheminements"]}}};
+  const select={root:"digues",fields:[{table:"prestations"}],criteria:{}};
+  const affected=(family,excluded={})=>viewAffected(catalog,select,excluded,[family]);
+  assert.equal(affected("digues"),true);
+  assert.equal(affected("parties_physiques"),true);
+  assert.equal(affected("structures_constitutives"),false);
+  assert.equal(affected("systemes"),false);
+  assert.equal(affected("systemes",{systemes:["uuid"]}),true);
+  assert.equal(affected("cheminements",{sites_terrestres:["uuid"]}),true);
+  assert.equal(affected("communes"),false);
+  select.criteria.commune="12345";
+  assert.equal(affected("communes"),true);
+  assert.equal(affected("cours_eau"),true);
 });

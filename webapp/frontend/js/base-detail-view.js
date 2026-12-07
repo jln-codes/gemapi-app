@@ -1,12 +1,11 @@
 /* Présentation de consultation Base ; aucun contrôle de formulaire métier. */
 (function (root, factory) {
   const common = typeof module === "object" && module.exports;
-  const api = factory(common ? require("./base-detail-registry.js") : root.BaseDetailRegistry,
-    common ? require("./base-detail-repository.js") : root.BaseDetailRepository,
+  const api = factory(common ? require("./base-detail-repository.js") : root.BaseDetailRepository,
     common ? require("./display-date.js") : root.DisplayDate);
   if (common) module.exports = api;
   root.BaseDetailView = api;
-})(globalThis, function (Registry, Repository, DisplayDate) {
+})(globalThis, function (Repository, DisplayDate) {
   "use strict";
   const states = { notLoaded: "Non chargé", unset: "Non renseigné", empty: "Vide", unresolved: "Valeur non résolue", error: "Indisponible" };
   const longText = /^(commentaire|description|evolution|suite|photo_[12]_commentaire)$/;
@@ -37,8 +36,7 @@
     } else if (Array.isArray(value)) value = value.join(" · ");
     return `${value}${spec.unit ? ` ${spec.unit}` : ""}`;
   }
-  function create({ panel, document: doc = panel.ownerDocument, onBack, onClose, onEdit, onMap, onNavigate, onObservations, onCreateObservation,
-    inlineEditing = false }) {
+  function create({ panel, document: doc = panel.ownerDocument, onBack, onClose, onEdit, onMap }) {
     const node = (tag, className, text) => {
       const element = doc.createElement(tag);
       if (className) element.className = className;
@@ -70,51 +68,27 @@
     const primary = node("div", "base-detail__column"), context = node("div", "base-detail__column");
     grid.append(primary, context);
     const extensions = node("div", "base-detail__extensions");
-    const followup = node("section", "base-detail__followup"); followup.dataset.section = "followup";
-    const followupTitle = node("h2", "base-detail__section-title", "Suivi");
-    const followupActions = node("div", "base-detail__followup-actions");
-    const observationsToggle = button("Observations", onObservations, "base-detail-observations-toggle");
-    observationsToggle.setAttribute("aria-expanded", "false"); observationsToggle.setAttribute("aria-controls", "data-entity-detail-observation-list");
-    const createObservation = button("+ Observation", onCreateObservation, "data-entity-detail-create-observation");
-    createObservation.dataset.requires = "business.create";
-    const observationList = node("div"); observationList.id = "data-entity-detail-observation-list"; observationList.hidden = true;
-    followupActions.append(observationsToggle, createObservation); followup.append(followupTitle, followupActions, observationList);
-    scroll.append(grid, extensions, followup);
-    const editorHost = node("div", "base-detail__editor-host"); editorHost.hidden = true;
-    const object = inlineEditing ? node("div", "base-detail__object") : null;
-    if (inlineEditing) {
-      object.append(primary, editorHost, extensions);
-      context.classList.add("base-detail__children");
-      grid.classList.add("base-detail__object-layout");
-      grid.replaceChildren(object, context);
-      scroll.replaceChildren(grid);
-      panel.replaceChildren(header, status, error, scroll);
-    } else panel.replaceChildren(header, status, error, scroll, editorHost);
+    const editorHost = node("div", "base-detail__editor-host");
+    editorHost.hidden = true;
+    const object = node("div", "base-detail__object");
+    object.append(primary, editorHost, extensions);
+    context.classList.add("base-detail__children");
+    grid.classList.add("base-detail__object-layout");
+    grid.replaceChildren(object, context);
+    scroll.append(grid);
+    panel.replaceChildren(header, status, error, scroll);
     const slots = new Map(), properties = new Map();
     let contextualSubtitle = "Consultation", childEditor = false;
     function section(key, titleText, parent = extensions, collapsed = false) {
       const element = node(collapsed ? "details" : "section", "base-detail__section");
-      element.dataset.section = key; element.dataset.tronconSection = key === "technical" ? "diagnostics" : key;
+      element.dataset.section = key;
       element.append(node(collapsed ? "summary" : "h2", "base-detail__section-title", titleText));
       parent.append(element); return element;
     }
     function renderValue(output, detail, spec) {
       output.replaceChildren();
       const result = Repository.value(detail, spec); output.dataset.valueState = result.state;
-      if (spec.format !== "relations") { output.textContent = format(spec, result); return; }
-      if (!result.items.length) { output.textContent = result.state === "empty" ? "Aucun rattachement" : states[result.state]; return; }
-      const list = node("ul", "base-detail__relations");
-      for (const item of result.items) {
-        const entry = node("li");
-        const supported = Boolean(Registry.definitions[item.canonicalResource || item.resource]);
-        const name = supported ? button(item.label, () => onNavigate(item.canonicalResource || item.resource, item.id)) : node("span", null, item.label);
-        name.dataset.relationResource = item.resource || ""; name.dataset.relationId = item.id;
-        entry.append(name);
-        if (item.qualification) entry.append(node("small", "base-detail__qualification", item.qualification));
-        entry.append(node("code", "technical-identifier", item.id));
-        list.append(entry);
-      }
-      output.append(list);
+      output.textContent = format(spec, result);
     }
     function updateProperties(detail) {
       for (const { output, spec } of properties.values()) renderValue(output, detail, spec);
@@ -123,44 +97,34 @@
     }
     function render(detail) {
       primary.replaceChildren(); context.replaceChildren(); extensions.replaceChildren();
-      if (inlineEditing) context.hidden = detail.resource !== "photos" && !(detail.definition.hasChildren ??
+      context.hidden = detail.resource !== "photos" && !(detail.definition.hasChildren ??
         (detail.definition.observationParent || detail.resource === "observations" ||
           detail.links?.items.some(row => row.liens.includes("Enfant direct"))));
       slots.clear(); properties.clear();
-      const fields = detail.fields || Registry.fields(detail.resource, detail.values);
+      const fields = detail.fields;
       for (const group of detail.definition.sections) {
         const entries = fields.filter(spec => spec.section === group.key);
         if (!entries.length) continue;
-        const column = inlineEditing && group.key === "technical" ? extensions
-          : inlineEditing || group.column === "primary" ? primary : context;
-        const block = section(group.key, group.title, column, group.collapsed);
-        if (group.key === "historical") block.append(node("p", "base-detail__help", "Valeurs renseignées conservées, complémentaires au profil habituel de ce type."));
+        const block = section(group.key, group.title, group.key === "technical" ? extensions : primary, group.collapsed);
         const list = node("dl", "base-detail__properties");
         for (const spec of entries) {
-          const row = node("div", inlineEditing ? "base-field--" + fieldSize(spec.key,spec.format,spec.reference) : ""),
+          const row = node("div", "base-field--" + fieldSize(spec.key,spec.format,spec.reference)),
             term = node("dt", null, spec.label), output = node("dd");
           output.dataset.field = spec.key; row.append(term, output); list.append(row);
           properties.set(spec.key, { spec, output });
         }
         block.append(list); slots.set(group.key, block);
       }
-      followupActions.replaceChildren(observationsToggle, createObservation);
-      observationList.replaceChildren(); observationList.hidden = true; observationsToggle.setAttribute("aria-expanded", "false");
-      followup.hidden = Boolean(detail.fields) || !detail.definition.observations && !["troncons", "desordres"].includes(detail.resource);
-      observationsToggle.hidden = !detail.definition.observations;
-      updateProperties(detail); error.textContent = detail.errors.length ? "Certaines informations complémentaires n’ont pas pu être chargées. Les données disponibles restent consultables." : "";
-      const invalidity = detail.values.invalidity_causes;
-      const invalidityLabels = { MISSING_GEOMETRY: "Géométrie absente", INVALID_GEOMETRY: "Géométrie invalide",
-        UNEXPECTED_GEOMETRY: "Type de géométrie incompatible", UNDETERMINED_CLASSIFICATION: "Classification à compléter" };
-      if (invalidity?.length) primary.prepend(node("p", "base-detail__notice", invalidity.map(code => invalidityLabels[code] || code).join(" · ")));
+      updateProperties(detail);
+      error.textContent = "";
     }
     function slot(key, titleText, { collapsed = false, parent } = {}) {
       if (!slots.has(key)) slots.set(key, section(key, titleText, parent || extensions, collapsed));
       return slots.get(key);
     }
-    function sync({ loading = false, editing = false, pending = false, canEdit = false, canCreate = false, canMap = false,
+    function sync({ loading = false, editing = false, pending = false, canEdit = false, canMap = false,
       hasDetail = false, parentContext = null } = {}) {
-      const creatingChild = inlineEditing && editing && parentContext !== null;
+      const creatingChild = editing && parentContext !== null;
       if (creatingChild !== childEditor) {
         childEditor = creatingChild;
         if (creatingChild) scroll.append(editorHost);
@@ -169,17 +133,14 @@
       }
       panel.setAttribute("aria-busy", String(loading || pending));
       panel.dataset.mode = editing ? "edit" : "read";
-      header.hidden = editing && !inlineEditing;
       actions.hidden = creatingChild;
       subtitle.textContent = creatingChild ? ["Contexte parental", parentContext].filter(Boolean).join(" · ")
         : loading ? "Chargement…" : editing ? "Édition" : contextualSubtitle;
       back.disabled = close.disabled = pending; map.disabled = pending || loading || editing;
-      map.hidden = !canMap; edit.hidden = !canEdit || editing && !inlineEditing; edit.disabled = loading || pending || editing;
-      createObservation.hidden = !canCreate;
-      scroll.hidden = editing && !inlineEditing; primary.hidden = editing && inlineEditing; editorHost.hidden = !editing;
+      map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
+      primary.hidden = editing; editorHost.hidden = !editing;
     }
-    return { node, button, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, followup,
-      followupActions, observationList, observationsToggle, editorHost, slots, slot, render, updateProperties, sync };
+    return { node, button, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, editorHost, slots, slot, render, updateProperties, sync };
   }
   return { create, format, fieldSize, fieldLabel };
 });

@@ -80,6 +80,27 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                 self.assertAlmostEqual(width / height, original[0] / original[1], places=2)
             self.assertEqual(client.get(path + "?variant=inconnue").status_code, 422)
 
+    def test_catalogue_dependances_parcours_901(self):
+        with self.login("lecture") as client:
+            response = client.get("/api/data/view-catalog")
+            self.assertEqual(response.status_code, 200)
+            cat = response.json()
+            roots = {item["id"] for item in cat["roots"]}
+            self.assertEqual(set(cat["dependances_vue"]), roots)
+            self.assertEqual(set(cat["dependances_selection"]), roots)
+            self.assertNotIn("prestations", cat["familles_patrimoine"])
+            self.assertIn("structures_constitutives", cat["familles_patrimoine"])
+            links = cat["dependances_vue"]
+            self.assertIn("digues", links["troncons_virtuels"]["troncons_virtuels"])
+            self.assertNotIn("photos", links["digues"]["digues"])
+            self.assertIn("cheminements", links["sites_terrestres"]["prestations"])
+            self.assertIn("ah_sections", links["ah"]["prestations"])
+            self.assertIn("types_structure", links["structures_constitutives"]["structures_constitutives"])
+            self.assertIn("observations", cat["dependances_selection"]["photos"]["digues"])
+            self.assertIn("desordres", cat["dependances_selection"]["photos"]["digues"])
+            self.assertIn("photos", cat["dependances_fiche"]["observations"])
+            self.assertIn("desordres", cat["dependances_fiche"]["photos"])
+
     def test_roots_profiles_aggregation_and_pages(self):
         for user in ("lecture", "prestation", "patrimoine"):
             with self.login(user) as c:

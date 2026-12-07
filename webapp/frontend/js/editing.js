@@ -189,10 +189,14 @@
         if (compact && result.suite !== null) search.hidden = false;
         more.hidden = offset === null;
       } catch (err) {
-        if (isCurrent()) onError(err.message);
+        if (!isCurrent() || seq !== generation) return;
+        search.hidden = false;
+        input.addEventListener("focus", firstPage, {once:true});
+        onError(err.message);
       }
     }
-    input.addEventListener("focus", () => load(0), { once: true });
+    function firstPage() { void load(0); }
+    input.addEventListener("focus", firstPage, {once:true});
     search.oninput = () => {
       ++generation;
       clearTimeout(timer);

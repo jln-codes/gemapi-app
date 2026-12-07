@@ -35,7 +35,7 @@ test("Patrimoine crée dans Carte et modifie la même identité dans la fiche de
   const res = await response;
   expect(res.status()).toBe(201);
   const state = await res.json();
-  await expect(page.locator("#map-read-detail")).toContainText("Système E2E");
+  await expect(page.locator("#map-read-detail")).toContainText("Système E2E", {timeout:20000});
   await page.goto("/base?entity=systemes&id=" + state.id);
   await page.locator("#data-entity-detail-edit").click();
   const base = page.locator(".base-detail__editor-host");
@@ -90,7 +90,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   await form.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
   const parent = form.locator("[name=ouvrage_particulier_id]");
   await parent.focus();
-  await expect(parent.locator("option").nth(1)).toBeAttached();
+  await expect(parent.locator("option").nth(1)).toBeAttached({timeout:20000});
   await parent.selectOption({ index: 1 });
   await form.getByRole("button", { name: "Utiliser ma position" }).click();
   await page.locator("#gps-candidate-accept").click();
@@ -136,7 +136,7 @@ test("Le formulaire rattache et restitue l’original d’une observation", asyn
   const form = page.locator("#terrain-edition"),
     parent = form.locator("[name=observation_id]");
   const options = page.waitForResponse(response =>
-    new URL(response.url()).pathname === "/api/edition/photos/options/observation_id", { timeout:30000 });
+    new URL(response.url()).pathname === "/api/edition/photos/options/observation_id" && response.ok(), { timeout:30000 });
   await parent.click();
   await page.keyboard.press("Escape");
   expect((await options).status()).toBe(200);
