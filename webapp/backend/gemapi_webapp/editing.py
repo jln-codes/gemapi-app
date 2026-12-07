@@ -101,7 +101,6 @@ def describe(db, key):
             field["types"] = ALLOWED_SHAPES[key]
             if key == "prestations":
                 field["capture_parent"] = True
-                field["required"] = False
         if (key, name) in ENUMS:
             field["choices"] = ENUMS[key, name]
         result.append(field)

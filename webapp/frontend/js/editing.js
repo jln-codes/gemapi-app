@@ -241,6 +241,15 @@
     if (field.type === "bool") return input.value === "true";
     return input.value;
   }
+  function changedFields(fields, controls, initial, creating) {
+    const changes = {};
+    for (const field of fields) {
+      const input = controls.get(field.name);
+      if (creating ? input.value !== "" : input.value !== initial.get(field.name))
+        changes[field.name] = value(field, input);
+    }
+    return changes;
+  }
   addEventListener("gemapi:session", (event) => reset(event.detail));
   window.GemapiEditing = {
     compareLink,
@@ -254,6 +263,7 @@
     mutation,
     upload,
     value,
+    changedFields,
     button,
     preserve,
     recover,

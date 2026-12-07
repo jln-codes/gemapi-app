@@ -40,7 +40,6 @@ const SHELL_URLS = [
   "/static/js/shell-session.js",
   "/static/js/change-feed.js",
   "/static/js/data-view-default.js",
-  "/static/js/troncon-form.js",
   "/static/js/data-entity-detail.js",
   "/static/js/base-detail-registry.js",
   "/static/js/base-detail-repository.js",

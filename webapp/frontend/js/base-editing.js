@@ -137,12 +137,8 @@
       form.onsubmit = async event => {
         event.preventDefault();
         if (!isCurrent() || current.pending || current.uncertain) return;
-        const changes = record ? {} : {...fixed};
-        for (const field of fields) {
-          const input = controls.get(field.name);
-          if (record ? input.value !== initial.get(field.name) : input.value !== "")
-            changes[field.name] = api.value(field,input);
-        }
+        const changes = api.changedFields(fields, controls, initial, !record);
+        if (!record) Object.assign(changes, fixed);
         const file = fileInput?.files[0];
         if (record && !Object.keys(changes).length && !file) {
           close(true);

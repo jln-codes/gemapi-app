@@ -40,6 +40,23 @@
     return coordinates;
   }
 
+  function geometryFromVertexText(type, text) {
+    const points = text.trim().split(/\n/).filter(line => line.trim()).map(line => {
+      const values = line.trim().split(/[\s,;]+/);
+      if (values.length !== 2 || values.some(value => !value))
+        throw new Error("Deux coordonnées par sommet sont requises.");
+      const [x, y] = readCoordinatePair(values);
+      if (Math.abs(x) > 180 || Math.abs(y) > 90)
+        throw new Error("Coordonnées hors du domaine longitude/latitude.");
+      return [x, y];
+    });
+    if (!Object.hasOwn(MIN_VERTICES, type) || points.length < MIN_VERTICES[type] ||
+        (type === "Point" && points.length !== 1) ||
+        (type === "Polygon" && (points.length < 4 || !points[0].every((v, i) => v === points.at(-1)[i]))))
+      throw new Error("Nombre de sommets ou fermeture de surface invalide.");
+    return { type, coordinates: type === "Point" ? points[0] : type === "Polygon" ? [points] : points };
+  }
+
   function geometryFromCoordinates(type, pairs, original) {
     if (pairs.length !== (type === "LineString" ? 2 : 1)
         || !["Point", "LineString"].includes(type)
@@ -507,7 +524,7 @@
         }
         let proposed;
         if (activeMode === "vertices") {
-          proposed = globalThis.TronconForm.vertexGeometry(type.value, entry.vertices.value, 2);
+          proposed = geometryFromVertexText(type.value, entry.vertices.value);
         } else {
           const points = positions(original);
           const pairs = endpoints.slice(0, type.value === "LineString" ? 2 : 1).map((controls, index) => {
@@ -1050,6 +1067,6 @@
   }
 
   return { mountReadDetail, businessCRS, sameGeometry, projectedCRS: PROJECTED, renderRead, create, beginAcquisition, syncDrawingControls, geometryFromVertices, readContract, bindCoordinates, coordinateLabels,
-    readCoordinatePair, geometryFromCoordinates,
+    readCoordinatePair, geometryFromCoordinates, geometryFromVertexText,
     supportedTypes: Object.freeze(Object.keys(MIN_VERTICES)) };
 });

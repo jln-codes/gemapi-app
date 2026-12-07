@@ -292,6 +292,10 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
     def test_capture_historique_recapture_et_changement_de_cible(self):
         with self.login("prestation") as client:
+            form = client.get("/api/edition/prestations/formulaire").json()
+            geom = next(field for field in form["champs"] if field["name"] == "geom")
+            self.assertTrue(geom["required"])
+            self.assertTrue(geom["capture_parent"])
             fields = self.template(client, "prestations")["champs"]
             fields.update({fk:None for fk in PARENTS["prestations"]})
             fields.update(position="Indéfini", rive="Indéfinie")

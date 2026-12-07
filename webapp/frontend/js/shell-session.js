@@ -16,6 +16,7 @@
   let choice = "auto";
   let requestLocal = location.hash === "#terrain-local";
   let generation = 0;
+  let pendingRefresh;
   let retry;
   let lastActivity = 0;
   let activityInterval = 30000;
@@ -42,6 +43,7 @@
     }
     SessionLogin.show(async () => {
       channel.postMessage("changed");
+      generation++;
       await refresh();
     });
   }
@@ -111,10 +113,18 @@
     else showAccountAction("offline");
     if (navigator.onLine && !document.hidden) retry = setTimeout(refresh, 3000);
   }
-  async function refresh() {
+  function refresh() {
     if (signingOut) return;
     clearTimeout(retry);
-    const captured = ++generation;
+    if (pendingRefresh?.generation === generation) return pendingRefresh.promise;
+    const attempt = {generation: ++generation};
+    pendingRefresh = attempt;
+    attempt.promise = readIdentity(attempt.generation).finally(() => {
+      if (pendingRefresh === attempt) pendingRefresh = null;
+    });
+    return attempt.promise;
+  }
+  async function readIdentity(captured) {
     try {
       const res = await fetch("/api/auth/me", {...options, signal:AbortSignal.timeout(15000)});
       const next = res.ok ? await res.json() : null;
@@ -215,7 +225,7 @@
   });
   addEventListener("online", refresh);
   addEventListener("DOMContentLoaded", refresh);
-  addEventListener("pageshow", refresh);
+  addEventListener("pageshow", event => { if (event.persisted) void refresh(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(); });
   document.addEventListener("pointerdown", activity);
   document.addEventListener("keydown", activity);

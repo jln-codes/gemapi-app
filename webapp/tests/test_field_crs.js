@@ -5,16 +5,17 @@ const { readFileSync } = require("node:fs");
 
 const controls = JSON.parse(readFileSync(require.resolve("../../tests/fixtures/metropolitan-crs-controls.json")));
 const codes = [...new Set(controls.controls.map((c) => c.srid))];
-const scope = { instance: "instance", generation: "generation", modele: "modele", proprietaire: "compte" };
+const scope = { instance: "instance", generation: "generation", modele: "modele", version_modele: 901, proprietaire: "compte" };
 const sandbox = { window: {}, navigator: { locks: {} },
   OfflineOperations: { coordinateReplay: (_, __, callback) => callback() } };
 vm.runInNewContext(readFileSync(require.resolve("../frontend/js/field-operations.js"), "utf8"), sandbox);
 const ops = sandbox.window.FieldOperations;
 
-test("un ancien dossier CC50 reste utilisable auprès du même schéma", () => {
-  ops.checkOwner(scope, { ...scope, srid: 3950 });
-  for (const srid of codes.filter((v) => v !== 3950)) {
+test("les dix SCR sont explicites, sans valeur présumée pour un dossier ancien", () => {
+  for (const srid of codes) {
+    ops.checkOwner({ ...scope, srid }, { ...scope, srid });
     assert.throws(() => ops.checkOwner(scope, { ...scope, srid }), /diffère/);
+    assert.throws(() => ops.checkOwner({ ...scope, version_modele: 800, srid }, { ...scope, srid }), /diffère/);
   }
 });
 

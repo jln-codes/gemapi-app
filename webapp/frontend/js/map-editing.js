@@ -273,14 +273,9 @@
           return;
         }
         if (!view.form.reportValidity()) return;
-        const changes = {},
-          extras = state ? {} : { creation_id: creationId };
+        const extras = state ? {} : { creation_id: creationId };
         try {
-          for (const field of inputs) {
-            const input = view.controls.get(field.name);
-            if (input.value !== initial.get(field.name) || (!state && input.value !== ""))
-              changes[field.name] = api.value(field, input);
-          }
+          const changes = api.changedFields(inputs, view.controls, initial, !state);
           if (geometryEditor) {
             const multi = geom.types.every(t => t.startsWith("Multi"));
             Object.assign(changes, geometryEditor.changes(multi));
