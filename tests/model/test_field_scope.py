@@ -23,7 +23,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             readonly = reader.get(url).json()
             self.assertFalse(readonly["formulaires"]["photos"]["droits"]["creation"])
             self.assertNotEqual(pack["identite"]["proprietaire"], readonly["identite"]["proprietaire"])
-            headers = {"X-Gemapi-Terrain": pack["identite"]["proprietaire"]}
+            headers = {"X-Gemapi-Terrain": pack["identite"]["proprietaire"], "Operation-Id": str(uuid4())}
             body = {"champs": {"libelle": "Témoin différé"}, "creation_id": str(uuid4())}
             self.assertEqual(reader.post(path("systemes"), json=body, headers=headers).status_code, 409)
             with patch.dict(os.environ, {"FIELD_DATA_EPOCH": str(uuid4())}):
@@ -42,8 +42,15 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
                 )
             finally:
                 self.admin.execute("ALTER TABLE systemes DROP COLUMN qualification_temp")
-            self.assertEqual(patrimony.post(path("systemes"), json=body, headers=headers).status_code, 201)
-            self.assertEqual(patrimony.post(path("systemes"), json=body, headers=headers).status_code, 409)
+            without_receipt = {"X-Gemapi-Terrain": headers["X-Gemapi-Terrain"]}
+            self.assertEqual(patrimony.post(path("systemes"), json=body, headers=without_receipt).status_code, 428)
+            saved = patrimony.post(path("systemes"), json=body, headers=headers)
+            self.assertEqual(saved.status_code, 201, saved.text)
+            replayed = patrimony.post(path("systemes"), json=body, headers=headers)
+            self.assertEqual(replayed.status_code, 201)
+            self.assertEqual(replayed.json(), saved.json())
+            changed = dict(body, champs={"libelle": "Intention différente"})
+            self.assertEqual(patrimony.post(path("systemes"), json=changed, headers=headers).status_code, 409)
             self.admin.execute("REVOKE milieux_patrimoine FROM patrimoine")
             self.admin.execute("GRANT milieux_consultation TO patrimoine")
             try:
@@ -54,21 +61,21 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
                 self.admin.execute("GRANT milieux_patrimoine TO patrimoine")
                 self.admin.execute("REVOKE milieux_consultation FROM patrimoine")
 
-    def test_absence_of_receipt_after_direct_sql_delete(self):
+    def test_committed_receipt_survives_direct_sql_delete(self):
         with self.login("patrimoine") as c:
             owner = c.get("/api/terrain/identite").json()["proprietaire"]
             ident = str(uuid4())
-            result = c.post(
-                path("systemes"),
-                headers={"X-Gemapi-Terrain": owner},
-                json={"creation_id": ident, "champs": {"libelle": "Émission puis suppression"}},
-            )
-            self.assertEqual(result.status_code, 201)
+            headers = {"X-Gemapi-Terrain": owner, "Operation-Id": str(uuid4())}
+            data = {"creation_id": ident, "champs": {"libelle": "Émission puis suppression"}}
+            saved = c.post(path("systemes"), headers=headers, json=data)
+            self.assertEqual(saved.status_code, 201, saved.text)
             self.admin.execute("DELETE FROM systemes WHERE id=%s", (ident,))
+            replay = c.post(path("systemes"), headers=headers, json=data)
+            self.assertEqual(replay.status_code, 201)
+            self.assertEqual(replay.json(), saved.json())
             self.assertEqual(c.get("/api/edition/systemes/formulaire", params={"id": ident}).status_code, 404)
-            self.assertIsNone(
-                self.admin.execute("SELECT to_regclass('technique.operations_ressources')").fetchone()[0]
-            )
+            self.assertEqual(self.admin.execute("SELECT COUNT(*) FROM web_recus WHERE operation=%s",
+                                               (headers["Operation-Id"],)).fetchone()[0], 1)
 
     def test_changed_dictionary_parent_and_recreated_login(self):
         from psycopg import sql
@@ -76,7 +83,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
         with self.login("patrimoine") as c:
             ident = self.admin.execute("SELECT id FROM observations LIMIT 1").fetchone()[0]
             pack = c.get(f"/api/terrain/preparation/observations/{ident}").json()
-            headers = {"X-Gemapi-Terrain": pack["identite"]["proprietaire"]}
+            headers = {"X-Gemapi-Terrain": pack["identite"]["proprietaire"], "Operation-Id": str(uuid4())}
             opt = pack["formulaires"]["observations"]["options"]
             urgency = opt["urgence_id"][0]
             parent = opt["desordre_id"][0]
@@ -97,9 +104,11 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
                 "UPDATE urgences SET libelle=libelle || ' (recette)' WHERE id=%s", (urgency["id"],)
             )
             payload["creation_id"] = str(uuid4())
+            headers["Operation-Id"] = str(uuid4())
             self.assertEqual(c.post(path("observations"), json=payload, headers=headers).status_code, 409)
             obs = c.post(
-                path("desordres"), json={"champs": {"designation": "Parent provisoire de recette", "digue_id": str(self.admin.execute("SELECT id FROM digues LIMIT 1").fetchone()[0])}}
+                path("desordres"), json={"champs": {"designation": "Parent provisoire de recette",
+                                           "geometry": {"type": "Point", "coordinates": [4.74, 45.63]}, "digue_id": str(self.admin.execute("SELECT id FROM digues LIMIT 1").fetchone()[0])}}
             ).json()
             payload["champs"].pop("urgence_id")
             payload["references"].pop("urgence_id")
@@ -146,7 +155,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             packet = operator.get(f"/api/terrain/preparation/prestations/{identifier}").json()
             reference = packet["formulaires"]["prestations"]["options"]["statut_id"][0]
             expected = packet["identite"]["proprietaire"]
-            headers = {"X-Gemapi-Terrain": expected, "If-Match": '"' + packet["objet"]["revision"] + '"'}
+            headers = {"X-Gemapi-Terrain": expected, "Operation-Id": str(uuid4()), "If-Match": '"' + packet["objet"]["revision"] + '"'}
             update = operator.put(
                 path("prestations") + "/" + str(identifier),
                 headers=headers,

@@ -112,6 +112,10 @@ def options(db, key, field, query, offset, selected, *, descriptor=None):
     ref = next((c["reference"] for c in (descriptor if descriptor is not None else describe(db, key)) if c["name"] == field), None)
     if not ref:
         fail(404, "Sélecteur inconnu.")
+    return db.rows(*option_query(db, ref, query, offset, selected, proof=descriptor is not None))
+
+
+def option_query(db, ref, query, offset, selected, *, proof):
     # Références validées par le DDL installé, sans accepter de table cliente.
     from .database import quote_identifier
 
@@ -126,10 +130,10 @@ def options(db, key, field, query, offset, selected, *, descriptor=None):
         title = "coalesce(to_jsonb(t)->>'libelle', to_jsonb(t)->>'designation', t.id::text)"
     projection = ""
     reference_join = ""
-    if descriptor is not None:
+    if proof:
         reference_join = f"JOIN {db.schema}.{quote_identifier(ref)} original ON original.id=t.id"
         projection = ", encode(sha256(record_send(original) || xidsend(original.xmin)), 'hex') AS revision"
-    return db.rows(
+    return (
         f"""SELECT t.id::text AS id, coalesce({title},t.id::text) AS label {projection}
         FROM {source} t {reference_join} WHERE (%s::text IS NULL OR t.id::text=%s)
         AND (strpos(lower(coalesce({title},'')),lower(%s))>0 OR t.id::text=%s)

@@ -23,7 +23,7 @@
     onOpenEntity:(key,id,_entities,row) => { focusedRow = row || id; void detail.open(key,id); },
   });
   const canonical = k => ({amenagements_hydrauliques:"ah",zones_stockage:"ah_stockage"})[k] || k;
-  const geo = {aucune:"Sans localisation", propre:"Géométrie propre", calculée:"Tracé calculé sur la digue", référence:"Géométrie de référence", rattachement:"Géométrie du rattachement"};
+  const geo = {aucune:"Sans localisation", propre:"Géométrie propre", calculée:"Tracé calculé sur la digue", rattachement:"Géométrie du rattachement"};
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
   function locate(key,id) {
     const url = objectUrl(key,id);
@@ -42,20 +42,18 @@
     const fields = [];
     const captions = {cree_le:"Créé le",date_modification:"Dernière modification",modifie_par:"Modifié par",
       localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence récente",origine_mesures:"Origine des mesures"};
-    const legacy = BaseDetailRegistry.definitions[key]?.fields || [];
     for (const [name,value] of Object.entries(values)) {
       const validation = EntityFormView.validationLabel(name,key);
       if ((!validation && value == null) || value === "" || /^photo_[12]_presente$/.test(name) || ["id_cible", "famille_cible"].includes(name) ||
-          (value === data.libelle && ["designation","intitule","nom","libelle","digue_nom","etat_reference"].includes(name)) ||
+          (value === data.libelle && ["designation","intitule","nom","libelle","digue_nom"].includes(name)) ||
           (name === "dernier_niveau_urgence_id" && values.urgence_recente) ||
           (name === "derniere_observation_id" && def.observationParent) ||
           (name.endsWith("_id") && links.items.some(link => link.id === value)) ||
           (name.endsWith("_id") && values[name.slice(0,-3)] != null)) continue;
-      const known = legacy.find(f => f.key === name);
       const section = validation || ["version","cree_le","modifie_par","date_modification","id"].includes(name) ? "technical"
         : name === "localisation" ? "geometry" : ["designation","intitule","nom","libelle"].includes(name)
         ? "identification" : "characteristics";
-      fields.push({key:name,section,label:validation || BaseDetailView.fieldLabel(name,captions[name] || def.labels?.[name] || known?.label),
+      fields.push({key:name,section,label:validation || BaseDetailView.fieldLabel(name,captions[name] || def.labels?.[name]),
         format:validation || typeof value === "boolean" ? "boolean" : DisplayDate.isField(name) ? "date" :
           typeof value === "number" ? "number" : "text", reference:name.endsWith("_id")});
     }
@@ -244,6 +242,11 @@
   communeInput.addEventListener("focus",suggestCommunes);
   communeInput.addEventListener("input",suggestCommunes);
   let statsCatalog=null, statsGeneration=0;
+  let interruptedSelection = null;
+  addEventListener("gemapi:interruption", event => {
+    if (selected && account?.context === event.detail)
+      interruptedSelection = {context:event.detail, key:selected.key, id:selected.id};
+  });
   async function refreshStatistics() {
     const identity=account, generation=++statsGeneration;
     if (!identity || !statsCatalog) return;
@@ -278,6 +281,8 @@
   async function start(identity) {
     reset(); publishScope = null;
     if (!identity) return;
+    const resume = interruptedSelection?.context === identity.context ? interruptedSelection : null;
+    if (!resume) interruptedSelection = null;
     account=identity; BaseAccess.reset(identity);
     await window.GemapiChanges?.beforeRead(identity.context);
     if (identity !== account) return;
@@ -328,9 +333,11 @@
       history.replaceState({...history.state,baseReturn:null},"");
       setMode("views"); await builder.restore(back.view);
       focusedRow=back.row; await detail.open(back.key,back.id,"views");
-    } else if (link && definitions[canonical(link.entityClass)]) void detail.open(canonical(link.entityClass),link.id);
+    } else if (link && definitions[canonical(link.entityClass)]) await detail.open(canonical(link.entityClass),link.id);
+    else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
     else if (selectionSync.checked) bus?.publish("request-selection",null);
     if (identity !== account) return;
+    interruptedSelection = null;
     statsCatalog=catalog;await refreshStatistics();
     window.GemapiChanges?.ready(identity.context);
   }

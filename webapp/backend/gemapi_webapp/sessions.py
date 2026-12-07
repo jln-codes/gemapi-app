@@ -70,6 +70,7 @@ class Sessions:
         self.per_login = setting("PER_ACCOUNT", 3)
         self.demo_limit = setting("DEMO_PER_ACCOUNT", self.per_login)
         self.handshakes = setting("MAX_HANDSHAKES", 3)
+        self.lock_wait = setting("SESSION_WAIT_SECONDS", 8)
         self.idle = setting("IDLE_SECONDS", 7200)
         self.absolute = setting("ABSOLUTE_SECONDS", 43200)
         self.sql_idle_seconds = min(self.idle, self.absolute)
@@ -156,7 +157,7 @@ class Sessions:
             session = self.active.get(key)
         if not session:
             raise NoSession
-        if not session.lock.acquire(timeout=2):
+        if not session.lock.acquire(timeout=self.lock_wait):
             raise Capacity
         try:
             if session.revoked or self.expired(session):

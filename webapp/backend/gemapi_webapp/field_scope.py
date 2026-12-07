@@ -1,11 +1,13 @@
 """Périmètre terrain lu dans la transaction de l'utilisateur PostgreSQL."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from . import editing
 from .database import MODEL_SIGNATURE, MODEL_STRUCTURE, quote_identifier
@@ -54,35 +56,42 @@ def prepare(db, family, identifier):
     if family not in rights:
         fail(404, "Famille terrain inconnue.")
     state = editing.snapshot(db, family, identifier)
-    families = dict.fromkeys((family, "observations", "photos"))
     forms = {}
-    for name in families:
-        desc = editing.describe(db, name)
-        options = {}
-        partial = []
+    queries = {}
+    for name in dict.fromkeys((family, "observations", "photos")):
+        fields = editing.describe(db, name)
+        forms[name] = {"champs": fields, "options": {}, "choix_partiels": [],
+                       "droits": rights[name], "titre": FAMILIES[name].title}
+        for field in fields:
+            ref = field["reference"]
+            if ref:
+                queries[ref, None] = None
+                selected = state["champs"].get(field["name"]) if name == family else None
+                if selected is not None:
+                    queries[ref, str(selected)] = None
 
-        def prepare_options(key, selected=()):
-            rows = editing.options(db, name, key, "", 0, None, descriptor=desc)
-            if len(rows) > 50:
-                partial.append(key)
-            choices = {item["id"]: item for item in rows[:50]}
-            for identifier in selected:
-                if identifier is not None and str(identifier) not in choices:
-                    for item in editing.options(db, name, key, "", 0, str(identifier), descriptor=desc):
-                        choices[item["id"]] = item
-            options[key] = list(choices.values())
-
-        for field in desc:
-            if field["reference"]:
-                key = field["name"]
-                prepare_options(key, [state["champs"].get(key)] if name == family else ())
-        forms[name] = {
-            "champs": desc,
-            "options": options,
-            "choix_partiels": partial,
-            "droits": rights[name],
-            "titre": FAMILIES[name].title,
-        }
+    # Transmettre en un aller-retour les premières pages distinctes et les
+    # références sélectionnées, y compris celles qui dépassent la première page.
+    with ExitStack() as stack:
+        with db.db.pipeline():
+            for ref, selected in queries:
+                cursor = stack.enter_context(db.db.cursor(row_factory=dict_row))
+                cursor.execute(*editing.option_query(db, ref, "", 0, selected, proof=True))
+                queries[ref, selected] = cursor
+        choices = {key: cursor.fetchall() for key, cursor in queries.items()}
+    for name, form in forms.items():
+        for field in form["champs"]:
+            ref, key = field["reference"], field["name"]
+            if not ref:
+                continue
+            page = choices[ref, None]
+            if len(page) > 50:
+                form["choix_partiels"].append(key)
+            rows = {item["id"]: item for item in page[:50]}
+            selected = state["champs"].get(key) if name == family else None
+            if selected is not None:
+                rows.update((item["id"], item) for item in choices[ref, str(selected)])
+            form["options"][key] = list(rows.values())
     return {
         "identite": identity(db),
         "formulaires": forms,

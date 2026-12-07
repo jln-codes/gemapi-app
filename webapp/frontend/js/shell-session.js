@@ -93,6 +93,8 @@
     void present(state);
   }
   function clear(state = "checking") {
+    if (state === "offline" && identity)
+      window.dispatchEvent(new CustomEvent("gemapi:interruption", {detail:identity.context}));
     if(identity) window.dispatchEvent(new Event("gemapi:suspend-edition"));
     generation++;
     clearTimeout(retry);
@@ -114,7 +116,7 @@
     clearTimeout(retry);
     const captured = ++generation;
     try {
-      const res = await fetch("/api/auth/me", {...options, signal:AbortSignal.timeout(10000)});
+      const res = await fetch("/api/auth/me", {...options, signal:AbortSignal.timeout(15000)});
       const next = res.ok ? await res.json() : null;
       if (captured !== generation) return;
       if (!next?.context) {

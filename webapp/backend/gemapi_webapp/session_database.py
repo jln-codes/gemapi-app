@@ -114,7 +114,7 @@ def open_individual(login, password, idle_seconds):
             sslmode="verify-full", gssencmode="disable", **tls, application_name="gemapi-web",
             tcp_user_timeout=5000, keepalives_idle=15, keepalives_interval=5, keepalives_count=2,
             require_auth="scram-sha-256", connect_timeout=config.connect_timeout, autocommit=True,
-            options=("-c search_path=pg_catalog,pg_temp -c statement_timeout=15000 -c lock_timeout=5000 "
+            options=("-c search_path=pg_catalog,pg_temp -c jit=off -c statement_timeout=15000 -c lock_timeout=5000 "
                      f"-c idle_session_timeout={idle_ms} -c idle_in_transaction_session_timeout=15000"),
         )
     except psycopg.OperationalError as exc:
