@@ -14,7 +14,7 @@ Le chemin absolu fait partie de l’installation existante. Il intervient dans l
 
 ### Publier une distribution par révision
 
-Le workflow qualifie le kit issu de la révision sur `development` et `main`. Sur `main`, après la publication réussie des deux images GHCR, un job génère l’archive et son empreinte à partir des digests vérifiés. La release `dist-<SHA complet>` est attachée à ce même commit. Le préfixe `dist-` distingue ces références des futurs tags applicatifs `app-v…`.
+Sur `main`, le workflow qualifie le kit de la révision. Après la publication réussie des deux images GHCR, un job génère l’archive et son empreinte à partir des digests vérifiés. La release `dist-<SHA complet>` est attachée à ce même commit. Le préfixe `dist-` distingue ces références des futurs tags applicatifs `app-v…`.
 
 ## Développer depuis le dépôt Git
 
@@ -55,7 +55,7 @@ Pour revenir à la version précédente, répéter avec son SHA distribué compa
 
 ### Qualification et première publication sur GHCR
 
-Un push sur `development` déclenche le workflow **Images GEMAPI** en lecture seule. La qualification construit les deux Dockerfiles à partir d’une archive Git propre sur un runner amd64. Elle exerce ensuite les installations sur un cluster PostgreSQL temporaire et un registre de boucle locale. La réussite sur `development` est à joindre au dossier de promotion.
+Un push sur `development` lance les tests frontend, PostgreSQL/PostGIS et Chromium de `geometries.yml`. La chaîne **Images GEMAPI** s’exécute sur `main`, après un push ou un lancement manuel depuis cette branche. Elle construit les deux images amd64 depuis une archive Git propre, puis qualifie les installations sur un cluster PostgreSQL temporaire et un registre de boucle locale. Le workflow historique `rebaseline.yml` reste désactivé dans GitHub Actions.
 
 Après validation humaine du rapport, ouvrir une PR de `development` vers `main`, examiner le diff, puis approuver la fusion. Le push sur `main` lance une qualification de **son propre SHA**. Seul le job de publication sur `main` reçoit `packages: write`. Il charge les images qualifiées transmises par le premier job et utilise le `GITHUB_TOKEN` de ce dépôt. Le label OCI source associe les packages à `jln-codes/gemapi-app`.
 

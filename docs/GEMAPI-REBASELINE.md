@@ -10,7 +10,9 @@ Les images demeurent `ghcr.io/jln-codes/gemapi-app` et `ghcr.io/jln-codes/gemapi
 
 Les installations existantes conservent leurs kits et leurs digests. `scripts/demo_images.py` vérifie la révision Git, les labels OCI et la paire d’images : ne pas substituer le nouveau clone à un ancien kit ou associer son SHA aux anciennes images. Les anciennes archives et références Git se consultent dans le dépôt legacy, conservé en lecture seule. La commande historique de diagnostic `gemapi.master_model` qui parcourt `git log` ne peut plus retrouver les anciennes révisions depuis le nouveau dépôt.
 
-## Actions et GHCR
+## Actions et GHCR pendant REBASELINE-01
+
+Cette section décrit la recette historique. La chaîne actuelle utilise `images.yml` sur `main`. Le workflow `rebaseline.yml` reste désactivé. [Procédure actuelle](GEMAPI-DEPLOY.md)
 
 Le workflow historique `images.yml` publie `latest` sur `main` : il doit rester désactivé dans les réglages GitHub du nouveau dépôt pendant REBASELINE-01, y compris après activation de la recette. Le workflow séparé `rebaseline.yml` ne publie que des tags temporaires propres à chaque exécution sur `development`, après qualification de la paire. Aucune release GitHub ni aucun déploiement n’est déclenché par cette recette.
 

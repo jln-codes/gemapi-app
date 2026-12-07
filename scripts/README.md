@@ -2,7 +2,7 @@
 
 ## Recette de la rupture d’historique
 
-Le workflow `.github/workflows/rebaseline.yml` qualifie `development` puis appelle `.github/ghcr/publish-rebaseline.sh`. Ce script exige le dépôt `jln-codes/gemapi-app`, la branche `development` et les identifiants GitHub Actions. Il publie les deux images qualifiées sous un nouveau tag `rebaseline-01-SHA-RUN-ATTEMPT`, refuse un tag existant et vérifie que les digests `latest` restent inchangés. Il ne crée ni release ni déploiement. Le workflow historique `images.yml` reste désactivé au niveau du dépôt jusqu’à validation de la reprise des publications de production. Voir le [contrat REBASELINE-01](../docs/GEMAPI-REBASELINE.md).
+Le workflow historique `.github/workflows/rebaseline.yml` reste désactivé dans GitHub Actions. Son script `.github/ghcr/publish-rebaseline.sh` est conservé avec ses contrôles d’origine et de digest pour documenter REBASELINE-01. La chaîne actuelle de construction, qualification et publication des images et du kit s’exécute sur `main`. [Contrat historique](../docs/GEMAPI-REBASELINE.md) · [Chaîne de publication](../docs/GEMAPI-DEPLOY.md)
 
 Les commandes ci-dessous se lancent depuis la racine du clone. Les scripts d’installation modifient une installation identifiée. Les sondes météo et les captures produisent des éléments de diagnostic à conserver dans `audits/`. Les suites de qualification restent dans `tests/` et `webapp/tests/`.
 

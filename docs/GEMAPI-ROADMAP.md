@@ -254,7 +254,7 @@ Le produit GEMAPI est préparé pour le dépôt `gemapi-app`. L’extension QGIS
 
 ## GHCR-01 — Images de démonstration
 
-Le workflow Images GEMAPI qualifie la paire amd64 sur development et réserve la publication à main. Le pilote de démonstration accepte la paire GHCR du commit installé avec `--ghcr`. La première promotion et le passage des packages en visibilité publique relèvent du responsable de publication. [Installation et publication](GEMAPI-DEPLOY.md#images-précompilées)
+Le workflow Images GEMAPI construit, qualifie et publie la paire amd64 sur `main`. Les tests frontend, PostgreSQL/PostGIS et Chromium s’exécutent sur `development`. Le pilote de démonstration accepte la paire GHCR du commit installé avec `--ghcr`. La première promotion et le passage des packages en visibilité publique relèvent du responsable de publication. [Installation et publication](GEMAPI-DEPLOY.md#images-précompilées)
 
 
 ## DIST-01 — Kit de démonstration autonome

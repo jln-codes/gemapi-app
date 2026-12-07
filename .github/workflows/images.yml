@@ -1,7 +1,7 @@
 name: Images GEMAPI
 on:
   push:
-    branches: [development, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   qualify:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
