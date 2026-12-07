@@ -69,7 +69,7 @@ base AS (
       JOIN gemapi.types_prestations tp ON tp.id=p.type_prestation_id
       LEFT JOIN references_patrimoniales r ON r.prestation_id=p.id
 )
-SELECT b.origine_mesures, ST_GeometryType(carte.geom) AS type_effectif, b.id, b.intitule, b.type_prestation, b.famille,
+SELECT b.origine_mesures, ST_GeometryType(b.geom) AS type_effectif, b.id, b.intitule, b.type_prestation, b.famille,
        b.patrimoine_id, b.patrimoine_nom, b.parent_id, b.parent_nom,
        CASE WHEN b.geom IS NULL THEN NULL ELSE ST_GeometryType(b.geom) END AS type_geometrie,
        b.geom IS NOT NULL AS geometrie_presente,
@@ -97,7 +97,7 @@ SELECT b.origine_mesures, ST_GeometryType(carte.geom) AS type_effectif, b.id, b.
        CASE WHEN b.geom IS NULL OR b.patrimoine_geom IS NULL THEN NULL
             ELSE ST_AsBinary(ST_ShortestLine(b.geom,b.patrimoine_geom)) END AS liaison_wkb,
        alt.liaison_wkb AS alternative_liaison_wkb
-  FROM base b JOIN gemapi.prestations_carte carte ON carte.id=b.id
+  FROM base b
   LEFT JOIN LATERAL (
       SELECT c.famille, c.patrimoine_id, c.patrimoine_nom, c.parent_nom,
              ST_Distance(b.geom,c.geom) AS distance_m,

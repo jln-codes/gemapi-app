@@ -1,7 +1,7 @@
 """Contrat du catalogue installé, partagé par la maintenance et la webapp."""
 
 # Empreinte du catalogue 901 installé. Le SCR est qualifié séparément.
-MODEL_SIGNATURE = "149a927baa8740cd98ca9bc6d57cbdca"
+MODEL_SIGNATURE = "cd950903ef7bf8042ffdab2e9405e1a2"
 MODEL_STRUCTURE = """
     SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, a.attnum, a.attname,
            t.typname, CASE WHEN t.typname='geometry' AND a.atttypmod>=0 THEN

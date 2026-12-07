@@ -797,9 +797,6 @@ CREATE INDEX ON gemapi.contour_administratif USING gist (geom);
 CREATE INDEX ON gemapi.bassin_hydrographique USING gist (geom);
 CREATE INDEX ON gemapi.troncons_virtuels (digue_id) WHERE digue_id IS NOT NULL;
 
-CREATE VIEW gemapi.prestations_carte WITH (security_invoker=true) AS
-SELECT * FROM gemapi.prestations;
-
 CREATE VIEW gemapi.prestations_fiches WITH (security_invoker=true) AS
 SELECT
     p.id,
@@ -840,13 +837,6 @@ JOIN gemapi.types_prestations AS tp ON tp.id = p.type_prestation_id
 JOIN gemapi.prestataires AS pr ON pr.id = p.prestataire_id
 JOIN gemapi.statuts_prestations AS s ON s.id = p.statut_id
 JOIN gemapi.techniciens AS t ON t.id = p.technicien_id;
-
-CREATE VIEW gemapi.digues_carte WITH (security_invoker=true) AS
-SELECT d.*, d.id AS digue_id, d.nom AS digue_nom, r.nom AS cours_eau_nom
-FROM gemapi.digues d LEFT JOIN gemapi.cours_eau r ON r.id=d.cours_eau_id;
-
-CREATE VIEW gemapi.ah_sections_carte WITH (security_invoker=true) AS
-SELECT s.*, s.geom_reference AS geom FROM gemapi.ah_sections s;
 
 CREATE VIEW gemapi.prestations__ah WITH (security_invoker=true) AS
 SELECT h::uuid AS id, prestation_id, ah_id

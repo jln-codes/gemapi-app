@@ -314,7 +314,10 @@ class Qualification:
         technical = ("web_revisions","web_recus","_verrous_traces")
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
-        self.assertEqual(Counter(kind for _,kind in business),{"r":46,"v":7})
+        self.assertEqual(Counter(kind for _,kind in business), {"r": 46, "v": 4})
+        self.assertEqual({name for name, kind in business if kind == "v"}, {
+            "prestations_fiches", "prestations__ah", "prestations__sites_terrestres", "troncons_virtuels_carte",
+        })
         self.assertEqual(self.rows("SELECT (SELECT count(*) FROM types_cheminement),(SELECT count(*) FROM types_ouvrage_particulier),(SELECT count(*) FROM types_ouvrage_hydraulique)"),[(9,14,23)])
         mutable = set(CONTRACT) | {"ah","systemes","cours_eau","observations","photos","troncons_virtuels","communes"}
         for role in ("consultation","prestations","patrimoine"):

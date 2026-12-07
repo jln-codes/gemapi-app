@@ -205,7 +205,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                                 if layer.GetName() != "vue_resultats":
                                     for feature in layer:
                                         exported[feature.GetField("id_objet")] = bytes(feature.GetGeometryRef().ExportToWkb(ogr.wkbNDR))
-                            expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations_carte WHERE id=ANY(%s::uuid[])",
+                            expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations WHERE id=ANY(%s::uuid[])",
                                                           ([r["id"] for r in wanted],)).fetchall()
                             self.assertEqual(exported, dict(expected))
 
@@ -254,7 +254,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
         self.assertTrue(self.admin.execute("SELECT geometry IS NOT NULL FROM desordres WHERE id=%s",(unrelated,)).fetchone()[0])
         with self.login("lecture") as c:
             code, = self.admin.execute("SELECT insee FROM communes ORDER BY insee LIMIT 1").fetchone()
-            expected = self.admin.execute("SELECT p.id::text FROM prestations_carte p JOIN communes c ON ST_Intersects(p.geom,c.geom) WHERE c.insee=%s ORDER BY p.id",(code,)).fetchall()
+            expected = self.admin.execute("SELECT p.id::text FROM prestations p JOIN communes c ON ST_Intersects(p.geom,c.geom) WHERE c.insee=%s ORDER BY p.id",(code,)).fetchall()
             result = c.post("/api/data/view-query",json=payload("prestations",("prestations","intitule"),commune=code)).json()
             self.assertEqual([r["id"] for r in result["rows"]],[r[0] for r in expected])
             req = payload("systemes",("digues","id"),("digues","nom"), filter_column=0,filter_value=str(digues[0]))

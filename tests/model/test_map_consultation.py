@@ -222,12 +222,12 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(page["features"] + next_page["features"], features[:6])
             self.assertEqual(c.get("/api/prestations?bbox=-5,40,-4,41").json()["features"], [])
             codes = self.admin.execute(
-                "SELECT c.insee FROM communes c JOIN prestations_carte p ON ST_Intersects(c.geom,p.geom) GROUP BY c.insee ORDER BY count(*) DESC LIMIT 2"
+                "SELECT c.insee FROM communes c JOIN prestations p ON ST_Intersects(c.geom,p.geom) GROUP BY c.insee ORDER BY count(*) DESC LIMIT 2"
             ).fetchall()
             values = [row[0] for row in codes]
             result = c.get("/api/prestations", params={"commune": values + values}).json()["features"]
             truth = self.admin.execute(
-                "SELECT DISTINCT p.id::text FROM prestations_carte p JOIN communes c ON ST_Intersects(c.geom,p.geom) WHERE c.insee=ANY(%s)",
+                "SELECT DISTINCT p.id::text FROM prestations p JOIN communes c ON ST_Intersects(c.geom,p.geom) WHERE c.insee=ANY(%s)",
                 (values,),
             ).fetchall()
             self.assertCountEqual([f["id"] for f in result], [row[0] for row in truth])

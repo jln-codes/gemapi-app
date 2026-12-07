@@ -4,7 +4,7 @@ Chaque utilisateur possède un compte individuel LOGIN. Les groupes NOLOGIN se t
 
 | Objet | Consultation | Prestations | Patrimoine |
 |---|---|---|---|
-| 46 tables métier, territoriales ou de référence et sept vues | Lecture | Lecture | Lecture |
+| 46 tables métier, territoriales ou de référence et quatre vues | Lecture | Lecture | Lecture |
 | Prestations | Lecture | Création, modification, suppression | Création, modification, suppression |
 | Systèmes, digues, AH et leurs composants, cours d’eau, sites, parties physiques, structures, ouvrages, instruments, cheminements, végétation | Lecture | Lecture | Création, modification, suppression |
 | Désordres, observations, photos de visite, tronçons virtuels, communes | Lecture | Lecture | Création, modification, suppression |
