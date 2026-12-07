@@ -52,3 +52,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Projet QGIS PostgreSQL et démonstration Montagny 901
+Les styles, formulaires et relations adaptés pour PostgreSQL et les données de
+démonstration proviennent de jln-codes/gemapi-qgis, livraison
+e613acd1110fc520023fd22af1e779c7a15da9bf (modèle 127470d12f85cdb505ecd5102637eeb28d379ece).
+Voir plugin/README.md et demo/data/SOURCES.md pour les adaptations et attributions.

@@ -37,12 +37,13 @@ def signature(project):
             for key, value in data.items()}
 
 
-# Empreintes du QGZ de gemapi-qgis à 261755434ac5a21db9fadc9ecd37ae2df398aa26.
+# Empreintes calculées sur dist/prestations_demo.qgz, référence SQLite 901
+# figée à e613acd1110fc520023fd22af1e779c7a15da9bf.
 REFERENCE = {
-    "arbre": "3ead268e4a7ab7bc3447fdb3aabd5f628fe934cc842cd6a4210105002ca3066e",
-    "dessin": "7b059bf1c83c433252093377e3e16d54383fd0b9ff1a946515cd3a18dfdaed81",
-    "symboles": "c7533a7a8b7236eac63f89d3e039a8e83ec99715007030ca45e3f3de181ae4f8",
-    "etiquettes": "5d7c2772602256ef82fd027ae7bf2114934ddfef85ee3551b1782bed0f73c41d",
+    "arbre": "72e6e8f9b0135c9e66b40bc86e7bee4da8b222f03ecbad8ed4c606cd4d1f8dec",
+    "dessin": "68cad64354c7efe6d4d12cfdfdd2484ab7a1541828188cd165bdbf32e9d03aba",
+    "symboles": "02f152aca879bdacf08704d34044b845a942c79c886ee9d9eaada8679348938e",
+    "etiquettes": "fbb589c43cbff991af9658f351180198751f5b6eb1e361f00db24c3db0008014",
 }
 
 

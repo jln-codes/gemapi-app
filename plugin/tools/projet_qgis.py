@@ -19,6 +19,7 @@ from qgis.core import QgsDataSourceUri
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 REFERENCE = ROOT / "demo/prestations_demo.qgz"
 ROOT_LOCAL = ('homePath', 'title', 'projectCrs', 'projectMetadata', 'Bookmarks',
               'Annotations', 'mapViewDocks', 'mapcanvas/extent', 'mapcanvas/destinationsrs',
@@ -27,7 +28,6 @@ ROOT_LOCAL = ('homePath', 'title', 'projectCrs', 'projectMetadata', 'Bookmarks',
               'properties/WCSUrl', 'properties/WMTSUrl')
 LAYER_LOCAL = ('datasource', 'srs', 'extent', 'wgs84extent',
                'resourceMetadata/extent', 'resourceMetadata/crs')
-HYDRO_FILTERS = {'', '"nom" IS NOT NULL\nAND btrim("nom") <> \'\''}
 GROUPS = {
     'styles_symboles': ('renderer-v2', 'selection', 'blendMode', 'featureBlendMode', 'layerOpacity'),
     'etiquettes': ('labeling', 'labelsEnabled'),
@@ -221,11 +221,18 @@ class SyncPlan:
         return backup
 
 
+def require_901(project):
+    if project.findtext("properties/GEMAPI/Modele") != "901":
+        raise ValueError("Le projet doit déclarer le modèle PostgreSQL 901.")
+
+
 def compare(source, destination):
     if Path(source).resolve() == Path(destination).resolve():
         raise ValueError('Les projets source et destination doivent être distincts.')
     source, destination = archive(source), archive(destination)
     original, target = source['root'], destination['root']
+    require_901(original)
+    require_901(target)
     source_layers, target_layers = layers(original), layers(target)
     if source_layers.keys() != target_layers.keys() or relation_ids(original) != relation_ids(target):
         raise ValueError('Conflit : identifiants de couches ou relations différents ; intégration manuelle requise.')
@@ -242,10 +249,7 @@ def compare(source, destination):
         if any(getattr(source_uri,n)() != getattr(target_uri,n)()
                for n in ('schema','table','geometryColumn','keyColumn','wkbType','srid')):
             raise ValueError('Conflit de table, géométrie ou filtre SQL pour '+layer.findtext('layername'))
-        if source_uri.sql() != target_uri.sql() and not (
-                source_uri.schema() == target_uri.schema() == 'gemapi'
-                and source_uri.table() == target_uri.table() == 'cours_eau'
-                and {source_uri.sql(), target_uri.sql()} == HYDRO_FILTERS):
+        if source_uri.sql() != target_uri.sql():
             raise ValueError('Conflit de table, géométrie ou filtre SQL pour '+layer.findtext('layername'))
         key, value = source_uri.uri(False), old.findtext('datasource')
         if key in mapping and mapping[key] != value:
@@ -371,136 +375,147 @@ def compare(source, destination):
     return SyncPlan(source,destination,root,buffer.getvalue(),report,pending)
 
 
-def installed_project(service, *, production_srid=None):
-    """Décliner le projet du schéma gemapi avec le service libpq du poste SIG."""
-    from qgis.core import (QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
-                           QgsCoordinateTransformContext, QgsRectangle, QgsProviderRegistry)
-    from qgis.PyQt.QtXml import QDomDocument
-    sys.path.insert(0, str(ROOT / "plugin"))
-    from gemapi_app.session_data import installed_srid
+def schema_name(value):
+    if (not value or len(value.encode()) > 63 or "\x00" in value or
+            value.startswith("pg_") or value in {"$user", "information_schema"}):
+        raise ValueError("Nom de schéma PostgreSQL invalide.")
+    return '"' + value.replace('"', '""') + '"'
 
+
+def installed_environment(service, schema):
+    """Lire le contrat commun en transaction READ ONLY avec le compte du service SIG."""
+    from contextlib import closing
+    import psycopg2
+    from psycopg2 import sql
+    from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+    from gemapi.crs import SCHEMA_SRIDS
+
+    with closing(psycopg2.connect(service=service, connect_timeout=5)) as connection:
+        connection.set_session(readonly=True, isolation_level="REPEATABLE READ")
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT n.nspname FROM pg_extension e JOIN pg_namespace n "
+                           "ON n.oid=e.extnamespace WHERE e.extname='postgis'")
+            row = cursor.fetchone()
+            if row is None:
+                raise ValueError("Extension PostGIS absente.")
+            extension = row[0]
+            cursor.execute(sql.SQL("SET LOCAL search_path=pg_catalog,{}").format(sql.Identifier(extension)))
+            cursor.execute(MODEL_STRUCTURE, (schema,))
+            if cursor.fetchone() != (MODEL_SIGNATURE, True):
+                raise ValueError("Le schéma ne correspond pas au modèle PostgreSQL 901 accessible.")
+            cursor.execute(SCHEMA_SRIDS, (schema,))
+            codes = [r[0] for r in cursor]
+            if len(codes) != 1:
+                raise ValueError("SCR de stockage incohérents dans le schéma.")
+            # Le contour a au plus une ligne. Une installation vide ne fournit
+            # aucune emprise de démarrage et le fournisseur pourra zoomer sur ses couches.
+            cursor.execute(sql.SQL("SELECT ST_XMin(geom),ST_YMin(geom),ST_XMax(geom),ST_YMax(geom) "
+                                   "FROM {}.contour_administratif").format(sql.Identifier(schema)))
+            return codes[0], extension, cursor.fetchone()
+
+
+def installed_project(service, *, production_srid=None, schema="gemapi", postgis_schema=None):
+    """Générer le projet avec un service libpq, en ligne ou avec un SCR explicite."""
+    from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
+    from qgis.PyQt.QtXml import QDomDocument
+    from gemapi.crs import qualified_business_crs
+
+    schema_name(schema)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", service):
         raise ValueError("Nom du service libpq invalide.")
+    if production_srid is None:
+        srid, extension, extent = installed_environment(service, schema)
+        if postgis_schema is not None and postgis_schema != extension:
+            raise ValueError("Le schéma PostGIS diffère de la configuration demandée.")
+    else:
+        srid, extension, extent = production_srid, postgis_schema or "public", None
+    srid = qualified_business_crs(srid).srid
+    extension_sql = schema_name(extension)
     app = QgsApplication.instance()
     if app is None:
         QgsApplication.setPrefixPath(os.environ.get("QGIS_PREFIX_PATH", "/usr"), True)
         app = QgsApplication([], False)
         app.initQgis()
-    srid = production_srid
-    include_territory = False
-    if srid is None:
-        provider = QgsProviderRegistry.instance().providerMetadata("postgres")
-        connection = provider.createConnection(f"service='{service}'", {})
-        srid = installed_srid(connection)
-        include_territory = int(connection.executeSql("""
-            SELECT count(*) FROM information_schema.columns
-            WHERE table_schema='gemapi' AND column_name='geom'
-              AND table_name IN ('contour_administratif','bassin_hydrographique')
-        """)[0][0]) == 2
     template = archive(REFERENCE)
     root = template["root"]
-    if not include_territory:
-        # Les anciens schémas et le kit de production hors connexion gardent
-        # leur projet de base, sans exiger le complément territorial facultatif.
-        tree = root.find("layer-tree-group")
-        group = tree.find("layer-tree-group[@name='Territoire']")
-        ids = {node.get("id") for node in group.findall("layer-tree-layer")}
-        tree.remove(group)
-        for parent, key in [(root.find("projectlayers"), "maplayer"),
-                            (root.find("layerorder"), "layer"), (tree.find("custom-order"), "item")]:
-            for item in parent.findall(key):
-                if (item.get("id") or item.findtext("id") or item.text) in ids:
-                    parent.remove(item)
-    if production_srid is not None:
-        for key in ("saveUser", "saveUserFull"):
-            root.attrib.pop(key, None)
-        author = root.find("./projectMetadata/author")
-        if author is not None:
-            author.text = None
+    require_901(root)
     target = QgsCoordinateReferenceSystem.fromEpsgId(srid)
-    source = QgsCoordinateReferenceSystem(root.findtext("projectCrs/spatialrefsys/authid"))
-    transform = QgsCoordinateTransform(source, target, QgsCoordinateTransformContext())
+    original = root.findtext("projectCrs/spatialrefsys/authid")
     document = QDomDocument()
     element = document.createElement("crs")
     document.appendChild(element)
     target.writeXml(element, document)
     definition = ET.fromstring(document.toString()).find("spatialrefsys")
 
-    def project_extent(node, keys, attributes=True, converter=transform):
-        if node is None:
-            return
-        values = [float(node.get(k) if attributes else node.findtext(k)) for k in keys]
-        if values[0] > values[2] or values[1] > values[3]:
-            return  # rectangle vide QGIS
-        rect = converter.transformBoundingBox(QgsRectangle(*values))
-        for k, val in zip(keys, (rect.xMinimum(), rect.yMinimum(), rect.xMaximum(), rect.yMaximum())):
-            if attributes:
-                node.set(k, repr(val))
-            else:
-                node.find(k).text = repr(val)
-
-    def datasource(value):
-        if not value.startswith(("dbname=", "service=")):
-            return value
-        uri = QgsDataSourceUri(value)
-        if uri.schema() != "gemapi":
+    def adapt_source(value):
+        source = QgsDataSourceUri(value)
+        if (source.schema() != "gemapi" or not source.table() or source.keyColumn() != "id" or
+                source.password() or source.username() or source.authConfigId()):
             raise ValueError("Source PostgreSQL inattendue dans le projet de référence.")
-        uri.setConnection(service, uri.database(), "", "", uri.sslMode())
-        if uri.geometryColumn():
+        uri = QgsDataSourceUri()
+        uri.setConnection(service, "", "", "", source.sslMode())
+        uri.setDataSource(schema, source.table(), source.geometryColumn(),
+                          source.sql().replace('"public".ST_Dimension(', extension_sql + ".ST_Dimension("), "id")
+        if source.geometryColumn():
             uri.setSrid(str(srid))
+            uri.setWkbType(source.wkbType())
         return uri.uri(False)
 
-    keys = ("xmin", "ymin", "xmax", "ymax")
-    if target != source:
-        project_extent(root.find("mapcanvas/extent"), keys, False)
-        project_extent(root.find("ProjectViewSettings/DefaultViewExtent"), keys)
-        for item in map_items(root).values():
-            project_extent(item.find("Extent"), keys)
-        for layer in layers(root).values():
-            if layer.findtext("srs/spatialrefsys/authid") == source.authid():
-                project_extent(layer.find("extent"), keys, False)
-        for extent in root.iter("spatial"):
-            if extent.get("crs") == source.authid():
-                project_extent(extent, ("minx", "miny", "maxx", "maxy"))
-                extent.set("crs", target.authid())
-        for parent in root.iter():
-            old = parent.find("spatialrefsys")
-            if old is not None and old.findtext("authid") == source.authid():
-                parent.remove(old)
-                parent.append(deepcopy(definition))
-    # Le modèle de démonstration possède une métadonnée de couche héritée
-    # distincte du type réel (digues_carte). La destination est la même que
-    # celle des autres couches métier, quelle que soit son ancienne étiquette.
     for layer in layers(root).values():
-        if layer.findtext("provider") != "postgres" or not QgsDataSourceUri(layer.findtext("datasource")).geometryColumn():
+        if layer.findtext("provider") != "postgres":
             continue
         metadata = layer.find("resourceMetadata")
-        if metadata is None:
-            continue
-        crs = metadata.find("crs")
-        if crs is not None:
-            crs.clear()
-            crs.append(deepcopy(definition))
-        for extent in metadata.findall("extent/spatial"):
-            previous = extent.get("crs")
-            if previous and previous != target.authid():
-                old_crs = QgsCoordinateReferenceSystem(previous)
-                old_transform = QgsCoordinateTransform(old_crs, target, QgsCoordinateTransformContext())
-                project_extent(extent, ("minx", "miny", "maxx", "maxy"), converter=old_transform)
-                extent.set("crs", target.authid())
-
+        for parent, paths in ((layer, ("extent", "wgs84extent")), (metadata, ("extent",))):
+            if parent is not None:
+                for path in paths:
+                    for old in parent.findall(path):
+                        parent.remove(old)
+        if metadata is not None and QgsDataSourceUri(layer.findtext("datasource")).geometryColumn():
+            crs = metadata.find("crs")
+            if crs is not None:
+                crs.clear()
+                crs.append(deepcopy(definition))
+    sources = {}
     for node in root.iter():
-        for key, value in node.attrib.items():
+        old = node.find("spatialrefsys")
+        if old is not None and old.findtext("authid") == original:
+            node.remove(old)
+            node.append(deepcopy(definition))
+        for key, value in list(node.attrib.items()) + [(None, node.text or "")]:
             if value.startswith(("service=", "dbname=")):
-                node.set(key, datasource(value))
-        if node.tag == "datasource" and node.text:
-            node.text = datasource(node.text)
+                if value not in sources:
+                    sources[value] = adapt_source(value)
+                if key is None:
+                    node.text = sources[value]
+                else:
+                    node.set(key, sources[value])
+    for parent, paths in ((root.find("mapcanvas"), ("extent",)),
+                          (root.find("ProjectViewSettings"), ("DefaultViewExtent", "PresetFullExtent"))):
+        if parent is None:
+            continue
+        for path in paths:
+            old = parent.find(path)
+            if old is None:
+                continue
+            if extent is None or path == "PresetFullExtent":
+                parent.remove(old)
+            else:
+                for key, value in zip(("xmin", "ymin", "xmax", "ymax"), extent):
+                    if path == "extent":
+                        old.find(key).text = str(value)
+                    else:
+                        old.set(key, str(value))
+    for item in map_items(root).values():
+        old = item.find("Extent")
+        if old is not None:
+            if extent is None:
+                item.remove(old)
+            else:
+                old.attrib.update(dict(zip(("xmin", "ymin", "xmax", "ymax"), map(str, extent))))
     buffer = BytesIO()
     with ZipFile(buffer, "w") as output:
-        for entry, data in template["members"]:
-            if entry.filename == template["name"]:
-                data = template["xml"].split(b"<qgis", 1)[0] + ET.tostring(root, encoding="utf-8")
-            output.writestr(entry, data)
+        member = next(entry for entry, _ in template["members"] if entry.filename == template["name"])
+        output.writestr(member, ET.tostring(root, encoding="utf-8", xml_declaration=True))
     return buffer.getvalue()
 
 
@@ -515,8 +530,13 @@ def main():
     mode.add_argument('--verifier', action='store_true', help='Contrôler la synchronisation sans écrire.')
     parser.add_argument('--sauvegardes', type=Path, default=ROOT/'audits/synchronisation_qgis')
     parser.add_argument('--rapport', type=Path, help='Écrire explicitement le bilan JSON, sans secrets.')
-    parser.add_argument('--service', help="Détecter le CRS du schéma gemapi via ce service libpq.")
+    parser.add_argument('--service', help="Service libpq du poste SIG.")
+    parser.add_argument('--schema', default="gemapi", help="Nom du schéma applicatif.")
+    parser.add_argument('--srid', type=int, help="Générer sans connexion avec le SCR indiqué.")
+    parser.add_argument('--schema-postgis', help="Schéma de l'extension PostGIS, utile hors connexion.")
     args = parser.parse_args()
+    if (args.srid is not None or args.schema_postgis or args.schema != "gemapi") and not args.service:
+        parser.error("--schema, --srid et --schema-postgis accompagnent --service")
     if args.service and not args.generer:
         parser.error("--service accompagne --generer")
     try:
@@ -525,21 +545,23 @@ def main():
                 parser.error('La génération utilise le projet de référence versionné.')
             if args.destination.suffix.lower() != '.qgz':
                 parser.error('Un chemin .qgz est requis.')
-            with tempfile.TemporaryDirectory() as folder:
-                template = Path(folder) / REFERENCE.name
-                shutil.copyfile(REFERENCE, template)
-                payload = installed_project(args.service) if args.service else compare(REFERENCE, template).payload
-                # Publication atomique d'un nouveau fichier dans le même répertoire.
-                with tempfile.NamedTemporaryFile(dir=args.destination.parent, delete=False) as output:
-                    staged = Path(output.name)
-                    try:
-                        output.write(payload)
-                        output.flush()
-                        os.fsync(output.fileno())
-                        output.close()
-                        os.link(staged, args.destination)
-                    finally:
-                        staged.unlink(missing_ok=True)
+            if args.service:
+                payload = installed_project(args.service, production_srid=args.srid,
+                                            schema=args.schema, postgis_schema=args.schema_postgis)
+            else:
+                require_901(archive(REFERENCE)["root"])
+                payload = REFERENCE.read_bytes()
+            # Publication atomique d'un nouveau fichier dans le même répertoire.
+            with tempfile.NamedTemporaryFile(dir=args.destination.parent, delete=False) as output:
+                staged = Path(output.name)
+                try:
+                    output.write(payload)
+                    output.flush()
+                    os.fsync(output.fileno())
+                    output.close()
+                    os.link(staged, args.destination)
+                finally:
+                    staged.unlink(missing_ok=True)
             return
         plan = compare(args.source, args.destination)
         if args.rapport and (args.rapport.suffix.lower() != '.json' or args.rapport.resolve()

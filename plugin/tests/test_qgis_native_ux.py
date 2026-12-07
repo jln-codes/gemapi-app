@@ -22,7 +22,9 @@ class NativeUx(unittest.TestCase):
         for layer in sources.values():
             if layer.findtext('layername') not in ('prestations_fiches','prestations-points','prestations-lignes','prestations-polygones'):
                 continue
-            for fk,family in [('mobilier_id','mobilier'),('cheminement_id','cheminements'),('vegetation_id','vegetation')]:
+            for fk,family in [('partie_physique_id','parties_physiques'), ('structure_id','structures_constitutives'),
+                              ('ouvrage_particulier_id','ouvrages_particuliers'), ('cheminement_id','cheminements'),
+                              ('vegetation_id','vegetation')]:
                 widget = layer.find(f"./fieldConfiguration/field[@name='{fk}']/editWidget")
                 checked += 1
                 self.assertEqual(widget.get('type'), 'RelationReference')
@@ -31,11 +33,10 @@ class NativeUx(unittest.TestCase):
                 key, = relation.findall('fieldRef')
                 self.assertEqual((key.get('referencingField'), key.get('referencedField')), (fk, 'id'))
                 target = sources[relation.get('referencedLayer')]
-                self.assertEqual(target.get('readOnly'), '1')
                 self.assertIn(f'"gemapi"."{family}"', target.findtext('datasource'))
-                self.assertIn('site_terrestre_id IS NOT NULL', target.findtext('datasource'))
+                self.assertNotIn('site_terrestre_id IS NOT NULL', target.findtext('datasource'))
 
-        self.assertEqual(checked, 12)
+        self.assertEqual(checked, 20)
 
 
 if __name__=='__main__':unittest.main()
