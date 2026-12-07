@@ -13,10 +13,12 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import install_demo as installer
+import prepare_qgis_demo
 from demo_runtime import install_photos
 
 
@@ -62,6 +64,7 @@ class DemoInstallTests(unittest.TestCase):
                 self.assertEqual(config["AUTH_ORIGIN"], options.public_origin)
                 self.assertIn("docker/compose.demo-public.yaml", config["COMPOSE_FILE"].split(":"))
                 self.assertIn("docker/compose.demo-socket.yaml", config["COMPOSE_FILE"].split(":"))
+                self.assertIn("docker/compose.demo-qgis.yaml", config["COMPOSE_FILE"].split(":"))
                 self.assertEqual(config["COMPOSE_PROJECT_NAME"], local["project"])
 
     def test_incompatible_configuration_is_refused_before_local_preparation(self):
@@ -343,7 +346,8 @@ class DemoInstallTests(unittest.TestCase):
             groups = tuple(database + suffix for suffix in ("_consultation", "_prestations", "_patrimoine"))
             scoped = (f"hostssl {database} {login} 127.0.0.1/32 scram-sha-256\n"
                       f"host all {login} all reject\n"
-                      f"local all {login} reject\n")
+                      f"local all {login} reject\n"
+                      f"hostssl {database} {database}_qgis_sig 127.0.0.1/32 scram-sha-256\n")
             hba = data / "pg_hba.conf"
             hba.write_text(scoped + "local all postgres trust\nhostssl all postgres 127.0.0.1/32 scram-sha-256\n")
             try:
@@ -382,8 +386,9 @@ class DemoInstallTests(unittest.TestCase):
             with patch.object(installer, "check_hba"):
                 other = {"database": "gemapi_demo_existing", "maintenance_db": "postgres"}
                 installer.install_sql(other, groups, login, "foreign")
-        settings = {"database": database, "maintenance_db": "postgres", "password": "Synthetique_24"}
-        marker = "gemapi:montagny:synthetique"
+        settings = {"database": database, "maintenance_db": "postgres", "password": "Synthetique_24",
+                    "instance": str(uuid4()), "epoch": str(uuid4()), "db_port": int(env["PGPORT"])}
+        marker = installer.installation_marker(settings)
         with self.assertRaisesRegex(ValueError, "Isoler le login public"):
             installer.check_hba(lambda _: '[[], false]', database, login)
         incomplete = root / "incomplete"
@@ -394,6 +399,20 @@ class DemoInstallTests(unittest.TestCase):
         self.assertEqual(query("SELECT count(*) FROM pg_extension WHERE extname='postgis'", database), "0")
         self.assertEqual(query(f"SELECT count(*) FROM pg_roles WHERE rolname='{login}'"), "0")
         installer.install_sql(settings, groups, login, marker)
+
+        installer.publish(root / "installation.json", json.dumps(settings).encode())
+        (root / "installed").touch()
+        with patch.object(prepare_qgis_demo, "PRIVATE", root):
+            service = prepare_qgis_demo.prepare("sig", "consultation", None)
+            self.assertEqual(prepare_qgis_demo.prepare("sig", "consultation", None), service)
+        alias = "gemapi_" + settings["instance"].replace("-", "")
+        result = subprocess.check_output(
+            ["psql", "-XAtw", "service=" + alias, "-c",
+             "SELECT session_user, current_setting('default_transaction_read_only'), "
+             "has_table_privilege('gemapi.systemes','UPDATE')"],
+            env={"PATH": os.environ["PATH"], "PGSERVICEFILE": str(service)}, text=True)
+        self.assertEqual(result.strip(), f"{database}_qgis_sig|on|f")
+        self.assertEqual(service.stat().st_mode & 0o777, 0o600)
 
         counts = query("""SELECT (SELECT count(*) FROM gemapi.communes),
             (SELECT count(*) FROM gemapi.contour_administratif),

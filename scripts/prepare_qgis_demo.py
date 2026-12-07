@@ -6,6 +6,7 @@ import re
 import secrets
 import subprocess
 import sys
+from uuid import UUID
 
 from install_demo import (PRIVATE, admin_environment, demo_env, identifier, installation_marker,
                           literal, local_pg, port, psql, scram_verifier, transaction)
@@ -77,7 +78,8 @@ def prepare(person, profile, tunnel_port):
     """
     # Le service et le transfert SSH visent exclusivement la boucle locale du poste.
     client_port = tunnel_port or settings["db_port"]
-    contents = (f"[gemapi_demo]\nhost=127.0.0.1\nport={client_port}\ndbname={database}\n"
+    alias = "gemapi_" + UUID(settings["instance"]).hex
+    contents = (f"[{alias}]\nhost=127.0.0.1\nport={client_port}\ndbname={database}\n"
                 f"user={login}\npassword={password}\nrequire_auth=scram-sha-256\n"
                 "connect_timeout=8\napplication_name=gemapi-qgis\n"
                 "options=-c search_path=pg_catalog,public -c default_transaction_read_only=on\n")

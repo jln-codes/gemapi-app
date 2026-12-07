@@ -65,7 +65,13 @@ Pour mettre à jour ou revenir à un kit **compatible avec le mode public**, sui
 
 ## Accès QGIS pour le modèle 901
 
-Le téléchargement dans Base → Outils est suspendu pendant la qualification du couple extension PostgreSQL et projet QGZ. La reconstruction de la démo et l’utilisation de la webapp sont indépendantes de cette distribution.
+Le serveur de la démonstration réserve le dossier `.gemapi-demo/qgis/` au kit de son instance. Le service Web monte ce seul dossier en lecture seule. La démo fonctionne avec le dossier vide.
+
+1. Relever uniquement l’UUID `FIELD_INSTANCE_ID` dans la configuration de la démonstration. Sur un poste SIG équipé de PyQGIS, utiliser le clone de la même révision que l’image Web. Exécuter `/usr/bin/python3 scripts/qgis_bundle.py --montagny UUID_INSTANCE DOSSIER`.
+2. Copier le fichier `UUID_INSTANCE-2154.zip` dans `.gemapi-demo/qgis/`. Reporter la valeur affichée de `GEMAPI_QGIS_SHA256` dans le fichier opérateur privé. Au démarrage suivant, Base → Outils vérifie le kit, le modèle et la session avant le téléchargement.
+3. Le poste QGIS utilise le service libpq indiqué par le manifeste. Depuis la démonstration administrée, `python3 scripts/prepare_qgis_demo.py NOM --profil consultation --port-tunnel PORT_LOCAL` émet un service individuel. Le DBA réserve l’accès PostgreSQL de cette personne à la base de démo sur le transport approuvé, par exemple un tunnel SSH privé. Remettre le fichier de service par un canal privé et le conserver en mode 0600 sur le poste. Les profils disponibles sont `consultation`, `prestations` et `patrimoine`.
+
+Les services personnels se trouvent dans `.gemapi-demo/`, en dehors du sous-dossier monté. Le ZIP contient le projet, l’extension, la notice, les licences et le manifeste.
 
 ### Pluviométrie Infoclimat
 

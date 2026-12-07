@@ -86,7 +86,7 @@ def load_settings(args):
 def runtime_config(settings, reader, login, local=None):
     origin = settings.get("public_origin") or f"http://127.0.0.1:{settings['web_port']}"
     ca = "/run/gemapi-demo/ca.pem" if settings["ca_hash"] else "/etc/ssl/certs/ca-certificates.crt"
-    files = "compose.yaml"
+    files = "compose.yaml:docker/compose.demo-qgis.yaml"
     extra = {}
     if settings.get("public_origin"):
         files += ":docker/compose.demo-public.yaml"
@@ -281,6 +281,10 @@ def verified_compose(env_file, config, images=None):
     # Compose relit son fichier à chaque commande. Figer les valeurs validées
     # pour qu’une édition simultanée ne change pas la destination en cours de recette.
     original, _, _ = demo_env.configuration(ROOT, env_file, config)
+    archives = PRIVATE / "qgis"
+    if archives.is_symlink():
+        raise ValueError("Le dossier des archives QGIS de démonstration est un lien.")
+    archives.mkdir(mode=0o755, exist_ok=True)
     env_file.chmod(0o600)
     env = local_pg.docker_environment(ROOT)
     with NamedTemporaryFile(dir=PRIVATE) as snapshot:

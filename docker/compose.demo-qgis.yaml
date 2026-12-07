@@ -1,0 +1,11 @@
+services:
+  app:
+    environment:
+      GEMAPI_QGIS_SHA256: ${GEMAPI_QGIS_SHA256:-}
+    volumes:
+      - type: bind
+        source: ./.gemapi-demo/qgis
+        target: /run/gemapi-qgis
+        read_only: true
+        bind:
+          create_host_path: false
