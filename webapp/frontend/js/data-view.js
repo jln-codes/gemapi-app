@@ -223,8 +223,13 @@
       interruptedSelection = {context:event.detail, key:selected.key, id:selected.id};
   });
   async function refreshStatistics() {
-    const identity=account, generation=++statsGeneration;
+    const identity=account;
     if (!identity || !statsCatalog) return;
+    if (central !== "statistics") {
+      statisticsDirty = true;
+      return;
+    }
+    const generation=++statsGeneration;
     statisticsDirty = false;
     try {
       const excluded = heritage.getSelection().excluded;
@@ -233,7 +238,10 @@
       const data=await json("/api/base-summary",options);
       if (identity===account && generation===statsGeneration) renderStatistics(statsCatalog,data);
     } catch(e) {
-      if (identity===account && generation===statsGeneration) status.textContent=e.message;
+      if (identity===account && generation===statsGeneration) {
+        statisticsDirty = true;
+        if (e.name !== "AbortError") status.textContent=e.message;
+      }
     }
   }
   function reset() {
@@ -307,7 +315,7 @@
     if (identity !== account) return;
     interruptedSelection = null;
     statsCatalog=catalog;await refreshStatistics();
-    window.GemapiChanges?.ready(identity.context);
+    if (identity===account) window.GemapiChanges?.ready(identity.context);
   }
   function renderStatistics(catalog,data) {
     $("#base-summary-crs").textContent=data.crs.label; $("#base-summary").hidden=false;
@@ -331,10 +339,7 @@
     const selection = builder.snapshot();
     if (BaseDetailRegistry.viewAffected(statsCatalog, selection, heritage.getSelection().excluded, families))
       void builder.refresh(); // Le constructeur marque aussi sa vue masquée pour la prochaine ouverture.
-    if (families.some(key => statsCatalog.roots.some(root => root.id === key))) {
-      statisticsDirty = true;
-      if (central === "statistics") void refreshStatistics();
-    }
+    if (families.some(key => statsCatalog.roots.some(root => root.id === key))) void refreshStatistics();
     if (families.some(key => statsCatalog.dependances_arbre.includes(key)))
       void heritage.invalidate();
     if (detailChanged) {

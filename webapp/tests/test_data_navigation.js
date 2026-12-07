@@ -70,7 +70,7 @@ function page(search="") {
     },snapshot:()=>({root:key,fields:[]})};}},
     HeritageSelectionSync:{bindScope(){}},
     HeritagePanel:{createController:()=>({panel:element("#heritage-panel"),toggleButton:element("#toggle-heritage"),
-      closeButton:element("#close-heritage"),setOpen(){},reset(){},focusResource(){},getSelection:()=>({excluded:{}})})},
+      closeButton:element("#close-heritage"),setOpen(){},reset(){},focusResource(){},invalidate(){},getSelection:()=>({excluded:{}})})},
     TopNavigation:{createController(options){navigation=moduleFor("top-navigation").createController({...options,documentTarget:doc});return navigation;}},
     BaseDetailRegistry:moduleFor("base-detail-registry"),BaseDetailRepository:moduleFor("base-detail-repository"),
     BaseDetailView:moduleFor("base-detail-view"),DisplayDate:moduleFor("display-date"),EntityFormView:moduleFor("entity-form-view"),
@@ -135,4 +135,21 @@ test("une lecture tardive ne rouvre ni la fiche ni son URL",async()=>{
   let release;p.state.pending=new Promise(resolve=>{release=resolve;});
   const opening=p.detail.open(key,id);p.mode("detail");p.click("show-statistics");p.mode("statistics");
   release();assert.equal(await opening,false);assert.equal(p.bindings.location.search,"");
+});
+
+test("les statistiques masquées restent différées après invalidation et reconnexion",async()=>{
+  const p=page("?entity="+key+"&id="+id);
+  const count=()=>p.calls.filter(uri=>uri==="/api/base-summary").length;
+  const invalidate=context=>p.bindings.dispatchEvent(new CustomEvent("gemapi:modifications",{
+    detail:{context,families:["systemes"]}}));
+  p.session(p.state.context);await settle();p.mode("detail");
+  assert.deepEqual(p.ready,["session-un"]);assert.equal(count(),0);
+  invalidate("session-un");await settle();assert.equal(count(),0);
+  p.session(null);
+  p.session({context:"session-deux",login:"lecteur"});await settle();p.mode("detail");
+  assert.deepEqual(p.ready,["session-un","session-deux"]);assert.equal(count(),0);
+  invalidate("session-un");invalidate("session-deux");await settle();assert.equal(count(),0);
+  p.click("show-statistics");await settle();p.mode("statistics");assert.equal(count(),1);
+  invalidate("session-un");await settle();assert.equal(count(),1);
+  invalidate("session-deux");await settle();assert.equal(count(),2);
 });
