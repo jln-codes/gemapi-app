@@ -1,6 +1,5 @@
-"""Maintenance explicite de la livraison v0.8.0. Python standard et psql 16+."""
+"""Maintenance explicite de la livraison 901. Python standard et psql 16+."""
 import argparse
-import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -10,8 +9,7 @@ MODEL = Path(__file__).resolve().parent
 sys.path.insert(0, str(MODEL.parent))
 from gemapi.crs import qualified_business_crs
 
-DDL = MODEL / "schema_v0.8.0.sql"
-DDL_HASH = "6342e2f6fc57cba262332153b7f1fdaa28b8b1525f7300dcc7cd37129f1911e1"
+DDL = MODEL / "schema_v0.9.1.sql"
 PROFILES = ("milieux_consultation", "milieux_prestations", "milieux_patrimoine")
 # Lexèmes de la livraison figée. Les corps de fonctions sont parcourus séparément.
 TOKEN = re.compile(r"""--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|(?P<tag>\$(?:[A-Za-z_]\w*)?\$)(?P<body>.*?)(?P=tag)|[A-Za-z_]\w*""", re.S)
@@ -41,10 +39,6 @@ def render(source, schema, roles=()):
             return tag + body + tag
         if word in names:
             return names[word]
-        # Seules ces deux instructions dynamiques utilisent le nom du schéma.
-        if (word.startswith(("'CREATE TRIGGER tr_stamp_%I ", "'CREATE INDEX %I "))
-                and source.endswith("EXECUTE format(", 0, match.start())):
-            return literal(word[1:-1].replace("''", "'").replace("gemapi.", names["gemapi"].replace("%", "%%") + "."))
         return word
 
     return TOKEN.sub(replace, source)
@@ -72,20 +66,13 @@ END $guard$;
 """
 
 
+def references(schema):
+    return render((MODEL / "references.sql").read_text(), schema)
+
+
 def install(schema, srid=2154):
     srid = qualified_business_crs(srid).srid
-    original = DDL.read_bytes()
-    if hashlib.sha256(original).hexdigest() != DDL_HASH:
-        raise ValueError("La source v0.8.0 a changé, vérifier la transformation")
-    # Le préambule donneur gère la base entière. Il est remplacé par les contrôles
-    # circonscrits à la destination. Les deux search_path proviennent du même contrôle.
-    body = original.decode().split("CREATE TABLE ", 1)[1].removesuffix("COMMIT;\n")
-    start = body.index("SELECT pg_catalog.set_config(")
-    end = body.index(";", start) + 1
-    body = "CREATE TABLE " + body[:start] + body[end:]
-    # Dans cette livraison contrôlée par DDL_HASH, les vingt littéraux 3950
-    # désignent les typmods, les prédicats ST_SRID et le cast de vue.
-    body = re.sub(r"\b3950\b", str(srid), body)
+    body = DDL.read_text().replace("__STORAGE_SRID__", str(srid))
     path = trusted_path(schema)
     identifier(schema)
     return f"""
@@ -107,16 +94,16 @@ BEGIN
              WHERE d.refclassid='pg_namespace'::regclass AND n.nspname=dest)
   THEN RAISE EXCEPTION 'Installation neuve requise : schéma occupé'; END IF;
 END $guard$;
-""" + render(body, schema) + (MODEL / "territoires.sql").read_text()
+""" + render(body, schema) + references(schema) + render((MODEL / "web_sync.sql").read_text(), schema)
 
 
-def permissions(schema, roles, *, territorial_only=False):
+def permissions(schema, roles):
     if len(roles) != 3 or len(set(roles)) != 3:
         raise ValueError("Fournir trois groupes DBA distincts")
     source = (MODEL / "roles.sql").read_text()
     source = source[source.index("-- Droit de lecture commun"):source.index("COMMIT;")]
     territory_grants = (MODEL / "territoires_roles.sql").read_text()
-    source = territory_grants if territorial_only else source + territory_grants
+    source += territory_grants + (MODEL / "web_sync_roles.sql").read_text()
     reader = identifier(roles[0])
     # Le propriétaire des objets peut appliquer les GRANT sans CREATEROLE.
     return trusted_path(schema) + f"""
@@ -124,6 +111,9 @@ SELECT set_config('gemapi_install.profiles', ARRAY[{','.join(map(literal, roles)
 DO $guard$
 DECLARE groups text[] := current_setting('gemapi_install.profiles')::text[];
 BEGIN
+  IF to_regclass(format('%I.troncons_virtuels',current_setting('gemapi_install.destination'))) IS NULL THEN
+    RAISE EXCEPTION 'Schéma GEMAPI 901 requis pour appliquer les permissions';
+  END IF;
   IF (SELECT count(*) FROM pg_roles WHERE rolname=ANY(groups) AND NOT
       (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) <> 3
   THEN RAISE EXCEPTION 'Groupes DBA absents ou privilégiés'; END IF;
@@ -150,7 +140,7 @@ def execute(database, body, env=None):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("operation", choices=("install", "permissions", "territoires"))
+    cli.add_argument("operation", choices=("install", "permissions"))
     cli.add_argument("--database", required=True)
     cli.add_argument("--schema", required=True)
     cli.add_argument("--groups", nargs=3, metavar=("LECTURE", "PRESTATIONS", "PATRIMOINE"))
@@ -158,14 +148,12 @@ def main():
     args = cli.parse_args()
     if args.operation != "install" and args.srid is not None:
         cli.error("--srid concerne uniquement une installation neuve")
-    if args.operation in ("permissions", "territoires") and not args.groups:
+    if args.operation == "permissions" and not args.groups:
         cli.error("permissions exige --groups avec les groupes approuvés par le DBA")
     if args.operation == "install":
         body = install(args.schema, args.srid or 2154)
     else:
-        body = permissions(args.schema, args.groups, territorial_only=args.operation == "territoires")
-        if args.operation == "territoires":
-            body = trusted_path(args.schema) + (MODEL / "territoires.sql").read_text() + body
+        body = permissions(args.schema, args.groups)
     execute(args.database, body)
 
 

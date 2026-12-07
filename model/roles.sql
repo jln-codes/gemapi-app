@@ -1,5 +1,5 @@
 -- roles.sql — PostgreSQL 16+ / schéma applicatif gemapi
--- À exécuter par l'administrateur de la base, APRÈS model/schema_v0.8.0.sql.
+-- À exécuter par l'administrateur de la base, APRÈS model/install.py.
 -- Ne crée aucun utilisateur individuel et ne modifie aucune fiche technicien.
 BEGIN;
 SELECT pg_catalog.set_config('search_path',pg_catalog.format('pg_catalog,%I,gemapi,pg_temp',n.nspname),true)
@@ -31,95 +31,34 @@ DO $$ DECLARE extension_schema text; BEGIN
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO milieux_consultation',extension_schema);
 END $$;
 
--- Droit de lecture commun aux trois profils (par héritage).
+-- Droit de lecture commun aux trois profils.
 GRANT SELECT ON TABLE
-  gemapi.troncons,
-  gemapi.mobilier,
-  gemapi.cheminements,
-  gemapi.vegetation,
-  gemapi.ouvrages_particuliers,
-  gemapi.equipements_mesure,
-  gemapi.ouvrages_hydrauliques,
-  gemapi.desordres,
-  gemapi.observations,
-  gemapi.photos,
-  gemapi.ouvrages_hydrauliques__objets_lies,
-  gemapi.prestations,
-  gemapi.ah, gemapi.ah_stockage, gemapi.ah_ouvrage,
-  gemapi.sites_terrestres, gemapi.cours_eau,
-  gemapi.systemes, gemapi.digues, gemapi.digues_reperes, gemapi.ah_sections,
-  gemapi.techniciens, gemapi.prestataires, gemapi.communes,
-  gemapi.prestations_categorie, gemapi.types_prestations, gemapi.statuts_prestations,
-  gemapi.prestations_fiches, gemapi.prestations_carte, gemapi.digues_carte,
-  gemapi.ah_sections_carte,
-  gemapi.prestations__ah, gemapi.prestations__sites_terrestres
+    gemapi.prestations_categorie, gemapi.types_prestations, gemapi.statuts_prestations,
+    gemapi.categories_desordre, gemapi.cotes, gemapi.fonctions_structure,
+    gemapi.materiaux_structure, gemapi.types_structure, gemapi.positions, gemapi.rives,
+    gemapi.sources_information, gemapi.suites_apporter, gemapi.types_desordre,
+    gemapi.types_equipement_mesure, gemapi.types_ouvrage_hydraulique,
+    gemapi.types_ouvrage_particulier, gemapi.types_partie_physique, gemapi.typologies_troncon,
+    gemapi.urgences, gemapi.types_cheminement, gemapi.familles_vegetation, gemapi.techniciens,
+    gemapi.communes, gemapi.prestataires, gemapi.cours_eau, gemapi.ah, gemapi.ah_stockage,
+    gemapi.ah_ouvrage, gemapi.sites_terrestres, gemapi.systemes, gemapi.digues,
+    gemapi.ah_sections, gemapi.parties_physiques, gemapi.cheminements, gemapi.vegetation,
+    gemapi.ouvrages_particuliers, gemapi.equipements_mesure, gemapi.ouvrages_hydrauliques,
+    gemapi.structures_constitutives, gemapi.desordres, gemapi.observations, gemapi.photos,
+    gemapi.prestations, gemapi.contour_administratif, gemapi.bassin_hydrographique,
+    gemapi.troncons_virtuels, gemapi.prestations_carte, gemapi.prestations_fiches,
+    gemapi.digues_carte, gemapi.ah_sections_carte, gemapi.prestations__ah,
+    gemapi.prestations__sites_terrestres, gemapi.troncons_virtuels_carte
 TO milieux_consultation;
-
-GRANT SELECT ON TABLE
-  gemapi.categories_desordre,
-  gemapi.cotes,
-  gemapi.fonctions_structure,
-  gemapi.materiaux_structure,
-  gemapi.natures_structure,
-  gemapi.positions,
-  gemapi.rives,
-  gemapi.sources_information,
-  gemapi.suites_apporter,
-  gemapi.types_desordre,
-  gemapi.types_equipement_mesure,
-  gemapi.types_ouvrage_hydraulique,
-  gemapi.types_ouvrage_particulier,
-  gemapi.types_troncon,
-  gemapi.typologies_troncon,
-  gemapi.urgences,
-  gemapi.types_mobilier,
-  gemapi.types_cheminement,
-  gemapi.familles_vegetation TO milieux_consultation;
-
-GRANT EXECUTE ON FUNCTION
-  gemapi.cours_eau_reference_admissible(geometry,boolean,boolean),
-  gemapi.ah_sections_candidates(uuid)
-TO milieux_consultation;
-
-GRANT EXECUTE ON FUNCTION gemapi.mesures07_resoudre(geometry,uuid,uuid,uuid,uuid,uuid) TO milieux_consultation;
-
--- Le gestionnaire de prestations modifie uniquement les prestations.
 GRANT INSERT, UPDATE, DELETE ON TABLE
-  gemapi.prestations
+    gemapi.prestations
 TO milieux_prestations;
-
--- Le gestionnaire du patrimoine modifie en plus les objets patrimoniaux.
 GRANT INSERT, UPDATE, DELETE ON TABLE
-  gemapi.troncons,
-  gemapi.mobilier,
-  gemapi.cheminements,
-  gemapi.vegetation,
-  gemapi.ouvrages_particuliers,
-  gemapi.equipements_mesure,
-  gemapi.ouvrages_hydrauliques,
-  gemapi.desordres,
-  gemapi.observations,
-  gemapi.photos,
-  gemapi.ouvrages_hydrauliques__objets_lies
+    gemapi.systemes, gemapi.digues, gemapi.ah, gemapi.ah_sections, gemapi.ah_ouvrage,
+    gemapi.ah_stockage, gemapi.cours_eau, gemapi.sites_terrestres, gemapi.parties_physiques,
+    gemapi.structures_constitutives, gemapi.ouvrages_hydrauliques, gemapi.ouvrages_particuliers,
+    gemapi.equipements_mesure, gemapi.cheminements, gemapi.vegetation, gemapi.desordres,
+    gemapi.observations, gemapi.photos, gemapi.troncons_virtuels
 TO milieux_patrimoine;
-GRANT INSERT, UPDATE, DELETE ON TABLE
-  gemapi.ah, gemapi.ah_stockage, gemapi.ah_ouvrage,
-  gemapi.sites_terrestres, gemapi.cours_eau,
-  gemapi.systemes, gemapi.digues, gemapi.digues_reperes, gemapi.ah_sections
-TO milieux_patrimoine;
-
-GRANT EXECUTE ON FUNCTION
-  gemapi.digue_enregistrer(uuid,uuid,integer,timestamptz,text,text,text,uuid,text,double precision,double precision,text,uuid),
-  gemapi.digue_supprimer(uuid,integer,timestamptz)
-TO milieux_patrimoine;
-
--- Supprime les privilèges TRUNCATE éventuellement accordés directement
--- à CES TROIS RÔLES (ne révoque pas les droits hérités d'autres rôles).
-REVOKE TRUNCATE ON ALL TABLES IN SCHEMA gemapi
-FROM milieux_consultation, milieux_prestations, milieux_patrimoine;
-
+GRANT EXECUTE ON FUNCTION gemapi.troncon_virtuel_a(uuid,double precision) TO milieux_consultation;
 COMMIT;
-
--- NOTE : vérifier les privilèges déjà accordés à PUBLIC, anon, authenticated
--- ou aux comptes individuels ; les GRANT ci-dessus ne les annulent pas.
--- Pour les futures tables, mettre à jour ce script et les privilèges par défaut.

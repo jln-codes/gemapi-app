@@ -1,29 +1,16 @@
-# Rôles PostgreSQL du modèle patrimonial GEMAPI-App-SIRS
+# Profils PostgreSQL GEMAPI 901
 
-Matrice cible : chaque utilisateur PostgreSQL possède un compte individuel `LOGIN`. Les rôles collectifs `NOLOGIN` sont hiérarchiques : Consultation → Gestion des prestations → Gestion du patrimoine ; chaque rôle hérite des droits du précédent.
+Chaque utilisateur possède un compte individuel LOGIN. Les groupes NOLOGIN se transmettent leurs droits dans l’ordre Consultation, Prestations, Patrimoine. Le DBA prépare ces appartenances, le droit CONNECT et l’USAGE du schéma PostGIS. Le propriétaire applique les droits du schéma applicatif en utilisant les noms configurés. PostgreSQL exerce le même contrôle pour une connexion web et une connexion QGIS.
 
-Les trois profils couvrent le schéma applicatif unique `gemapi`. Leurs noms de rôles PostgreSQL conservent le préfixe `milieux_`.
-Une prestation peut viser dix catégories de patrimoine. Le profil Prestations
-peut choisir une cible existante. Les triggers prennent les verrous nécessaires
-à la validation de la section AH et au calcul des mesures empruntées. Les
-interventions sur une section AH conservent leur géométrie propre obligatoire.
+| Objet | Consultation | Prestations | Patrimoine |
+|---|---|---|---|
+| 46 tables métier, territoriales ou de référence et sept vues | Lecture | Lecture | Lecture |
+| Prestations | Lecture | Création, modification, suppression | Création, modification, suppression |
+| Systèmes, digues, AH et leurs composants, cours d’eau, sites, parties physiques, structures, ouvrages, instruments, cheminements, végétation | Lecture | Lecture | Création, modification, suppression |
+| Désordres, observations, photos de visite, tronçons virtuels, communes | Lecture | Lecture | Création, modification, suppression |
+| Contour administratif et bassin hydrographique | Lecture | Lecture | Création, modification |
+| Techniciens, prestataires et référentiels | Lecture | Lecture | Lecture |
 
-| Tables du [schéma courant](schema_v0.8.0.sql) | Consultation | Gestion des prestations | Gestion du patrimoine |
-| --- | --- | --- | --- |
-| `prestations` | S | SIUD | SIUD |
-| `ah`, `ah_stockage`, `ah_ouvrage`, `ah_sections`, `sites_terrestres`, `cours_eau`, `systemes`, `digues`, `digues_reperes` | S | S | SIUD |
-| `communes` | S | S | SIUD |
-| `contour_administratif`, `bassin_hydrographique` | S | S | SIU |
-| `techniciens`, `prestataires`, `prestations_categorie`, `types_prestations`, `statuts_prestations` | S | S | S |
-| 10 tables métier et une association patrimoniale (objets liés aux ouvrages hydrauliques) | S | S | SIUD |
-| 19 catalogues patrimoniaux | S | S | S |
-| Vues `prestations_carte`, `prestations_fiches`, `digues_carte`, `ah_sections_carte`, `prestations__ah`, `prestations__sites_terrestres` | S | S | S |
-| `TRUNCATE` (toutes les tables) | — | — | — |
+Le propriétaire réserve le DDL, TRUNCATE, l’administration des référentiels et la restauration des fixtures. Les comptes habilités à écrire les prestations peuvent capturer une géométrie sur une cible lisible. Le trigger vérifie l’égalité exacte et verrouille cette cible avec les droits du propriétaire. La fonction de trigger et les fonctions de verrouillage des tronçons évoluent dans le chemin de recherche contrôlé à l’installation. Le droit EXECUTE public en est révoqué.
 
-S = `SELECT`, I = `INSERT`, U = `UPDATE`, D = `DELETE` ; — = aucun droit. Le service SIG administre l'installation PostgreSQL, les référentiels réservés et la structure des tables. PostgreSQL garantit ces droits, indépendamment du plugin QGIS. `DELETE` peut supprimer plusieurs lignes.
-
-Traçabilité : `modifie_par` enregistre le compte PostgreSQL authentifié (`session_user`). Le technicien responsable (`prestations.technicien_id`) est un attribut métier, qu'il dispose ou non d'un compte PostgreSQL ; il ne confère aucun droit.
-
-L’opérateur utilise la commande `permissions` documentée dans [l’installation](README.md). MODEL-07 étend la matrice du donneur à `systemes`. PostgreSQL refuse de supprimer un système tant qu’une digue y est rattachée. Les noms de groupes se choisissent avec le DBA, au niveau du cluster. Un même groupe utilisé dans deux schémas cumule leurs droits. Le propriétaire des objets applique uniquement les droits du schéma choisi. Les appartenances et l’USAGE sur le schéma de PostGIS sont préparés séparément par le DBA.
-
-Les utilisateurs se connectent à PostgreSQL avec le même compte individuel depuis QGIS et depuis la webapp. Les droits effectifs de ce compte font autorité. Les comptes techniques de diagnostic et de maintenance sont distincts. Le mécanisme de session web et la conservation de l’attribution SQL sont décrits dans le [contrat INIT-06B](../docs/GEMAPI-AUTH.md).
+Le compte authentifié `session_user` détermine l’auteur, y compris si un utilisateur choisit un rôle hérité pendant la session. Le technicien indiqué sur la prestation désigne le responsable métier. L’attribution des auteurs et des dates vaut pour les écritures PostgreSQL directes. Les tables techniques de synchronisation reçoivent leurs propres droits. [Installation](README.md) · [Permissions métier](roles.sql) · [Permissions techniques](web_sync_roles.sql)

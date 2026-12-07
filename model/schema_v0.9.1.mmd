@@ -1,0 +1,633 @@
+erDiagram
+    ah {
+        uuid id PK
+        uuid cours_eau_id FK
+        text nom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    cours_eau |o--o{ ah : "cours_eau_id"
+    ah_ouvrage {
+        uuid id PK
+        uuid ah_id FK
+        text nom
+        geometry geom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    ah ||--o{ ah_ouvrage : "ah_id"
+    ah_sections {
+        uuid id PK
+        uuid ah_id FK
+        geometry geom_reference
+        bigint version
+        text valide_par
+        timestamp_with_time_zone date_validation
+        text commentaire
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    ah ||--o{ ah_sections : "ah_id"
+    ah_stockage {
+        uuid id PK
+        uuid ah_id FK
+        text nom
+        text categorie
+        numeric surface_ha
+        geometry geom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    ah ||--o{ ah_stockage : "ah_id"
+    bassin_hydrographique {
+        smallint id PK
+        geometry geom
+    }
+    categories_desordre {
+        text id PK
+        text libelle
+        text abrege
+        text designation
+    }
+    cheminements {
+        uuid id PK
+        text designation
+        text type_cheminement_id FK
+        text commentaire
+        date date_debut
+        date date_fin
+        geometry geometry
+        uuid ah_ouvrage_id FK
+        uuid site_terrestre_id FK
+        uuid ah_stockage_id FK
+        uuid ah_section_id FK
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid digue_id FK
+    }
+    ah_ouvrage |o--o{ cheminements : "ah_ouvrage_id"
+    ah_sections |o--o{ cheminements : "ah_section_id"
+    ah_stockage |o--o{ cheminements : "ah_stockage_id"
+    digues |o--o{ cheminements : "digue_id"
+    sites_terrestres |o--o{ cheminements : "site_terrestre_id"
+    types_cheminement ||--o{ cheminements : "type_cheminement_id"
+    communes {
+        uuid id PK
+        text insee
+        text nom
+        geometry geom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    contour_administratif {
+        smallint id PK
+        geometry geom
+    }
+    cotes {
+        text id PK
+        text designation
+        text abrege
+        text libelle
+    }
+    cours_eau {
+        uuid id PK
+        text nom
+        text type_ecoulement
+        boolean direction
+        integer section
+        boolean valide
+        text source
+        geometry geom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    desordres {
+        uuid equipement_mesure_id FK
+        uuid ouvrage_hydraulique_id FK
+        uuid ouvrage_particulier_id FK
+        uuid partie_physique_id FK
+        uuid digue_id FK
+        uuid ah_ouvrage_id FK
+        uuid ah_section_id FK
+        uuid ah_stockage_id FK
+        uuid site_terrestre_id FK
+        uuid id PK
+        text type_desordre_id FK
+        text categorie_desordre_id FK
+        text designation
+        text commentaire
+        text lieu_dit
+        text cote_id FK
+        text position_id FK
+        text source_id FK
+        date date_debut
+        date date_fin
+        geometry geometry
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        uuid cheminement_id FK
+        uuid vegetation_id FK
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid structure_id FK
+    }
+    ah_ouvrage |o--o{ desordres : "ah_ouvrage_id"
+    ah_sections |o--o{ desordres : "ah_section_id"
+    ah_stockage |o--o{ desordres : "ah_stockage_id"
+    categories_desordre |o--o{ desordres : "categorie_desordre_id"
+    cheminements |o--o{ desordres : "cheminement_id"
+    cotes |o--o{ desordres : "cote_id"
+    digues |o--o{ desordres : "digue_id"
+    equipements_mesure |o--o{ desordres : "equipement_mesure_id"
+    ouvrages_hydrauliques |o--o{ desordres : "ouvrage_hydraulique_id"
+    ouvrages_particuliers |o--o{ desordres : "ouvrage_particulier_id"
+    parties_physiques |o--o{ desordres : "partie_physique_id"
+    positions |o--o{ desordres : "position_id"
+    sites_terrestres |o--o{ desordres : "site_terrestre_id"
+    sources_information |o--o{ desordres : "source_id"
+    structures_constitutives |o--o{ desordres : "structure_id"
+    types_desordre |o--o{ desordres : "type_desordre_id"
+    vegetation |o--o{ desordres : "vegetation_id"
+    digues {
+        uuid id PK
+        uuid systeme_endiguement_id FK
+        uuid cours_eau_id FK
+        text nom
+        text identifiant_externe
+        text commentaire
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        geometry geom
+        text source_trace
+    }
+    cours_eau |o--o{ digues : "cours_eau_id"
+    systemes ||--o{ digues : "systeme_endiguement_id"
+    equipements_mesure {
+        uuid id PK
+        text type_id FK
+        text designation
+        text commentaire
+        date date_debut
+        date date_fin
+        text cote_id FK
+        text position_id FK
+        text source_id FK
+        double_precision dimension_horizontale
+        double_precision dimension_verticale
+        geometry geometry
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid digue_id FK
+        uuid ah_ouvrage_id FK
+        uuid ah_stockage_id FK
+        uuid ah_section_id FK
+    }
+    ah_ouvrage |o--o{ equipements_mesure : "ah_ouvrage_id"
+    ah_sections |o--o{ equipements_mesure : "ah_section_id"
+    ah_stockage |o--o{ equipements_mesure : "ah_stockage_id"
+    cotes |o--o{ equipements_mesure : "cote_id"
+    digues |o--o{ equipements_mesure : "digue_id"
+    positions |o--o{ equipements_mesure : "position_id"
+    sources_information |o--o{ equipements_mesure : "source_id"
+    types_equipement_mesure ||--o{ equipements_mesure : "type_id"
+    familles_vegetation {
+        text id PK
+        text code
+        text libelle
+        text designation
+    }
+    fonctions_structure {
+        text id PK
+        text code
+        text libelle
+        text designation
+    }
+    materiaux_structure {
+        text id PK
+        text code
+        text libelle
+        text designation
+    }
+    observations {
+        uuid id PK
+        uuid desordre_id FK
+        uuid partie_physique_id FK
+        uuid ouvrage_hydraulique_id FK
+        uuid equipement_mesure_id FK
+        uuid cheminement_id FK
+        uuid vegetation_id FK
+        uuid ouvrage_particulier_id FK
+        text urgence_id FK
+        text designation
+        date date_observation
+        text evolution
+        text suite
+        text suite_apporter_id FK
+        integer nombre_desordres
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid ah_ouvrage_id FK
+        uuid ah_stockage_id FK
+        uuid ah_section_id FK
+        uuid site_terrestre_id FK
+        text observateur
+        uuid digue_id FK
+        uuid structure_id FK
+    }
+    ah_ouvrage |o--o{ observations : "ah_ouvrage_id"
+    ah_sections |o--o{ observations : "ah_section_id"
+    ah_stockage |o--o{ observations : "ah_stockage_id"
+    cheminements |o--o{ observations : "cheminement_id"
+    desordres |o--o{ observations : "desordre_id"
+    digues |o--o{ observations : "digue_id"
+    equipements_mesure |o--o{ observations : "equipement_mesure_id"
+    ouvrages_hydrauliques |o--o{ observations : "ouvrage_hydraulique_id"
+    ouvrages_particuliers |o--o{ observations : "ouvrage_particulier_id"
+    parties_physiques |o--o{ observations : "partie_physique_id"
+    sites_terrestres |o--o{ observations : "site_terrestre_id"
+    structures_constitutives |o--o{ observations : "structure_id"
+    suites_apporter |o--o{ observations : "suite_apporter_id"
+    urgences |o--o{ observations : "urgence_id"
+    vegetation |o--o{ observations : "vegetation_id"
+    ouvrages_hydrauliques {
+        uuid id PK
+        text type_id FK
+        text designation
+        text commentaire
+        date date_debut
+        date date_fin
+        geometry geometry
+        uuid ah_ouvrage_id FK
+        uuid ah_stockage_id FK
+        boolean valid
+        double_precision longueur
+        double_precision largeur_max
+        double_precision hauteur
+        integer annee_construction
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid digue_id FK
+        uuid ah_section_id FK
+    }
+    ah_ouvrage |o--o{ ouvrages_hydrauliques : "ah_ouvrage_id"
+    ah_sections |o--o{ ouvrages_hydrauliques : "ah_section_id"
+    ah_stockage |o--o{ ouvrages_hydrauliques : "ah_stockage_id"
+    digues |o--o{ ouvrages_hydrauliques : "digue_id"
+    types_ouvrage_hydraulique |o--o{ ouvrages_hydrauliques : "type_id"
+    ouvrages_particuliers {
+        uuid id PK
+        text designation
+        text commentaire
+        date date_debut
+        date date_fin
+        geometry geometry
+        boolean valid
+        bigint version
+        text type_id FK
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid digue_id FK
+        uuid ah_ouvrage_id FK
+        uuid ah_stockage_id FK
+        uuid ah_section_id FK
+        uuid site_terrestre_id FK
+    }
+    ah_ouvrage |o--o{ ouvrages_particuliers : "ah_ouvrage_id"
+    ah_sections |o--o{ ouvrages_particuliers : "ah_section_id"
+    ah_stockage |o--o{ ouvrages_particuliers : "ah_stockage_id"
+    digues |o--o{ ouvrages_particuliers : "digue_id"
+    sites_terrestres |o--o{ ouvrages_particuliers : "site_terrestre_id"
+    types_ouvrage_particulier |o--o{ ouvrages_particuliers : "type_id"
+    parties_physiques {
+        uuid id PK
+        text type_partie_id FK
+        uuid digue_id FK
+        date date_debut
+        date date_fin
+        text commentaire
+        text designation
+        text type_rive_id FK
+        text typologie_troncon_id FK
+        geometry geometry
+        boolean valid
+        bigint version
+        text source_id FK
+        text cote_id FK
+        text position_id FK
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid ah_ouvrage_id FK
+        uuid ah_section_id FK
+    }
+    ah_ouvrage |o--o{ parties_physiques : "ah_ouvrage_id"
+    ah_sections |o--o{ parties_physiques : "ah_section_id"
+    cotes |o--o{ parties_physiques : "cote_id"
+    digues |o--o{ parties_physiques : "digue_id"
+    positions |o--o{ parties_physiques : "position_id"
+    sources_information |o--o{ parties_physiques : "source_id"
+    types_partie_physique ||--o{ parties_physiques : "type_partie_id"
+    rives |o--o{ parties_physiques : "type_rive_id"
+    typologies_troncon |o--o{ parties_physiques : "typologie_troncon_id"
+    photos {
+        uuid id PK
+        uuid observation_id FK
+        date date_photo
+        text designation
+        text commentaire
+        boolean valid
+        bigint version
+        text storage_key
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        text photographe
+    }
+    observations ||--o{ photos : "observation_id"
+    positions {
+        text id PK
+        text designation
+        text abrege
+        text libelle
+    }
+    prestataires {
+        uuid id PK
+        text nom
+        boolean actif
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    prestations {
+        uuid cours_eau_id FK
+        uuid digue_id FK
+        uuid ah_stockage_id FK
+        uuid ah_ouvrage_id FK
+        uuid site_terrestre_id FK
+        uuid partie_physique_id FK
+        uuid cheminement_id FK
+        uuid vegetation_id FK
+        uuid id PK
+        text intitule
+        uuid type_prestation_id FK
+        uuid prestataire_id FK
+        uuid statut_id FK
+        date date_debut
+        date date_fin
+        numeric quantite
+        text unite
+        text description
+        text position
+        text rive
+        text photo_1
+        text photo_1_commentaire
+        text photo_2
+        text photo_2_commentaire
+        geometry geom
+        uuid technicien_id FK
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        integer nombre_points
+        double_precision longueur_m
+        double_precision surface_m2
+        double_precision surface_ha
+        text type_geometrie
+        text type_geometrie_postgis
+        text origine_mesures
+        uuid ah_section_id FK
+        uuid structure_id FK
+        uuid ouvrage_particulier_id FK
+        uuid ouvrage_hydraulique_id FK
+        uuid equipement_mesure_id FK
+        timestamp_with_time_zone capture_le
+    }
+    ah_ouvrage |o--o{ prestations : "ah_ouvrage_id"
+    ah_sections |o--o{ prestations : "ah_section_id"
+    ah_stockage |o--o{ prestations : "ah_stockage_id"
+    cheminements |o--o{ prestations : "cheminement_id"
+    cours_eau |o--o{ prestations : "cours_eau_id"
+    digues |o--o{ prestations : "digue_id"
+    equipements_mesure |o--o{ prestations : "equipement_mesure_id"
+    ouvrages_hydrauliques |o--o{ prestations : "ouvrage_hydraulique_id"
+    ouvrages_particuliers |o--o{ prestations : "ouvrage_particulier_id"
+    parties_physiques |o--o{ prestations : "partie_physique_id"
+    prestataires ||--o{ prestations : "prestataire_id"
+    sites_terrestres |o--o{ prestations : "site_terrestre_id"
+    statuts_prestations ||--o{ prestations : "statut_id"
+    structures_constitutives |o--o{ prestations : "structure_id"
+    techniciens ||--o{ prestations : "technicien_id"
+    types_prestations ||--o{ prestations : "type_prestation_id"
+    vegetation |o--o{ prestations : "vegetation_id"
+    prestations_categorie {
+        uuid id PK
+        text libelle
+        integer ordre
+    }
+    rives {
+        text id PK
+        text designation
+        text abrege
+        text libelle
+    }
+    sites_terrestres {
+        uuid id PK
+        text nom
+        geometry geom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    sources_information {
+        text id PK
+        text designation
+        text abrege
+        text libelle
+    }
+    statuts_prestations {
+        uuid id PK
+        text code
+        text libelle
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    structures_constitutives {
+        uuid id PK
+        text designation
+        text commentaire
+        date date_debut
+        date date_fin
+        text fonction_id FK
+        text materiau_id FK
+        text position_id FK
+        text cote_id FK
+        text source_id FK
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        text type_structure_id FK
+        geometry geometry
+        uuid digue_id FK
+        uuid ah_ouvrage_id FK
+        uuid ah_stockage_id FK
+        uuid ah_section_id FK
+    }
+    ah_ouvrage |o--o{ structures_constitutives : "ah_ouvrage_id"
+    ah_sections |o--o{ structures_constitutives : "ah_section_id"
+    ah_stockage |o--o{ structures_constitutives : "ah_stockage_id"
+    cotes |o--o{ structures_constitutives : "cote_id"
+    digues |o--o{ structures_constitutives : "digue_id"
+    fonctions_structure |o--o{ structures_constitutives : "fonction_id"
+    materiaux_structure |o--o{ structures_constitutives : "materiau_id"
+    positions |o--o{ structures_constitutives : "position_id"
+    sources_information |o--o{ structures_constitutives : "source_id"
+    types_structure ||--o{ structures_constitutives : "type_structure_id"
+    suites_apporter {
+        text id PK
+        text designation
+        text abrege
+        text libelle
+    }
+    systemes {
+        uuid id PK
+        text libelle
+        text commentaire
+        text designation
+        integer population_protegee
+        text classement
+        text niveau_protection
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    techniciens {
+        uuid id PK
+        text nom
+        text prenom
+        text login
+        boolean actif
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    troncons_virtuels {
+        uuid id PK
+        uuid digue_id FK
+        double_precision debut_m
+        double_precision fin_m
+    }
+    digues ||--o{ troncons_virtuels : "digue_id"
+    types_cheminement {
+        text id PK
+        text code
+        text abrege
+        text libelle
+    }
+    types_desordre {
+        text id PK
+        text categorie_id FK
+        text libelle
+        text abrege
+        text designation
+    }
+    categories_desordre |o--o{ types_desordre : "categorie_id"
+    types_equipement_mesure {
+        text id PK
+        text code
+        text abrege
+        text libelle
+    }
+    types_ouvrage_hydraulique {
+        text id PK
+        text code
+        text abrege
+        text libelle
+    }
+    types_ouvrage_particulier {
+        text id PK
+        text code
+        text libelle
+        text designation
+    }
+    types_partie_physique {
+        text id PK
+        text code
+        text libelle
+        text designation
+    }
+    types_prestations {
+        uuid id PK
+        uuid categorie_id FK
+        text code
+        text libelle
+        boolean actif
+        text modifie_par
+        timestamp_with_time_zone date_modification
+    }
+    prestations_categorie ||--o{ types_prestations : "categorie_id"
+    types_structure {
+        text id PK
+        text code
+        text libelle
+        text designation
+    }
+    typologies_troncon {
+        text id PK
+        text designation
+        text abrege
+        text libelle
+    }
+    urgences {
+        text id PK
+        text libelle
+        text abrege
+        text designation
+    }
+    vegetation {
+        uuid id PK
+        text designation
+        text famille_vegetation FK
+        text commentaire
+        date date_debut
+        date date_fin
+        geometry geometry
+        uuid ah_ouvrage_id FK
+        uuid site_terrestre_id FK
+        uuid ah_stockage_id FK
+        uuid ah_section_id FK
+        boolean valid
+        bigint version
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        uuid digue_id FK
+    }
+    ah_ouvrage |o--o{ vegetation : "ah_ouvrage_id"
+    ah_sections |o--o{ vegetation : "ah_section_id"
+    ah_stockage |o--o{ vegetation : "ah_stockage_id"
+    digues |o--o{ vegetation : "digue_id"
+    familles_vegetation ||--o{ vegetation : "famille_vegetation"
+    sites_terrestres |o--o{ vegetation : "site_terrestre_id"
