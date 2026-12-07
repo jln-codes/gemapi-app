@@ -1,9 +1,13 @@
 """Installer, vérifier et démarrer une instance de production explicitement préparée par le DBA."""
 import argparse
+import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 from uuid import UUID
+from zipfile import ZipFile, ZipInfo
 
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
@@ -11,6 +15,38 @@ from psycopg.conninfo import conninfo_to_dict
 from production import ROOT, Target, run, verify_hba
 from model.install import install, permissions, trusted_path
 from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+
+
+def bundle(target, postgis_schema, directory):
+    """Construire le kit de l’instance pour la recette locale du couple QGZ/extension."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from plugin.tools.build_plugin import validate_archive, validate_plugin, write_archive
+    from plugin.tools.projet_qgis import installed_project
+
+    alias = "gemapi_" + UUID(target.instance).hex
+    project = installed_project(alias, production_srid=target.srid, schema=target.schema,
+                                postgis_schema=postgis_schema)
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"{target.instance}-{target.srid}.zip"
+    with tempfile.TemporaryDirectory(dir=directory) as work:
+        staging = Path(work)
+        extension = write_archive(validate_plugin(), staging / "gemapi-app.zip")
+        validate_archive(extension)
+        members = {"gemapi-app.zip": extension.read_bytes(), "gemapi.qgz": project,
+                   "LISEZ-MOI.md": (ROOT / "plugin/README.md").read_bytes(),
+                   "NOTICE": (ROOT / "NOTICE").read_bytes(),
+                   "LICENSE": (ROOT / "LICENSE").read_bytes()}
+        manifest = {"modele": 901, "signature": MODEL_SIGNATURE, "instance": target.instance,
+                    "schema": target.schema, "srid": target.srid, "postgis": postgis_schema,
+                    "service": alias, "sha256": {k: hashlib.sha256(v).hexdigest() for k,v in members.items()}}
+        members["manifest.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode()
+        with ZipFile(staging / name, "w") as archive:
+            for filename, content in members.items():
+                archive.writestr(ZipInfo(filename), content)
+        digest = hashlib.sha256((staging / name).read_bytes()).hexdigest()
+        os.replace(staging / name, directory / name)
+    print("GEMAPI_QGIS_SHA256=" + digest)
+    print("Service QGIS à configurer sur le poste :", alias)
 
 
 def compose_start(args, target):
@@ -52,8 +88,6 @@ def main():
     start.add_argument("--env-file", type=Path, required=True)
     start.add_argument("--override", type=Path, action="append", default=[])
     args = parser.parse_args()
-    if args.action == "qgis":
-        parser.error("Kit PostgreSQL 901 en attente de qualification.")
     target = Target.load(args.target)
     with target.connect() as db:
         target.verify(db, installing=args.action == "install")
@@ -75,6 +109,11 @@ def main():
         srids = db.execute(SCHEMA_SRIDS, (target.schema,)).fetchall()
         if srids != [(target.srid,)]:
             raise ValueError("Le SCR installé diffère de la fiche de production.")
+        if args.action == "qgis":
+            postgis_schema = db.execute("""SELECT n.nspname FROM pg_catalog.pg_extension e
+                JOIN pg_catalog.pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='postgis'""").fetchone()[0]
+    if args.action == "qgis":
+        bundle(target, postgis_schema, args.directory)
     if args.action == "start":
         compose_start(args, target)
     print("Production", args.action, "OK")

@@ -2,6 +2,7 @@
 from contextlib import closing
 import getpass
 import hashlib
+import json
 from io import BytesIO
 import os
 import re
@@ -23,7 +24,6 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "webapp/backend"), str(ROOT / "scripts")]
-from gemapi_webapp import qgis_distribution
 from gemapi_webapp.app import create_app
 from install_demo import check_public_cluster
 from urllib.request import urlopen
@@ -202,8 +202,6 @@ srid = 2154
         response = login(new_password)
         self.assertEqual(response.status_code,200,response.text)
         headers["X-Gemapi-Context"] = response.json()["context"]
-        self.install("qgis", self.work/"packages", success=False)
-        self.assertFalse((self.work/"packages").exists())
         response = client.get("/api/qgis/archive", headers=headers)
         self.assertEqual(response.status_code, 503)
         self.assertIn("901", response.json()["detail"])
@@ -222,37 +220,46 @@ srid = 2154
         for value in (self.password,new_password,"SCRAM-SHA-256$"):
             self.assertFalse(value in logs, "Secret détecté dans les journaux de recette")
 
-    def qualify_bundle(self,client,headers,password):
-        folder = self.work/"packages"
-        self.install("qgis",folder)
+    def test_archive_qgis_901(self):
+        self.install("install")
+        self.account("create","personne","--profile","patrimoine","--limit","3",secret=self.password)
+        with closing(self.direct(self.password)) as direct:
+            direct.execute("INSERT INTO gemapi.systemes(libelle) VALUES ('Recette SIG')")
+        password = self.password
+        folder = self.work / "packages"
+        output = self.install("qgis", folder)
         path, = folder.glob("*.zip")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        with patch.object(qgis_distribution,"PRODUCTION_ARCHIVES",folder), patch.dict(os.environ,{"GEMAPI_QGIS_SHA256":digest}):
-            response = client.get("/api/qgis/archive",headers=headers)
-            self.assertEqual(response.status_code,200,response.text[:100] if not response.is_success else "")
-            self.assertEqual(response.content,path.read_bytes())
-            with ZipFile(BytesIO(response.content)) as archive:
-                self.assertEqual(set(archive.namelist()),{"gemapi.qgz","gemapi-app.zip"})
-                for item in archive.namelist():
-                    with ZipFile(BytesIO(archive.read(item))) as inner:
-                        for name in inner.namelist():
-                            contents = inner.read(name)
-                            for needle in (password.encode(),self.password.encode(),b"SCRAM-SHA-256$"):
-                                self.assertFalse(needle in contents, "Secret détecté dans une archive imbriquée")
-                            if name.endswith(".qgs"):
-                                root = ElementTree.fromstring(contents)
-                                self.assertFalse(root.get("saveUser") or root.get("saveUserFull") or root.findtext("./projectMetadata/author"))
-                                sources = [l.findtext("datasource") for l in root.findall(".//projectlayers/maplayer")
-                                           if l.findtext("provider")=="postgres"]
-                                self.assertEqual(len(sources),33)
-                                for src in sources:
-                                    self.assertIn("gemapi_"+self.instance.replace("-",""),src)
-                                    self.assertFalse(re.search(r"(?i)\b(?:host|user|password|authcfg|dbname|passfile)\s*=",src), "Connexion personnelle dans la source QGIS")
-            self.qualify_qgis_provider(sources,password)
-            if os.environ.get("PRODUCTION_TEST_APP_IMAGE"):
-                self.qualify_compose(folder,digest,password)
-            os.environ["GEMAPI_QGIS_SHA256"] = "0"*64
-            self.assertEqual(client.get("/api/qgis/archive",headers=headers).status_code,503)
+        self.assertIn("GEMAPI_QGIS_SHA256=" + digest, output)
+        with ZipFile(path) as archive:
+            self.assertEqual(set(archive.namelist()),
+                             {"gemapi.qgz", "gemapi-app.zip", "manifest.json", "LISEZ-MOI.md", "LICENSE", "NOTICE"})
+            manifest = json.loads(archive.read("manifest.json"))
+            self.assertEqual((manifest["modele"], manifest["instance"], manifest["schema"]),
+                             (901, self.instance, "gemapi"))
+            self.assertEqual(set(manifest["sha256"]), set(archive.namelist()) - {"manifest.json"})
+            for name, sha in manifest["sha256"].items():
+                self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), sha)
+            for item in ("gemapi.qgz", "gemapi-app.zip"):
+                with ZipFile(BytesIO(archive.read(item))) as inner:
+                    for name in inner.namelist():
+                        self.assertFalse(name.lower().endswith((".sqlite",".gpkg",".pgpass",".pem",".key")))
+                        contents = inner.read(name)
+                        for needle in (password.encode(), self.password.encode(), b"SCRAM-SHA-256$"):
+                            self.assertFalse(needle in contents, "Secret détecté dans le kit")
+                        if name.endswith(".qgs"):
+                            root = ElementTree.fromstring(contents)
+                            self.assertFalse(root.get("saveUser") or root.get("saveUserFull")
+                                             or root.findtext("./projectMetadata/author"))
+                            layers = [layer for layer in root.findall(".//projectlayers/maplayer")
+                                      if layer.findtext("provider") == "postgres"]
+                            self.assertEqual(len(layers),66)
+                            self.assertTrue(all(layer.get("readOnly") == "1" for layer in layers))
+                            sources = [layer.findtext("datasource") for layer in layers]
+                            for source in sources:
+                                self.assertIn(manifest["service"],source)
+                                self.assertFalse(re.search(r"(?i)\b(?:host|user|password|authcfg|dbname|passfile)\s*=",source))
+        self.qualify_qgis_provider(sources,password)
 
     def qualify_qgis_provider(self,sources,password):
         # Paramètres personnels hors du projet, lisibles du seul utilisateur.

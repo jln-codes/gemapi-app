@@ -68,7 +68,7 @@ python3 scripts/install_production.py --target /srv/gemapi/cible.toml install
 python3 scripts/install_production.py --target /srv/gemapi/cible.toml check
 ```
 
-L'installation applique le DDL et les permissions 901 dans la même transaction sous le propriétaire prévu. Elle refuse un schéma occupé. La commande `check` vérifie le résultat après une interruption. La commande `qgis` signale la suspension du kit jusqu’à qualification.
+L'installation applique le DDL et les permissions 901 dans la même transaction sous le propriétaire prévu. Elle refuse un schéma occupé. La commande `check` vérifie le résultat après une interruption. Sur le poste de maintenance disposant de PyQGIS 3.44, `qgis DOSSIER` assemble le kit de recette locale après contrôle du modèle, du schéma et du SCR installés. Son manifeste indique le service libpq à configurer, l’instance et les empreintes des fichiers. Le téléchargement dans Base → Outils reste suspendu pendant la qualification.
 
 Préparer un fichier Compose privé, hors dépôt, spécifique à cette installation. Y régler `AUTH_DEPLOYMENT=production`, `AUTH_DEMO_PREFILL=0`, `AUTH_DEMO_LOGIN=`, `AUTH_DEMO_PASSWORD=`, l'origine HTTPS publique, `DATABASE_SCHEMA`, `AUTH_READER_GROUP`, `FIELD_INSTANCE_ID` et un `FIELD_DATA_EPOCH` neuf. `DATABASE_URL` contient uniquement la destination du backend et les paramètres TLS (par exemple `host=pg.collectivite.example port=5432 dbname=territoire sslmode=verify-full sslrootcert=/run/certs/ca.pem`). Dans les surcharges privées, monter la CA ou le socket autorisé en lecture seule et configurer le proxy HTTPS de la DSI. Pour le développement local HTTP, employer une origine de boucle locale.
 
