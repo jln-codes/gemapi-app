@@ -100,6 +100,7 @@ class ProjetDemo(unittest.TestCase):
                         self.assertFalse(any((uri.password(),uri.username(),uri.host(),uri.database(),uri.authConfigId())))
                         if uri.geometryColumn():
                             self.assertEqual(uri.srid(), str(srid))
+                            self.assertEqual(layer.findtext("resourceMetadata/crs/spatialrefsys/authid"), f"EPSG:{srid}")
                         if uri.sql():
                             self.assertIn('"Extensions SIG".ST_Dimension(', uri.sql())
                         tables.add(uri.table())

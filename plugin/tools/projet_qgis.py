@@ -470,11 +470,15 @@ def installed_project(service, *, production_srid=None, schema="gemapi", postgis
                 for path in paths:
                     for old in parent.findall(path):
                         parent.remove(old)
-        if metadata is not None and QgsDataSourceUri(layer.findtext("datasource")).geometryColumn():
+        if QgsDataSourceUri(layer.findtext("datasource")).geometryColumn():
+            if metadata is None:
+                metadata = ET.SubElement(layer, "resourceMetadata")
             crs = metadata.find("crs")
-            if crs is not None:
+            if crs is None:
+                crs = ET.SubElement(metadata, "crs")
+            else:
                 crs.clear()
-                crs.append(deepcopy(definition))
+            crs.append(deepcopy(definition))
     sources = {}
     for node in root.iter():
         old = node.find("spatialrefsys")
