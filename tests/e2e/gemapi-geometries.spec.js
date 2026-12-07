@@ -33,8 +33,26 @@ async function loginWithGps(page, standalone) {
     });
   }, standalone);
   await page.goto("/");
-  await enterSession(page, "gestion");
-  await expect(page.locator("#toggle-create-menu")).toBeEnabled({ timeout: 45000 });
+  try {
+    await enterSession(page, "gestion");
+    await expect(page.locator("#toggle-create-menu")).toBeEnabled({ timeout: 45000 });
+  } finally {
+    if (process.env.GEMAPI_TIMING_CARTE) {
+      const state = await page.evaluate(() => {
+        const nav = performance.getEntriesByType("navigation")[0];
+        const resources = performance.getEntriesByType("resource")
+          .filter(entry => new URL(entry.name).origin === location.origin)
+          .map(entry => ({path: new URL(entry.name).pathname, begin: Math.round(entry.startTime),
+            duration: Math.round(entry.duration), transfer: entry.transferSize, status:entry.responseStatus}));
+        return {document: document.readyState, session: document.querySelector("#session-account")?.dataset.state,
+          create: !document.querySelector("#toggle-create-menu")?.disabled, domInteractive: nav.domInteractive,
+          domContentLoaded: nav.domContentLoadedEventEnd, load: nav.loadEventEnd, duration: performance.now(),
+          static:resources.filter(row => row.path.startsWith("/static/")).sort((a,b) => b.duration-a.duration).slice(0,10),
+          api:resources.filter(row => row.path.startsWith("/api/")).slice(0,30)};
+      });
+      console.log("TEMPS_CARTE", JSON.stringify(state));
+    }
+  }
 }
 
 async function start(page, standalone, shape = null) {
@@ -378,7 +396,13 @@ for (const [family, kind] of [
       if (r.method() === "PUT" && new URL(r.url()).pathname === fixture.path) writes.push(r);
     });
     const type = form.locator("[name=geometry_type]");
-    await type.selectOption(kind);
+    if (["ah_ouvrage", "ah_stockage", "digues"].includes(family)) {
+      await expect(type).toBeHidden();
+      await expect(type.locator("option")).toHaveCount(1);
+      await expect(form.locator(".entity-form__geometry-fixed-type")).toBeVisible();
+    } else {
+      await type.selectOption(kind);
+    }
     await expect(type).toHaveValue(kind);
     await expect(form.getByRole("button", { name: "Utiliser ma position" })).toBeHidden();
     const gps = page.locator("[data-gps-owner=" + family + "]");

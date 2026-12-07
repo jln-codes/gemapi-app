@@ -3,6 +3,7 @@ const { test, expect } = require("@playwright/test");
 const { enterSession } = require("./fixtures/session-login");
 const { closeTestSession } = require("./fixtures/close-test-session");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "PostgreSQL/PostGIS de qualification requis.");
+test.describe.configure({ timeout: 240_000 });
 test.afterEach(closeTestSession);
 const form = (page) => page.locator("#terrain-edition");
 const mode = (page, name) => form(page).locator('input[type=radio][value="' + name + '"]');

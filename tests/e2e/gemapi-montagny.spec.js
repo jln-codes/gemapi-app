@@ -24,8 +24,16 @@ test("Montagny — consultation de la Sévenne sur Carte et des cinq sites dans 
   await page.locator("#toggle-views").click();
   await page.locator("#data-view-root").selectOption("sites_terrestres");
   const rows = page.locator("#data-view-result-body tr");
-  await expect(rows).toHaveCount(5);
-  await expect(rows.filter({hasText:"Prairie de gestion extensive"})).toHaveCount(1);
+  const montagnySites = [
+    "Bois de la Grande Rosière",
+    "Friche écologique des Quatre Vents",
+    "Parc arboré de suivi urbain",
+    "Prairie de gestion extensive",
+    "Zone humide du Pré des Joncs",
+  ];
+  await expect(rows).toHaveCount(montagnySites.length + (process.env.GEMAPI_TEST_BASE_FICHES ? 3 : 0));
+  for (const name of montagnySites)
+    await expect(rows.filter({has: page.getByText(name, {exact:true})})).toHaveCount(1);
   await rows.filter({hasText:"Parc arboré de suivi urbain"}).getByRole("button", {name:"Fiche", exact:true}).click();
   await expect(page.locator("#data-entity-detail-read")).toContainText("Géométrie propre");
   if (process.env.GEMAPI_BROWSER_RESULTS)
