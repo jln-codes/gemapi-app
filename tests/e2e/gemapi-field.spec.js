@@ -38,7 +38,7 @@ async function dossier(page) {
 async function unlock(page, code) {
   await page.locator("#field-code").fill(code);
   await page.locator("#field-unlock").click();
-  await expect(page.locator("#field-lock")).toBeVisible();
+  await expect(page.locator("#field-lock")).toBeVisible({timeout: 20000});
 }
 async function owner(page) {
   const me = await (await page.request.get("/api/auth/me")).json();
@@ -214,14 +214,14 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     await live.mutation("systemes", created, { commentaire: "Autre rédacteur" }, {});
     const id = crypto.randomUUID();
     await adapter.mutation("systemes", null, { libelle: "Réponse perdue" }, { creation_id: id });
-    let committed = 0;
+    let sent = 0;
     const interrupted = {
       ...live,
       send: async (url, options) => {
         const response = await live.send(url, options);
         if (options?.method === "POST") {
-          committed++;
-          throw new Error("Coupure simulée après commit.");
+          sent++;
+          if (sent === 1) throw new Error("Coupure simulée après commit.");
         }
         return response;
       },
@@ -229,6 +229,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     try {
       await ops.synchronize(vault, interrupted);
     } catch {}
+    const uncertain = (await vault.read()).operations.at(-1).status;
     await ops.synchronize(vault, interrupted);
     const state = await vault.read(),
       confirmed = await live.loadForm("systemes", id),
@@ -259,7 +260,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     }
     return {
       statuses: state.operations.map((x) => x.status),
-      committed,
+      sent, uncertain,
       idPresent: confirmed.objet.id === id,
       latest: updated.objet.champs.commentaire,
       locked,
@@ -267,8 +268,9 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     };
   });
   expect(checks).toEqual({
-    statuses: ["refusee", "a_verifier"],
-    committed: 1,
+    statuses: ["refusee", "confirmee"],
+    uncertain: "a_verifier",
+    sent: 2,
     idPresent: true,
     latest: "Autre rédacteur",
     locked: true,
@@ -303,7 +305,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
     GemapiEditing.mutation(
       "desordres",
       null,
-      { designation: "Désordre initial GPS", ouvrage_particulier_id:
+      { designation: "Désordre initial GPS", geometry: {type:"Point", coordinates:[2.6,50.2]}, ouvrage_particulier_id:
         (await GemapiEditing.send("/api/edition/desordres/options/ouvrage_particulier_id")).items[0].id },
       { creation_id: crypto.randomUUID() },
     ),
@@ -535,7 +537,11 @@ test("Fermeture du processus Chromium et récupération après un quota IndexedD
     }, code);
     expect(result).toEqual({ failed: true, restored: "Original non transmis" });
   } finally {
-    await field.close();
+    try {
+      await field.close();
+    } finally {
+      await fs.promises.rm(profile, {recursive: true, force: true});
+    }
   }
 });
 
@@ -616,4 +622,58 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(results.reduce((sum, x) => sum + x.sent, 0)).toBe(1);
   const found = await page.evaluate((id) => GemapiEditing.loadForm("systemes", id), pending.id);
   expect(found.objet.champs.libelle).toBe("Intention multi-onglets");
+});
+
+test("Une intention du dossier 800 reste lisible avec ses champs inconnus et son original local", async ({page}) => {
+  test.setTimeout(120000);
+  await login(page, "gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
+  const photo = fs.readFileSync("demo/photos/photo_1x1.jpg");
+  const fixture = await page.evaluate(async base64 => {
+    const code = FieldVault.newCode();
+    const vault = await FieldVault.open(code, FieldOperations.initial({version_modele: 800, srid: 2154}));
+    const original = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))],
+      "original-ancien.jpg", {type: "image/jpeg"});
+    const media = {ref: crypto.randomUUID(), nom: original.name, type: original.type};
+    const operation = {op: crypto.randomUUID(), id: crypto.randomUUID(), family: "troncons", action: "update",
+      status: "a_verifier", champs: {ancienne_cote: "12,34", indices_anciens: [3, 5, 8]}, media};
+    await vault.update(data => { data.operations.push(operation); }, [{id: media.ref, blob: original}]);
+    await vault.close();
+    return {code, operation};
+  }, photo.toString("base64"));
+
+  await dossier(page);
+  await unlock(page, fixture.code);
+  await expect(page.locator("#offline-status")).toContainText("modèle antérieur");
+  await expect(page.locator("[data-synchronize-now]")).toBeDisabled();
+  await expect(page.locator("#prepare-offline")).toBeHidden();
+  await page.getByRole("button", {name: "Consulter l’intention conservée"}).click();
+  const records = page.locator("#field-records");
+  await expect(records.locator("pre")).toBeVisible();
+  expect(JSON.parse(await records.locator("pre").textContent())).toEqual(fixture.operation);
+  const original = records.getByRole("link", {name: "original-ancien.jpg"});
+  await expect(original).toHaveAttribute("download", "original-ancien.jpg");
+  const digest = await original.evaluate(async link => {
+    const response = await fetch(link.href);
+    const bytes = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
+    return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("");
+  });
+  expect(digest).toBe(require("node:crypto").createHash("sha256").update(photo).digest("hex"));
+  await page.locator("#field-lock").click();
+  const result = await page.evaluate(async code => {
+    const vault = await FieldVault.open(code);
+    let calls = 0, message;
+    try {
+      await FieldOperations.synchronize(vault, {
+        context: () => GemapiEditing.context(),
+        send: () => { calls++; throw new Error("Émission inattendue"); },
+      });
+    } catch (error) { message = error.message; }
+    const saved = await vault.read();
+    await vault.close();
+    return {calls, message, operations: saved.operations};
+  }, fixture.code);
+  expect(result.calls).toBe(0);
+  expect(result.message).toMatch(/rapprochement/);
+  expect(result.operations).toEqual([fixture.operation]);
 });

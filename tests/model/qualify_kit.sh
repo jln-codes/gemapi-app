@@ -21,7 +21,6 @@ PY
     tar -xf "$output/gemapi-demo-$commit.tar.gz" -C "$output"
 }
 prepare_kit() {
-    local artifact digest
     mkdir -p "$scratch/kits" "$scratch/kit-bin"
     generate_kit "$revision" "$scratch/kits"
     kit="$scratch/kits/gemapi-demo-$revision"
@@ -34,14 +33,10 @@ prepare_kit() {
     cd "$kit"
     test ! -e .git && test ! -e Dockerfile && test ! -d webapp/frontend
     test ! -d tests && test ! -e .env && test ! -e .gemapi-demo
-    # Le kit et le frontend de l’image portent le même couple ZIP/QGZ.
-    for artifact in gemapi-app.zip prestations_demo.qgz; do
-        digest=$(sha256sum "qgis/$artifact" | cut -d' ' -f1)
-        docker run --rm --entrypoint python "$registry/gemapi-app:sha-$revision" -c \
-          'from importlib.resources import files; import hashlib,sys
-p=files("gemapi_webapp.frontend_assets") / "qgis" / sys.argv[1]
-assert hashlib.sha256(p.read_bytes()).hexdigest() == sys.argv[2]' "$artifact" "$digest"
-    done
+    test ! -e qgis
+    docker run --rm --entrypoint python "$registry/gemapi-app:sha-$revision" -c \
+      'from importlib.resources import files
+assert not (files("gemapi_webapp.frontend_assets") / "qgis").is_dir()'
     # Un kit altéré, tronqué ou lié à des images d'une autre révision
     # doit échouer avant la création de la base.
     mv docker/caddy/Caddyfile "$scratch/original-Caddyfile"
@@ -57,7 +52,7 @@ qualify_kit_update() {
     # Mettre à jour un vrai fichier distribué et la révision des deux images.
     local next service repo staged proxy
     echo '# Révision suivante de qualification' >> "$clone/docker/caddy/Caddyfile"
-    unlink "$clone/docs/GEMAPI-DISTRIBUTION.md"
+    echo "Révision de recette du guide." >> "$clone/docs/GEMAPI-DISTRIBUTION.md"
     git -C "$clone" -c user.name=Qualification -c user.email=ci@example.invalid \
         commit -q -am 'Qualification kit update'
     next=$(git -C "$clone" rev-parse HEAD)
@@ -75,7 +70,7 @@ qualify_kit_update() {
         cp "$scratch/previous/gemapi-demo-$revision.tar.gz" "$GEMAPI_TEST_PUBLIC_KITS/first.tar.gz"
         cp "$scratch/update/gemapi-demo-$next.tar.gz" "$GEMAPI_TEST_PUBLIC_KITS/next.tar.gz"
     fi
-    # Interruption après copie d’un fichier et retrait d’un fichier obsolète.
+    # Interruption après copie du premier fichier de la nouvelle révision.
     export GEMAPI_TEST_NEXT_KIT="$scratch/update/gemapi-demo-$next"
     python3 - <<'PYTEST'
 import json
@@ -89,7 +84,7 @@ Path(".gemapi-demo/kit-update.json").write_text(json.dumps({
     "incoming": json.loads((incoming / manifest).read_text()),
 }))
 shutil.copyfile(incoming / "docker/caddy/Caddyfile", "docker/caddy/Caddyfile")
-Path("docs/GEMAPI-DISTRIBUTION.md").unlink()
+
 PYTEST
     if installer; then exit 1; fi
     docker compose stop
@@ -107,7 +102,7 @@ PYTEST
         test "$prior" = "$(db_snapshot; media_snapshot)"
         test -f docs/local.txt && test ! -e .gemapi-demo/kit-update.json
         if [ "$staged" = "$GEMAPI_TEST_NEXT_KIT" ]; then
-            test ! -e docs/GEMAPI-DISTRIBUTION.md
+            cmp "$staged/docs/GEMAPI-DISTRIBUTION.md" docs/GEMAPI-DISTRIBUTION.md
             (cd "$GEMAPI_BROWSER_CHECKOUT" && GEMAPI_E2E_URL="http://127.0.0.1:$webport" \
                 GEMAPI_TEST_PREVIOUS_FRONTEND="$clone/webapp/frontend" \
                 node_modules/.bin/playwright test gemapi-rename.spec.js --reporter=line)

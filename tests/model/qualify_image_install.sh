@@ -63,7 +63,7 @@ throw new Error("Le moteur cartographique ne répond pas sur /health après son 
 '
 (cd "${GEMAPI_BROWSER_CHECKOUT:?}" && GEMAPI_E2E_URL="http://127.0.0.1:$webport" GEMAPI_TEST_DISTRIBUTION=1 \
     node_modules/.bin/playwright test gemapi-distribution.spec.js --reporter=line)
-"${psqlq[@]}" -d "$database" -c "UPDATE gemapi.systemes SET designation='Qualification GHCR'"
+"${psqlq[@]}" -d "$database" -c "UPDATE gemapi.systemes SET libelle='Qualification GHCR'"
 docker compose exec -T app sh -c 'echo temoin > "$MEDIA_ROOT/qualification.txt"'
 prior=$(db_snapshot; media_snapshot)
 if [ "$configuration" = kit ]; then
@@ -96,7 +96,7 @@ else
     done
 fi
 installer --reset-demo <<<"$database"
-test "$("${psqlq[@]}" -d "$database" -c "SELECT count(*) FROM gemapi.systemes WHERE designation='Qualification GHCR'")" = 0
+test "$("${psqlq[@]}" -d "$database" -c "SELECT count(*) FROM gemapi.systemes WHERE libelle='Qualification GHCR'")" = 0
 docker compose exec -T app sh -c 'test ! -e "$MEDIA_ROOT/qualification.txt"'
 installer
 client_pid

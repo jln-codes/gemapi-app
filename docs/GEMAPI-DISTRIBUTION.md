@@ -20,30 +20,9 @@ Le remplacement préserve le fichier opérateur, les données, les volumes, les 
 
 `bash scripts/install-demo.sh --reset-demo` restaure le jeu de référence après confirmation et efface les données et médias ajoutés. [Guide complet](https://github.com/jln-codes/gemapi-app/blob/main/docs/GEMAPI-DEPLOY.md)
 
-## Reconstruire explicitement une démonstration v0.7.0 en v0.8.0
+## Installer Montagny 901
 
-Extraire le nouveau kit vérifié dans un répertoire neuf. Conserver l’ancien kit, la base, les médias, les fichiers privés et, en HTTPS, les volumes TLS. La mise à jour ordinaire refuse le changement de modèle. Le reset d’un kit recharge sa propre version du modèle.
-
-Depuis le répertoire du nouveau kit, reprendre les réglages de services de la démonstration. La récupération enregistre une copie privée du fichier source. Comparer les réglages opérateur à partir de cette sauvegarde, y compris les personnalisations du déploiement. Garder la même origine, le même port et le même nom de base sur un **nouveau cluster dédié** pour conserver le login de démonstration et ses préférences navigateur. La nouvelle installation attribue sa propre identité et sa propre génération terrain.
-
-```sh
-ancien=/chemin/absolu/kit-v070
-bash scripts/install-demo.sh --recover-env "$ancien/.env" --prepare-env-only
-(cd "$ancien" && docker compose stop)
-# Poste local, nouveau cluster privé et même port que l’ancienne démo
-bash scripts/install-demo.sh --private-cluster --database gemapi_demo_montagny --web-port 8080
-```
-
-Pour une démonstration publique, préparer au préalable un second cluster Ubuntu/PostGIS avec accès sur socket. Relever le nom du projet TLS dans la configuration privée de l’ancien kit. Depuis le nouveau répertoire, remplacer la dernière commande par les commandes suivantes. Utiliser les noms effectifs de l’installation validée. Les deux volumes existants sont déclarés externes. Le nom de domaine et le certificat restent associés au même état Caddy.
-
-```sh
-projet_tls=$(cd "$ancien" && docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"]["caddy-data"]["name"].removesuffix("_caddy-data"))')
-docker volume inspect "${projet_tls}_caddy-data" "${projet_tls}_caddy-config" >/dev/null
-bash scripts/install-demo.sh --cluster 16/demo080 --database gemapi_demo_montagny \
-  --public-origin https://gemapi.dev --tls-project "$projet_tls"
-```
-
-Vérifier la connexion, les 100 désordres, les photos et l’accès Carte/Base. Préparer un nouveau dossier terrain. Un dossier de l’ancienne génération peut conserver des intentions locales qui demandent un rapprochement. Pour revenir à la démonstration précédente pendant la recette, arrêter le nouveau projet puis relancer l’ancien depuis son répertoire. Conserver les volumes TLS partagés pendant toute la durée de cette procédure.
+Utiliser un nouveau kit 901 et une base jetable vide pour la recette. Le constructeur installe directement le catalogue 901. L’installation charge les lots WKB et les cinq JPEG livrés. Vérifier les 105 cours d’eau, 5 digues, 100 prestations et 100 désordres. La génération du nouveau dossier terrain est propre à l’instance. Les dossiers déjà préparés restent accessibles à leur propriétaire pour consulter les intentions et les originaux à rapprocher. [Sources de Montagny](../demo/data/SOURCES.md) · [Dossier terrain](GEMAPI-TERRAIN.md)
 
 ## VPS dédié à gemapi.dev
 
