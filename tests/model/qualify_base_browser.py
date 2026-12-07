@@ -118,8 +118,13 @@ def main():
                         with urlopen(origin+"/api/health",timeout=1): break
                     except OSError:
                         time.sleep(.3)
+                results = Path(folder) / "resultats"
+                if os.getenv("GEMAPI_BROWSER_RESULTS"):
+                    results = (ROOT / "audits" / os.environ["GEMAPI_BROWSER_RESULTS"]).resolve()
+                    if not results.is_relative_to((ROOT / "audits").resolve()) or results.exists():
+                        raise ValueError("Choisir un nouveau répertoire de résultats sous audits/.")
                 subprocess.run(["npx","--no-install","playwright","test","--workers=1",
-                                "--output="+str(Path(folder) / "resultats"),*(sys.argv[1:] or ["gemapi-base.spec.js","gemapi-carte.spec.js","gemapi-shell.spec.js","gemapi-geometries.spec.js","gemapi-coordonnees.spec.js"])],
+                                "--output="+str(results),*(sys.argv[1:] or ["gemapi-base.spec.js","gemapi-carte.spec.js","gemapi-shell.spec.js","gemapi-geometries.spec.js","gemapi-coordonnees.spec.js"])],
                                check=True,cwd=ROOT,env=env)
             finally:
                 server.terminate()

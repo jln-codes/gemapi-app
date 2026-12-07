@@ -28,13 +28,13 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await login(page,"lecteur");
   await page.locator("#toggle-map-legend").click();
   const layers = page.locator("[data-map-layer]");
-  await expect(layers).toHaveCount(16);
+  await expect(layers).toHaveCount(17);
   expect(await layers.evaluateAll(nodes => nodes.filter(n=>n.checked).map(n=>n.dataset.mapLayer).sort()))
-    .toEqual(["ah_ouvrage","ah_stockage","cours_eau","sites_terrestres","troncons"]);
+    .toEqual(["ah_ouvrage","ah_stockage","cours_eau","digues","parties_physiques","sites_terrestres"]);
   const elements = page.locator("#legend-business-layers > details")
     .filter({has:page.getByText("Éléments patrimoniaux",{exact:true})});
   expect(await elements.locator("[data-map-layer]").evaluateAll(nodes => nodes.map(n=>n.dataset.mapLayer).sort()))
-    .toEqual(["cheminements","mobilier","vegetation"]);
+    .toEqual(["cheminements","parties_physiques","structures_constitutives","vegetation"]);
   // La légende est interactive pendant le chargement des géométries.
   await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
   await expect(page.locator(".leaflet-overlay-pane path").first()).toBeAttached();
@@ -121,7 +121,7 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   await expect(page.locator("#heritage-tree .tree-row")).toHaveCount(0);
 });
 
-test("filtre communal, repères, aménagements et archives depuis les outils hérités", async ({page}) => {
+test("filtre communal, tronçons virtuels, aménagements et archives depuis les outils hérités", async ({page}) => {
   await login(page,"gestion");
   await page.locator("#toggle-tools-menu").click();
   const communesLoaded = page.waitForResponse(response => {
@@ -167,12 +167,12 @@ test("filtre communal, repères, aménagements et archives depuis les outils hé
   await expect(local).toHaveCount(64);
   for (const choice of await local.all()) if (await choice.isChecked()) await choice.uncheck();
   await form.locator("#search-communes summary").click();
-  await form.locator("[name=family]").selectOption("digues_reperes");
+  await form.locator("[name=family]").selectOption("troncons_virtuels");
   await form.getByRole("button",{name:"Rechercher",exact:true}).click();
-  await page.locator("#map-results button").filter({hasText:"Repères de digues"}).first().click();
-  await expect(page.locator("#map-read-detail")).toContainText("Géométrie de référence");
+  await page.locator("#map-results button").filter({hasText:"Tronçons virtuels"}).first().click();
+  await expect(page.locator("#map-read-detail")).toContainText("Tracé calculé sur la digue");
   await page.locator(".map-read-relation button").filter({hasText:/^Digues ·/}).first().click();
-  await expect(page.locator("#map-read-detail")).toContainText("Localiser les descendants");
+  await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
   await page.locator("#map-read-detail [data-role=close]").click();
   await page.locator("#toggle-heritage").click();
   await page.locator('[data-object-resource="amenagements_hydrauliques"]').first().click();
@@ -195,7 +195,7 @@ test("lecture en vue étroite et suppression des couches à la déconnexion", as
   await page.setViewportSize({width:390,height:844});
   await login(page,"lecteur");
   await page.locator("#toggle-map-legend").click();
-  await expect(page.locator('[data-map-layer="troncons"]')).toBeChecked();
+  await expect(page.locator('[data-map-layer="parties_physiques"]')).toBeChecked();
   await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
   await expect(page.locator('path[fill="#b2df8a"]').first()).toBeAttached();
   await capture(page,"carte-mobile");

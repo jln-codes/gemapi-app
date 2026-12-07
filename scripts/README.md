@@ -58,7 +58,7 @@ Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/fo
 
 | Script | Conditions, options et résultats |
 |---|---|
-| `form-snapshots/inventaire.cjs` | `--url`, `--output`, `--width`, `--height` et, pour cibler une famille, `--family prestations`. Examine les créations permises et l’édition d’un objet représentatif, archives comprises. Produit les PNG, `inventaire.json` et `index.html`. Renvoie un échec en cas d’anomalie de couverture ou de requête interdite. |
+| `form-snapshots/inventaire.cjs` | `--url`, `--output`, `--width`, `--height` et, pour cibler une famille, `--family prestations`. Lit les capacités 901 et examine les créations permises et l’édition d’un objet représentatif, archives comprises. Produit les PNG, `inventaire.json` et `index.html`. Renvoie un échec en cas d’anomalie de couverture ou de requête interdite. |
 | `form-snapshots/probe.cjs` | `node scripts/form-snapshots/probe.cjs --url http://127.0.0.1:8081`. Ouvre puis ferme une session de démonstration et affiche en JSON les capacités de création et d’édition du compte. Accepte aussi les dimensions de fenêtre. |
 | `form-snapshots/indexer.py` | `python3 scripts/form-snapshots/indexer.py audits/formulaires-revue`. Relit le manifeste et les PNG, vérifie leurs dimensions, régénère uniquement l’index HTML de la campagne. Requiert Pillow. |
 | `form-snapshots/session.cjs` | Module partagé. Analyse les options, crée la destination, ouvre Chromium avec le Service Worker bloqué. Restreint les requêtes à l’origine et aux méthodes de lecture, avec exception pour les POST de session. |

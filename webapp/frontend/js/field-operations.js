@@ -4,12 +4,9 @@
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
   function initial(identite) {
-    return { format: 1, identite, forms: {}, records: {}, references: {}, operations: [], drafts: {} };
+    return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
   const compatible = data => data.identite?.version_modele === 901 && Number.isInteger(data.identite.srid);
-
-  // Les dossiers antérieurs à CRS-01 étaient tous en CC50.
-  const storedSrid = identity => identity.srid ?? (identity.version_modele === 901 ? null : 3950);
 
   function checkOwner(expected, actual) {
     if (
@@ -36,7 +33,6 @@
         }
       data.forms[family] = form;
     }
-    if (pack.apercu) data.references[pack.apercu.id] = pack.apercu;
     data.records[key] = {
       family: pack.famille,
       state: pack.objet,
@@ -49,17 +45,15 @@
     const fields = record.state.champs;
     const prepared = record.detail;
     const own = fields.geometry ?? fields.geom ?? fields.geom_reference;
-    const derived = ["rattachement", "référence"].includes(prepared?.origine);
+    const derived = prepared?.origine === "rattachement";
     const hasPhysicalField = "geometry" in fields || "geom" in fields || "geom_reference" in fields;
     const geometry = own ?? (derived || !hasPhysicalField ? prepared?.geometry : null);
     const result = {
-      famille: record.family, srid: storedSrid(data.identite), geometry, champs: prepared?.champs,
+      famille: record.family, srid: data.identite.srid, geometry, champs: prepared?.champs,
       origine: own ? (record.state.origine_mesures === "Patrimoine de rattachement" ? "rattachement" : "propre")
         : (derived || geometry ? prepared.origine : "aucune"),
       spatialNotice: !own && prepared?.spatialNotice,
     };
-    if (!compatible(data) && fields.geometry_reperage)
-      result.geometry_reperage = fields.geometry_reperage;
     const pendingAxis = data.operations?.some(op => op.status !== "confirmee" &&
       op.family === "digues" && op.id === fields.digue_id && "geom" in op.champs);
     if (!pendingAxis) result.reperage_metrique = prepared?.reperage_metrique;
@@ -221,7 +215,7 @@
           record = data.records[entity(key, id)];
         if (!form || (id && !record)) throw new Error("Cette fiche ne fait pas partie du dossier préparé.");
         const champs = form.champs;
-        return { champs, objet: record?.state, srid: storedSrid(data.identite) };
+        return { champs, objet: record?.state, srid: data.identite.srid };
       },
       mutation: (key, old, changes, extra) => vault.update((d) => intent(d, key, old, changes, extra)),
       async upload(key, state, slot, file) {

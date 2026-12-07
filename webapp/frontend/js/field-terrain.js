@@ -148,7 +148,7 @@
       intentions.replaceChildren();
       for (const row of Object.values(data.records)) {
         const line = document.createElement("div");
-        button(line, ops.label(row), () => view(row));
+        button(line, ops.label(row), () => currentModel ? view(row) : viewArchive(row, Object.values(row.medias || {})));
         if (currentModel && data.forms[row.family]?.droits.edition)
           button(line, "Modifier", () => form(row.family, row.state.id));
         records.append(line);
@@ -158,7 +158,7 @@
       for (const [key, draft] of Object.entries(data.drafts)) {
         const title = data.forms[draft.key]?.titre || draft.key;
         if (currentModel) button(records, "Reprendre le brouillon · " + title, () => form(draft.key, draft.id, key));
-        else button(records, "Consulter le brouillon · " + title, () => viewArchivedDraft(draft));
+        else button(records, "Consulter le brouillon · " + title, () => viewArchive(draft, Object.values(draft.uploads || {})));
       }
       const counts = { pending: 0, syncing: 0, synced: 0, conflict: 0, failed: 0 };
       let uncertain = false;
@@ -172,8 +172,10 @@
         }[op.status];
         const row = document.createElement("div");
         row.textContent =
-          name + " · " + data.forms[op.family].titre + " · " + op.id + (op.message ? " · " + op.message : "");
+          name + " · " + (data.forms[op.family]?.titre || op.family) + " · " + op.id + (op.message ? " · " + op.message : "");
         intentions.append(row);
+        if (!currentModel)
+          button(row, "Consulter l’intention conservée", () => viewArchive(op, op.media ? [op.media] : []));
         if (currentModel && ["envoi", "a_verifier", "refusee"].includes(op.status) && !offline())
           button(row, "Consulter l’état serveur", async () => {
             ops.checkOwner(next.identite, await api.send("/api/terrain/identite"));
@@ -226,14 +228,13 @@
         ? "Les émissions sans confirmation sont conservées pour rapprochement."
         : "";
     }
-    async function viewArchivedDraft(draft) {
+    async function viewArchive(saved, originals) {
       const active = vault, seq = generation;
       records.replaceChildren();
-      const { uploads, initial, ...saved } = draft;
       const content = document.createElement("pre");
       content.textContent = JSON.stringify(saved, null, 2);
       records.append(content);
-      for (const file of Object.values(uploads || {})) {
+      for (const file of originals) {
         const blob = await active.file(file);
         if (vault !== active || seq !== generation) return;
         const link = document.createElement("a");

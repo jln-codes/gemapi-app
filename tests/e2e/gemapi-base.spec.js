@@ -277,8 +277,8 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
     return {parents:Object.keys(catalog.observation_parents).sort(), id:system.id, status:refused.status,
       cache:refused.headers.get("cache-control")};
   });
-  expect(checks.parents).toEqual(["ah_ouvrage","ah_sections","ah_stockage","cheminements","desordres","equipements_mesure",
-    "mobilier","ouvrages_hydrauliques","ouvrages_particuliers","sites_terrestres","troncons","vegetation"]);
+  expect(checks.parents).toEqual(["ah_ouvrage","ah_sections","ah_stockage","cheminements","desordres","digues","equipements_mesure",
+    "ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","sites_terrestres","structures_constitutives","vegetation"]);
   expect(checks.status).toBe(404);
   expect(checks.cache).toContain("no-store");
   await directFiche(page,"systemes",checks.id);
@@ -595,7 +595,7 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
       return {family,field,id:example?.id};
     }));
   });
-  expect(parents).toHaveLength(12);
+  expect(parents).toHaveLength(13);
   const pane = page.locator("#data-entity-detail"), editor = pane.locator(".base-detail-editor");
   for (const {family,field,id} of parents) await test.step(family,async()=>{
     expect(id).toBeTruthy();
@@ -611,11 +611,11 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
   });
 
   // Vérifier aussi le rattachement effectivement enregistré, après relecture depuis le serveur.
-  const mobilier = parents.find(parent => parent.family === "mobilier");
-  expect(mobilier.field).toBe("mobilier_id");
-  await directFiche(page, "mobilier", mobilier.id);
+  const structure = parents.find(parent => parent.family === "structures_constitutives");
+  expect(structure.field).toBe("structure_id");
+  await directFiche(page, "structures_constitutives", structure.id);
   await pane.getByRole("button", {name: "Ajouter une observation"}).click();
-  const designation = "Observation de recette du mobilier";
+  const designation = "Observation de recette de structure constitutive";
   await editor.locator('[name="designation"]').fill(designation);
   await editor.locator('[name="date_observation"]').fill("2026-01-17");
   await editor.getByRole("button", {name: "Enregistrer"}).click();
@@ -630,7 +630,7 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
   expect(response.status()).toBe(200);
   expect(await response.json()).toMatchObject({
     id: observationId, famille: "observations", libelle: designation,
-    champs: {famille_cible: "mobilier", id_cible: mobilier.id},
+    champs: {famille_cible: "structures_constitutives", id_cible: structure.id},
   });
   await expect(pane.locator("h1")).toHaveText(`Observations — ${designation}`);
 });

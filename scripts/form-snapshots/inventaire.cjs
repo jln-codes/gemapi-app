@@ -68,7 +68,7 @@ async function main() {
     const read=url=>page.evaluate(u=>GemapiEditing.send(u),url);
     const catalog=await read("/api/consultation/catalogue-carte"), caps=await read("/api/edition/capacites");
     const menu=await page.locator("[data-create-type]").evaluateAll(nodes=>Object.fromEntries(nodes.map(e=>[e.dataset.createType,e.textContent])));
-    const families=new Set(["prestations","desordres","troncons","observations",...Object.keys(caps),...catalog.map(c=>c.famille),...Object.keys(menu)]);
+    const families=new Set([...Object.keys(caps),...catalog.map(c=>c.famille),...Object.keys(menu)]);
     if(config.family && !families.has(config.family)) throw Error("Famille inconnue.");
     for(const key of families) {
       if(config.family && config.family!==key) continue;
@@ -79,7 +79,7 @@ async function main() {
         notes=mode.notes;
         try {
           if(!caps[key]?.[kind]) {
-            notes.push(key==="digues_reperes" && kind==="creation" ? "Le premier repère est créé dans le formulaire Digue." : "Aucun formulaire proposé pour ce mode.");
+            notes.push("Aucun formulaire proposé pour ce mode.");
             continue;
           }
           let selected;
@@ -96,7 +96,7 @@ async function main() {
           await capture(page,root,folder,mode,settle);
           if(selected) {
             const mismatches=await page.locator("#terrain-edition").evaluate((el,{champs,objet})=>champs.flatMap(f=>{
-              if(f.types || f.name==="geometry_reperage" || (f.name==="digue_id" && objet.champs.riviere_id)) return [];
+              if(f.types) return [];
               const value=objet.champs[f.name], input=el.querySelector('[name="'+f.name+'"]');
               return value!=null && value!=="" && (!input || input.value!==String(value)) ? [f.name] : [];
             }),selected.data);

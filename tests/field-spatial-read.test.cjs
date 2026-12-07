@@ -30,21 +30,14 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
   assert.equal(spatialDetail(photo, data).origine, "aucune");
 });
 
-test("Dossier CC50 antérieur, axe indépendant et état du référentiel préparé", () => {
-  const data = { identite: {}, forms: {}, records: {} };
+test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
+  const data = { identite: {version_modele:901,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
-  const trunk = record("troncons", { geometry: null, geometry_reperage: axis }, { origine: "propre", geometry: shape(2) });
-  const detail = spatialDetail(trunk, data);
-  assert.equal(detail.srid, 3950);
-  assert.equal(detail.geometry, null);
-  assert.equal(detail.geometry_reperage, axis);
-  const section = record("ah_sections", { debut_fraction: 0 }, {
-    origine: "référence", geometry: axis, champs: { etat_reference: "REFERENTIEL_MODIFIE" },
-  });
-  const reference = spatialDetail(section, data);
-  assert.equal(reference.origine, "référence");
-  assert.equal(reference.champs.etat_reference, "REFERENTIEL_MODIFIE");
-  assert.equal(reference.geometry, axis);
+  const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
+  const result = spatialDetail(section, data);
+  assert.equal(result.srid,3947);
+  assert.equal(result.origine,"propre");
+  assert.equal(result.geometry,axis);
 });
 
 test("Une modification d’axe invalide les anciennes mesures et une préparation fraîche les restaure", async () => {

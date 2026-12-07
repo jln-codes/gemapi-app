@@ -18,27 +18,22 @@
     systemes: ["Système d’endiguement", "Nouveau"], digues: ["Digue", "Nouvelle"],
     parties_physiques: ["Partie physique", "Nouvelle"], structures_constitutives: ["Structure constitutive", "Nouvelle"],
     troncons_virtuels: ["Tronçons virtuels", ""], desordres: ["Désordre", "Nouveau"],
-    mobilier: ["Mobilier", "Nouveau"], equipements_mesure: ["Équipement de mesure", "Nouvel"],
-    reseaux_techniques: ["Réseau technique", "Nouveau"], ouvrages_particuliers: ["Ouvrage particulier", "Nouvel"],
+    equipements_mesure: ["Équipement de mesure", "Nouvel"], ouvrages_particuliers: ["Ouvrage particulier", "Nouvel"],
     cheminements: ["Cheminement", "Nouveau"], vegetation: ["Végétation", "Nouvelle"],
-    amenagements_hydrauliques: ["Aménagement hydraulique", "Nouvel"], zones_stockage: ["Zone de stockage", "Nouvelle"],
-    prestations: ["Prestation", "Nouvelle"], troncons_lit: ["Tronçon de lit", "Nouveau"],
-    elements_morphologiques_lit: ["Élément morphologique du lit", "Nouvel"],
-    observations: ["Observation", "Nouvelle"], photos: ["Photo", "Nouvelle"],
-    largeurs: ["Largeur", "Nouvelle"], pentes: ["Pente", "Nouvelle"], domanialites: ["Domanialité", "Nouvelle"],
-    "regimes-ecoulement": ["Régime d’écoulement", "Nouveau"], "occupations-riveraines": ["Occupation riveraine", "Nouvelle"],
+    prestations: ["Prestation", "Nouvelle"], observations: ["Observation", "Nouvelle"], photos: ["Photo", "Nouvelle"],
   });
-  const CONTEXTS = Object.freeze({ "photo-localisation": "Localisation du photographe", "troncon-reperage": "Gestion du repérage" });
-  const CONTEXT_FAMILIES = Object.freeze({ "photo-localisation": "photos", "troncon-reperage": "troncons" });
+  const CONTEXTS = Object.freeze({ "photo-localisation": "Localisation du photographe" });
+  const CONTEXT_FAMILIES = Object.freeze({ "photo-localisation": "photos" });
   const MODES = Object.freeze({ map: "Carto", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
     point: "Carto / coordonnées", pr: "PR", effacer: "Effacer la localisation" });
   const KINDS = new Set(["text", "textarea", "date", "number", "checkbox", "select", "relation", "file", "output", "image", "button", "hidden", "datetime-local"]);
   const RELATION_RESOURCES = Object.freeze({
-    troncon_id: "troncons", troncon_ids: "troncons", segment_id: "troncons_lit",
-    troncon_support_id: "troncons", berge_support_id: "troncons", segment_hydrographique_support_id: "troncons_lit",
-    digue_id: "digues", digue_ids: "digues", systeme_endiguement_id: "systemes",
-    amenagement_hydraulique_id: "amenagements_hydrauliques", zone_ids: "zones_stockage",
-    desordre_ids: "desordres", gestionnaire_ids: "contacts",
+    cours_eau_id: "cours_eau", systeme_endiguement_id: "systemes", digue_id: "digues",
+    ah_id: "ah", ah_ouvrage_id: "ah_ouvrage", ah_section_id: "ah_sections", ah_stockage_id: "ah_stockage",
+    partie_physique_id: "parties_physiques", structure_id: "structures_constitutives",
+    ouvrage_hydraulique_id: "ouvrages_hydrauliques", ouvrage_particulier_id: "ouvrages_particuliers",
+    site_terrestre_id: "sites_terrestres", equipement_mesure_id: "equipements_mesure",
+    cheminement_id: "cheminements", vegetation_id: "vegetation", desordre_id: "desordres", observation_id: "observations",
   });
   function geometryStatus({ drawing = false, geometry = null, count = 0, minimum = 1 } = {}) {
     if (drawing) return `${count} sommet(s) — ${minimum} minimum.`;
@@ -214,7 +209,6 @@
     const fieldGroups = new Map();
     const relationLinks = [];
     function relationResource(name) {
-      if (name === "parent") return { digues: "systemes", troncons: "digues" }[family];
       return RELATION_RESOURCES[name];
     }
     function relationTarget(field, input) {
@@ -389,7 +383,7 @@
       const modeChoices = new Map();
       const modeOptions = node("div", "mode-options");
       const modes = spec.modes || (spec.coordinates
-        ? ["map", "xy", "lonlat", ...(spec.vertexCoordinates ? ["vertices"] : []), ...(spec.reperageParent ? ["bornage"] : [])] : []);
+        ? ["map", "xy", "lonlat", ...(spec.vertexCoordinates ? ["vertices"] : []), ...(spec.metricAxis && spec.reperageParent === "digue_id" ? ["bornage"] : [])] : []);
       for (const [index, mode] of modes.entries()) {
         const choice = node("label", "mode-choice");
         const input = node("input");
@@ -456,35 +450,33 @@
         panel.append(actions);
         component.append(panel);
         let bornage = null;
-        if (spec.reperageParent) {
-          const reference = fieldNode({ name: "bornage_reference", kind: "select", label: "Tronçon de référence du bornage" });
+        if (spec.metricAxis && spec.reperageParent === "digue_id") {
+          const reference = fieldNode({ name: "bornage_reference", kind: "select", label: "Digue de référence du bornage" });
           reference.hidden = true;
           const panel = node("div", "geometry-commands");
           panel.hidden = true;
-          const senses = [["AVANT_BORNE", "Amont"], ["SUR_BORNE", "Sur borne"], ["APRES_BORNE", "Aval"]];
           for (const endpoint of ["start", "end"]) appendFields(panel, [
             { name: `bornage_${endpoint}_borne`, label: "Borne", kind: "select", group: `bornage/${endpoint}` },
             { name: `bornage_${endpoint}_distance`, label: "Distance (m)", kind: "number", numberControl: "metres",
               inputMode: "decimal", group: `bornage/${endpoint}` },
-            ...(!spec.metricAxis ? [{ name: `bornage_${endpoint}_sense`, label: "Sens", kind: "select", options: senses, group: `bornage/${endpoint}` }] : []),
           ], { bornage: "endpoints" });
           const actions = node("div", "geometry-actions");
           const confirm = button("confirm-bornage", "Confirmer le bornage");
           const cancel = button("cancel-bornage", "Annuler la saisie");
-          const preview = spec.metricAxis && button("preview-bornage", "Prévisualiser le bornage");
-          if (preview) actions.append(preview);
-          const notice = node("p", "help", spec.metricAxis ? "Distance le long du tracé de la digue, depuis son premier ou son dernier sommet." : "La confirmation remplace le dessin par la géométrie calculée depuis les bornes.");
+          const preview = button("preview-bornage", "Prévisualiser le bornage");
+          actions.append(preview);
+          const notice = node("p", "help", "Distance le long du tracé de la digue, depuis son premier ou son dernier sommet.");
           actions.append(confirm, cancel);
           panel.append(notice, actions);
           component.append(reference, panel);
-          const retry = spec.metricAxis && button("retry-bornage-axis", "Relire le tracé de la digue");
-          if (retry) { retry.hidden = true; component.append(retry); }
+          const retry = button("retry-bornage-axis", "Relire le tracé de la digue");
+          retry.hidden = true;
+          component.append(retry);
           bornage = { panel, confirm, cancel, preview, notice, retry, reference, referenceInput: controls.get("bornage_reference"),
             parent: controls.get(spec.reperageParent),
             start: groups.get("bornage/start"), end: groups.get("bornage/end"),
             endpoints: ["start", "end"].map(endpoint => ({
               borne: controls.get(`bornage_${endpoint}_borne`), distance: controls.get(`bornage_${endpoint}_distance`),
-              sense: controls.get(`bornage_${endpoint}_sense`),
             })) };
         }
         // The same state message serves all methods of the local draft.
