@@ -335,7 +335,7 @@
       statisticsDirty = true;
       if (central === "statistics") void refreshStatistics();
     }
-    if (families.some(key => statsCatalog.familles_patrimoine.includes(key)))
+    if (families.some(key => statsCatalog.dependances_arbre.includes(key)))
       void heritage.invalidate();
     if (detailChanged) {
       const identity = account;

@@ -147,7 +147,9 @@ def detail_sources(family):
 def catalogue():
     return {
         "roots": [{"id": k, "label": FAMILIES[k].title, "group": g} for k, g in ROOTS.items()],
-        "familles_patrimoine": sorted(TREE_FAMILIES),
+        "dependances_arbre": sorted(TREE_FAMILIES | {
+            family for family, parents in PARENTS.items() if "cours_eau" in parents.values()
+        }),
         "dependances_selection": {
             root: {parent: sorted(sources) for parent in TREE_FAMILIES
                    if (sources := scope_sources(root, parent))} for root in ROOTS},

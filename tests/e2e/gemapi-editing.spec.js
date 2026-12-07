@@ -125,7 +125,12 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   await form.getByRole("button", { name: "Enregistrer" }).click();
   const saved = await polygon;
   expect(saved.status()).toBe(201);
-  expect((await saved.json()).champs.geom.type).toBe("MultiPolygon");
+  const site = await saved.json();
+  expect(site.champs.geom.type).toBe("MultiPolygon");
+  // Le scénario Montagny utilise ensuite le même cluster pour compter les cinq sites d'origine.
+  await page.evaluate(({id, revision}) => GemapiEditing.send("/api/edition/sites_terrestres/" + id, {
+    method:"DELETE", headers:{"If-Match":`"${revision}"`},
+  }), site);
 });
 
 test("Le formulaire rattache et restitue l’original d’une observation", async ({ page }) => {

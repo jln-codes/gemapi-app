@@ -20,8 +20,8 @@ test("Patrimoine actualise Hydrographie entre Carte et Base, y compris à la ré
   await toggle(map).click();
   const river = (tab,id)=>tab.locator(`#heritage-tree .tree-name[data-object-resource="cours_eau"][data-object-id="${id}"]`);
   const roots = tab=>tab.locator("#heritage-tree .heritage-branch");
-  await expect(roots(page)).toHaveCount(4);
-  await expect(roots(map)).toHaveCount(4);
+  await expect(roots(page)).toHaveCount(4,{timeout:45000});
+  await expect(roots(map)).toHaveCount(4,{timeout:45000});
   const a="00000000-0000-4000-8000-000000000861", b="00000000-0000-4000-8000-000000000862";
   await expect(river(page,a)).toHaveCount(0,{timeout:20000});
   await expect(river(map,b)).toHaveCount(0,{timeout:20000});

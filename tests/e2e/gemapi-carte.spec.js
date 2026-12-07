@@ -100,8 +100,8 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
     await expect(page.locator("#map-read-detail")).toBeVisible();
   }
   await find("desordres", "Érosion en berge");
-  await expect(page.locator("#map-read-detail")).toContainText("Sans géométrie");
-  await page.getByRole("button",{name:"Localiser le rattachement"}).first().click();
+  await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
+  await page.locator("#map-read-detail").getByRole("button",{name:"Localiser",exact:true}).click();
   await page.locator("#map-read-detail [data-role=close]").click();
   await find("photos","1152e948-40b5-5e58-98c1-e49578a17d46");
   const jpeg = page.waitForResponse(response => new URL(response.url()).pathname === "/api/photos/1152e948-40b5-5e58-98c1-e49578a17d46/content");

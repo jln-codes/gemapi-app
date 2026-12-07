@@ -88,8 +88,9 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             roots = {item["id"] for item in cat["roots"]}
             self.assertEqual(set(cat["dependances_vue"]), roots)
             self.assertEqual(set(cat["dependances_selection"]), roots)
-            self.assertNotIn("prestations", cat["familles_patrimoine"])
-            self.assertIn("structures_constitutives", cat["familles_patrimoine"])
+            self.assertIn("prestations", cat["dependances_arbre"])  # Un lien explicite peut faire apparaître un cours d'eau.
+            self.assertIn("structures_constitutives", cat["dependances_arbre"])
+            self.assertNotIn("photos", cat["dependances_arbre"])
             links = cat["dependances_vue"]
             self.assertIn("digues", links["troncons_virtuels"]["troncons_virtuels"])
             self.assertNotIn("photos", links["digues"]["digues"])
