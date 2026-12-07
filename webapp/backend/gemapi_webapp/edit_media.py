@@ -1,4 +1,4 @@
-"""Publication privée des originaux v0.8.0, lisibles avec les chemins relatifs du QGZ."""
+"""Publication des originaux privés et association aux photos et prestations 901."""
 
 import hashlib
 import os
