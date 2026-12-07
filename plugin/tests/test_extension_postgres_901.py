@@ -22,6 +22,7 @@ from gemapi_app.plugin import resolve_map_prestation
 from gemapi_app.postgres_901 import inspect
 from gemapi_app.assistant import load_catalog
 from gemapi_app.media_http import MediaError, MediaSession, configured_origin
+from gemapi_app.native_edit import NativeEditing, write_one
 from gemapi_app.record import TARGETS, build_delete, build_insert, build_update, targets_query
 from gemapi_app.report_pdf import export_detailed_report, photo_slots
 from gemapi_app.report_data import build_report_query, direct_attachment_label, prepare_rows
@@ -151,6 +152,142 @@ class Extension(DisposableDemo, unittest.TestCase):
         nearby = db.executeSql(targets_query(db, nearby_wkt=line, distance=0))
         self.assertIn(("digues", uid), {(family, key) for family, key, _ in nearby})
         self.assertEqual(self.admin.execute("SELECT count(*) FROM prestations").fetchone()[0], 100)
+
+    def test_native_service_et_concurrence(self):
+        uid, other = [str(row[0]) for row in self.admin.execute("SELECT id FROM systemes ORDER BY id LIMIT 2")]
+        folder = Path(self.folder.name)
+        svc = folder / "pg_service.conf"
+        services = []
+        for login in ("lecture", "prestation", "patrimoine"):
+            services.append(f"[{login}]\nhost={os.environ['PGHOST']}\nport=5432\ndbname=demo_carte\n"
+                            f"user={login}\npassword={self.password}\n"
+                            "options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on\n")
+        svc.touch(mode=0o600)
+        svc.write_text("".join(services))
+        with patch.dict(os.environ, {"PGSERVICEFILE": str(svc)}):
+            for login in ("lecture", "prestation", "patrimoine"):
+                with self.subTest(login=login):
+                    project = QgsProject.instance()
+                    project.removeAllMapLayers()
+                    uri = QgsDataSourceUri()
+                    uri.setConnection(login, "", "", "", QgsDataSourceUri.SslPrefer)
+                    uri.setDataSource(SCHEMA, "prestations_fiches", "", "", "id")
+                    anchor = QgsVectorLayer(uri.uri(False), "Fiches", "postgres")
+                    uri.setDataSource(SCHEMA, "systemes", "", "", "id")
+                    layer = QgsVectorLayer(uri.uri(False), "Systèmes", "postgres")
+                    self.assertTrue(anchor.isValid() and layer.isValid())
+                    layer.setReadOnly(True)
+                    project.addMapLayers([anchor, layer])
+                    session = SessionData(project)
+                    guard = NativeEditing(self.iface, session)
+                    messages = []
+                    guard.message = messages.append
+                    try:
+                        guard.arm()
+                        self.assertEqual(layer.readOnly(), login != "patrimoine")
+                        if login != "patrimoine":
+                            continue
+                        db = session.connection()
+                        sqlname = '"' + SCHEMA + '".systemes'
+                        from gemapi_app.postgres_901 import literal
+                        from qgis.core import QgsFeatureRequest
+                        def feature(id_):
+                            return next(layer.getFeatures(QgsFeatureRequest().setFilterExpression(
+                                '"id"=' + "'" + id_ + "'")))
+                        def value(id_):
+                            return self.admin.execute("SELECT commentaire FROM systemes WHERE id=%s", (id_,)).fetchone()[0]
+                        field = layer.fields().indexOf("commentaire")
+                        a, b = feature(uid), feature(other)
+                        self.assertTrue(layer.startEditing())
+                        self.assertTrue(layer.changeAttributeValue(a.id(), field, "Brouillon"))
+                        self.assertTrue(layer.changeAttributeValue(b.id(), field, "Autre brouillon"))
+                        self.admin.execute("UPDATE systemes SET commentaire='Bureau' WHERE id=%s", (uid,))
+                        before = value(other)
+                        self.assertFalse(layer.commitChanges(), layer.commitErrors())
+                        self.app.processEvents()
+                        self.assertEqual((value(uid), value(other)), ("Bureau", before))
+                        self.assertEqual(len(layer.editBuffer().changedAttributeValues()), 2)
+                        self.assertTrue(layer.rollBack())
+                        self.assertTrue(layer.startEditing())
+                        self.assertTrue(layer.changeAttributeValue(a.id(), field, "Saisi dans QGIS"))
+                        self.assertTrue(layer.commitChanges(), (messages, layer.commitErrors()))
+                        self.assertEqual(value(uid), "Saisi dans QGIS")
+                        # Couper la connexion précisément entre le verrou de révision et l’UPDATE natif.
+                        killed = []
+                        def interrupt_backend(*_):
+                            rows = self.admin.execute("SELECT pid FROM pg_stat_activity WHERE datname=current_database() "
+                                                      "AND usename='patrimoine' AND state='idle in transaction' "
+                                                      "AND strpos(query,'GET DIAGNOSTICS effectif')>0").fetchall()
+                            for pid, in rows:
+                                killed.append(self.admin.execute("SELECT pg_terminate_backend(%s,1000)", (pid,)).fetchone()[0])
+                        self.assertTrue(layer.startEditing())
+                        self.assertTrue(layer.changeAttributeValue(a.id(), field, "Non confirmé"))
+                        layer.beforeCommitChanges.connect(interrupt_backend)
+                        try:
+                            self.assertFalse(layer.commitChanges(), layer.commitErrors())
+                        finally:
+                            layer.beforeCommitChanges.disconnect(interrupt_backend)
+                        self.app.processEvents()
+                        self.assertEqual(killed, [True])
+                        self.assertEqual(value(uid), "Saisi dans QGIS")
+                        self.assertEqual(layer.editBuffer().changedAttributeValues()[a.id()][field], "Non confirmé")
+                        self.assertTrue(layer.rollBack())
+
+                        # Le formulaire explicite conserve ses propres contrôles sur le même service.
+                        uid_sql = literal(uid)
+                        expected = self.admin.execute("SELECT xmin::text FROM systemes WHERE id=%s", (uid,)).fetchone()[0]
+                        checked = (f"UPDATE {sqlname} SET commentaire='Formulaire confirmé' WHERE id={uid_sql} "
+                                   f"AND xmin::text={literal(expected)} RETURNING id::text")
+                        write_one(db, checked)
+                        self.assertEqual(value(uid), "Formulaire confirmé")
+                        with self.assertRaisesRegex(ValueError, "GEMAPI_CONFLIT"):
+                            write_one(db, checked)
+                        # Deux créations indépendantes entre l'ouverture et le commit QGIS.
+                        from qgis.core import QgsVectorLayerUtils
+                        from uuid import uuid4
+                        created, from_office = str(uuid4()), str(uuid4())
+                        self.assertTrue(layer.startEditing())
+                        new = QgsVectorLayerUtils.createFeature(layer, attributes={
+                            layer.fields().indexOf("id"): created, layer.fields().indexOf("libelle"): "Sans lien"})
+                        self.assertTrue(layer.addFeature(new))
+                        self.admin.execute("INSERT INTO systemes(id,libelle) VALUES(%s,'Autre création')", (from_office,))
+                        self.assertTrue(layer.commitChanges(), (messages, layer.commitErrors()))
+                        self.assertEqual(self.admin.execute("SELECT count(*) FROM systemes WHERE id::text=ANY(%s)",
+                                         ([created, from_office],)).fetchone()[0], 2)
+                        self.admin.execute("DELETE FROM systemes WHERE id=%s", (from_office,))
+                        # Le DELETE périmé conserve l'objet et sa suppression dans le tampon.
+                        self.assertTrue(layer.startEditing())
+                        saved = feature(created)
+                        self.assertTrue(layer.deleteFeature(saved.id()))
+                        self.admin.execute("UPDATE systemes SET commentaire='Conservé' WHERE id=%s", (created,))
+                        self.assertFalse(layer.commitChanges(), layer.commitErrors())
+                        self.app.processEvents()
+                        self.assertEqual(value(created), "Conservé")
+                        self.assertIn(saved.id(), layer.editBuffer().deletedFeatureIds())
+                        self.assertTrue(layer.rollBack())
+                        self.assertTrue(layer.startEditing())
+                        self.assertTrue(layer.deleteFeature(feature(created).id()))
+                        self.assertTrue(layer.commitChanges(), layer.commitErrors())
+                        self.assertFalse(self.admin.execute("SELECT FROM systemes WHERE id=%s", (created,)).fetchall())
+                        # Une reconnexion du fournisseur hors garde retrouve le service en lecture seule.
+                        with self.assertRaises(Exception):
+                            db.executeSql(f"UPDATE {sqlname} SET commentaire='Contournement' WHERE id={literal(uid)}")
+                        self.assertEqual(value(uid), "Formulaire confirmé")
+                        self.assertTrue(layer.startEditing())
+                        self.assertTrue(layer.changeAttributeValue(a.id(), field, "Révoqué"))
+                        self.admin.execute("REVOKE milieux_patrimoine FROM patrimoine")
+                        try:
+                            self.assertFalse(layer.commitChanges(), layer.commitErrors())
+                            self.app.processEvents()
+                            self.assertEqual(value(uid), "Formulaire confirmé")
+                            self.assertEqual(layer.editBuffer().changedAttributeValues()[a.id()][field], "Révoqué")
+                            self.assertTrue(layer.rollBack())
+                        finally:
+                            self.admin.execute("GRANT milieux_patrimoine TO patrimoine")
+                    finally:
+                        guard.close()
+                        session.close()
+                        project.removeAllMapLayers()
 
     def test_https_photos_et_identite_des_deux_connexions(self):
         import uvicorn

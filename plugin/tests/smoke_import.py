@@ -19,7 +19,10 @@ class Project:
     def __init__(self):
         self.cleared = Signal()
         self.readProject = Signal()
+        self.writeMapLayer = Signal()
         self.fileNameChanged = Signal()
+        self.layersAdded = Signal()
+        self.layersWillBeRemoved = Signal()
 
     @classmethod
     def instance(cls):
@@ -121,7 +124,8 @@ def main(package_root=None, package_name="gemapi_app"):
     dummy = type("Dummy", (), {})
     module("qgis")
     module("qgis.PyQt", uic=SimpleNamespace(loadUi=None))
-    module("qgis.PyQt.QtCore", QObject=dummy, QPoint=dummy, QDate=dummy, QEvent=dummy, QTimer=dummy, QUrl=dummy, QSignalBlocker=dummy,
+    module("qgis.PyQt.QtCore", QObject=dummy, QPoint=dummy, QDate=dummy, QEvent=dummy,
+           QTimer=SimpleNamespace(singleShot=lambda *_: None), QUrl=dummy, QSignalBlocker=dummy,
            Qt=SimpleNamespace(UserRole=32, RightDockWidgetArea=2, ToolButtonIconOnly=0),
            pyqtSignal=lambda *args: Signal())
     module("qgis.PyQt.QtGui", QDesktopServices=dummy, QIcon=Icon, QImageReader=dummy,
@@ -136,7 +140,7 @@ def main(package_root=None, package_name="gemapi_app"):
         GeometryOperationResult=SimpleNamespace(Success=0), Info=0, Warning=1, Critical=2),
            QgsMessageLog=SimpleNamespace(logMessage=lambda *_: None),
            **{name: dummy for name in (
-        "QgsCoordinateTransform", "QgsGeometry", "QgsDataSourceUri",
+        "QgsCoordinateTransform", "QgsFeatureRequest", "QgsTransaction", "QgsGeometry", "QgsDataSourceUri",
         "QgsProviderRegistry", "QgsCoordinateReferenceSystem", "QgsPointXY", "QgsWkbTypes",
         "QgsRectangle", "QgsSpatialIndex", "QgsVectorLayer", "QgsUnitTypes",
     )}, QgsProject=Project, QgsApplication=dummy)
@@ -148,11 +152,12 @@ def main(package_root=None, package_name="gemapi_app"):
     build_management_query = report_data.build_management_query
     filter_option_queries = report_data.filter_option_queries
 
-    options = filter_option_queries(include_statuses=True, include_providers=True)
-    assert set(("ah_stockage", "ah_ouvrage", "cours_eau", "mobilier", "cheminements", "vegetation")) <= set(options)
-    assert "type_ecoulement" not in options["cours_eau"]
-    assert options["cours_eau"] == "SELECT c.id::text,c.nom FROM gemapi.cours_eau c ORDER BY 2,1"
-    assert "FROM gemapi.prestations" in build_management_query({})
+    db = SimpleNamespace(schema="Patrimoine test", postgis="extensions")
+    options = filter_option_queries(db, include_statuses=True, include_providers=True)
+    assert {"ah_stockage", "ah_ouvrage", "cours_eau", "parties_physiques", "structures_constitutives",
+            "ouvrages_particuliers", "cheminements", "vegetation"} <= set(options)
+    assert 'FROM "Patrimoine test".cours_eau' in options["cours_eau"]
+    assert 'FROM "Patrimoine test".prestations' in build_management_query({}, db=db)
 
     iface = Interface()
     plugin = gemapi_app.classFactory(iface)

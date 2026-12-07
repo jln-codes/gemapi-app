@@ -13,6 +13,10 @@ from uuid import UUID
 from .postgres_901 import literal
 
 
+CONNECT_TIMEOUT = 7
+RESPONSE_TIMEOUT = 30
+
+
 class MediaError(ValueError):
     def __init__(self, message, status=None):
         super().__init__(message)
@@ -43,7 +47,7 @@ class MediaSession:
         self.verified = False
 
     def verify_origin(self):
-        connection = client.HTTPSConnection(self.address.hostname, self.address.port, timeout=7, context=self.tls)
+        connection = client.HTTPSConnection(self.address.hostname, self.address.port, timeout=CONNECT_TIMEOUT, context=self.tls)
         try:
             connection.connect()
         except (OSError, client.HTTPException):
@@ -60,8 +64,10 @@ class MediaSession:
             request_headers["Cookie"] = self.cookie
         if payload is not None:
             request_headers["Content-Type"] = "application/json"
-        connection = client.HTTPSConnection(self.address.hostname, self.address.port, timeout=7, context=self.tls)
+        connection = client.HTTPSConnection(self.address.hostname, self.address.port, timeout=CONNECT_TIMEOUT, context=self.tls)
         try:
+            connection.connect()
+            connection.sock.settimeout(RESPONSE_TIMEOUT)
             body = json.dumps(payload).encode() if payload is not None else None
             connection.request(method, path, body=body, headers=request_headers)
             with connection.getresponse() as response:
@@ -85,6 +91,8 @@ class MediaSession:
                         raise MediaError("Cookie de session HTTPS non conforme.")
                     self.cookie = f"{item.key}={item.value}"
                 return json.loads(data)
+        except TimeoutError:
+            raise MediaError("Le délai de réponse de la webapp a été dépassé.") from None
         except (OSError, client.HTTPException, UnicodeError, json.JSONDecodeError):
             raise MediaError("La connexion HTTPS à l’origine configurée a échoué.") from None
         finally:

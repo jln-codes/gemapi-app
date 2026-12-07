@@ -9,6 +9,7 @@ from qgis.PyQt.QtWidgets import (QDialog, QLayout, QListWidgetItem, QSizePolicy,
                                 QComboBox, QLabel, QMessageBox)
 from qgis.core import QgsDataSourceUri, QgsMessageLog, QgsProject, Qgis
 
+from .native_edit import write_one
 from .record import TARGETS, CATEGORIES, LINKS, build_delete
 from .permissions import prestation_permissions
 from .postgres_901 import identifier
@@ -345,7 +346,7 @@ class ManageDialog(QDialog):
                                        self._loaded_scope != self.session.scope_generation)):
                 raise ValueError("La connexion PostgreSQL a changé. Actualisez la gestion.")
             if not prestation_permissions(connection)["delete"]:
-                raise ValueError("Droit DELETE absent sur gemapi.prestations.")
+                raise ValueError("Droit DELETE absent sur les prestations.")
             query = build_delete(prestation_id, version, connection.schema)
         except Exception as error:
             self.statusLabel.setText(str(error) if isinstance(error, ValueError)
@@ -364,17 +365,16 @@ class ManageDialog(QDialog):
                                              self._loaded_scope != self.session.scope_generation):
                 raise ValueError("La connexion PostgreSQL a changé. Actualisez la gestion.")
             if not prestation_permissions(connection)["delete"]:
-                raise ValueError("Droit DELETE absent sur gemapi.prestations.")
-            if not connection.executeSql(query):
-                raise ValueError("SIG_PRESTATIONS_CONFLICT")
+                raise ValueError("Droit DELETE absent sur les prestations.")
+            write_one(connection, query)
         except Exception as error:
             message = str(error)
-            if "SIG_PRESTATIONS_CONFLICT" in message:
+            if "GEMAPI_CONFLIT" in message:
                 message = "Cette prestation a changé depuis la sélection. Aucune suppression effectuée ; actualisez la liste."
             elif "SIG_PRESTATIONS_NOT_FOUND" in message:
                 message = "Cette prestation a déjà été supprimée. Actualisez la liste."
             elif "SIG_PRESTATIONS_FORBIDDEN" in message or "permission denied" in message.lower():
-                message = "Droit DELETE absent sur gemapi.prestations."
+                message = "Droit DELETE absent sur les prestations."
             elif ("foreign key" in message.lower() or "clé étrangère" in message.lower()
                   or "23503" in message):
                 message = ("Suppression refusée : une autre donnée référence cette prestation. "

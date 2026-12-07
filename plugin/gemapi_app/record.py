@@ -156,14 +156,17 @@ def geometry_columns(schema, links, wkt, srid, capture_parent):
     return geometry_literal(wkt, srid), "'Prestation'", "statement_timestamp()"
 
 
-def build_insert(values, associations, geometry_wkt=None, *, srid=None, schema="gemapi", capture_parent=False):
+def build_insert(values, associations, geometry_wkt=None, *, srid=None, schema="gemapi", capture_parent=False, uid=None):
     values, links = validate(values, associations, geometry_wkt)
     casts = {"type_prestation_id": "::uuid", "prestataire_id": "::uuid", "statut_id": "::uuid",
              "technicien_id": "::uuid", "date_debut": "::date", "date_fin": "::date", "quantite": "::numeric"}
-    family, uid = links[0]
+    family, parent = links[0]
     columns = [*FIELDS, TARGETS[family].fk, "geom", "origine_mesures", "capture_le"]
     parameters = [literal(values[key], casts.get(key, "")) for key in FIELDS]
-    parameters.extend((literal(uid, "::uuid"), *geometry_columns(schema, links, geometry_wkt, srid, capture_parent)))
+    parameters.extend((literal(parent, "::uuid"), *geometry_columns(schema, links, geometry_wkt, srid, capture_parent)))
+    if uid is not None:
+        columns.insert(0, "id")
+        parameters.insert(0, literal(str(UUID(str(uid))), "::uuid"))
     return (f"INSERT INTO {identifier(schema)}.prestations ({', '.join(columns)}) "
             f"VALUES ({', '.join(parameters)}) RETURNING id::text, 0")
 

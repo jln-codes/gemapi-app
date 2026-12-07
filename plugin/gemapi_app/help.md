@@ -58,11 +58,7 @@ de l'assistant arrêtent l'ancienne réponse. Aucun audio n'est écrit sur disqu
 Sans clé, réseau ou sortie audio utilisable, continuer au clavier : le brouillon
 et le formulaire restent disponibles. Une réponse vocale ne sauvegarde jamais la prestation.
 
-Seuls les ouvrages hydrauliques, stockages hydrauliques et enfants directs de sites (mobilier, cheminements et végétation) sont acceptés,
-avec un seul objet et une géométrie propre `NULL`. Aucun champ obligatoire n'est déduit
-arbitrairement. Les messages et noms complets des référentiels actifs et des trois
-familles patrimoniales, avec leurs parents AH/sites, sont transmis à Mistral.
-Les UUID, secrets et géométries restent locaux. Sélectionner le fichier privé avec **Fichier de clé Mistral…**
+L’assistant propose un rattachement parmi les treize familles admises pour une prestation. Le formulaire précise la cible, les attributs et le mode de capture de l’emprise avant enregistrement. Les messages et les libellés nécessaires à l’interprétation sont transmis à Mistral. Les UUID, les secrets et les géométries restent locaux. Sélectionner le fichier privé avec **Fichier de clé Mistral…**
 après installation ; la clé reste hors du plugin et de son ZIP. En cas d'échec ou de délai
 dépassé, réessayer le message. Les appels Mistral ne bloquent pas la fenêtre.
 
@@ -110,3 +106,8 @@ Choisir les filtres et regroupements puis préparer le PDF. Les mesures de la pr
 ## Patrimoine et tracés
 
 Une digue et une section AH possèdent chacune leur tracé propre. Le rattachement hydrographique d’une digue ou d’un aménagement est descriptif. Les parties physiques, les structures constitutives et les ouvrages particuliers sont des familles du patrimoine. Les tronçons virtuels mesurent des intervalles le long de la digue orientée. Les formulaires natifs du projet présentent les relations autorisées par le schéma.
+
+
+## Édition dans QGIS
+
+Ouvrir le projet avec le service libpq individuel configuré pour le SIG. Le mode de transaction du projet doit être « Désactivé » et l’option PostgreSQL du service `default_transaction_read_only` doit être activée. L’extension rend les couches éditables selon les droits du compte. Lors de l’enregistrement, elle contrôle les révisions des objets modifiés. Si une autre personne a enregistré une modification depuis l’entrée en édition, le tampon reste accessible pour reprendre la saisie après relecture de l’objet.

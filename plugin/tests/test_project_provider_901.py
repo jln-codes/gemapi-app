@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from qgis.core import QgsApplication, QgsDataSourceUri, QgsFeatureRequest, QgsProject
 from psycopg import sql
@@ -17,6 +19,8 @@ sys.path.insert(0, str(ROOT / "plugin/tools"))
 sys.path.insert(0, str(ROOT / "plugin"))
 from gemapi_app.plugin import resolve_map_prestation
 from projet_qgis import installed_project
+from gemapi_app.native_edit import NativeEditing
+from gemapi_app.session_data import SessionData
 from test_map_consultation import DisposableDemo, SCHEMA
 
 
@@ -29,7 +33,7 @@ class ProjectProvider901(DisposableDemo, unittest.TestCase):
             service_file.write_text(
                 f"[recette_qgis]\nhost={self.admin.info.host}\nport={self.admin.info.port}\n"
                 f"dbname={self.admin.info.dbname}\nuser=patrimoine\npassword={self.password}\n"
-                "options=-c search_path=pg_catalog,extensions\n")
+                "options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on\n")
             with patch.dict(os.environ, {"PGSERVICEFILE": str(service_file),
                             "QT_QPA_PLATFORM": "offscreen", "QGIS_CUSTOM_CONFIG_PATH": str(folder)}):
                 QgsApplication.setPrefixPath("/usr", True)
@@ -75,6 +79,12 @@ class ProjectProvider901(DisposableDemo, unittest.TestCase):
                 self.assertEqual([r.id() for r in relations.values() if not r.isValid()], [])
                 for view in ("troncons_virtuels_carte", "prestations_fiches"):
                     self.assertTrue(all(layer.readOnly() for layer in observed[view]))
+                self.assertTrue(all(layer.readOnly() for layer in layers))
+                session = SessionData(project)
+                self.addCleanup(session.close)
+                guard = NativeEditing(None, session)
+                self.addCleanup(guard.close)
+                guard.arm()
                 # Une sélection QGIS convertit le FID du fournisseur en UUID métier.
                 layer = observed["systemes"][0]
                 feature = next(layer.getFeatures())
@@ -85,7 +95,14 @@ class ProjectProvider901(DisposableDemo, unittest.TestCase):
                 self.assertTrue(layer.commitChanges(), layer.commitErrors())
                 self.assertEqual(self.admin.execute("SELECT commentaire,modifie_par FROM systemes WHERE id=%s",
                                  (identifier,)).fetchone(), ("Essai natif QGIS", "patrimoine"))
-                project.clear()
+                copy = folder / "copie.qgz"
+                self.assertTrue(project.write(str(copy)))
+                with ZipFile(copy) as archive:
+                    document = ElementTree.fromstring(archive.read(next(n for n in archive.namelist() if n.endswith(".qgs"))))
+                saved = [node for node in document.findall("./projectlayers/maplayer")
+                         if node.findtext("provider") == "postgres"]
+                self.assertEqual(len(saved), 66)
+                self.assertTrue(all(node.get("readOnly") == "1" for node in saved))
                 self.doCleanups()
 
 

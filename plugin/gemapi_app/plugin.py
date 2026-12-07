@@ -15,6 +15,7 @@ from .perf import profiled
 from .session_data import SessionData
 from .session_data import destination
 from .permissions import prestation_permissions
+from .native_edit import NativeEditing
 from .postgres_901 import granted, identifier, literal
 
 
@@ -105,6 +106,7 @@ class SigMilieuxUX(QObject):
         self._switching_windows = False
         self._last_functional = None
         self.session = SessionData()
+        self.native = None
 
     @profiled("plugin.init_gui")
     def initGui(self):
@@ -112,6 +114,7 @@ class SigMilieuxUX(QObject):
         if self.action is not None:
             return
         _active_plugin = self
+        self.native = NativeEditing(self.iface, self.session)
         metadata = Path(__file__).with_name("metadata.txt").read_text(encoding="utf-8")
         version = next((line.partition("=")[2].strip() for line in metadata.splitlines()
                         if line.startswith("version=")), "inconnue")
@@ -147,6 +150,9 @@ class SigMilieuxUX(QObject):
         if self._unloading:
             return
         self._unloading = True
+        if self.native:
+            self.native.close()
+            self.native = None
         if self.assistant is not None:
             self.assistant.cancel_request()
             self.assistant.close()

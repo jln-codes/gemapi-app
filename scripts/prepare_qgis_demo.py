@@ -79,7 +79,8 @@ def prepare(person, profile, tunnel_port):
     client_port = tunnel_port or settings["db_port"]
     contents = (f"[gemapi_demo]\nhost=127.0.0.1\nport={client_port}\ndbname={database}\n"
                 f"user={login}\npassword={password}\nrequire_auth=scram-sha-256\n"
-                "connect_timeout=8\napplication_name=gemapi-qgis\n")
+                "connect_timeout=8\napplication_name=gemapi-qgis\n"
+                "options=-c search_path=pg_catalog,public -c default_transaction_read_only=on\n")
     if existing is not None and existing != contents:
         raise ValueError("Un service différent existe déjà pour ce login.")
     query(transaction(verify))

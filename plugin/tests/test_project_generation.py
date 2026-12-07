@@ -93,6 +93,7 @@ class ProjetDemo(unittest.TestCase):
                     for layer in layers:
                         if layer.findtext("provider") != "postgres":
                             continue
+                        self.assertEqual(layer.get("readOnly"), "1")
                         uri = QgsDataSourceUri(layer.findtext("datasource"))
                         self.assertEqual((uri.service(), uri.schema(), uri.keyColumn()),
                                          ("service_sig", "Schéma d'essai", "id"))

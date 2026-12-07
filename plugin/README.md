@@ -12,6 +12,14 @@ Le service libpq est configuré sur le poste SIG. Le QGZ contient son nom. Les p
 /usr/bin/python3 plugin/tools/projet_qgis.py --generer --service sig_local --schema "Patrimoine SIG" projet.qgz
 ```
 
+Pour éditer les couches par UUID, configurer le service SIG avec des transactions en lecture seule par défaut. Par exemple, si PostGIS est installé dans le schéma `extensions`, ajouter cette ligne à la section du service dans le fichier privé `pg_service.conf` du poste.
+
+```ini
+options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on
+```
+
+Dans QGIS, désactiver les transactions groupées du projet. Les couches sont ouvertes en consultation. L’extension active l’édition des tables autorisées après la vérification du service et des droits individuels. Elle relève les révisions à l’entrée en édition, puis verrouille les seuls UUID concernés pendant l’enregistrement. En cas de conflit, reprendre les valeurs du tampon après relecture de la fiche. Une sauvegarde du projet conserve la consultation par défaut à sa prochaine ouverture.
+
 La génération hors connexion utilise un SCR et un schéma PostGIS explicitement renseignés. Les emprises de Montagny sont réservées au projet de la démonstration.
 
 ```sh

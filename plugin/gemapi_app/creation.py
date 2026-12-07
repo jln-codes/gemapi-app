@@ -1,7 +1,7 @@
 """Creation and editing screen for prestations with conditional geometry."""
 
 import os
-from uuid import UUID
+from uuid import UUID, uuid4
 from pathlib import Path
 
 from qgis.PyQt import uic
@@ -39,6 +39,7 @@ class PatrimonyPointTool(QgsMapTool):
             super().keyPressEvent(event)
 
 from .postgres_901 import identifier
+from .native_edit import write_one
 from .session_data import installed_srid, destination
 from .record import targets_query
 from qgis.core import QgsCoordinateReferenceSystem
@@ -190,6 +191,7 @@ class CreationDialog(QDialog):
         self._update_position_state()
         self._update_association_actions()
         self._saved_snapshot = self._snapshot()
+        self._saved_capture_parent = self.captureParent.isChecked()
         self._set_editable(mode != "view")
 
     def _arrange_location(self):
@@ -953,6 +955,7 @@ class CreationDialog(QDialog):
         self.historyLabel.setText(f"{row[23]} · {row[24]} · {measures}")
         self._update_geometry_status()
         self._saved_snapshot = self._snapshot()
+        self._saved_capture_parent = self.captureParent.isChecked()
         self._set_editable(self.mode != "view")
         self._filter_objects()
         self._update_association_actions()
@@ -1073,7 +1076,8 @@ class CreationDialog(QDialog):
             connection = self._connection()
             if connection is not self._form_connection:
                 raise ValueError("La connexion au projet a changé. Rouvrez ce formulaire.")
-            query = build_insert(values, associations, geometry_wkt, srid=connection.srid, schema=connection.schema,
+            uid = str(uuid4())
+            query = build_insert(values, associations, geometry_wkt, uid=uid, srid=connection.srid, schema=connection.schema,
                                  capture_parent=self.captureParent.isChecked())
         except ValueError as error:
             self.statusLabel.setText(str(error))
@@ -1082,21 +1086,13 @@ class CreationDialog(QDialog):
             self.statusLabel.setText("Connexion PostgreSQL indisponible dans QGIS.")
             return
         try:
-            result = connection.executeSql(query)
+            write_one(connection, query)
         except Exception as error:
             # Provider errors can contain a connection URI; do not show credentials.
             QgsMessageLog.logMessage(
                 f"Création de prestation — échec de la requête PostgreSQL.",
                 "GEMAPI-App", Qgis.Critical)
             self.statusLabel.setText(database_error_message(error))
-            return
-        if len(result) != 1 or len(result[0]) != 2:
-            self.statusLabel.setText("Réponse PostgreSQL inattendue : vérifiez la prestation avant de réessayer.")
-            return
-        try:
-            uid = str(UUID(str(result[0][0])))
-        except (ValueError, TypeError):
-            self.statusLabel.setText("UUID enregistré inattendu : vérifiez la prestation avant de réessayer.")
             return
         self._complete_save(uid, connection, self._associations(), "Prestation enregistrée.")
 
@@ -1139,14 +1135,13 @@ class CreationDialog(QDialog):
             self.statusLabel.setText("Aucune modification à enregistrer.")
             return
         try:
-            if not self._edit_connection.executeSql(query):
-                raise ValueError("SIG_PRESTATIONS_CONFLICT")
+            write_one(self._edit_connection, query)
         except Exception as error:
             QgsMessageLog.logMessage(
                 f"Modification de prestation — échec de la requête PostgreSQL.",
                 "GEMAPI-App", Qgis.Critical)
             message = str(error)
-            if "SIG_PRESTATIONS_CONFLICT" in message:
+            if "GEMAPI_CONFLIT" in message:
                 self.statusLabel.setText(
                     "Cette prestation ou ses rattachements ont changé depuis l'ouverture. "
                     "Aucune modification enregistrée. Recharger la fiche pour voir la version actuelle.")
@@ -1170,6 +1165,7 @@ class CreationDialog(QDialog):
         self._saved_scope_generation = self.session.scope_generation if self.session is not None else None
         self._save_completed = True
         self._saved_snapshot = self._snapshot()
+        self._saved_capture_parent = self.captureParent.isChecked()
         try:
             refreshed = self._refresh_layers(associations)
         except Exception:
@@ -1261,11 +1257,12 @@ class CreationDialog(QDialog):
         self._geometry_building = False
         self._update_geometry_status()
         self._saved_snapshot = self._snapshot()
+        self._saved_capture_parent = self.captureParent.isChecked()
 
     def _confirm_abandon(self):
         if self.mode not in ("create", "edit"):
             return True
-        if self._snapshot() == self._saved_snapshot:
+        if self._snapshot() == self._saved_snapshot and self.captureParent.isChecked() == self._saved_capture_parent:
             return True
         return QMessageBox.question(
             self, "Modifications non enregistrées",
