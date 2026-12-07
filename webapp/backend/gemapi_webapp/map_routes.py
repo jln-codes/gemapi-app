@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from io import BytesIO
+import json
 import os
 from pathlib import Path as FilePath
 from typing import Literal
@@ -9,10 +10,12 @@ from uuid import UUID
 
 import psycopg
 from fastapi import Depends, Path, Query, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .map_reads import FAMILIES, INITIAL, LAYERS, HeritageScope, MapReader, bounds, fail
+
 
 PRIVATE = {"Cache-Control": "private, no-store"}
 COLLECTIONS = {key: "/api/" + spec.path for key, spec in FAMILIES.items() if spec.path and key in LAYERS}
@@ -25,6 +28,14 @@ SPECIAL = {
     "/api/photos/{photo_id}/content",
 }
 OPEN_HISTORICAL = {("GET", path) for path in [*COLLECTIONS.values(), *DETAILS.values(), *SPECIAL]}
+
+
+def geojson_response(collection):
+    # Les coordonnées de PostGIS sont déjà des nombres JSON. Réserver la
+    # conversion FastAPI aux attributs SQL comme les UUID, dates et Decimal.
+    content = json.dumps(collection, ensure_ascii=False, allow_nan=False,
+                         separators=(",", ":"), default=jsonable_encoder)
+    return Response(content, media_type="application/json")
 
 
 def register_map_routes(app, auth):
@@ -78,7 +89,7 @@ def register_map_routes(app, auth):
             limite: int = Query(500, ge=1, le=2000),
             db=read,
         ):
-            return db.features(key, bounds(bbox), commune, archives, curseur, limite)
+            return geojson_response(db.features(key, bounds(bbox), commune, archives, curseur, limite))
 
         return carte_collection
 
@@ -97,13 +108,13 @@ def register_map_routes(app, auth):
     ):
         if famille in COLLECTIONS:
             fail(404, "Utilisez le chemin de collection du catalogue.")
-        return db.features(famille, bounds(bbox), commune, archives, curseur, limite)
+        return geojson_response(db.features(famille, bounds(bbox), commune, archives, curseur, limite))
 
     @app.post("/api/consultation/couches/{famille}")
     def carte_couche_filtree(famille: str, body: HeritageScope, bbox: str | None = None,
                              commune: list[str] = Query(default=[]), archives: bool = False,
                              curseur: UUID | None = None, limite: int = Query(500, ge=1, le=2000), db=read):
-        return db.features(famille, bounds(bbox), commune, archives, curseur, limite, body)
+        return geojson_response(db.features(famille, bounds(bbox), commune, archives, curseur, limite, body))
 
     @app.get("/api/systemes-endiguement")
     def carte_patrimoine(db=read):

@@ -15,6 +15,8 @@ from uuid import uuid4
 
 import psycopg
 from psycopg import sql
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from gemapi_webapp.app import create_app
 from gemapi_webapp.assistant_routes import OPEN_ASSISTANT
@@ -23,6 +25,7 @@ from gemapi_webapp.environment_routes import OPEN_ENVIRONMENT
 from gemapi_webapp.edit_routes import OPEN_WRITES
 from gemapi_webapp.base_routes import OPEN_BASE
 from gemapi_webapp.map_routes import OPEN_HISTORICAL
+from gemapi_webapp.map_reads import MapReader
 from gemapi_webapp.protected_routes import PROTECTED_ROUTES
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -127,6 +130,35 @@ class DisposableDemo:
 
 
 class ConsultationTest(DisposableDemo, unittest.TestCase):
+    def test_octets_des_collections_geojson(self):
+        # Le témoin reçoit les lignes de la transaction du vrai lecteur, avant
+        # encodage, puis compare toute la réponse à la sérialisation FastAPI.
+        original = MapReader.features
+        previous_encoding = []
+
+        def capture(reader, *args, **kwargs):
+            page = original(reader, *args, **kwargs)
+            previous_encoding.append(JSONResponse(jsonable_encoder(page)).body)
+            return page
+
+        with self.login("lecture") as client, patch.object(MapReader, "features", capture):
+            def compare(response):
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["cache-control"], "private, no-store")
+                self.assertEqual(response.headers["content-type"], "application/json")
+                self.assertEqual(response.content, previous_encoding.pop())
+                return response.json()
+
+            first = compare(client.get("/api/prestations", params={"limite": 2}))
+            self.assertEqual(len(first["features"]), 2)
+            second = compare(client.get("/api/prestations", params={"limite": 2, "curseur": first["suite"]}))
+            self.assertNotEqual(first["features"][0]["id"], second["features"][0]["id"])
+            compare(client.get("/api/consultation/couches/cours_eau", params={"limite": 3}))
+            compare(client.post("/api/consultation/couches/prestations", params={"limite": 2},
+                                json={"heritage_exclusions": {}}))
+            empty = compare(client.get("/api/prestations", params={"bbox": "-5,40,-4,41"}))
+            self.assertEqual(empty["features"], [])
+
     def test_only_rivers_with_actual_references_are_in_the_tree(self):
         db = self.admin
         rivers = [uuid4(), uuid4()]
