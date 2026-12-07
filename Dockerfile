@@ -33,10 +33,7 @@ COPY gemapi ./gemapi
 COPY webapp/pyproject.toml webapp/setup.py webapp/README.md ./webapp/
 COPY webapp/backend ./webapp/backend
 COPY webapp/frontend ./webapp/frontend
-COPY plugin/tools/build_plugin.py ./plugin/tools/build_plugin.py
-COPY plugin/gemapi_app ./plugin/gemapi_app
-COPY demo/prestations_demo.qgz ./demo/prestations_demo.qgz
-RUN python plugin/tools/build_plugin.py --distribution webapp/frontend/qgis
+
 RUN python -m pip wheel --no-deps --no-build-isolation --wheel-dir=/app-wheels . ./webapp
 
 FROM system AS runtime

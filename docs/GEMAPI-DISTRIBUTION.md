@@ -84,28 +84,9 @@ Après un redémarrage du VPS, vérifier `systemctl is-active postgresql@16-main
 
 Pour mettre à jour ou revenir à un kit **compatible avec le mode public**, suivre la procédure de mise à jour ci-dessus sur le même chemin. Le kit antérieur à DEPLOY-PUBLIC-01 prend en charge les installations locales uniquement. Conserver ensemble la sauvegarde PostgreSQL, les médias, le fichier privé, le répertoire `.gemapi-demo` et les volumes TLS du projet. Les options de remise à zéro de la démo et de retrait des droits PostgreSQL ont des effets distincts du retour à une version applicative.
 
-## Ouvrir la démonstration dans QGIS Desktop
+## Accès QGIS pour le modèle 901
 
-Dans la webapp, ouvrir **Base → Outils → Télécharger le projet et l’extension QGIS (.zip)**. Décompresser le ZIP puis ouvrir le QGZ dans QGIS Desktop après avoir configuré le service libpq privé `gemapi_demo`. La consultation PostgreSQL, les relations et les formulaires natifs fonctionnent sans extension. Le ZIP intérieur est l’extension PostgreSQL de gemapi-app. Pour utiliser ses outils de saisie, de digues par repères et de rapports, installer ce ZIP depuis le gestionnaire d’extensions de QGIS. Pour alterner avec l’édition SQLite de gemapi-qgis, utiliser deux profils QGIS. Les deux extensions se chargent sous le même identifiant Python `gemapi_app`. [Remise de l’accès individuel](GEMAPI-DEPLOY-PRODUCTION-01.md)
-
-Les kits de format 2 contiennent `qgis/gemapi-app.zip` et `qgis/prestations_demo.qgz`. L’image web de la même révision les sert aussi depuis `/static/qgis/gemapi-app.zip` et `/static/qgis/prestations_demo.qgz`. Dans un clone, `python3 plugin/tools/build_plugin.py --distribution build/qgis` produit le même couple. Le kit publié à `432be54` précède cette distribution intégrée.
-
-1. Depuis le répertoire de la démo installée, l’administrateur exécute `python3 scripts/prepare_qgis_demo.py alice --port-tunnel 55432`, en remplaçant `alice` par un identifiant personnel. La commande affiche le chemin du fichier libpq privé et le port PostgreSQL de cette installation. Le profil par défaut est Patrimoine. Les options `--profil consultation` et `--profil prestations` permettent de choisir un autre profil lors de la création. Une exécution identique reprend le service existant.
-2. Transférer à cette personne le seul fichier `.conf` indiqué par un canal privé, par exemple SCP via son accès SSH autorisé. Le fichier contient son mot de passe. Le placer dans un dossier Windows personnel à accès restreint. Le compte public utilisé par le navigateur conserve sa règle HBA dédiée.
-3. Dans un premier PowerShell, ouvrir le tunnel ci-dessous. Remplacer `5433` par le port affiché et conserver cette fenêtre ouverte pendant la session. Pour une base installée sur le poste, omettre `--port-tunnel` à l’émission du service et se connecter au port local indiqué. Le service utilise SCRAM via libpq 16 ou ultérieur.
-4. Installer le ZIP dans **Extensions → Installer/Gérer les extensions → Installer depuis un ZIP**. Déposer le QGZ sur le poste. Pour les photos fictives du kit, copier le dossier `demo/photos` à côté du QGZ. Chaque clé `photos/…` désigne un fichier au même emplacement relatif. Un tunnel PostgreSQL transporte les lignes SQL. L’accès aux octets des médias externes dépend des fichiers accessibles au poste.
-5. Fermer les instances QGIS du profil puis lancer QGIS depuis un second PowerShell avec le service personnel. Adapter le chemin de QGIS au poste. Le projet utilise le service `gemapi_demo`, le schéma `gemapi` et le SCR de la démo.
-
-```powershell
-ssh -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -L 127.0.0.1:55432:127.0.0.1:5433 gemapi-vps
-```
-
-```powershell
-$env:PGSERVICEFILE = "$env:LOCALAPPDATA\GEMAPI\alice.conf"
-& "C:\Program Files\QGIS 3.44.13\bin\qgis-ltr-bin.exe" --project "$env:USERPROFILE\Documents\GEMAPI\prestations_demo.qgz"
-```
-
-Pour suspendre un accès individuel, le DBA peut appliquer `ALTER ROLE nom_du_login NOLOGIN` et fermer ses sessions si nécessaire. Pour reprendre après une perte réseau, rétablir le tunnel et rouvrir le projet. Les opérations d’édition dont le résultat est incertain demandent une relecture avant répétition.
+Le téléchargement dans Base → Outils est suspendu pendant la qualification du couple extension PostgreSQL et projet QGZ. La reconstruction de la démo et l’utilisation de la webapp sont indépendantes de cette distribution.
 
 ### Pluviométrie Infoclimat
 
@@ -125,8 +106,6 @@ Le grand côté de la grille vise 32 pixels par distance médiane au plus proche
 
 Les deux méthodes classent les mêmes cumuls admissibles par quantiles arrondis, avec au plus six bleus. Une étendue inférieure ou égale à 0,2 mm ou à 2 % du maximum donne une classe unique. La première classe inclut le zéro mesuré. Les résultats dérivés compressés sont indexés dans SQLite par version de calcul, contour, période et observations sources. Le passage à la version 3 rend les anciens produits inaccessibles dès le premier affichage. Leur expiration suit la rétention habituelle de 30 jours. Les observations horaires du volume existant sont réutilisées. Le navigateur réutilise le produit consulté pour la même méthode et la même période.
 
-## RELEASE-02 sur le cluster public existant
+## Installations 800 existantes
 
-Le kit inclut un parcours spécifique à l’archive publique b2c9146. Depuis le kit vérifié, `python3 scripts/release_02.py preparer ANCIEN NOUVEAU` vérifie les fichiers distribués et l’identité SQL, récupère les deux images et prépare une copie de l’installation dans un répertoire neuf et privé. Les fichiers opérateur, le nom du projet Compose et la configuration PostgreSQL sont repris. Seule la génération terrain change dans le fichier .env.
-
-Arrêter les services, sauvegarder la base et conserver l’ancien répertoire. Placer la copie préparée au chemin d’exploitation habituel. Depuis cette copie, `python3 scripts/release_02.py reconstruire --confirmer-base gemapi_demo_montagny` réserve l’accès à la base pendant la transaction, archive le schéma v0.7.0 sous le nom release02_demo_v070, ferme son accès aux comptes de démonstration et installe le modèle v0.8.0 et son jeu de référence. Fermer au préalable les connexions QGIS. Les rôles, le cluster et les volumes sont conservés. Lancer ensuite `bash scripts/install-demo.sh` pour contrôler les médias et démarrer les images. Pour revenir en arrière, arrêter la pile, appeler `python3 scripts/release_02.py retablir --confirmer-base gemapi_demo_montagny` depuis la copie v0.8.0, remettre l’ancien répertoire au chemin habituel puis relancer son installateur. Le schéma v0.8.0 mis de côté reste accessible au DBA. Conserver les sauvegardes privées pendant la validation.
+Utiliser le kit correspondant à l’installation pour sa maintenance. Le constructeur 901 attend une destination neuve. Conserver ensemble la sauvegarde PostgreSQL, les médias et la configuration de l’installation 800.

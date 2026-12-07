@@ -1,5 +1,11 @@
 # gemapi-dev — Feuille de route de dérivation
 
+## Convergence vers 901 sur development
+
+Le constructeur et la démonstration installent directement 901. La source métier est la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. La distribution du kit QGIS attend la qualification croisée de l’extension et du QGZ. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
+
+## Historique des chantiers
+
 **État des chantiers.** INIT-00 à 04 sont clos à `e0240ff`. INIT-05, INIT-06 et QGIS-01 ont intégré la livraison `90bf36947be15f834905f20f73148adc9c45d197`. Le bilan de ces trois chantiers est à `56c1f49`. PUBLICATION-01 est clos à `1d417bd`. La mise en ligne, le déploiement et les chantiers suivants restent soumis à validation.
 
 La webapp desktop/PWA et QGIS partagent le modèle SQL, sa démo et les référentiels. Les parcours peuvent évoluer indépendamment. Chaque instance utilise une seule destination PostgreSQL/PostGIS et un seul schéma configurable au déploiement. La démo permanente sur gemapi.dev et les productions indépendantes partagent le code. L’accueil est un écran de connexion simple. La configuration propre à la démo peut préremplir ses identifiants web de démonstration. Les comptes de production et les secrets PostgreSQL du backend sont exclus. Aucune sélection d’environnement, découverte, administration ou sélection de bases. Le migrateur reste externe. PostgreSQL est l’autorité commune d’authentification et de permissions. L’utilisateur saisit uniquement ses identifiants PostgreSQL individuels, également utilisables dans QGIS. Le serveur fixe hôte, port, base et schéma.

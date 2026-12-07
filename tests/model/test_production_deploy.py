@@ -202,7 +202,11 @@ srid = 2154
         response = login(new_password)
         self.assertEqual(response.status_code,200,response.text)
         headers["X-Gemapi-Context"] = response.json()["context"]
-        self.qualify_bundle(client,headers,new_password)
+        self.install("qgis", self.work/"packages", success=False)
+        self.assertFalse((self.work/"packages").exists())
+        response = client.get("/api/qgis/archive", headers=headers)
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("901", response.json()["detail"])
         self.qualify_restore(client,headers)
         with closing(self.direct(new_password)) as active:
             self.account("revoke","personne")

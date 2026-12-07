@@ -403,7 +403,7 @@ class DemoInstallTests(unittest.TestCase):
             (SELECT count(*) FROM gemapi.prestations),
             (SELECT count(*) FROM gemapi.desordres),
             (SELECT count(*) FROM gemapi.observations);""", database)
-        self.assertEqual(counts, "64|1|1|6|2|100|100|161")
+        self.assertEqual(counts, "64|1|1|105|4|100|100|161")
         def fingerprint():
             dump = subprocess.check_output(
                 [bindir / "pg_dump", "--schema=gemapi", "--data-only", database], env=env
