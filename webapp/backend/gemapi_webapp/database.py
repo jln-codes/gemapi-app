@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import os
 from typing import Any
 
+from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
 from gemapi.crs import (
     QUALIFIED_BUSINESS_CRS, SCHEMA_SRIDS, BusinessCRS, BusinessCRSError, qualified_business_crs,
 )
@@ -304,26 +305,6 @@ def _connection(config, *, read_only, prepare):
         connection.close()
 
 
-# Empreinte des relations et colonnes v0.8.0 issue de l'installation témoin.
-# Les OID de types dépendent de chaque installation de PostGIS.
-MODEL_SIGNATURE = "fff6c401836e780317698e20a1c159cf"
-# Le digest historique encode les typmods de la livraison CC50. Normaliser uniquement
-# leur SRID après le contrôle de cohérence, en conservant le type et les dimensions.
-MODEL_STRUCTURE = """
-    SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, a.attnum, a.attname,
-           t.typname, CASE WHEN t.typname='geometry' AND a.atttypmod>=0 THEN
-             geometry_typmod_in(ARRAY[postgis_typmod_type(a.atttypmod), '3950']::cstring[])
-             ELSE a.atttypmod END, a.attnotnull, a.attgenerated), E'\\n'
-           ORDER BY c.relname COLLATE "C", a.attnum)),
-           bool_and(has_table_privilege(c.oid, 'SELECT'))
-    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-    JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-    JOIN pg_catalog.pg_type t ON t.oid=a.atttypid
-    WHERE n.nspname=%s AND c.relkind IN ('r','v','p','m','f')
-      AND NOT (c.relkind='r' AND c.relname IN ('contour_administratif','bassin_hydrographique'))
-"""
-
-
 def prepare_model(cursor, schema):
     """Diagnostic en lecture seule, également utilisé par les connexions métier."""
     cursor.execute("SET search_path = pg_catalog, pg_temp")
@@ -352,7 +333,7 @@ def prepare_model(cursor, schema):
     cursor.execute(MODEL_STRUCTURE, (schema,))
     fingerprint, readable = cursor.fetchone()
     if fingerprint != MODEL_SIGNATURE:
-        raise WebDatabaseSchemaError("Structure du modèle incompatible avec la v0.8.0.")
+        raise WebDatabaseSchemaError("Structure du modèle incompatible avec la version 901.")
     if not readable:
         raise WebDatabaseSchemaError("Droit de consultation du modèle incomplet.")
 
@@ -435,6 +416,6 @@ def get_sql_connection() -> Iterator[Any]:
 if __name__ == "__main__":
     try:
         with open_read_connection():
-            print("Modèle v0.8.0 et droits de lecture disponibles.")
+            print("Modèle version 901 et droits de lecture disponibles.")
     except (WebDatabaseConfigurationError, WebDatabaseError, WebDatabaseSchemaError) as error:
         raise SystemExit(str(error)) from None

@@ -146,7 +146,7 @@ def render_disorder_sheet_pdf(
     c.drawCentredString(width / 2, height - 20 * mm, "FICHE DE SUIVI DE DÉSORDRE")
     c.setFont("Helvetica-Bold", 12)
     c.setFillColor(colors.black)
-    c.drawCentredString(width / 2, height - 28 * mm, f"Tronçon : {sheet.section_label}")
+    c.drawCentredString(width / 2, height - 28 * mm, f"Patrimoine de rattachement · {sheet.section_label}")
     y = height - 40 * mm
 
     # Section 1 : Description
@@ -243,6 +243,6 @@ def render_disorder_sheet_pdf(
         )
 
     elif map_renderer is not None:
-        c.drawString(mmx(15), y - mmx(5), "Aucun tracé de tronçon disponible.")
+        c.drawString(mmx(15), y - mmx(5), "Localisation indisponible.")
     c.save()
     return buffer.getvalue()

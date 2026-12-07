@@ -39,34 +39,30 @@ FAMILIES = {
         parameter="systeme_id",
     ),
     "digues": Family(
-        "Digues", "nom", "nom identifiant_externe commentaire", path="digues", parameter="digue_id"
+        "Digues", "nom", "nom identifiant_externe commentaire source_trace cours_eau_id",
+        "geom", path="digues", parameter="digue_id"
     ),
-    "digues_reperes": Family(
-        "Repères de digues",
-        "digue_nom",
-        "digue_nom riviere_nom rive debut_fraction fin_fraction etat_referentiel digue_id",
-        "geom",
-        "digues_carte",
+    "parties_physiques": Family(
+        "Parties physiques", "designation",
+        "designation type_partie_id typologie_troncon_id date_debut date_fin commentaire valid version",
+        "geometry", path="parties-physiques"
     ),
-    "troncons": Family(
-        "Tronçons",
-        "designation",
-        "designation type_troncon_id typologie_troncon_id date_debut date_fin commentaire valid version digue_id",
-        "geometry",
-        path="troncons",
-        parameter="troncon_id",
+    "structures_constitutives": Family(
+        "Structures constitutives", "designation",
+        "designation type_structure_id date_debut date_fin commentaire valid version",
+        "geometry", path="structures-constitutives"
     ),
-    "ah": Family("Aménagements hydrauliques", "nom", "nom", path="amenagements-hydrauliques"),
+    "troncons_virtuels": Family(
+        "Tronçons virtuels", "libelle", "libelle digue_id debut_m fin_m", "geom",
+        path="troncons-virtuels"
+    ),
+    "ah": Family("Aménagements hydrauliques", "nom", "nom cours_eau_id", path="amenagements-hydrauliques"),
     "ah_ouvrage": Family("Ouvrages d’aménagement", "nom", "nom ah_id", "geom"),
     "ah_stockage": Family(
         "Zones de stockage", "nom", "nom categorie surface_ha ah_id", "geom", path="zones-stockage"
     ),
     "ah_sections": Family(
-        "Sections référencées",
-        "etat_reference",
-        "etat_reference debut_fraction fin_fraction commentaire revision_validation",
-        "geom",
-        "ah_sections_carte",
+        "Sections AH", "commentaire", "ah_id commentaire version", "geom_reference"
     ),
     "sites_terrestres": Family("Sites terrestres", "nom", "nom", "geom"),
     "vegetation": Family(
@@ -75,14 +71,6 @@ FAMILIES = {
         "designation famille_vegetation commentaire date_debut date_fin",
         "geometry",
         path="vegetation",
-    ),
-    "mobilier": Family(
-        "Mobilier",
-        "designation",
-        "designation type_id commentaire date_debut date_fin",
-        "geometry",
-        path="mobilier",
-        parameter="mobilier_id",
     ),
     "cheminements": Family(
         "Cheminements",
@@ -113,7 +101,7 @@ FAMILIES = {
         "intitule",
         "intitule statut_id quantite unite date_debut date_fin description origine_mesures longueur_m surface_m2",
         "geom",
-        "prestations_carte",
+        "",
         "prestations",
     ),
     "desordres": Family(
@@ -140,8 +128,8 @@ FAMILIES = {
     ),
 }
 REFERENCE_FIELDS = {
-    "troncons": [
-        ("type_troncon_id", "types_troncon"),
+    "parties_physiques": [
+        ("type_partie_id", "types_partie_physique"),
         ("typologie_troncon_id", "typologies_troncon"),
     ],
     "desordres": [
@@ -149,7 +137,7 @@ REFERENCE_FIELDS = {
         ("categorie_desordre_id", "categories_desordre"),
     ],
     "observations": [("urgence_id", "urgences")],
-    "mobilier": [("type_id", "types_mobilier")],
+    "structures_constitutives": [("type_structure_id", "types_structure")],
     "cheminements": [("type_cheminement_id", "types_cheminement")],
     "equipements_mesure": [("type_id", "types_equipement_mesure")],
     "ouvrages_hydrauliques": [("type_id", "types_ouvrage_hydraulique")],
@@ -158,100 +146,59 @@ REFERENCE_FIELDS = {
 
 # Caractéristiques complémentaires de fiche et de tableau, hors chargement des couches.
 DETAIL_FIELDS = {
-    "troncons": "type_rive_id source_id cote_id position_id fonction_id fonction_haut_id fonction_bas_id nature_id nature_haut_id nature_bas_id materiau_id materiau_haut_id materiau_bas_id num_couche",
-    "ah_sections": "ah_id cours_eau_id date_validation valide_par",
+    "parties_physiques": "type_rive_id source_id cote_id position_id",
+    "structures_constitutives": "source_id cote_id position_id fonction_id materiau_id",
+    "ah_sections": "date_validation valide_par",
     "ouvrages_hydrauliques": "hauteur largeur_max annee_construction date_debut date_fin",
     "ouvrages_particuliers": "version", "equipements_mesure": "date_debut date_fin version",
-    "mobilier": "valid version", "vegetation": "valid version", "cheminements": "valid version",
+    "vegetation": "valid version", "cheminements": "valid version",
     "observations": "nombre_desordres suite_apporter_id version", "photos": "valid version",
-    "prestations": "surface_ha nombre_points position rive type_geometrie",
+    "prestations": "surface_ha nombre_points position rive type_geometrie capture_le",
 }
 # Libellés supplémentaires des fiches détaillées, hors projections des couches.
 DETAIL_REFERENCES = {
     "observations": {"suite_apporter_id": "suites_apporter"},
-    "troncons": {
+    "parties_physiques": {
         "type_rive_id": "rives", "source_id": "sources_information",
         "cote_id": "cotes", "position_id": "positions",
-        **{name + suffix + "_id": table for name, table in (
-            ("fonction", "fonctions_structure"), ("nature", "natures_structure"),
-            ("materiau", "materiaux_structure")) for suffix in ("", "_haut", "_bas")},
+    },
+    "structures_constitutives": {
+        "source_id": "sources_information", "cote_id": "cotes", "position_id": "positions",
+        "fonction_id": "fonctions_structure", "materiau_id": "materiaux_structure",
     },
 }
 LAYERS = {key for key, spec in FAMILIES.items() if spec.geom}
-INITIAL = ("cours_eau", "troncons", "ah_ouvrage", "ah_stockage", "sites_terrestres")
+INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "sites_terrestres")
 
-# Relations métier retenues, y compris les alternatives de rattachement et les associations N:N.
-PARENTS = {
-    "digues": {"systeme_endiguement_id": "systemes"},
-    "troncons": {"digue_id": "digues"},
-    "digues_reperes": {"digue_id": "digues", "riviere_id": "cours_eau"},
-    "ah_sections": {"ah_id": "ah", "cours_eau_id": "cours_eau"},
-    "ah_stockage": {"ah_id": "ah"},
-    "ah_ouvrage": {"ah_id": "ah"},
-    "ouvrages_particuliers": {"troncon_id": "troncons"},
-    "equipements_mesure": {"troncon_id": "troncons"},
-    "ouvrages_hydrauliques": {
-        "troncon_id": "troncons",
-        "ah_ouvrage_id": "ah_ouvrage",
-        "ah_stockage_id": "ah_stockage",
-    },
-    "photos": {"observation_id": "observations"},
-}
-LAND = {
-    "troncon_id": "troncons",
-    "ah_ouvrage_id": "ah_ouvrage",
-    "ah_stockage_id": "ah_stockage",
-    "site_terrestre_id": "sites_terrestres",
-    "ah_section_id": "ah_sections",
-}
-PATRIMONY_ELEMENTS = ("vegetation", "mobilier", "cheminements")
+# Les FK, également contrôlées dans le DDL, sont les seules sources de rattachement.
+AH_SUPPORTS = {"digue_id": "digues", "ah_ouvrage_id": "ah_ouvrage", "ah_section_id": "ah_sections"}
+HYDRAULIC_SUPPORTS = {**AH_SUPPORTS, "ah_stockage_id": "ah_stockage"}
+LAND = {**HYDRAULIC_SUPPORTS, "site_terrestre_id": "sites_terrestres"}
+PATRIMONY_ELEMENTS = ("parties_physiques", "structures_constitutives", "cheminements", "vegetation")
 TREE_EQUIPMENT = ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure")
-for family in PATRIMONY_ELEMENTS:
-    PARENTS[family] = LAND
 TARGETS = {
-    **LAND,
-    "mobilier_id": "mobilier",
-    "cheminement_id": "cheminements",
-    "vegetation_id": "vegetation",
-}
-PARENTS["desordres"] = {**TARGETS, "digue_id": "digues",
+    **LAND, "partie_physique_id": "parties_physiques", "structure_id": "structures_constitutives",
+    "cheminement_id": "cheminements", "vegetation_id": "vegetation",
     "equipement_mesure_id": "equipements_mesure", "ouvrage_hydraulique_id": "ouvrages_hydrauliques",
-    "ouvrage_particulier_id": "ouvrages_particuliers"}
-PARENTS["prestations"] = {**TARGETS, "digue_id": "digues", "cours_eau_id": "cours_eau"}
-PARENTS["observations"] = {
-    **TARGETS,
-    "desordre_id": "desordres",
-    "ouvrage_hydraulique_id": "ouvrages_hydrauliques",
-    "equipement_mesure_id": "equipements_mesure",
     "ouvrage_particulier_id": "ouvrages_particuliers",
+}
+PARENTS = {
+    "digues": {"systeme_endiguement_id": "systemes", "cours_eau_id": "cours_eau"},
+    "ah": {"cours_eau_id": "cours_eau"},
+    "ah_sections": {"ah_id": "ah"}, "ah_stockage": {"ah_id": "ah"}, "ah_ouvrage": {"ah_id": "ah"},
+    "parties_physiques": AH_SUPPORTS, "structures_constitutives": HYDRAULIC_SUPPORTS,
+    "equipements_mesure": HYDRAULIC_SUPPORTS, "ouvrages_hydrauliques": HYDRAULIC_SUPPORTS,
+    "ouvrages_particuliers": LAND, "cheminements": LAND, "vegetation": LAND,
+    "troncons_virtuels": {"digue_id": "digues"},
+    "desordres": TARGETS,
+    "prestations": {**TARGETS, "cours_eau_id": "cours_eau"},
+    "observations": {**TARGETS, "desordre_id": "desordres"},
+    "photos": {"observation_id": "observations"},
 }
 LINKS = [
     ("prestations__ah", "prestation_id", "prestations", "ah_id", "ah"),
-    (
-        "prestations__sites_terrestres",
-        "prestation_id",
-        "prestations",
-        "site_terrestre_id",
-        "sites_terrestres",
-    ),
+    ("prestations__sites_terrestres", "prestation_id", "prestations", "site_terrestre_id", "sites_terrestres"),
 ]
-for col, target in (
-    ("cheminement_id", "cheminements"),
-    ("autre_ouvrage_hydraulique_id", "ouvrages_hydrauliques"),
-    ("ouvrage_particulier_id", "ouvrages_particuliers"),
-    ("equipement_mesure_id", "equipements_mesure"),
-    ("berge_id", "troncons"),
-    ("digue_id", "digues"),
-):
-    LINKS.append(
-        (
-            "ouvrages_hydrauliques__objets_lies",
-            "ouvrage_hydraulique_id",
-            "ouvrages_hydrauliques",
-            col,
-            target,
-        )
-    )
 
 
 ACTIVITY_FAMILIES = {"desordres", "observations", "photos", "prestations"}
@@ -321,8 +268,8 @@ def geometry_origin(family, measure_source, located):
         return "aucune"
     if family in ("observations", "photos") or (family == "prestations" and measure_source != "Prestation"):
         return "rattachement"
-    if family in ("digues_reperes", "ah_sections"):
-        return "référence"
+    if family == "troncons_virtuels":
+        return "calculée"
     return "propre"
 
 
@@ -353,6 +300,9 @@ class MapReader:
         return read_business_crs(self.db, self.schema_name)
 
     def source(self, family):
+        if family == "troncons_virtuels":
+            return (f"(SELECT v.*, concat(v.debut_m, ' – ', v.fin_m, ' m') AS libelle "
+                    f"FROM {self.schema}.troncons_virtuels_carte v)")
         return f"{self.schema}.{FAMILIES[family].view or family}"
 
     def rows(self, query, args=None):
@@ -363,7 +313,7 @@ class MapReader:
     def location(self, family):
         if family == "prestations":
             return "CASE WHEN t.origine_mesures='Prestation' THEN 'propre' ELSE 'rattachement' END"
-        return "'référence'" if family in ("digues_reperes", "ah_sections") else "'propre'"
+        return "'calculée'" if family == "troncons_virtuels" else "'propre'"
 
     def observation_location(self, family):
         """La cible unique de l’observation fournit sa géométrie réelle, y compris pour sa photo."""
@@ -387,15 +337,6 @@ class MapReader:
         shapes = []
         if column:
             shapes = [f"SELECT t.{column} AS geom"]
-            # Les vues de référence et prestations_carte projettent déjà leur géométrie effective.
-            if include_parent and family in ("troncons", "desordres", *TREE_EQUIPMENT):
-                for fk, parent in PARENTS[family].items():
-                    if parent == "digues":
-                        children = self.children_sql(parent, f"t.{fk}")
-                        parent_shapes = f"SELECT geom FROM ({children}) attached"
-                    else:
-                        parent_shapes = f"SELECT p.{FAMILIES[parent].geom} AS geom FROM {self.source(parent)} p WHERE p.id=t.{fk}"
-                    shapes.append(f"SELECT geom FROM ({parent_shapes}) parent WHERE t.{column} IS NULL AND t.{fk} IS NOT NULL")
         elif family in ("observations", "photos"):
             join = self.observation_location(family)
             # Une ligne de départ permet de conserver les références corrélées au sujet.
@@ -483,11 +424,6 @@ class MapReader:
         for row in rows[:limit]:
             identifier = row.pop("id")
             geometry = row.pop("geometry")
-            fiche = (
-                {"famille": "digues", "id": row["digue_id"]}
-                if family == "digues_reperes"
-                else {"famille": family, "id": identifier}
-            )
             features.append(
                 {
                     "type": "Feature",
@@ -497,7 +433,7 @@ class MapReader:
                         **row,
                         "famille": family,
                         "libelle": row[spec.label] or spec.title,
-                        "fiche": fiche,
+                        "fiche": {"famille": family, "id": identifier},
                     },
                 }
             )
@@ -516,9 +452,9 @@ class MapReader:
         if family == "prestations":
             joins += f" JOIN {self.schema}.prestations_fiches pf ON pf.id=t.id"
             labels.extend(["pf.type_prestation", "pf.prestataire", "pf.technicien"])
-        if family != "digues_reperes":
+        if family != "troncons_virtuels":
             labels.extend(["t.modifie_par", "t.date_modification"])
-            if family not in ("ah_sections", "prestations"):
+            if family != "prestations":
                 labels.append("t.cree_le")
         if family == "prestations":
             labels.extend(
@@ -532,12 +468,10 @@ class MapReader:
         if labels:
             fields += ", " + ", ".join(labels)
         geo = f"ST_AsGeoJSON(ST_Transform(t.{spec.geom},4326),15)::json" if spec.geom else "NULL"
-        if family == "troncons":
-            fields += ", ST_AsGeoJSON(ST_Transform(t.geometry_reperage,4326),15)::json AS geometry_reperage"
-        metric = spec.geom and "troncon_id" in PARENTS.get(family, {})
+        metric = family != "troncons_virtuels" and spec.geom and "digue_id" in PARENTS.get(family, {})
         if metric:
-            joins += f" LEFT JOIN {self.schema}.troncons axe ON axe.id=t.troncon_id"
-            fields += ", " + axis_reference.projected_positions("axe.geometry_reperage", f"t.{spec.geom}", self.crs.srid) + " AS reperage_metrique"
+            joins += f" LEFT JOIN {self.schema}.digues axe ON axe.id=t.digue_id"
+            fields += ", " + axis_reference.projected_positions("axe.geom", f"t.{spec.geom}", self.crs.srid) + " AS reperage_metrique"
         if family in ("observations", "photos"):
             joins += " " + self.observation_location(family)
             geo = "ST_AsGeoJSON(ST_Transform(cible.geom,4326),15)::json"
@@ -546,7 +480,7 @@ class MapReader:
             fields += f", EXISTS ({self.children_sql(family, 't.id')}) AS descendants_localisables"
         if family in PATRIMONY_ELEMENTS:
             targets = []
-            for fk, target in LAND.items():
+            for fk, target in PARENTS[family].items():
                 parent = FAMILIES[target]
                 targets.append(
                     f"SELECT '{target}' AS famille, p.id, coalesce(p.{parent.label},'{parent.title}') AS libelle "
@@ -564,7 +498,6 @@ class MapReader:
         geometry = row.pop("geometry")
         parent = row.pop("parent", None)
         localisable = geometry is not None or row.pop("descendants_localisables", False)
-        axis = {"geometry_reperage": row.pop("geometry_reperage")} if family == "troncons" else {}
         positions = row.pop("reperage_metrique", None)
         origin = geometry_origin(family, row.get("origine_mesures"), geometry is not None)
         return {
@@ -576,7 +509,6 @@ class MapReader:
             "localisable": localisable,
             "origine": origin,
             "srid": self.crs.srid,
-            **axis,
             **({"reperage_metrique": positions} if positions else {}),
             **({"parent": parent} if family in PATRIMONY_ELEMENTS else {}),
         }
@@ -645,13 +577,12 @@ class MapReader:
         # Un seul aller-retour, projections bornées. Ne jamais afficher un arbre amputé.
         branches = {
             "systemes": (),
-            "digues": ("systeme_endiguement_id",),
-            "troncons": ("digue_id",),
-            "digues_reperes": ("digue_id", "riviere_id"),
-            "ah": (),
+            "digues": ("systeme_endiguement_id", "cours_eau_id"),
+            "troncons_virtuels": ("digue_id",),
+            "ah": ("cours_eau_id",),
             "ah_stockage": ("ah_id",),
             "ah_ouvrage": ("ah_id",),
-            "ah_sections": ("ah_id", "cours_eau_id"),
+            "ah_sections": ("ah_id",),
             "cours_eau": (),
             "sites_terrestres": (),
             **{key: tuple(PARENTS[key]) for key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT)},
@@ -690,19 +621,18 @@ class MapReader:
 
         for parent, child, fk, slot in [
             ("systemes", "digues", "systeme_endiguement_id", "digues"),
-            ("digues", "troncons", "digue_id", "troncons"),
-            ("digues", "digues_reperes", "digue_id", "reperes"),
-            ("cours_eau", "digues_reperes", "riviere_id", "reperes"),
+            ("digues", "troncons_virtuels", "digue_id", "troncons_virtuels"),
+            ("cours_eau", "digues", "cours_eau_id", "digues"),
+            ("cours_eau", "ah", "cours_eau_id", "ah"),
             ("ah", "ah_stockage", "ah_id", "zones_stockage"),
             ("ah", "ah_ouvrage", "ah_id", "ouvrages"),
             ("ah", "ah_sections", "ah_id", "sections"),
-            ("cours_eau", "ah_sections", "cours_eau_id", "sections"),
         ]:
             attach(parent, child, fk, slot)
         for child in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT):
             for fk, parent in PARENTS[child].items():
                 attach(parent, child, fk, child)
-        for family, slots in (("digues", ("troncons", "reperes")), ("systemes", ("digues",)),
+        for family, slots in (("systemes", ("digues",)),
                               ("ah", ("ouvrages", "zones_stockage", "sections"))):
             for row in groups[family]:
                 row["localisable"] = any(child["localisable"] for slot in slots for child in row[slot])
@@ -718,24 +648,17 @@ class MapReader:
         }
 
     def children_sql(self, family, identifier_sql):
-        keys = (
-            ("ah_stockage", "ah_ouvrage", "ah_sections")
-            if family == "ah"
-            else ("troncons", "digues_reperes")
+        if family == "systemes":
+            return (f"SELECT 'digues' AS famille,id,geom FROM {self.schema}.digues "
+                    f"WHERE systeme_endiguement_id={identifier_sql}")
+        keys = ("ah_stockage", "ah_ouvrage", "ah_sections") if family == "ah" else (
+            *PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "troncons_virtuels"
         )
-        parts = []
-        for key in keys:
-            parent = (
-                f"child.ah_id={identifier_sql}" if family == "ah" else f"child.digue_id={identifier_sql}"
-            )
-            if family == "systemes":
-                parent = f"child.digue_id IN (SELECT id FROM {self.schema}.digues WHERE systeme_endiguement_id={identifier_sql})"
-            geom = FAMILIES[key].geom
-            parts.append(
-                f"SELECT '{key}' AS famille,child.id,child.{geom} AS geom FROM {self.source(key)} child "
-                f"WHERE {parent} AND child.{geom} IS NOT NULL"
-            )
-        return " UNION ALL ".join(parts)
+        fk = "ah_id" if family == "ah" else "digue_id"
+        return " UNION ALL ".join(
+            f"SELECT '{key}' AS famille, child.id, child.{FAMILIES[key].geom} AS geom "
+            f"FROM {self.source(key)} child WHERE child.{fk}={identifier_sql}" for key in keys
+        )
 
     def descendants(self, family, identifier):
         if family not in ("systemes", "digues", "ah"):
@@ -801,7 +724,7 @@ class MapReader:
 
     def extent(self, family, identifier):
         # L'emprise est calculée à la demande à partir des géométries réelles.
-        if family in ("digues", "systemes", "ah"):
+        if family in ("systemes", "ah"):
             rows = [self.children_sql(family, "%(id)s")]
         elif family in ("observations", "photos"):
             rows = [

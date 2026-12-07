@@ -48,7 +48,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(result["crs"], "EPSG:2154")
                 self.assertEqual(result["radius_m"], 25)
                 kinds = {c["resource"] for m in result["masks"] for c in m["contributors"]}
-                self.assertEqual(kinds, {"TRONCON", "OUVRAGE", "ZONE_STOCKAGE"})
+                self.assertEqual(kinds, {"PARTIE_PHYSIQUE", "DIGUE", "SECTION", "OUVRAGE", "ZONE_STOCKAGE"})
                 self.assertTrue(all(m["status"] == "READY" for m in result["masks"]))
                 self.assertIn("no-store", response.headers["cache-control"])
                 self.assertEqual(client.post("/api/lidar/masks/v1", json={"ensembles":selection},
@@ -100,7 +100,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
         person_id = str(self.admin.execute("SELECT id FROM techniciens ORDER BY id LIMIT 1").fetchone()[0])
         schema_tables = {r[0] for r in self.admin.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname=%s", (SCHEMA,))}
-        self.assertTrue(schema_tables - {"techniciens"} <= TABLES)
+        self.assertTrue(schema_tables - {"techniciens", "_verrous_traces", "web_revisions", "web_recus"} <= TABLES)
         def capture(messages, **options):
             outbound = json.dumps(messages,ensure_ascii=False)
             for marker in ("TemoinPrive",one,person_id,SCHEMA,"voisin.prive"):
@@ -137,7 +137,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(count.status_code, 200, count.text)
                     sent = json.loads(provider.call_args.args[0][-1]["content"])
                     self.assertIn("effectifs demandés", sent["operation"])
-                    self.assertEqual(sent["resultats"]["digues"]["effectif"], 3)
+                    self.assertEqual(sent["resultats"]["digues"]["effectif"], 5)
                     before = provider.call_count
                     for invalid in ({"message":"nom du technicien"}, {"message":"SQL du schéma voisin"},
                                     {"message":"observations","selection":{"family":"voisin.prive","id":one}},

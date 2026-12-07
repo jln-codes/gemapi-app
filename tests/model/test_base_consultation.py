@@ -1,4 +1,4 @@
-"""Qualification des restitutions HTTP de Base sur une installation v0.8.0 jetable."""
+"""Qualification des restitutions HTTP de Base sur une installation 901 jetable."""
 import csv
 import io
 import sqlite3
@@ -29,7 +29,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             JOIN pg_attribute col ON col.attrelid=c.conrelid AND col.attnum=c.conkey[1]
             WHERE c.conrelid='observations'::regclass AND c.contype='f' AND col.atttypid='uuid'::regtype
             ORDER BY parent.relname""").fetchall()
-        self.assertEqual(len(parents), 12)
+        self.assertEqual(len(parents), 13)
         with self.login("lecture") as c:
             self.assertEqual(c.get("/api/data/view-catalog").json()["observation_parents"], dict(parents))
             for family, fk in parents:
@@ -137,19 +137,19 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                         self.assertEqual(layer.status_code, 200, layer.text[:300])
                         self.assertNotIn(identifier, [feature["id"] for feature in layer.json()["features"]])
 
-            digue, trunk = self.admin.execute("SELECT digue_id,id FROM troncons LIMIT 1").fetchone()
-            joined = payload("digues", ("digues", "id"), ("troncons", "id"), selected_ids=[str(digue)])
+            digue, trunk = self.admin.execute("SELECT digue_id,id FROM parties_physiques WHERE digue_id IS NOT NULL LIMIT 1").fetchone()
+            joined = payload("digues", ("digues", "id"), ("parties_physiques", "id"), selected_ids=[str(digue)])
             before = client.post("/api/data/view-query", json=joined).json()["rows"][0]
             self.assertIn(str(trunk), before["values"][1])
-            joined["heritage_exclusions"] = {"troncons": [str(trunk)]}
+            joined["heritage_exclusions"] = {"parties_physiques": [str(trunk)]}
             after = client.post("/api/data/view-query", json=joined).json()["rows"][0]
             self.assertEqual(after["id"], str(digue))
             self.assertNotIn(str(trunk), after["values"][1] or "")
             # La relation directe atteint aussi les observations et photos.
             source, disorder, observation, photo = self.admin.execute("""
-                SELECT d.troncon_id, d.id, o.id, p.id FROM desordres d JOIN observations o ON o.desordre_id=d.id
-                JOIN photos p ON p.observation_id=o.id WHERE d.troncon_id IS NOT NULL LIMIT 1""").fetchone()
-            scope = {"heritage_exclusions": {"troncons": [str(source)]}}
+                SELECT d.partie_physique_id, d.id, o.id, p.id FROM desordres d JOIN observations o ON o.desordre_id=d.id
+                JOIN photos p ON p.observation_id=o.id WHERE d.partie_physique_id IS NOT NULL LIMIT 1""").fetchone()
+            scope = {"heritage_exclusions": {"parties_physiques": [str(source)]}}
             for key, identifier in (("desordres", disorder), ("observations", observation), ("photos", photo)):
                 definition = payload(key, (key, "id"), selected_ids=[str(identifier)])
                 self.assertEqual(client.post("/api/data/view-query", json=definition).json()["total"], 1)
@@ -180,13 +180,9 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             csvrows = list(csv.reader(io.StringIO(res.content.decode("utf-8-sig")), delimiter=";"))
             self.assertEqual(csvrows[1:], [[r["id"],*r["values"]] for r in wanted])
             photo_query = payload("photos", ("photos", "designation"))
-            photo_without_location = self.admin.execute(
-                "SELECT p.id::text FROM photos p JOIN observations o ON o.id=p.observation_id "
-                "JOIN desordres d ON d.id=o.desordre_id WHERE d.geometry IS NULL ORDER BY p.id LIMIT 1"
-            ).fetchone()[0]
             for root, definition, count, spatial in [
-                    ("prestations", req, len(wanted), True), ("photos", photo_query, 215, True),
-                    ("photos", {**photo_query, "selected_ids": [photo_without_location]}, 1, False)]:
+                    ("prestations", req, len(wanted), True), ("photos", photo_query, 5, True),
+                    ("systemes", payload("systemes", ("systemes","libelle")), 4, False)]:
                 res = c.post("/api/data/export-gpkg",json=definition)
                 self.assertEqual(res.status_code,200)
                 with tempfile.TemporaryDirectory() as folder:
@@ -243,7 +239,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                                 self.assertIn(item["chemins"][0],content)
                         else:
                             self.assertEqual(pdf.status_code,404)
-            self.assertEqual(c.get(f"/api/troncons/{uuid4()}/desordres/catalogue").status_code,404)
+            self.assertEqual(c.get(f"/api/parties-physiques/{uuid4()}/desordres/catalogue").status_code,404)
 
     def test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial(self):
         system, digues = self.admin.execute("""
@@ -252,8 +248,8 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
         unrelated = uuid4()
         self.admin.execute("""
             INSERT INTO desordres(id,site_terrestre_id,designation,geometry)
-            SELECT %s,(SELECT id FROM sites_terrestres LIMIT 1),'Intersection sans relation',ST_PointOnSurface(coalesce(geometry_reperage,geometry))
-            FROM troncons WHERE digue_id=ANY(%s) AND coalesce(geometry_reperage,geometry) IS NOT NULL LIMIT 1""", (unrelated,digues))
+            SELECT %s,(SELECT id FROM sites_terrestres LIMIT 1),'Intersection sans relation',ST_PointOnSurface(geom)
+            FROM digues WHERE id=ANY(%s) LIMIT 1""", (unrelated,digues))
         self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=%s",(unrelated,))
         self.assertTrue(self.admin.execute("SELECT geometry IS NOT NULL FROM desordres WHERE id=%s",(unrelated,)).fetchone()[0])
         with self.login("lecture") as c:
@@ -270,6 +266,43 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             query=payload("desordres",("systemes","id"),filter_column=0,filter_value=str(system))
             rows=c.post("/api/data/view-query",json=query).json()["rows"]
             self.assertEqual({r["id"] for r in rows},{r["id"] for r in catalogue})
+
+    def test_mesures_historiques_et_bornes_communes(self):
+        digue = self.admin.execute("""INSERT INTO digues(nom,systeme_endiguement_id,geom)
+            SELECT 'Bilan de recette',id,ST_GeomFromText('LINESTRING(0 0,10 0)',2154)
+            FROM systemes LIMIT 1 RETURNING id""").fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM digues WHERE id=%s",(digue,))
+        self.addCleanup(self.admin.execute,"DELETE FROM prestations WHERE digue_id=%s",(digue,))
+        self.addCleanup(self.admin.execute,"DELETE FROM troncons_virtuels WHERE digue_id=%s",(digue,))
+        for shape, quantity in (("MULTILINESTRING((0 0,7 0),(3 0,10 0))",7),
+                                ("LINESTRING(0 0,10 0)",11), ("MULTIPOINT(5 0,10 0)",2)):
+            self.admin.execute("""INSERT INTO prestations(digue_id,type_prestation_id,prestataire_id,technicien_id,
+                statut_id,date_debut,date_fin,geom,origine_mesures,capture_le,quantite,unite)
+                SELECT %s,type_prestation_id,prestataire_id,technicien_id,statut_id,date_debut,date_fin,
+                ST_GeomFromText(%s,2154),'Prestation',now(),%s,'u' FROM prestations LIMIT 1""",(digue,shape,quantity))
+        with self.login("lecture") as client:
+            def decoupe(intervals):
+                with self.admin.transaction():
+                    self.admin.execute("DELETE FROM troncons_virtuels WHERE digue_id=%s",(digue,))
+                    for first,last in intervals:
+                        self.admin.execute("INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m) VALUES (%s,%s,%s)",
+                                           (digue,first,last))
+                result = client.get(f"/api/base/digues/{digue}/bilan-troncons-virtuels")
+                self.assertEqual(result.status_code,200,result.text)
+                totals = result.json()
+                sectors = totals.pop("secteurs")
+                return totals,sectors
+            baseline,sectors = decoupe([(0,5),(5,10)])
+            self.assertEqual([baseline[k] for k in ("count","parties","points","longueur","quantites")],
+                             [3,5,2,24,{"u":"20"}])
+            self.assertEqual([(s["count"],s["points"],s["longueur"]) for s in sectors],[(2,0,10),(3,2,10)])
+            other,sectors = decoupe([(0,3),(3,7),(7,10)])
+            self.assertEqual(other,baseline)
+            self.assertEqual(sum(s["longueur"] for s in sectors),20)
+            self.assertEqual(sum(s["points"] for s in sectors),2)
+            other,sectors = decoupe([(0,5)])
+            self.assertEqual(other,baseline)
+            self.assertEqual(sectors[0]["points"],1)
 
     def test_frontiere_et_revocation(self):
         with TestClient(create_app(),base_url=ORIGIN) as anonymous:
@@ -309,7 +342,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             try:
                 start=time.perf_counter()
                 page = c.post("/api/data/view-query",json={**q,"offset":3900,"sort":0}).json()
-                self.assertEqual((page["total"],len(page["rows"])),(4003,100))
-                print("Base 4003 sites, page 40 avec végétation, ms",round((time.perf_counter()-start)*1000,1))
+                self.assertEqual((page["total"],len(page["rows"])),(4005,100))
+                print("Base 4005 sites, page 40 avec végétation, ms",round((time.perf_counter()-start)*1000,1))
             finally:
                 self.admin.execute("DELETE FROM sites_terrestres WHERE nom LIKE 'volume-07c-%'")

@@ -11,20 +11,20 @@ from .map_reads import FAMILIES, PARENTS, LINKS
 # Colonnes revues du DDL. Les textes libres, identités, URL, médias et champs de vues
 # peuvent transporter des renseignements personnels, même sur une famille patrimoniale.
 REFERENCES = frozenset("""prestations_categorie types_prestations statuts_prestations categories_desordre
-cotes fonctions_structure materiaux_structure natures_structure positions rives sources_information
+cotes fonctions_structure materiaux_structure positions rives sources_information
 suites_apporter types_desordre types_equipement_mesure types_ouvrage_hydraulique types_ouvrage_particulier
-types_troncon typologies_troncon urgences types_mobilier types_cheminement familles_vegetation""".split())
+types_partie_physique typologies_troncon urgences types_structure types_cheminement familles_vegetation""".split())
 ASSOCIATIONS = frozenset(link[0] for link in LINKS if link[0] not in {"prestations__ah","prestations__sites_terrestres"})
 TABLES = frozenset(FAMILIES) | REFERENCES | ASSOCIATIONS | {
     "prestataires", "contour_administratif", "bassin_hydrographique"}
 MEASURES = {
     "cours_eau": "section", "systemes": "population_protegee", "ah_stockage": "surface_ha",
-    "ah_sections": "debut_fraction fin_fraction", "digues_reperes":"debut_fraction fin_fraction",
-    "troncons":"date_debut date_fin num_couche", "observations":"date_observation nombre_desordres",
+    "troncons_virtuels": "debut_m fin_m",
+    "observations":"date_observation nombre_desordres",
     "photos":"date_photo", "prestations":"date_debut date_fin longueur_m surface_m2 nombre_points",
     "ouvrages_hydrauliques":"date_debut date_fin hauteur largeur_max longueur annee_construction",
     "equipements_mesure":"date_debut date_fin dimension_horizontale dimension_verticale",
-    **dict.fromkeys(("desordres","vegetation","mobilier","cheminements","ouvrages_particuliers"),"date_debut date_fin"),
+    **dict.fromkeys(("desordres","vegetation","parties_physiques","structures_constitutives","cheminements","ouvrages_particuliers"),"date_debut date_fin"),
 }
 BUSINESS_STATES = {"prestations": ("statut_id", "statuts_prestations", "code",
                                     ("PLANIFIE","EN_COURS","TERMINE","ANNULE")),
@@ -47,7 +47,7 @@ def topics(message):
             families.append(family)
     if "photo" in requested and "photos" not in families:
         families.append("photos")
-    aliases = {"zec":"ah_stockage","amenagement":"ah","troncon":"troncons","repere":"digues_reperes",
+    aliases = {"zec":"ah_stockage","amenagement":"ah","troncon":"troncons_virtuels",
                "section":"ah_sections","site":"sites_terrestres","bassin":"bassin_hydrographique"}
     for word, family in aliases.items():
         if word in requested and family not in families:

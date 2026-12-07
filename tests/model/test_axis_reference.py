@@ -1,6 +1,5 @@
 """Contrat métrique des bornes implicites, PostgreSQL/PostGIS et session de lecture réels."""
 import unittest
-from gemapi_webapp import reperage
 from uuid import uuid4
 
 from test_map_consultation import DisposableDemo
@@ -8,16 +7,16 @@ from test_map_consultation import DisposableDemo
 
 class AxisReferenceTest(DisposableDemo, unittest.TestCase):
     def test_metric_axis(self):
-        uid = self.admin.execute("SELECT t.id FROM troncons t JOIN digues_reperes r ON r.digue_id=t.digue_id ORDER BY t.id LIMIT 1").fetchone()[0]
-        path = f"/api/edition/troncons/{uid}/axe"
+        uid = self.admin.execute("""INSERT INTO digues(nom,systeme_endiguement_id,cours_eau_id,geom)
+            SELECT 'Axe de recette',systeme_endiguement_id,(SELECT id FROM cours_eau LIMIT 1),geom FROM digues
+            ORDER BY id LIMIT 1 RETURNING id""").fetchone()[0]
+        path = f"/api/edition/digues/{uid}/axe"
 
         def axis(wkt):
-            self.admin.execute("UPDATE troncons SET geometry_reperage=ST_GeomFromText(%s,2154) WHERE id=%s", (wkt,uid))
+            self.admin.execute("UPDATE digues SET geom=ST_GeomFromText(%s,2154) WHERE id=%s", (wkt,uid))
 
         with self.login("lecture") as reader:
-            axis(None)
-            self.assertEqual(reader.get(path).status_code, 404)
-            self.assertEqual(reader.get(f"/api/edition/troncons/{uuid4()}/axe").status_code, 404)
+            self.assertEqual(reader.get(f"/api/edition/digues/{uuid4()}/axe").status_code, 404)
             axis("LINESTRING(700000 6600000,700050 6600000,700000 6600000)")
             self.assertEqual(reader.get(path).json()["longueur"], 100)
             axis("LINESTRING(700000 6600000,700030 6600000,700030 6600040)")
@@ -43,18 +42,7 @@ class AxisReferenceTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(pair[0],pair[1])
             xy = self.admin.execute("SELECT ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_Point(700030,6600000),2154),4326),15)::json").fetchone()[0]
             self.assertEqual(pair[0],xy)
-            # Le chemin historique cible public.troncons. Cet alias transactionnel
-            # exerce ses deux requêtes sur la même ligne synthétique.
-            with self.admin.transaction(force_rollback=True):
-                self.admin.execute("CREATE VIEW public.troncons AS SELECT * FROM troncons")
-                old = reperage.implicit_calculation(self.admin, uid,
-                    reperage.Calculation(mode="abscisse", abscisse_m=30))
-                self.assertEqual(old["geometry"]["coordinates"], [700030,6600000])
-                inverse = reperage.implicit_calculation(self.admin, uid,
-                    reperage.Calculation(mode="xy", coordinates=[700010,6600005], srid=2154))
-                self.assertAlmostEqual(inverse["abscisse_m"],10)
-                self.assertAlmostEqual(inverse["distance_axe_m"],5)
-            target = self.admin.execute("""INSERT INTO desordres(troncon_id,geometry)
+            target = self.admin.execute("""INSERT INTO desordres(digue_id,geometry)
                 VALUES (%s,ST_GeomFromText('POINT(700010 6600005)',2154)) RETURNING id""",(uid,)).fetchone()[0]
             detail = reader.get(f"/api/desordres/{target}").json()
             measure, = detail["reperage_metrique"]
@@ -73,7 +61,7 @@ class AxisReferenceTest(DisposableDemo, unittest.TestCase):
             before_middle = point("debut",35)
             # Direction hydrologique inconnue sur la rivière du repère de la digue.
             changed = self.admin.execute("""UPDATE cours_eau SET direction=NULL WHERE id IN
-                (SELECT r.riviere_id FROM digues_reperes r JOIN troncons t ON t.digue_id=r.digue_id WHERE t.id=%s)""", (uid,))
+                (SELECT cours_eau_id FROM digues WHERE id=%s)""", (uid,))
             self.assertGreater(changed.rowcount,0)
             self.assertEqual(point("debut",35),before_middle)
             axis("LINESTRING(700030 6600040,700030 6600000,699930 6600000)")

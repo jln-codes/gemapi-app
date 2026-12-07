@@ -1,25 +1,24 @@
-"""Contrats de saisie v0.8.0. Seuls les champs énumérés sont accessibles à l'écriture."""
+"""Contrats de saisie 901. Seuls les champs énumérés sont accessibles à l'écriture."""
 
 import math
 
 from psycopg.types.json import Jsonb
 
-from .axis_reference import geometry_signature
 from .base_reads import label
-from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, fail
+from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, fail
 
 FIELDS = {
     "systemes": "libelle designation commentaire classement population_protegee niveau_protection valid",
-    "digues": "nom identifiant_externe commentaire",
-    "digues_reperes": "rive debut_fraction fin_fraction",
-    "troncons": "type_troncon_id designation commentaire valid date_debut date_fin type_rive_id typologie_troncon_id source_id cote_id position_id fonction_id fonction_haut_id fonction_bas_id nature_id nature_haut_id nature_bas_id materiau_id materiau_haut_id materiau_bas_id num_couche geometry geometry_reperage",
+    "digues": "nom identifiant_externe commentaire source_trace geom",
+    "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin type_rive_id typologie_troncon_id source_id cote_id position_id geometry",
+    "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id source_id geometry",
+    "troncons_virtuels": "debut_m fin_m",
     "cours_eau": "nom type_ecoulement direction source geom",
     "ah": "nom",
     "ah_ouvrage": "nom geom",
     "ah_stockage": "nom categorie surface_ha geom",
-    "ah_sections": "debut_fraction fin_fraction commentaire",
+    "ah_sections": "geom_reference commentaire",
     "sites_terrestres": "nom geom",
-    "mobilier": "designation type_id commentaire date_debut date_fin valid geometry",
     "vegetation": "designation famille_vegetation commentaire date_debut date_fin valid geometry",
     "cheminements": "designation type_cheminement_id commentaire date_debut date_fin valid geometry",
     "ouvrages_particuliers": "designation type_id commentaire date_debut date_fin valid geometry",
@@ -30,21 +29,18 @@ FIELDS = {
     "observations": "designation date_observation observateur urgence_id evolution suite suite_apporter_id nombre_desordres valid",
     "photos": "designation date_photo photographe commentaire valid",
 }
-GEOMETRY = {"geom", "geometry", "geometry_reperage"}
-GEOMETRY_TYPES = ("Point", "LineString", "Polygon", "MultiPoint", "MultiLineString", "MultiPolygon")
-FIXED_TYPES = {
-    "sites_terrestres": "MultiPolygon",
-    "cours_eau": "MultiLineString",
-    "ah_ouvrage": "LineString",
-    "ah_stockage": "Polygon",
-}
-OBJECT_LINKS = {
-    "cheminement_id": "cheminements",
-    "autre_ouvrage_hydraulique_id": "ouvrages_hydrauliques",
-    "ouvrage_particulier_id": "ouvrages_particuliers",
-    "equipement_mesure_id": "equipements_mesure",
-    "berge_id": "troncons",
-    "digue_id": "digues",
+GEOMETRY = {"geom", "geometry", "geom_reference"}
+POINTS = ("Point", "MultiPoint")
+LINES = ("LineString", "MultiLineString")
+POLYGONS = ("Polygon", "MultiPolygon")
+GEOMETRY_TYPES = (*POINTS, *LINES, *POLYGONS)
+ALLOWED_SHAPES = {
+    "digues": ("LineString",), "ah_sections": ("LineString",), "ah_ouvrage": ("LineString",),
+    "ah_stockage": ("Polygon",), "sites_terrestres": ("MultiPolygon",), "cours_eau": ("MultiLineString",),
+    "parties_physiques": (*LINES, *POLYGONS), "structures_constitutives": (*LINES, *POLYGONS),
+    "equipements_mesure": POINTS, "cheminements": LINES,
+    **dict.fromkeys(("ouvrages_hydrauliques", "ouvrages_particuliers", "vegetation",
+                     "desordres", "prestations"), GEOMETRY_TYPES),
 }
 ENUMS = {
     ("prestations", "rive"): ["Gauche", "Droite", "Les deux", "Indéfinie"],
@@ -55,7 +51,6 @@ ENUMS = {
         "Talus côté terre",
         "Indéfini",
     ],
-    ("digues_reperes", "rive"): ["G", "D"],
 }
 
 
@@ -79,17 +74,7 @@ def capabilities(db):
     """,
         (db.schema, list(FIELDS)),
     )
-    result = {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
-    # Le modèle exige le couple digue/repère dans une transaction.
-    result["digues"]["creation"] &= result["digues_reperes"]["creation"]
-    result["digues_reperes"]["creation"] = False
-    for key, r in result.items():
-        r["suppression"] &= key in ("prestations", "digues", "photos")
-        if key == "digues":
-            r["suppression"] &= db.rows(
-                "SELECT has_table_privilege(%s,'DELETE') AS ok", (db.schema + ".digues_reperes",)
-            )[0]["ok"]
-    return result
+    return {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
 
 
 def describe(db, key):
@@ -110,14 +95,13 @@ def describe(db, key):
     for name in names:
         field = by_name[name]
         field["label"] = FAMILIES[field["reference"]].title if field["reference"] in FAMILIES else label(name)
-        if key in (*PATRIMONY_ELEMENTS, "desordres", "observations", "prestations") and name in PARENTS[key]:
+        if key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "desordres", "observations", "prestations") and name in PARENTS[key]:
             field["parent_unique"] = True
         if name in GEOMETRY:
-            field["types"] = (
-                ["LineString"]
-                if name == "geometry_reperage"
-                else ([FIXED_TYPES[key]] if key in FIXED_TYPES else GEOMETRY_TYPES)
-            )
+            field["types"] = ALLOWED_SHAPES[key]
+            if key == "prestations":
+                field["capture_parent"] = True
+                field["required"] = False
         if (key, name) in ENUMS:
             field["choices"] = ENUMS[key, name]
         result.append(field)
@@ -126,8 +110,6 @@ def describe(db, key):
 
 def options(db, key, field, query, offset, selected, *, descriptor=None):
     ref = next((c["reference"] for c in (descriptor if descriptor is not None else describe(db, key)) if c["name"] == field), None)
-    if key == "ouvrages_hydrauliques" and field.startswith("lien_"):
-        ref = OBJECT_LINKS.get(field[5:])
     if not ref:
         fail(404, "Sélecteur inconnu.")
     # Références validées par le DDL installé, sans accepter de table cliente.
@@ -142,18 +124,15 @@ def options(db, key, field, query, offset, selected, *, descriptor=None):
         title = "t.nom"
     else:
         title = "coalesce(to_jsonb(t)->>'libelle', to_jsonb(t)->>'designation', t.id::text)"
-    constraint = (
-        "AND t.type_troncon_id='BERGE'" if key == "ouvrages_hydrauliques" and field == "lien_berge_id" else ""
-    )
     projection = ""
     reference_join = ""
     if descriptor is not None:
         reference_join = f"JOIN {db.schema}.{quote_identifier(ref)} original ON original.id=t.id"
-        projection = ", encode(sha256(record_send(original)), 'hex') AS revision"
+        projection = ", encode(sha256(record_send(original) || xidsend(original.xmin)), 'hex') AS revision"
     return db.rows(
         f"""SELECT t.id::text AS id, coalesce({title},t.id::text) AS label {projection}
         FROM {source} t {reference_join} WHERE (%s::text IS NULL OR t.id::text=%s)
-        AND (strpos(lower(coalesce({title},'')),lower(%s))>0 OR t.id::text=%s) {constraint}
+        AND (strpos(lower(coalesce({title},'')),lower(%s))>0 OR t.id::text=%s)
         ORDER BY 2,1 OFFSET %s LIMIT 51""",
         (selected, selected, query, query, offset),
     )
@@ -165,33 +144,33 @@ def snapshot(db, key, identifier, lock=False):
         f"ST_AsGeoJSON(ST_Transform(t.{n},4326),15)::json AS {n}" if n in GEOMETRY else "t." + n
         for n in names
     ]
+    if key == "prestations":
+        projection.extend(("t.origine_mesures", "t.capture_le"))
+    metadata = ("NULL::text AS modifie_par, NULL::timestamptz AS date_modification"
+                if key == "troncons_virtuels" else "t.modifie_par, t.date_modification")
     row = db.rows(
-        f"""SELECT {','.join(projection)}, t.id, t.modifie_par, t.date_modification,
-        encode(sha256(pg_catalog.record_send(t)),'hex') AS revision
+        f"""SELECT {','.join(projection)}, t.id, {metadata},
+        encode(sha256(pg_catalog.record_send(t) || pg_catalog.xidsend(t.xmin)),'hex') AS revision
         FROM {db.schema}.{key} t WHERE t.id=%s {'FOR UPDATE OF t' if lock else ''}""",
         (identifier,),
     )
     if not row:
         fail(404, "Objet introuvable.")
     state = row[0]
-    repere = None
+    extra = {}
     if key == "digues":
-        repere = db.rows(
-            f"SELECT id,revision_validation FROM {db.schema}.digues_reperes WHERE digue_id=%s", (identifier,)
-        )[0]
-    linked = []
-    if key == "ouvrages_hydrauliques":
-        for link in db.rows(
-            f"SELECT l.*, encode(sha256(record_send(l)),'hex') AS revision FROM {db.schema}.ouvrages_hydrauliques__objets_lies l WHERE ouvrage_hydraulique_id=%s ORDER BY id",
-            (identifier,),
-        ):
-            field = next(n for n in OBJECT_LINKS if link[n] is not None)
-            linked.append(
-                {"id": link["id"], "revision": link["revision"], "champ": field, "cible": link[field]}
-            )
+        # Même ordre de verrouillage pour le contrôle puis la réinsertion des UUID.
+        extra["decoupage"] = db.rows(f"""
+            SELECT encode(sha256(convert_to(coalesce(string_agg(revision,'' ORDER BY id),''),'UTF8')),'hex') AS revision,
+                   coalesce(json_agg(json_build_object('id',id,'debut_m',debut_m,'fin_m',fin_m)
+                                     ORDER BY debut_m,id),'[]') AS troncons
+            FROM (SELECT id,debut_m,fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
+                  FROM {db.schema}.troncons_virtuels v WHERE digue_id=%s ORDER BY id
+                  {'FOR UPDATE OF v' if lock else ''}) intervals
+        """, (identifier,))[0]
+    capture = {k: state.pop(k) for k in ("origine_mesures", "capture_le")} if key == "prestations" else {}
     return {
-        "objets_lies": linked,
-        "repere": repere,
+        **capture, **extra,
         "id": state.pop("id"),
         "revision": state.pop("revision"),
         "auteur": state.pop("modifie_par"),
@@ -254,92 +233,76 @@ def expression(db, name, value):
     return "%s", value
 
 
-def save(
-    db, key, identifier, values, revision, *, repere=None, liens=None, creation_id=None
-):
-    allowed = fields(key)
-    if not values.keys() <= set(allowed) or not (values or liens):
+def save(db, key, identifier, values, revision, *, capture_parent=False, creation_id=None, revalider_decoupage=None):
+    if not values.keys() <= set(fields(key)) or not (values or capture_parent):
         fail(422, "Champ inconnu ou saisie vide.")
-    if repere is not None and (key != "digues" or identifier):
-        fail(422, "La première référence accompagne la création de la digue.")
-    if liens and key != "ouvrages_hydrauliques":
-        fail(422, "Ces liens concernent uniquement un ouvrage hydraulique.")
+    if capture_parent and (key != "prestations" or "geom" in values):
+        fail(422, "Choisissez un dessin propre ou une capture du patrimoine pour cette prestation.")
     if identifier and creation_id:
         fail(422, "L’identité d’un objet existant est immuable.")
-    table = db.schema + "." + key
+    previous = None
     if identifier:
-        require_revision(revision, snapshot(db, key, identifier, lock=True))
+        previous = snapshot(db, key, identifier, lock=True)
+        require_revision(revision, previous)
+    intervals = []
+    if revalider_decoupage is not None:
+        if key != "digues" or previous is None or "geom" not in values:
+            fail(422, "La revalidation concerne une correction du tracé de digue.")
+        if revalider_decoupage != previous["decoupage"]["revision"]:
+            fail(409, "Le découpage a changé. Vérifiez à nouveau les bornes.")
+        intervals = previous["decoupage"]["troncons"]
+        db.db.execute(f"DELETE FROM {db.schema}.troncons_virtuels WHERE digue_id=%s AND id=ANY(%s::uuid[])",
+                      (identifier, [entry["id"] for entry in intervals]))
+    elif key == "digues" and previous and "geom" in values and previous["decoupage"]["troncons"]:
+        fail(409, "Revalidez les tronçons virtuels avant de modifier le tracé.")
+    table = db.schema + "." + key
     columns = list(values)
     terms, args = [], []
     for name, value in values.items():
         term, arg = expression(db, name, value)
         terms.append(term)
         args.append(arg)
+    if key == "prestations":
+        # Une fiche copiée suit sa nouvelle cible seulement lors d'un changement
+        # de rattachement. Une fiche dessinée conserve sa géométrie historique.
+        old = previous["champs"] if previous else {}
+        new = {**old, **values}
+        parents = PARENTS[key]
+        changed = any(str(new.get(fk)) != str(old.get(fk)) for fk in parents)
+        drawing = "geom" in values
+        copy = capture_parent or (changed and previous and not drawing
+                                  and previous["origine_mesures"] == "Patrimoine de rattachement")
+        if copy:
+            targets = [(new[fk], family) for fk, family in parents.items() if new.get(fk)]
+            if len(targets) != 1:
+                fail(422, "Sélectionnez un seul patrimoine à capturer.")
+            target, family = targets[0]
+            columns.append("geom")
+            terms.append(f"(SELECT {FAMILIES[family].geom} FROM {db.schema}.{family} WHERE id=%s)")
+            args.append(target)
+        if copy or drawing:
+            columns.extend(("origine_mesures", "capture_le"))
+            terms.extend(("%s", "statement_timestamp()"))
+            args.append("Patrimoine de rattachement" if copy else "Prestation")
+        elif previous is None:
+            fail(422, "Dessinez une géométrie ou demandez la capture du patrimoine.")
     if identifier is None:
-        if key == "digues_reperes":
-            fail(422, "Créez le repère avec sa digue.")
+        if key == "ah_sections":
+            columns.extend(("valide_par", "date_validation"))
+            terms.extend(("session_user", "statement_timestamp()"))
         if creation_id:
             columns.append("id")
             terms.append("%s")
             args.append(creation_id)
-        insertion = f"({','.join(columns)}) VALUES ({','.join(terms)})" if columns else "DEFAULT VALUES"
-        identifier = db.rows(f"INSERT INTO {table} {insertion} RETURNING id", args)[0]["id"]
-        if key == "digues":
-            if not repere or repere.keys() != {
-                "riviere_id",
-                "rive",
-                "debut_fraction",
-                "fin_fraction",
-                "signature",
-            }:
-                fail(422, "Un repère complet et la signature du cours d’eau prévisualisé sont requis.")
-            verify_river(db, repere["riviere_id"], repere["signature"])
-            db.db.execute(
-                f"""INSERT INTO {db.schema}.digues_reperes
-                (digue_id,riviere_id,rive,debut_fraction,fin_fraction) VALUES (%s,%s,%s,%s,%s)""",
-                (
-                    identifier,
-                    repere["riviere_id"],
-                    repere["rive"],
-                    repere["debut_fraction"],
-                    repere["fin_fraction"],
-                ),
-            )
-    elif columns:
-        if key == "digues_reperes" and "digue_id" in values:
-            fail(422, "Le repère conserve sa digue.")
+        identifier = db.rows(
+            f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join(terms)}) RETURNING id", args
+        )[0]["id"]
+    else:
         pairs = [f"{name}={term}" for name, term in zip(columns, terms)]
-        if key in ("digues_reperes", "ah_sections") and any(
-            n in values
-            for n in ("debut_fraction", "fin_fraction", "riviere_id", "cours_eau_id", "rive", "ah_id")
-        ):
-            pairs.append("revision_validation=revision_validation+1")
         db.db.execute(f"UPDATE {table} SET {','.join(pairs)} WHERE id=%s", [*args, identifier])
-    for link in liens or ():
-        table_link = db.schema + ".ouvrages_hydrauliques__objets_lies"
-        if link.action == "ajouter" and link.champ in OBJECT_LINKS and link.cible and not link.revision:
-            db.db.execute(
-                f"INSERT INTO {table_link} (id,ouvrage_hydraulique_id,{link.champ}) VALUES (%s,%s,%s)",
-                (link.id, identifier, link.cible),
-            )
-        elif link.action == "retirer" and link.revision and not (link.champ or link.cible):
-            changed = db.db.execute(
-                f"DELETE FROM {table_link} l WHERE id=%s AND ouvrage_hydraulique_id=%s AND encode(sha256(record_send(l)),'hex')=%s",
-                (link.id, identifier, link.revision),
-            ).rowcount
-            if changed != 1:
-                fail(409, "Le lien a changé. Rechargez les objets liés.")
-        else:
-            fail(422, "Opération de liaison invalide.")
+    if intervals:
+        db.db.execute(f"""INSERT INTO {db.schema}.troncons_virtuels(id,digue_id,debut_m,fin_m)
+                       SELECT id,%s,debut_m,fin_m FROM jsonb_to_recordset(%s)
+                       t(id uuid,debut_m double precision,fin_m double precision)""",(identifier,Jsonb(intervals)))
     db.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
     return snapshot(db, key, identifier)
-
-
-def verify_river(db, river, signature):
-    data = db.rows(
-        f"""SELECT {geometry_signature("geom")} AS signature
-        FROM {db.schema}.cours_eau WHERE id=%s FOR SHARE""",
-        (river,),
-    )
-    if not data or not signature or data[0]["signature"] != signature:
-        fail(409, "Le cours d’eau a changé. Vérifiez à nouveau le tracé.")

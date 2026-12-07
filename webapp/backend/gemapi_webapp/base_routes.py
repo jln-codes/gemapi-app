@@ -46,6 +46,11 @@ def register_base_routes(app, read, verify_origin):
         with read(request) as db:
             return base_reads.summary(db, body)
 
+    @app.get("/api/base/digues/{id}/bilan-troncons-virtuels")
+    def base_bilan_troncons(id: UUID, request: Request):
+        with read(request) as db:
+            return base_reports.sector_balance(db, id)
+
     @app.get("/api/data/view-catalog")
     def base_view_catalog(request: Request):
         with read(request):

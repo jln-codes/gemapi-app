@@ -49,7 +49,7 @@ def map_extent(
     point_x: float | None = None,
     point_y: float | None = None,
 ) -> tuple[float, float, float, float]:
-    """Calcule une emprise 4:3 avec assez de contexte pour les petits tronçons."""
+    """Calcule une emprise 4:3 avec assez de contexte autour du désordre."""
 
     all_x, all_y = list(x), list(y)
     if point_x is not None and point_y is not None:
@@ -195,19 +195,36 @@ def _background_for(
     return content, getattr(provider, "attribution", "") or ""
 
 
+def _geometry_paths(geometry):
+    """Séparer les points, lignes et anneaux pour ne jamais joindre des parties disjointes."""
+    if not geometry:
+        return []
+    kind, coordinates = geometry["type"], geometry["coordinates"]
+    if kind == "Point":
+        return [[coordinates]]
+    if kind == "MultiPoint":
+        return [[point] for point in coordinates]
+    if kind == "LineString":
+        return [coordinates]
+    if kind in ("MultiLineString", "Polygon"):
+        return coordinates
+    if kind == "MultiPolygon":
+        return [ring for polygon in coordinates for ring in polygon]
+    return []
+
+
 def render_map_image(
     context, *, basemap: BasemapProvider | None = None
 ) -> bytes | None:
     """Produit la carte de situation en PNG, ou ``None`` si elle est impossible.
 
-    ``context.section_line`` doit être un ``LINESTRING`` projeté, comme la
-    géométrie de tronçon attendue par l'implémentation historique. ``basemap``
-    permet d'injecter un fournisseur de fond pour les tests ; sans lui, le
-    fournisseur configuré par ``BASEMAP_RASTER_URL`` est utilisé, ou aucun fond.
+    La carte montre le désordre, ses parties et le tracé éventuel du support.
+    Le fond provient du fournisseur injecté ou de ``BASEMAP_RASTER_URL``.
     """
 
-    line = context.section_line
-    if not line:
+    line = context.section_line or []
+    paths = _geometry_paths(getattr(context, "footprint", None))
+    if not line and not paths and context.marker is None:
         return None
 
     import matplotlib
@@ -225,7 +242,9 @@ def render_map_image(
     marker_x = float(marker[0]) if marker is not None else None
     marker_y = float(marker[1]) if marker is not None else None
 
-    xmin, xmax, ymin, ymax = map_extent(x, y_c, marker_x, marker_y)
+    vertices = [xy for path in paths for xy in path]
+    xmin, xmax, ymin, ymax = map_extent(x + [xy[0] for xy in vertices],
+                                        y_c + [xy[1] for xy in vertices], marker_x, marker_y)
 
     provider = basemap if basemap is not None else get_basemap_provider()
     content, attribution = _background_for(provider, xmin, xmax, ymin, ymax)
@@ -249,7 +268,13 @@ def render_map_image(
             _draw_attribution(ax, attribution)
 
         ax.plot(x, y_c, color="blue", linewidth=2, zorder=2)
-        if marker_x:
+        for path in paths:
+            xs, ys = zip(*path)
+            if len(path) == 1:
+                ax.scatter(xs, ys, color="red", s=70, edgecolors="white", zorder=3)
+            else:
+                ax.plot(xs, ys, color="red", linewidth=2, zorder=3)
+        if marker_x is not None:
             ax.scatter(marker_x, marker_y, color="red", s=100, edgecolors="white", zorder=3)
         add_map_decorations(ax, xmin, xmax, ymin, ymax)
         ax.axis("off")

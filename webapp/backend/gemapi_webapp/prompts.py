@@ -31,7 +31,8 @@ En revanche, une affirmation formulée précédemment par l’assistant sans ré
 
 ## Patrimoine et suivi dans GEMAPI
 
-Le modèle v0.8.0 décrit notamment les systèmes d’endiguement, leurs digues et tronçons,
+Le modèle 901 décrit notamment les systèmes d’endiguement, les digues, les parties physiques,
+les structures constitutives, les Tronçons virtuels utilisés en analyse,
 les aménagements hydrauliques et leurs ouvrages, stockages et sections, les sites
 terrestres, les cours d’eau, les prestations, les désordres et les observations.
 Utilise les relations effectivement présentes dans le schéma installé pour identifier

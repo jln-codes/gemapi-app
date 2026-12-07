@@ -17,6 +17,7 @@ from .environment_routes import OPEN_ENVIRONMENT, register_environment_routes
 from .edit_routes import OPEN_WRITES, register_edit_routes
 from .base_routes import OPEN_BASE, register_base_routes
 from .map_routes import OPEN_HISTORICAL, register_map_routes
+from .change_stream import ChangeStream
 from .auth import Authentication
 from .basemap_catalog import basemap_catalog_payload
 from .protected_routes import register_closed_routes
@@ -52,19 +53,24 @@ BUILD_ID = calculate_frontend_build_id(FRONTEND_DIRECTORY)
 
 def create_app() -> FastAPI:
     auth = Authentication()
+    changes = ChangeStream()
     @asynccontextmanager
     async def lifespan(app):
         async with auth.lifespan(app), httpx.AsyncClient(timeout=45, trust_env=False, follow_redirects=False) as client:
             app.state.lidar_http_client = client
-            yield
+            try:
+                yield
+            finally:
+                await changes.close()
 
     application = FastAPI(title="gemapi.app", version=APP_VERSION, lifespan=lifespan)
     auth.register(application)
     register_qgis(application, auth)
-    if not auth.demo:
-        @application.get("/static/qgis/{artifact:path}", include_in_schema=False)
-        def hide_demo_artifacts(artifact: str):
-            raise HTTPException(404)
+    changes.register(application, auth)
+
+    @application.get("/static/qgis/{artifact:path}", include_in_schema=False)
+    def hide_demo_artifacts(artifact: str):
+        raise HTTPException(404)
 
     @application.get("/", include_in_schema=False)
     def index():

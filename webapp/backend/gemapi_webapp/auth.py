@@ -93,6 +93,7 @@ class Authentication:
             database.AccessDenied: (403, "Compte non autorisé dans cette instance."),
             NoSession: (401, "Session absente ou expirée."),
             WrongContext: (409, "La session a changé."),
+            database.IncompatibleModel: (503, "Modèle PostgreSQL incompatible. Cette webapp exige le modèle 901."),
             database.DatabaseUnavailable: (503, "Connexion PostgreSQL indisponible ou non conforme."),
         }
 

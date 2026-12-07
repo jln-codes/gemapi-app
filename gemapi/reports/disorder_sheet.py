@@ -46,14 +46,15 @@ class DisorderPhoto:
 class DisorderMapContext:
     """Géométries de la carte de situation, déjà projetées en EPSG:3857.
 
-    ``section_line`` correspond au ``LINESTRING`` du tronçon et ``marker`` au
-    point de repérage du désordre, comme les deux entrées de
-    ``fiche_desordre.generate_map`` dans sirs-suite. La projection est faite par
-    PostGIS, ce qui évite d'embarquer ``pyproj`` dans gemapi-app.
+    ``footprint`` porte la géométrie GeoJSON du désordre. ``section_line``
+    contient le tracé du support lorsqu'il est disponible. Les anciens
+    producteurs de fiches peuvent fournir une position ponctuelle dans
+    ``marker``. PostGIS assure la projection.
     """
 
     section_line: tuple[tuple[float, float], ...] | None = None
     marker: tuple[float, float] | None = None
+    footprint: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -104,15 +105,10 @@ def build_disorder_sheet(
 ) -> DisorderSheetData:
     """Transforme des lignes PostgreSQL en données prêtes à rendre.
 
-    ``disorder`` porte les colonnes de ``public.desordres`` (dont ``latitude`` et
-    ``longitude`` déjà calculées par PostGIS) et ``section`` celles de
-    ``public.troncons``. Les trois tables de libellés sont indexées par le code
-    du référentiel, comme dans l'implémentation historique, afin que
-    ``_reference_label`` conserve exactement son comportement.
-
-    Les observations, les photos et le contexte cartographique sont fournis à
-    part : ils proviennent de tables distinctes en PostgreSQL alors qu'ils
-    étaient imbriqués dans le document CouchDB.
+    ``disorder`` contient les attributs du désordre et, pour un point, ses
+    coordonnées calculées par PostGIS. ``section`` porte le libellé de son
+    rattachement. Les observations, les photos, le contexte cartographique
+    et les libellés des référentiels sont fournis séparément.
     """
 
     observations_data = tuple(

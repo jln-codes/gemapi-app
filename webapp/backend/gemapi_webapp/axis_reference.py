@@ -1,7 +1,7 @@
 """Référencement dans le CRS métrique du schéma.
 
 Interpolation et contrôle de projection issus de reperage.py (Digues ebd35689).
-Les distances utilisent l'ordre des sommets de l'axe du tronçon.
+Les distances utilisent l'ordre des sommets de la ligne de la digue.
 """
 
 
@@ -18,12 +18,6 @@ def interpolate(line, metres, length):
 
 def geometry_signature(line):
     return f"md5(encode(ST_AsEWKB({line}),'hex'))"
-
-
-def river_preview(db, river):
-    return db.rows(f"""SELECT id, nom, {geometry_signature("geom")} AS signature,
-        ST_AsGeoJSON(ST_Transform(geom,4326))::json AS geometry FROM {db.schema}.cours_eau
-        WHERE id=%s AND {db.schema}.cours_eau_reference_admissible(geom,direction,valide)""", (river,))
 
 
 def projection(line, point):
@@ -50,13 +44,13 @@ def axis_position(db, identifier, signature, start, distance, end, end_distance)
     if start and not signature:
         fail(422, "Signature de l’axe requise.")
     # Une seule lecture MVCC pour la signature, la longueur et les points interpolés.
-    axis_signature = geometry_signature("geometry_reperage")
+    axis_signature = geometry_signature("geom")
     position = interpolate("g", "CASE origine WHEN 'fin' THEN longueur-metres ELSE metres END", "longueur")
     rows = db.rows(f"""
         WITH axe AS (
-          SELECT geometry_reperage AS g, ST_Length(geometry_reperage) AS longueur,
+          SELECT geom AS g, ST_Length(geom) AS longueur,
                  {axis_signature} AS signature
-          FROM {db.schema}.troncons WHERE id=%(id)s AND {usable("geometry_reperage", "%(srid)s")}
+          FROM {db.schema}.digues WHERE id=%(id)s AND {usable("geom", "%(srid)s")}
         ), mesures AS (
           SELECT *, ARRAY(
             SELECT ST_AsGeoJSON(ST_Transform({position},4326),15)::json
@@ -70,10 +64,10 @@ def axis_position(db, identifier, signature, start, distance, end, end_distance)
         fail(404, "Axe de repérage absent ou inexploitable.")
     row = rows[0]
     if signature and row["signature"] != signature:
-        fail(409, "L’axe a changé. Relisez le tronçon avant de reprendre le bornage.")
+        fail(409, "L’axe a changé. Relisez la digue avant de reprendre le bornage.")
     if len(row["points"]) != int(start is not None) + int(end is not None):
         fail(422, "Distance hors de la longueur de l’axe.")
-    return {"troncon_id": str(identifier), **row}
+    return {"digue_id": str(identifier), **row}
 
 
 def projected_positions(axis, geom, srid):

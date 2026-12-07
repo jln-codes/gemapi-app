@@ -20,6 +20,10 @@ class DatabaseUnavailable(Exception):
     pass
 
 
+class IncompatibleModel(DatabaseUnavailable):
+    pass
+
+
 def default_login():
     if os.name == "posix":
         import pwd
@@ -70,6 +74,7 @@ def check_admission(connection, login, schema):
                   OR EXISTS (SELECT FROM pg_proc f WHERE f.pronamespace=n.oid AND f.proowner=p.oid)))
                AND NOT EXISTS (
                  SELECT FROM pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','v','p','m','f')
+                   AND c.relname NOT IN ('web_recus','_verrous_traces')
                    AND NOT has_table_privilege(c.oid,'SELECT'))
         FROM pg_roles r, pg_roles g, pg_database d, pg_namespace n,
              pg_extension e JOIN pg_namespace x ON x.oid=e.extnamespace
@@ -128,7 +133,7 @@ def open_individual(login, password, idle_seconds):
             read_business_crs(connection, config.schema)
             signature, readable = connection.execute(MODEL_STRUCTURE, (config.schema,)).fetchone()
             if signature != MODEL_SIGNATURE:
-                raise DatabaseUnavailable
+                raise IncompatibleModel
             if not readable:
                 raise AccessDenied
         return connection, config.schema

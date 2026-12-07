@@ -2,7 +2,7 @@
 from collections import Counter, deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from hashlib import sha256
+from hashlib import md5, sha256
 import os
 import secrets
 import threading
@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import psycopg
 from psycopg.pq import TransactionStatus
+from psycopg import sql
 
 from . import session_database as database
 
@@ -79,6 +80,7 @@ class Sessions:
         self.pending = Counter()
         self.attempts = deque()
         self.stopped = False
+        self.change_listener = None
 
     def attempt(self, address, login):
         now = self.clock()
@@ -194,6 +196,27 @@ class Sessions:
                     raise database.DatabaseUnavailable
         finally:
             session.lock.release()
+
+    def poll_changes(self):
+        """Une session SCRAM existante reçoit uniquement les signaux du schéma."""
+        with self.lock:
+            current = self.change_listener
+            if current is None or current.revoked or current.connection.closed:
+                current = next((s for s in self.active.values()
+                                if not s.revoked and not s.connection.closed), None)
+        if current is None or not current.lock.acquire(blocking=False):
+            return False
+        try:
+            if current.revoked or current.connection.closed or self.expired(current):
+                return False
+            if current is not self.change_listener:
+                channel = "gemapi_" + md5(current.schema.encode(), usedforsecurity=False).hexdigest()
+                current.connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel)))
+                self.change_listener = current
+                return True
+            return bool(list(current.connection.notifies(timeout=0)))
+        finally:
+            current.lock.release()
 
     def clean(self, shutdown=False):
         with self.lock:

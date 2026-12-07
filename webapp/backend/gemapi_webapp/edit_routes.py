@@ -19,32 +19,13 @@ from .map_reads import FAMILIES, MapReader, fail
 from .protected_routes import PROTECTED_ROUTES
 
 
-class LinkChange(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    action: Literal["ajouter", "retirer"]
-    id: UUID
-    champ: str | None = None
-    cible: UUID | None = None
-    revision: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
-
-
-class FirstReference(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    riviere_id: UUID
-    rive: Literal["G", "D"]
-    debut_fraction: float
-    fin_fraction: float
-    signature: str = Field(pattern="^[0-9a-f]{32}$")
-
-
 class Changes(BaseModel):
     model_config = ConfigDict(extra="forbid")
     champs: dict = Field(max_length=64)
-    liens: list[LinkChange] | None = Field(default=None, max_length=200)
-    repere: FirstReference | None = None
+    capture_parent: bool = False
+    revalider_decoupage: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     creation_id: UUID | None = None
     references: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=64)
-    signature: str | None = Field(default=None, max_length=32)
 
 
 def detail_path(key):
@@ -52,7 +33,7 @@ def detail_path(key):
 
 
 OPEN_WRITES = (
-    {("POST", editing.path(k)) for k in editing.FIELDS if k != "digues_reperes"}
+    {("POST", editing.path(k)) for k in editing.FIELDS}
     | {("PUT", detail_path(k)) for k in editing.FIELDS}
 ) & PROTECTED_ROUTES.keys()
 
@@ -79,7 +60,7 @@ def register_edit_routes(app, auth):
         auth.same_origin(request)
 
     @contextmanager
-    def access(request, readonly=False):
+    def access(request, readonly=False, *, retry_serialization=False):
         try:
             with auth.sessions.transaction(
                 auth.token(request),
@@ -92,11 +73,11 @@ def register_edit_routes(app, auth):
                 if "x-gemapi-terrain" in request.headers:
                     field_scope.check_replay(reader, request)
                 yield reader
-        except (
-            psycopg.errors.SerializationFailure,
-            psycopg.errors.DeadlockDetected,
-            psycopg.errors.LockNotAvailable,
-        ):
+        except psycopg.errors.SerializationFailure:
+            if retry_serialization:
+                raise
+            fail(409, "Écriture concurrente. Rechargez la fiche avant de réessayer.")
+        except (psycopg.errors.DeadlockDetected, psycopg.errors.LockNotAvailable):
             fail(409, "Écriture concurrente. Rechargez la fiche avant de réessayer.")
         except psycopg.errors.QueryCanceled:
             fail(503, "Le délai SQL est dépassé.")
@@ -111,6 +92,17 @@ def register_edit_routes(app, auth):
             )
         except psycopg.errors.InternalError_:
             fail(422, "PostGIS ne peut pas traiter cette géométrie.")
+
+    def write_sql(request, operation):
+        # 40001 garantit que la transaction entière a été annulée. Reprendre
+        # aussi l'admission, les preuves du dossier et le contrôle de révision.
+        # Les routes qui publient des octets médias utilisent access() directement.
+        for attempt in range(3):
+            try:
+                with access(request, retry_serialization=attempt < 2) as db:
+                    return operation(db)
+            except psycopg.errors.SerializationFailure:
+                continue
 
     register_territorial_routes(app, access, origin)
     register_media_routes(app, access, origin)
@@ -152,8 +144,8 @@ def register_edit_routes(app, auth):
             items = editing.options(db, famille, champ, q, offset, id)
             return {"items": items[:50], "suite": offset + 50 if len(items) > 50 else None}
 
-    @app.get("/api/edition/troncons/{identifier}/axe")
-    def axe_troncon(identifier: UUID, request: Request,
+    @app.get("/api/edition/digues/{identifier}/axe")
+    def axe_digue(identifier: UUID, request: Request,
                     origine: Literal["debut", "fin"] | None = None,
                     distance: float | None = Query(None, ge=0, allow_inf_nan=False),
                     origine_fin: Literal["debut", "fin"] | None = None,
@@ -162,49 +154,22 @@ def register_edit_routes(app, auth):
         with access(request, True) as db:
             return axis_reference.axis_position(db, identifier, signature, origine, distance, origine_fin, distance_fin)
 
-    @app.get("/api/edition/reference/{riviere}/apercu")
-    def edition_reference(riviere: UUID, request: Request):
-        with access(request, True) as db:
-            rows = axis_reference.river_preview(db, riviere)
-            if not rows:
-                fail(422, "Ce cours d’eau ne fournit pas de référence admissible.")
-            return rows[0]
-
     def mutate(request, key, body, identifier=None):
-        with access(request) as db:
+        def write(db):
             allowed = editing.capabilities(db)[key]
             if not allowed["edition" if identifier else "creation"]:
                 fail(403, "Droits insuffisants sur cette famille.")
-            if request.headers.get("X-Gemapi-Terrain") is not None:
-                field_scope.check_references(db, key, body)
-            if (
-                key == "ah_sections"
-                and identifier is None
-                or key in ("ah_sections", "digues_reperes")
-                and {
-                    "rive",
-                    "ah_id",
-                    "cours_eau_id",
-                    "riviere_id",
-                    "debut_fraction",
-                    "fin_fraction",
-                }.intersection(body.champs)
-            ):
-                column = "cours_eau_id" if key == "ah_sections" else "riviere_id"
-                river = body.champs.get(column)
-                if not river and identifier:
-                    river = editing.snapshot(db, key, identifier, lock=True)["champs"][column]
-                editing.verify_river(db, river, body.signature)
-            return editing.save(
-                db,
-                key,
-                identifier,
-                body.champs,
-                request.headers.get("if-match"),
-                repere=body.repere.model_dump() if body.repere else None,
-                liens=body.liens,
-                creation_id=body.creation_id,
-            )
+            def apply():
+                if request.headers.get("X-Gemapi-Terrain") is not None:
+                    field_scope.check_references(db, key, body)
+                return editing.save(db, key, identifier, body.champs, request.headers.get("if-match"),
+                                    capture_parent=body.capture_parent, creation_id=body.creation_id,
+                                    revalider_decoupage=body.revalider_decoupage)
+
+            return field_scope.with_receipt(db, request, key, identifier or body.creation_id,
+                                            body.model_dump(mode="json", exclude_unset=True), apply)
+
+        return write_sql(request, write)
 
     async def changes(request):
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
@@ -232,15 +197,10 @@ def register_edit_routes(app, auth):
         return edition_update
 
     for key in editing.FIELDS:
-        if key != "digues_reperes":
-            app.add_api_route(
-                editing.path(key),
-                create(key),
-                methods=["POST"],
-                dependencies=[Depends(origin)],
-                name="edition_creer_" + key,
-                status_code=201,
-            )
+        app.add_api_route(
+            editing.path(key), create(key), methods=["POST"], dependencies=[Depends(origin)],
+            name="edition_creer_" + key, status_code=201,
+        )
         app.add_api_route(
             detail_path(key),
             update(key),
@@ -249,51 +209,37 @@ def register_edit_routes(app, auth):
             name="edition_modifier_" + key,
         )
 
+    def remove(request, family, identifier):
+        def write(db):
+            if family not in editing.FIELDS:
+                fail(404, "Famille inconnue.")
+            if not editing.capabilities(db)[family]["suppression"]:
+                fail(403, "Suppression non autorisée.")
+
+            def apply():
+                editing.require_revision(request.headers.get("if-match"), editing.snapshot(db, family, identifier, True))
+                media = {"prestations": "photo_1,photo_2", "photos": "storage_key"}.get(family)
+                if media and any(db.rows(f"SELECT {media} FROM {db.schema}.{family} WHERE id=%s", (identifier,))[0].values()):
+                    fail(409, "Détachez les médias avant de supprimer cette fiche.")
+                db.db.execute(f"DELETE FROM {db.schema}.{family} WHERE id=%s", (identifier,))
+                return {"id": identifier, "supprime": True}
+
+            return field_scope.with_receipt(db, request, family, identifier, {"suppression": True}, apply)
+
+        return write_sql(request, write)
+
+    @app.delete("/api/edition/{famille}/{identifier}", dependencies=[Depends(origin)])
+    def edition_supprimer(request: Request, famille: str, identifier: UUID):
+        return remove(request, famille, identifier)
+
     @app.delete("/api/prestations/{identifier}", dependencies=[Depends(origin)])
     def edition_supprimer_prestation(request: Request, identifier: UUID):
-        with access(request) as db:
-            if not editing.capabilities(db)["prestations"]["suppression"]:
-                fail(403, "Suppression non autorisée.")
-            editing.require_revision(
-                request.headers.get("if-match"), editing.snapshot(db, "prestations", identifier, True)
-            )
-            files = db.rows(
-                f"SELECT photo_1,photo_2 FROM {db.schema}.prestations WHERE id=%s", (identifier,)
-            )[0]
-            if any(files.values()):
-                fail(409, "Conservez la prestation jusqu’au rapprochement de ses médias.")
-            db.db.execute(f"DELETE FROM {db.schema}.prestations WHERE id=%s", (identifier,))
-            return {"id": identifier, "supprime": True}
+        return remove(request, "prestations", identifier)
 
     @app.delete("/api/photos/{photo_id}", dependencies=[Depends(origin)])
     def edition_supprimer_photo(request: Request, photo_id: UUID):
-        with access(request) as db:
-            if not editing.capabilities(db)["photos"]["suppression"]:
-                fail(403, "Suppression non autorisée.")
-            editing.require_revision(
-                request.headers.get("if-match"), editing.snapshot(db, "photos", photo_id, True)
-            )
-            if db.rows(f"SELECT storage_key FROM {db.schema}.photos WHERE id=%s", (photo_id,))[0][
-                "storage_key"
-            ]:
-                fail(409, "Détachez explicitement le média avant de supprimer cette fiche.")
-            db.db.execute(f"DELETE FROM {db.schema}.photos WHERE id=%s", (photo_id,))
-            return {"id": photo_id, "supprime": True}
+        return remove(request, "photos", photo_id)
 
     @app.delete("/api/digues/{digue_id}", dependencies=[Depends(origin)])
-    def edition_supprimer_digue(request: Request, digue_id: UUID, repere: UUID, revision: int = Query(ge=1)):
-        with access(request) as db:
-            if not editing.capabilities(db)["digues"]["suppression"]:
-                fail(403, "Suppression non autorisée.")
-            state = editing.snapshot(db, "digues", digue_id, True)
-            editing.require_revision(request.headers.get("if-match"), state)
-            if not db.rows(
-                f"SELECT 1 FROM {db.schema}.digues_reperes WHERE id=%s AND digue_id=%s FOR UPDATE",
-                (repere, digue_id),
-            ):
-                fail(409, "Le repère a changé.")
-            db.db.execute(
-                f"SELECT {db.schema}.digue_supprimer(%s,%s,%s)",
-                (repere, revision, state["date_modification"]),
-            )
-            return {"id": digue_id, "supprime": True}
+    def edition_supprimer_digue(request: Request, digue_id: UUID):
+        return remove(request, "digues", digue_id)

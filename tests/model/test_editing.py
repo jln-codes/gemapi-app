@@ -1,6 +1,7 @@
 """Écritures via HTTP sur un cluster local jetable et conflits avec un second client SQL."""
 
-from time import monotonic
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic, sleep
 import unittest
 from uuid import uuid4
 
@@ -37,56 +38,63 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
     def test_all_families_create_update_under_real_identity(self):
         with self.login("patrimoine") as c:
-            river = self.admin.execute(
-                """INSERT INTO cours_eau(nom,source,direction,geom) VALUES ('Rivière de recette','fictif',true,ST_GeomFromText('MULTILINESTRING((834000 6507000,834100 6507100))',2154)) RETURNING id::text"""
-            ).fetchone()[0]
-            preview = c.get(f"/api/edition/reference/{river}/apercu")
-            self.assertEqual(preview.status_code, 200, preview.text)
-            signature = preview.json()["signature"]
-            repere = dict(
-                riviere_id=river, rive="D", debut_fraction=0.2, fin_fraction=0.4, signature=signature
-            )
             for key in FIELDS:
                 with self.subTest(key=key):
                     old = self.template(c, key)
                     values = old["champs"].copy()
                     if key == "ah_stockage":
                         values["ah_id"] = self.save(c, "ah", {"nom": "AH stockage test"})["id"]
-                    if key == "ah_sections":
-                        values.update(
-                            ah_id=self.save(c, "ah", {"nom": "AH section test"})["id"], cours_eau_id=river
-                        )
-                    if key == "digues_reperes":
-                        result = self.save(
-                            c, key, {"riviere_id": river, "rive": "G"}, old, signature=signature
-                        )
+                    if key == "troncons_virtuels":
+                        digue = self.save(c, "digues", self.template(c, "digues")["champs"])
+                        values.update(digue_id=digue["id"], debut_m=0, fin_m=1)
+                    created = self.save(c, key, values)
+                    if key == "troncons_virtuels":
+                        edit = {"fin_m": 2}
                     else:
-                        opts = (
-                            {"repere": repere}
-                            if key == "digues"
-                            else {"signature": signature} if key == "ah_sections" else {}
-                        )
-                        created = self.save(c, key, values, **opts)
-                        name = next(
-                            (
-                                k
-                                for k in ("commentaire", "nom", "designation", "description", "libelle")
-                                if k in values
-                            ),
-                            None,
-                        )
-                        result = self.save(c, key, {name: "Qualification web"}, created)
-                        self.assertNotEqual(result["revision"], created["revision"])
-                    self.assertEqual(result["auteur"], "patrimoine")
+                        name = next(k for k in ("commentaire", "nom", "designation", "description", "libelle")
+                                    if k in values)
+                        edit = {name: "Qualification web"}
+                    result = self.save(c, key, edit, created)
+                    self.assertNotEqual(result["revision"], created["revision"])
+                    self.assertEqual(result["auteur"], None if key == "troncons_virtuels" else "patrimoine")
                     self.assertEqual(self.template(c, key, result["id"])["revision"], result["revision"])
                     if key == "digues":
-                        rep = result["repere"]
                         response = c.delete(path(key)+"/"+result["id"],
-                                            headers={"If-Match":'"'+result["revision"]+'"'},
-                                            params={"repere":rep["id"],"revision":rep["revision_validation"]})
+                                            headers={"If-Match":'"'+result["revision"]+'"'})
                         self.assertEqual(response.status_code,200,response.text)
-                        self.assertEqual(self.admin.execute("SELECT count(*) FROM digues_reperes WHERE id=%s",(rep["id"],)).fetchone()[0],0)
 
+    def test_reprise_serialisable_refuse_le_parent_modifie(self):
+        with self.login("patrimoine") as client, ThreadPoolExecutor(1) as pool:
+            target = self.template(client, "desordres")
+            observation = self.identifier("observations")
+            created, operation = str(uuid4()), str(uuid4())
+            scope = client.get("/api/terrain/identite").json()["proprietaire"]
+            payload = {"creation_id": created, "champs": {"date_observation": "2026-03-01",
+                       "desordre_id": target["id"]}, "references": {
+                       "desordre_id": {target["id"]: target["revision"]}}}
+            with self.admin.transaction():
+                # Immobiliser la première tentative après la lecture des preuves.
+                self.admin.execute("SELECT revision FROM web_revisions WHERE famille='observations' FOR UPDATE")
+                pending = pool.submit(client.post, path("observations"), json=payload,
+                                      headers={"X-Gemapi-Terrain": scope, "Operation-Id": operation})
+                until = monotonic() + 30
+                while monotonic() < until:
+                    self.admin.execute("SELECT pg_stat_clear_snapshot()")
+                    blocked = self.admin.execute("""SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                        WHERE usename='patrimoine' AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))""").fetchone()[0]
+                    if blocked:
+                        break
+                    sleep(.05)
+                self.assertTrue(blocked)
+                # La fiche parent a changé ET le compteur des observations a avancé.
+                # Le premier INSERT reçoit effectivement 40001 au réveil.
+                self.admin.execute("UPDATE desordres SET designation='Révisé au bureau' WHERE id=%s", (target["id"],))
+                self.admin.execute("UPDATE observations SET designation='Autre intervention' WHERE id=%s", (observation,))
+            result = pending.result(timeout=30)
+            self.assertEqual(result.status_code, 409, result.text)
+            self.assertIn("depuis la préparation", result.text)
+            self.assertEqual(self.admin.execute("SELECT count(*) FROM observations WHERE id=%s", (created,)).fetchone()[0], 0)
+            self.assertEqual(self.admin.execute("SELECT count(*) FROM web_recus WHERE operation=%s", (operation,)).fetchone()[0], 0)
 
     def test_permissions_revocation_csrf_native_conflict_rollback(self):
         for user, allowed in (("lecture", False), ("prestation", False), ("patrimoine", True)):
@@ -127,7 +135,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def test_targets_geometries_and_archiving(self):
         with self.login("patrimoine") as c:
             point = {"type": "Point", "coordinates": [2.5, 50.2]}
-            for key in ("mobilier", "vegetation", "cheminements", "prestations", "observations"):
+            for key in ("parties_physiques", "structures_constitutives", "vegetation", "cheminements", "prestations", "observations"):
                 values = self.template(c, key)["champs"]
                 values.update({col: None for col in PARENTS[key]})
                 if key == "prestations":
@@ -142,26 +150,26 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                                 if col == "site_terrestre_id"
                                 else point
                             )
-                        if key in ("mobilier", "cheminements", "vegetation"):
-                            fields["geometry"] = point
                         result = self.save(c, key, fields)
                         self.assertEqual(result["champs"][col], fields[col])
                 self.save(c, key, values, expect=422)
             self.save(c, "desordres", {"designation": "Sans parent"}, expect=422)
-            state = self.save(c, "desordres", {"equipement_mesure_id": self.identifier("equipements_mesure")})
-            self.assertIsNone(state["champs"]["geometry"])
+            target_eq = self.identifier("equipements_mesure")
+            self.save(c, "desordres", {"equipement_mesure_id": target_eq}, expect=422)
+            state = self.save(c, "desordres", {"equipement_mesure_id": target_eq, "geometry": point})
+            self.assertEqual(state["champs"]["geometry"]["type"], "Point")
             target = self.identifier("ouvrages_particuliers")
             state = self.save(c, "desordres", {"equipement_mesure_id": None, "ouvrage_particulier_id": target}, state)
             self.assertEqual(state["champs"]["ouvrage_particulier_id"], target)
             self.save(
                 c,
                 "digues",
-                {"nom": "sans repère", "systeme_endiguement_id": self.identifier("systemes")},
+                {"nom": "sans tracé", "systeme_endiguement_id": self.identifier("systemes")},
                 expect=422,
             )
             self.save(c, "photos", {"designation": "sans parent"}, expect=422)
             self.assertEqual(
-                self.admin.execute("SELECT count(*) FROM digues WHERE nom='sans repère'").fetchone()[0], 0
+                self.admin.execute("SELECT count(*) FROM digues WHERE nom='sans tracé'").fetchone()[0], 0
             )
 
     def test_deletes_and_prestation_profile(self):
@@ -190,13 +198,8 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             )
         with self.login("patrimoine") as c:
             state = self.template(c, "digues")
-            replica = self.admin.execute(
-                "SELECT id::text,revision_validation FROM digues_reperes WHERE digue_id=%s", (state["id"],)
-            ).fetchone()
-            params = {"repere": replica[0], "revision": replica[1]}
             resp = c.delete(
                 path("digues") + "/" + state["id"],
-                params=params,
                 headers={"If-Match": '"' + state["revision"] + '"'},
             )
             self.assertEqual(resp.status_code, 409, resp.text)
@@ -287,47 +290,52 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     c.delete(path("prestations") + "/" + p["id"], headers=headers(p)).status_code, 409
                 )
 
-    def test_hydraulic_links_and_conflict_from_another_writer(self):
-        from gemapi_webapp.editing import OBJECT_LINKS
+    def test_capture_historique_recapture_et_changement_de_cible(self):
+        with self.login("prestation") as client:
+            fields = self.template(client, "prestations")["champs"]
+            fields.update({fk:None for fk in PARENTS["prestations"]})
+            fields.update(position="Indéfini", rive="Indéfinie")
+            fields.pop("geom")
+            digues = [str(row[0]) for row in self.admin.execute("SELECT id FROM digues ORDER BY id LIMIT 2")]
+            fields["digue_id"] = digues[0]
+            old = self.save(client, "prestations", fields, capture_parent=True)
+            self.assertEqual(old["origine_mesures"], "Patrimoine de rattachement")
+            self.assertTrue(old["capture_le"])
+            modified = self.save(client, "prestations", {"description":"Attribut seul"}, old)
+            for name in ("capture_le","origine_mesures"):
+                self.assertEqual(modified[name],old[name])
+            new = self.save(client,"prestations",{"digue_id":digues[1]}, modified)
+            self.assertNotEqual(new["capture_le"],old["capture_le"])
+            self.assertEqual(new["champs"]["geom"], self.template(client,"digues",digues[1])["champs"]["geom"])
+            self.save(client, "prestations", {}, modified, capture_parent=True, expect=409)
+            refreshed = self.save(client, "prestations", {}, new, capture_parent=True)
+            drawn = self.save(client, "prestations", {"geom":{"type":"Point","coordinates":[4.7,45.6]}}, refreshed)
+            self.assertEqual(drawn["origine_mesures"],"Prestation")
+            moved = self.save(client, "prestations", {"digue_id":digues[0]}, drawn)
+            self.assertEqual(moved["champs"]["geom"], drawn["champs"]["geom"])
+            self.assertEqual(moved["capture_le"], drawn["capture_le"])
+            # Le contrat 800 de liens fonctionnels a disparu.
+            hydraulic = self.template(client,"ouvrages_hydrauliques")
+            resp = client.put(path("ouvrages_hydrauliques")+"/"+hydraulic["id"],
+                              json={"champs":{}, "liens":[]}, headers={"If-Match":'"'+hydraulic["revision"]+'"'})
+            self.assertEqual(resp.status_code,422)
 
-        with self.login("patrimoine") as client:
-            state = self.template(client, "ouvrages_hydrauliques")
-            additions = []
-            for field, family in OBJECT_LINKS.items():
-                rows = client.get(f"/api/edition/ouvrages_hydrauliques/options/lien_{field}").json()["items"]
-                if field == "berge_id" and not rows:
-                    base = self.template(client, "troncons")["champs"]
-                    base.update(
-                        type_troncon_id="BERGE",
-                        geometry={"type": "LineString", "coordinates": [[2.6, 50.2], [2.61, 50.21]]},
-                    )
-                    target = self.save(client, "troncons", base)["id"]
-                else:
-                    self.assertTrue(rows, family)
-                    target = rows[-1]["id"]
-                additions.append(dict(id=str(uuid4()), action="ajouter", champ=field, cible=target))
-            updated = self.save(client, "ouvrages_hydrauliques", {}, state, liens=additions)
-            by_id = {row["id"]: row for row in updated["objets_lies"]}
-            for addition in additions:
-                self.assertEqual(by_id[addition["id"]]["cible"], addition["cible"])
-            item = by_id[additions[0]["id"]]
-            self.admin.execute(
-                """UPDATE ouvrages_hydrauliques__objets_lies SET cheminement_id=NULL,
-                                digue_id=(SELECT id FROM digues LIMIT 1) WHERE id=%s""",
-                (item["id"],),
-            )
-            removes = [
-                dict(id=row["id"], revision=by_id[row["id"]]["revision"], action="retirer")
-                for row in reversed(additions)
-            ]
-            self.save(client, "ouvrages_hydrauliques", {}, updated, liens=removes, expect=409)
-            fresh = self.template(client, "ouvrages_hydrauliques", state["id"])
-            self.assertEqual(len(fresh["objets_lies"]), len(updated["objets_lies"]))
-            known = {row["id"]: row["revision"] for row in fresh["objets_lies"]}
-            for item in removes:
-                item["revision"] = known[item["id"]]
-            result = self.save(client, "ouvrages_hydrauliques", {}, fresh, liens=removes)
-            self.assertEqual(result["objets_lies"], state["objets_lies"])
+    def test_trace_et_decoupage_revalides_dans_la_meme_transaction(self):
+        with self.login("patrimoine") as editor, self.login("patrimoine") as bureau:
+            digue = self.save(editor, "digues", self.template(editor,"digues")["champs"])
+            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "debut_m":0, "fin_m":5})
+            first = self.template(editor,"digues",digue["id"])
+            trace = {"type":"LineString","coordinates":[[4.73,45.61],[4.74,45.61]]}
+            self.save(editor,"digues",{"geom":trace},first,expect=409)
+            self.save(bureau,"troncons_virtuels",{"fin_m":6},child)
+            self.save(editor,"digues",{"geom":trace},first,revalider_decoupage=first["decoupage"]["revision"],expect=409)
+            fresh = self.template(editor,"digues",digue["id"])
+            tiny = {"type":"LineString","coordinates":[[4.73,45.61],[4.73000001,45.61]]}
+            self.save(editor,"digues",{"geom":tiny},fresh,revalider_decoupage=fresh["decoupage"]["revision"],expect=422)
+            self.assertEqual(self.template(editor,"digues",digue["id"]),fresh)
+            saved = self.save(editor,"digues",{"geom":trace},fresh,revalider_decoupage=fresh["decoupage"]["revision"])
+            self.assertEqual(saved["decoupage"]["troncons"],[{"id":child["id"],"debut_m":0,"fin_m":6}])
+            self.assertNotEqual(saved["revision"],fresh["revision"])
 
     def test_creation_identity_racing_writer_and_invalid_coordinates(self):
         from concurrent.futures import ThreadPoolExecutor

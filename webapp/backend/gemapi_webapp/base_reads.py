@@ -1,4 +1,4 @@
-"""Constructeur de Vues v0.8.0. Une identité SQL par ligne, même en présence de N:N."""
+"""Constructeur de Vues 901. Une identité SQL par ligne, même en présence de N:N."""
 
 from collections import defaultdict
 from typing import Literal
@@ -11,17 +11,17 @@ from .models import DataViewQueryRequest
 
 GROUPS = {
     "Hydrographie": ("cours_eau",),
-    "Systèmes d’endiguement": ("systemes", "digues", "digues_reperes", "troncons"),
+    "Systèmes d’endiguement": ("systemes", "digues", "troncons_virtuels"),
     "Aménagements hydrauliques": ("ah", "ah_ouvrage", "ah_stockage", "ah_sections"),
     "Sites terrestres": ("sites_terrestres",),
-    "Éléments patrimoniaux": ("vegetation", "mobilier", "cheminements"),
+    "Éléments patrimoniaux": ("parties_physiques", "structures_constitutives", "vegetation", "cheminements"),
     "Ouvrages et équipements": ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure"),
     "Interventions": ("prestations",),
     "Suivi": ("desordres", "observations", "photos"),
 }
 ROOTS = {key: group for group, keys in GROUPS.items() for key in keys}
 EXTRA = {"prestations": "statut type_prestation prestataire technicien surface_ha nombre_points position rive",
-         "digues": "systeme_endiguement_id", "ah_sections": "ah_id cours_eau_id"}
+         "digues": "systeme_endiguement_id", "ah_sections": "ah_id"}
 LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libellé", "intitule": "Intitulé",
           "date_debut": "Date de début", "date_fin": "Date de fin", "categorie_desordre_id": "Catégorie",
           "type_desordre_id": "Type de désordre", "date_observation": "Date d’observation",
@@ -33,14 +33,14 @@ INITIAL_COLUMNS = {
     "prestations": ["intitule","statut","quantite","unite"],
     "desordres": ["designation","categorie_desordre","date_debut","date_fin"],
     "observations": ["designation","date_observation","observateur","urgence"],
-    "troncons": ["designation","type_troncon","typologie_troncon","valid"],
-    "mobilier": ["designation","type","date_debut","valid"],
+    "parties_physiques": ["designation","type_partie","typologie_troncon","valid"],
+    "structures_constitutives": ["designation","type_structure","date_debut","valid"],
     "cheminements": ["designation","type_cheminement","date_debut","valid"],
     "equipements_mesure": ["designation","type","dimension_horizontale","dimension_verticale"],
     "ouvrages_hydrauliques": ["designation","type","longueur","hauteur"],
     "ouvrages_particuliers": ["designation","type","date_debut","valid"],
 }
-LABELS.update({"categorie_desordre":"Catégorie", "type_desordre":"Type de désordre", "type_troncon":"Type de tronçon",
+LABELS.update({"categorie_desordre":"Catégorie", "type_desordre":"Type de désordre", "type_partie":"Type de partie physique",
                "typologie_troncon":"Typologie", "famille_vegetation":"Famille de végétation", "type_prestation":"Type de prestation",
                "statut_id":"Identifiant du statut", "valide_par":"Validé par", "evolution":"Évolution",
                "date_modification":"Dernière modification", "cree_le":"Créé le", "modifie_par":"Modifié par"})
@@ -65,9 +65,18 @@ def label(field):
     return LABELS.get(field, field.replace("_", " ").capitalize())
 
 
+def lineage(child, ancestor):
+    """Chemins de FK vers la racine demandée, sans inférence par intersection."""
+    for fk, parent in PARENTS.get(child, {}).items():
+        if parent == ancestor:
+            yield [(fk, parent)]
+        elif ancestor in {"systemes", "ah", "digues", "cours_eau"}:
+            for path in lineage(parent, ancestor):
+                yield [(fk, parent), *path]
+
+
 def compatible(a, b):
-    return (a == b or b in PARENTS.get(a, {}).values() or a in PARENTS.get(b, {}).values()
-            or ("systemes" in (a, b) and {a, b} & {"troncons","prestations","desordres"})
+    return (a == b or any(lineage(a, b)) or any(lineage(b, a))
             or any({a, b} == {left, right} for _, _, left, _, right in LINKS))
 
 
@@ -97,18 +106,19 @@ def summary(db, scope):
 
 
 def relation_condition(db, root, related, base="t", other="r"):
-    parts = [f"{base}.{fk}={other}.id" for fk, parent in PARENTS.get(root, {}).items() if parent == related]
-    parts += [f"{other}.{fk}={base}.id" for fk, parent in PARENTS.get(related, {}).items() if parent == root]
-    if {root, related} == {"systemes", "troncons"}:
-        trunk, system = (base, other) if root == "troncons" else (other, base)
-        parts.append(f"EXISTS (SELECT FROM {db.schema}.digues d WHERE d.id={trunk}.digue_id AND d.systeme_endiguement_id={system}.id)")
-    if "systemes" in (root, related) and {root, related} & {"prestations", "desordres"}:
-        subject, record, system = (related, other, base) if root == "systemes" else (root, base, other)
-        parts.append(f"EXISTS (SELECT FROM {db.schema}.digues d WHERE d.id={record}.digue_id "
-                     f"AND d.systeme_endiguement_id={system}.id)")
-        paths = " UNION ALL ".join(trunk_paths(db, subject, f"{record}.id"))
-        parts.append(f"EXISTS (SELECT FROM ({paths}) via JOIN {db.schema}.troncons tr ON tr.id=via.id "
-                     f"JOIN {db.schema}.digues d ON d.id=tr.digue_id WHERE d.systeme_endiguement_id={system}.id)")
+    parts = []
+    for child, ancestor, origin, target in ((root, related, base, other), (related, root, other, base)):
+        for path in lineage(child, ancestor):
+            if len(path) == 1:
+                parts.append(f"{origin}.{path[0][0]}={target}.id")
+                continue
+            tables = ", ".join(f"{db.schema}.{parent} ancestor{i}"
+                               for i, (_, parent) in enumerate(path[:-1]))
+            conditions = [f"ancestor0.id={origin}.{path[0][0]}"]
+            conditions.extend(f"ancestor{i-1}.{fk}=ancestor{i}.id"
+                              for i, (fk, _) in enumerate(path[1:-1], 1))
+            conditions.append(f"ancestor{len(path)-2}.{path[-1][0]}={target}.id")
+            parts.append(f"EXISTS (SELECT FROM {tables} WHERE {' AND '.join(conditions)})")
     for table, left, a, right, b in LINKS:
         for src, dst, fk, target_fk in ((a, b, left, right), (b, a, right, left)):
             if (root, related) == (src, dst):
@@ -166,11 +176,7 @@ def view(db, req, *, export=False, spatial=False):
         where.append("t.date_fin IS " + ("NULL" if req.archive == "actifs" else "NOT NULL"))
     where.append(req.predicate(db, root, args))
     if req.hidden_troncon_ids:
-        args["hidden"] = req.hidden_troncon_ids
-        paths = trunk_paths(db, root, "t.id")
-        if paths:
-            where.append("NOT coalesce((SELECT bool_and(tr.id=ANY(%(hidden)s)) FROM (" +
-                         " UNION ALL ".join(paths) + ") tr), false)")
+        fail(422, "Cette sélection de tronçons relève du modèle 800. Recomposez la vue patrimoniale.")
     if req.filter_column is not None and req.filter_column >= len(columns):
         fail(422, "Colonne de filtre inconnue.")
     if req.sort is not None and req.sort >= len(columns):
@@ -236,21 +242,3 @@ def view(db, req, *, export=False, spatial=False):
         result.append({"id": row["id"], "entities": entities, "values": values})
     return {"root": root, "granularity": root, "columns": columns, "rows": result, "total": total,
             "offset": args["offset"], "has_next": args["offset"] + len(result) < total}
-
-
-def trunk_paths(db, root, identifier, depth=0):
-    """Tronçons atteints par la hiérarchie, les parents directs et les désordres associés."""
-    alias = f"ancestor{depth}"
-    if root == "troncons":
-        return [f"SELECT {identifier} AS id WHERE {identifier} IS NOT NULL"]
-    if root in ("digues", "systemes"):
-        condition = (f"r.digue_id={identifier}" if root == "digues" else
-                     f"r.digue_id IN (SELECT id FROM {db.schema}.digues WHERE systeme_endiguement_id={identifier})")
-        return [f"SELECT r.id FROM {db.schema}.troncons r WHERE {condition}"]
-    edges = []
-    for fk, parent in PARENTS.get(root, {}).items():
-        paths = trunk_paths(db, parent, f"{alias}.{fk}", depth+1)
-        if paths:
-            edges.append(f"SELECT path.id FROM {db.schema}.{root} {alias} CROSS JOIN LATERAL (" +
-                         " UNION ALL ".join(paths) + f") path WHERE {alias}.id={identifier}")
-    return edges
