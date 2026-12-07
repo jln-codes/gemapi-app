@@ -1,6 +1,6 @@
 # Sources du jeu de données de démonstration
 
-Les digues, aménagements, sites, interventions et inspections appartiennent à un scénario fictif. La référence canonique est gemapi-qgis au commit `261755434ac5a21db9fadc9ecd37ae2df398aa26`. Les sept exports de `demo/sql/` alimentent la reconstruction en Lambert-93.
+Les sept lots de `demo/sql/` transcrivent les lignes métier du seul produit `dist/montagny.sqlite` de `jln-codes/gemapi-qgis`, révision de livraison `e613acd1110fc520023fd22af1e779c7a15da9bf`. Le modèle métier correspond à `127470d12f85cdb505ecd5102637eeb28d379ece`. SHA-256 de la base source : `38dfc28030dab2d40b125271ac21fa592b8e34d2e754554764a54c60be8ff0c9`. L’extraction ordonne chaque table par identifiant, conserve les octets WKB sans arrondi et transpose les booléens pour PostgreSQL. L’installation des nomenclatures utilise la définition commune du modèle.
 
 ## Limites communales et contours
 
@@ -20,12 +20,16 @@ Le GeoPackage de démonstration conserve les 105 objets et les attributs métier
 
 L’identité UUIDv5 utilise le namespace URL et la chaîne `https://id.eaufrance.fr/CoursEau/` suivie du CdOH sans transformation. Le fichier `cours_eau_identites.csv` recense les 105 correspondances et `supports_montagny.csv` relie les six anciens axes aux nouveaux. Les quatre supports supplémentaires de DEMO-HYDRO-04 sont l’Yzeron, le Merdanson occidental, la Chalandraise et le ruisseau de Vernières. Leurs profils décroissants et fenêtres qualifiées figurent dans le scénario dispersé de DEMO-HYDRO-03. Les profils altimétriques et confluences de DEMO-HYDRO-01 donnent le sens du premier au dernier sommet. Les 95 autres, dont les quatre multiparties anastomosées, restent visibles. Le libellé de secours associe « Sans toponyme » et le code national.
 
-## Patrimoine fictif et photographies
+## Patrimoine et photographies
 
-Le scénario reprend les identités patrimoniales et les photographies de la démonstration QGIS à `f6ffbf4`. Les trois lots JSON de ce dossier sont les sources éditables, dans l’ordre des dépendances. Les dessins sont des WKT en EPSG:2154. Chaque référence utilise des fractions du cours entier. Pour les sections AH, le générateur intersecte le cours avec le stockage identifié par leur AH commun et projette les deux extrémités de la partie linéaire. Plusieurs portions disjointes ou un simple contact ponctuel déclenchent un examen. Pour les Prés, les repères et les tronçons physiques libèrent les débouchés du Torrent Béal de Mons et du Béal du Rival. L’export SQL calcule le cliché et sa signature à partir du support installé. Chaque tronçon possède une forme métier et un axe de repérage orienté de l’amont vers l’aval. Les tronçons suivent leur rive à environ neuf mètres de l’axe hydrographique. Le stockage du RC conserve sa surface historique dans cette version pour examen.
+Le patrimoine, les interventions et les constats sont fictifs. Le produit SQLite livré reprend les identités patrimoniales et les photographies d’illustration de la démonstration QGIS, issue de `gemapi-app-sirs` au commit `90bf36947be15f834905f20f73148adc9c45d197`. Les six prestataires fictifs conservent les UUID des données source. Les associations aux cours d’eau, les captures de prestations, les auteurs et les dates figurent explicitement dans les lots PostgreSQL. Les onze décisions de reconstruction des cheminements et des désordres sont conservées dans `reconstruction-901.json`, copie de `demo/data/reconstruction-901.json` à la révision de livraison.
 
-Pour régénérer les exports, lancer `python3 demo/data/generer_cours_eau.py` puis `python3 demo/data/generer_patrimoine.py` avec GDAL et mod_spatialite pour le calcul des fractions. La commande `bash demo/data/importer_base_neuve.sh NOM_BASE` installe les exports PostgreSQL dans une base de démonstration neuve. Les sources nécessaires à ces trois commandes sont dans le dépôt. Le fichier extension_montagny.csv associe les codes du scénario aux 25 nouveaux UUID patrimoniaux. Les 26 prestations réaffectées disposent de nouveaux dessins. Huit quantités d’interventions ponctuelles sont ramenées à un ou deux passages localisés. Les associations aux observations et les chemins des JPEG sont conservés. Les images illustratives proviennent du scénario de gemapi-app-sirs à `90bf36947be1`, repris dans gemapi-dev.
+Les JPEG suivants correspondent octet pour octet à `dist/photos/` dans la livraison. Le stockage de démonstration sert les fichiers sous les clés relatives `photos/…`.
 
-Les six prestataires fictifs possèdent des UUID propres au scénario, déterministes à partir de leur nom et de l’espace de nommage de la démonstration. Leurs rattachements sont inclus dans les lots SQL natifs.
-
-PostGIS calcule les clichés et signatures des digues et sections, les mesures des prestations et les révisions selon les déclencheurs du modèle. La conversion traduit les booléens et transmet les WKB EPSG:2154. Le CSV prestataires_montagny associe les anciens UUID de la démo PostgreSQL aux six UUID QGIS, repris avec toutes leurs clés étrangères.
+| Original | SHA-256 |
+| --- | --- |
+| photo_16x9.jpg | `eed126c8a7052c8a0360732753bd1898d819435fe03101406aae07a39724245e` |
+| photo_1x1.jpg | `5aa47d7a987a573150091288ae4888cee8bfdbdda6c51151b0332aa6d80912bf` |
+| photo_3x4.jpg | `6eac21f17c62b9e42a0a172ce25c3ac1b7ed1e9dbd43dc24bc7de7c0235a50ae` |
+| photo_4x3.jpg | `999b2b893621219db51c5192fd43a13404d28a13cd5282a7c67b6bd17826032a` |
+| photo_9x16.jpg | `1e6269eee44a96b5bf7dbc5ee2fb2585c0863bdefa883d0634ad0c5f3e421938` |

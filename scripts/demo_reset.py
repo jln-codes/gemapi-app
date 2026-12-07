@@ -4,7 +4,7 @@ import re
 import subprocess
 
 from import_demo import dataset
-from install import identifier, install, literal, trusted_path
+from install import identifier, literal, references, trusted_path
 
 
 def media_target(compose, docker_env, root, project):
@@ -37,26 +37,33 @@ def media_target(compose, docker_env, root, project):
 
 
 def reset_body():
-    # L’installateur vérifie le SHA du DDL avant son rendu. Réutiliser ses
-    # insertions de référentiels et uniquement les tables de cette version.
-    ddl = install("gemapi", 2154)
-    start = ddl.index('INSERT INTO "gemapi".prestations_categorie ')
-    end = ddl.index('CREATE TABLE "gemapi".techniciens ', start)
-    refs = ddl[start:end]
-    tables = re.findall(r'^CREATE TABLE "gemapi"\.(\w+) ', ddl, flags=re.M)
-    tables.extend(("contour_administratif", "bassin_hydrographique"))
+    # Le reset ne touche qu'au contrat 901 de cette démo. Les reçus et
+    # compteurs de la webapp restent associés à leur génération d'origine.
+    tables = (
+        "ah", "ah_ouvrage", "ah_sections", "ah_stockage", "bassin_hydrographique", "categories_desordre",
+        "cheminements", "communes", "contour_administratif", "cotes", "cours_eau", "desordres", "digues",
+        "equipements_mesure", "familles_vegetation", "fonctions_structure", "materiaux_structure",
+        "observations", "ouvrages_hydrauliques", "ouvrages_particuliers", "parties_physiques", "photos",
+        "positions", "prestataires", "prestations", "prestations_categorie", "rives", "sites_terrestres",
+        "sources_information", "statuts_prestations", "structures_constitutives", "suites_apporter",
+        "systemes", "techniciens", "troncons_virtuels", "types_cheminement", "types_desordre",
+        "types_equipement_mesure", "types_ouvrage_hydraulique", "types_ouvrage_particulier",
+        "types_partie_physique", "types_prestations", "types_structure", "typologies_troncon",
+        "urgences", "vegetation", "_verrous_traces",
+    )
     expected = ", ".join(map(literal, sorted(tables)))
     targets = ", ".join("ONLY gemapi." + identifier(name) for name in tables)
     return trusted_path("gemapi") + f"""
 DO $$ BEGIN
     IF (SELECT array_agg(relname::text ORDER BY relname::text COLLATE "C")
-        FROM pg_class WHERE relnamespace='gemapi'::regnamespace AND relkind IN ('r','p','f'))
+        FROM pg_class WHERE relnamespace='gemapi'::regnamespace AND relkind IN ('r','p','f')
+          AND relname NOT IN ('web_revisions','web_recus'))
         IS DISTINCT FROM ARRAY[{expected}]
         OR Find_SRID('gemapi','communes','geom') <> 2154
     THEN RAISE EXCEPTION 'Structure incompatible avec la démonstration'; END IF;
 END $$;
 TRUNCATE {targets} RESTART IDENTITY RESTRICT;
-""" + refs + dataset("gemapi")
+""" + references("gemapi") + dataset("gemapi")
 
 
 def restore_media(docker_env, volume, image, source, script):

@@ -1,6 +1,7 @@
 """Vérifications de la démo depuis l’image, puis depuis le client HTTP."""
 from http.client import HTTPException
 from http.cookiejar import CookieJar
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,25 @@ def photo_files(source):
         item.is_symlink() or not item.is_file() or item.suffix != ".jpg" for item in files
     ):
         raise ValueError("Le répertoire des photographies de démonstration est incomplet ou invalide.")
+    return files
+
+
+def verified_photos(source):
+    """Contrôler le contenu distribuable avant toute restauration de volume."""
+    expected = {
+        "photo_16x9.jpg": "eed126c8a7052c8a0360732753bd1898d819435fe03101406aae07a39724245e",
+        "photo_1x1.jpg": "5aa47d7a987a573150091288ae4888cee8bfdbdda6c51151b0332aa6d80912bf",
+        "photo_3x4.jpg": "6eac21f17c62b9e42a0a172ce25c3ac1b7ed1e9dbd43dc24bc7de7c0235a50ae",
+        "photo_4x3.jpg": "999b2b893621219db51c5192fd43a13404d28a13cd5282a7c67b6bd17826032a",
+        "photo_9x16.jpg": "1e6269eee44a96b5bf7dbc5ee2fb2585c0863bdefa883d0634ad0c5f3e421938",
+    }
+    files = photo_files(source)
+    if {item.name for item in files} != expected.keys():
+        raise ValueError("Les cinq JPEG originaux de Montagny 901 sont requis.")
+    for item in files:
+        with item.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected[item.name]:
+                raise ValueError(f"Photographie de Montagny altérée : {item.name}")
     return files
 
 
@@ -76,7 +96,7 @@ def check_container(marker, patrimoine, *, seed):
         source = Path("/mnt/montagny")
         sample_ids = connection.execute(
             f"SELECT id FROM {quote_identifier(schema)}.photos WHERE storage_key = %s ORDER BY id LIMIT 1",
-            ("photos/" + photo_files(source)[0].name,),
+            ("photos/" + verified_photos(source)[0].name,),
         ).fetchall()
         if not sample_ids:
             raise ValueError("La photographie témoin manque dans la base de démonstration.")
@@ -149,7 +169,7 @@ if __name__ == "__main__":
         source, destination = Path("/mnt/montagny"), Path("/media")
         if not any(line.split()[4] == str(destination) for line in Path("/proc/self/mountinfo").read_text().splitlines()):
             sys.exit("Volume média dédié absent.")
-        photo_files(source)
+        verified_photos(source)
         for item in destination.iterdir():
             if item.is_symlink() or not item.is_dir():
                 item.unlink()

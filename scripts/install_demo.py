@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / ".gemapi-demo"
 PHOTOS = ROOT / "demo/photos"
 sys.path.insert(0, str(ROOT / "demo/data"))
-from import_demo import demo, execute, literal
+from import_demo import check_media_sql, demo, execute, literal
 from install import identifier, permissions, transaction
 
 
@@ -247,7 +247,7 @@ def install_sql(settings, groups, login, marker, local=None):
 
     reader, works, asset = map(identifier, groups)
     account = identifier(login)
-    keys = ", ".join(literal("photos/" + file.name) for file in photo_files(PHOTOS))
+    media = check_media_sql("gemapi", [file.name for file in photo_files(PHOTOS)])
     role_marker = f"COMMENT ON ROLE {account} IS {literal(marker)};" if local else ""
     body = f"""
         SET LOCAL search_path = pg_catalog, pg_temp;
@@ -267,15 +267,7 @@ def install_sql(settings, groups, login, marker, local=None):
         {role_marker}
         GRANT {asset} TO {account};
         GRANT CONNECT ON DATABASE {db_name} TO {reader};
-    """ + demo(database, "gemapi", installation_marker=initial_marker) + permissions("gemapi", groups) + f"""
-        DO $$ BEGIN
-            IF (SELECT array_agg(path ORDER BY path COLLATE "C") FROM (
-                SELECT storage_key AS path FROM gemapi.photos
-                UNION SELECT photo_1 FROM gemapi.prestations WHERE photo_1 IS NOT NULL
-                UNION SELECT photo_2 FROM gemapi.prestations WHERE photo_2 IS NOT NULL
-            ) AS media) IS DISTINCT FROM ARRAY[{keys}]
-            THEN RAISE EXCEPTION 'Les références SQL et les JPEG du jeu de données de démonstration diffèrent'; END IF;
-        END $$;
+    """ + demo(database, "gemapi", installation_marker=initial_marker) + permissions("gemapi", groups) + media + f"""
         COMMENT ON DATABASE {db_name} IS {literal(marker)};
     """
     if local:

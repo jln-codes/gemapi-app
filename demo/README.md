@@ -1,45 +1,38 @@
-# Jeu de données de démonstration GEMAPI
+# Démonstration de Montagny 901
 
-Le scénario se situe autour de Montagny, près de Lyon. Le jeu utilise le modèle GEMAPI v0.8.0, son complément territorial et le Lambert-93 (EPSG:2154). Les communes et les deux contours proviennent du lot territorial validé. Les 105 cours d’eau proviennent du référentiel BD TOPAGE®. Les systèmes, les digues, les sites, les interventions et les constats sont fictifs. Les contours administratif et hydrographique sont deux configurations indépendantes du scénario.
+Le jeu fictif en Lambert-93 réunit 105 cours d’eau, 64 communes, quatre systèmes d’endiguement, cinq digues, cinq aménagements hydrauliques, cinq sections AH et cinq sites terrestres. Les dix parties physiques, trois structures constitutives et cinq tronçons virtuels illustrent les parcours patrimoniaux. Les données de suivi comprennent 100 prestations, 100 désordres et 161 observations.
 
-## Reconstruction du jeu de données de démonstration sur une base neuve
+## Reconstruire une base dédiée
 
-Pour configurer aussi Docker, le compte public et le volume des photos, suivre
-[le guide d’installation de la démonstration GEMAPI](../docs/GEMAPI-DEPLOY.md).
-
-Depuis la racine du clone, indiquer avec `PGHOST` le répertoire d’un socket Unix local et avec `PGPORT` et `PGUSER` l’instance et son compte d’installation. Exemple pour une base **dédiée et vide** appelée `demo_montagny`.
+Le chargeur existant installe le modèle 901 et les sept lots de données dans une transaction. Il utilise les sources PostgreSQL du clone. Il exige un socket Unix local, une base vide dédiée, l’extension PostGIS installée et un compte de maintenance autorisé à créer et posséder le schéma. Les fonctions de capture, d’attribution et d’incrémentation de version sont suspendues par ce propriétaire pendant l’insertion des seules fixtures vérifiées par empreinte. Les clés étrangères, les contraintes géométriques, les mesures générées et les contrôles des tronçons virtuels restent actifs. En cas d’échec, PostgreSQL annule données et modifications des déclencheurs ensemble.
 
 ```sh
+# PGHOST désigne le répertoire du socket du cluster de démonstration.
 createdb --template=template0 demo_montagny
-psql -X -v ON_ERROR_STOP=1 -d demo_montagny -c 'CREATE EXTENSION postgis WITH SCHEMA public'
+psql -X -v ON_ERROR_STOP=1 -d demo_montagny -c 'CREATE EXTENSION postgis'
 bash demo/data/importer_base_neuve.sh demo_montagny --schema gemapi
 ```
 
-Le chargeur installe dans la même transaction le modèle, les référentiels, les 64 communes, les deux contours, 105 axes dont dix qualifiés pour les repères, le patrimoine et son suivi. Il refuse une base occupée, une cible TCP et une destination inattendue. Les exports SQL versionnés et les JPEG du clone suffisent, y compris hors connexion. Appliquer ensuite les permissions communes avec les groupes du déploiement. Copier le contenu de `demo/photos/` sous `photos/` dans la racine média dédiée à cette base. [Installation et permissions](../model/README.md)
+Le nom du schéma métier et celui du schéma de PostGIS peuvent être distincts du défaut. Appliquer ensuite les droits des groupes SQL du déploiement. La configuration de la webapp utilise aussi le volume média. Les cinq originaux de `demo/photos/` vont dans son sous-répertoire `photos/`. [Installation du modèle](../model/README.md) · [Guide de la démonstration](../docs/GEMAPI-DEPLOY.md)
 
-Le générateur de chaque lot géographique utilise les GeoPackages de `demo/gpkg/`. Pour contrôler les exports distribués avec Python et les bindings GDAL installés, exécuter les commandes ci-dessous. L’option omise, chaque outil réécrit uniquement les exports qu’il produit.
+## Captures historiques et médias
 
-```sh
-/usr/bin/python3 demo/data/generer_territoires.py --verifier
-/usr/bin/python3 demo/data/generer_cours_eau.py --verifier
-/usr/bin/python3 demo/data/generer_patrimoine.py --verifier
-/usr/bin/python3 demo/data/generer_constats.py --verifier
-```
+Les UUID, associations, attributs, dates et versions proviennent de la livraison SQLite `e613acd`. Les dessins voyagent en WKB. Les 88 dessins propres et douze copies de parents conservent leur date de capture et leur provenance. Le contrôle transactionnel confronte les six champs de mesure et de type des 100 prestations à leurs valeurs figées. La prestation `454f4772-bd6b-51f0-81b9-2cd5a01351f2` conserve sa capture surfacique historique sur un cheminement aujourd’hui linéaire.
 
-Les trois exports territoriaux sont distincts. La commune conserve son code INSEE et son nom. Son UUID stable dérive de l’INSEE. Les deux contours ont chacun une ligne dans leur table propre. Les exports patrimoniaux de `demo/sql/` portent les formes relocalisées, les attributs et les clés étrangères. PostgreSQL calcule les mesures et les repères à l’installation.
+Les cinq lignes de photographie de visite résolvent chacune un JPEG original. Dans les deux emplacements photo des prestations, 85 références résolvent ces fichiers et vingt désignent des absences intentionnelles du scénario PDF. Chaque nom absent indique l’UUID de la prestation et l’emplacement concerné.
 
-**© les contributeurs d'OpenStreetMap sous licence ODbL**. Les GeoPackages territoriaux et leurs exports sont distribués sous ODbL 1.0. [Sources, traitements et licences](data/SOURCES.md)
+## Vérification indépendante
 
-## Parcours
-
-Les quatre systèmes regroupent cinq digues et dix tronçons sur la Sévenne, le ruisseau de Maras, l’Yzeron et le Merdanson occidental. Chacun des cinq aménagements hydrauliques comporte un stockage et une section. Ils comptent six ouvrages au total. Les cinq sites terrestres comprennent un parc à Lyon et une prairie à Chasse-sur-Rhône. Sur les 100 prestations, 38 sont directement rattachées à un cours d’eau et 62 au patrimoine. Les 100 désordres, les 161 observations, leurs 215 lignes photographiques et les 85 références photo des prestations proviennent du jeu QGIS validé.
-
-Dans la v0.8.0, les 100 désordres ont chacun un parent. « Affaissement de crête réparé » (`81ad283b-11cd-5436-9668-bfcda8a84de5`) conserve le tronçon de crête Tron-02 (`1024598f-8f4c-5e57-8a28-22c942f6cc5a`). Sa désignation décrit la crête et il n’a pas de géométrie propre. L’escalier de visite se situe sur ce tronçon et l’échelle de suivi sur un autre. Ces deux anciens liens du jeu fictif ont été retirés. Les UUID, géométries, observations et photos sont conservés.
-
-Le projet `prestations_demo.qgz` ouvre le patrimoine fictif du jeu de démonstration. Définir le service libpq local `gemapi_demo` dans le fichier de services du poste QGIS et y indiquer la base préparée. L’utilisateur s’authentifie avec son compte PostgreSQL individuel. Le projet de démonstration emploie le schéma `gemapi`. Pour un PostGIS installé dans un schéma séparé, adapter le `search_path` du service. Les couches, formulaires et relations utilisent le fournisseur PostgreSQL natif de QGIS. Le ZIP fourni par gemapi-app contient sa propre extension PostgreSQL GEMAPI-App 0.8.8. Elle utilise le service et les droits du compte du projet pour la saisie, le repérage, la gestion et les rapports. [Distribution et accès individuel](../docs/GEMAPI-DISTRIBUTION.md)
-
-La vérification locale du modèle compare les géométries aux sources GDAL, les effectifs et les empreintes des reconstructions indépendantes. Elle crée et arrête son propre cluster sans TCP.
+Le test crée deux bases sur un cluster PostgreSQL privé, une avec `gemapi` et PostGIS dans `public`, l’autre avec des schémas distincts. Il compare les lignes ordonnées par identifiant sur les 46 tables avec les empreintes calculées depuis la référence SQLite. Il comprend les dates d’écriture, les géométries, les mesures et les nomenclatures. Il exerce aussi le corps SQL du reset sur des données modifiées et contrôle les cinq JPEG.
 
 ```sh
-/usr/bin/python3 tests/model/test_demo_local.py
+/usr/bin/python3 tests/model/test_demo_local.py --rapport audits/montagny-901.json
 ```
+
+Pour confronter aussi chaque valeur directement à une copie de la livraison source, ajouter `--sqlite CHEMIN/dist/montagny.sqlite`. Pour vérifier la transcription des sept lots à partir de cette livraison, exécuter la commande ci-dessous avec Python et mod_spatialite.
+
+```sh
+python3 scripts/export_montagny_901.py CHEMIN/dist/montagny.sqlite --output demo/sql --verifier
+```
+
+Les 11 décisions de reconstruction fictive sont consignées dans [reconstruction-901.json](data/reconstruction-901.json). Les limites et contours portent l’attribution **© les contributeurs d’OpenStreetMap sous licence ODbL**. Les cours d’eau proviennent de BD TOPAGE®, IGN et OFB. [Sources, traitements et licences](data/SOURCES.md)

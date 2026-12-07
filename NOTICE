@@ -18,6 +18,11 @@ The original QGIS plugin code is licensed under GPL-2.0-or-later. See
 plugin/gemapi_app/LICENSE and plugin/gemapi_app/COPYING. The reports use a
 fictional institutional mark. Map provider attributions remain in place.
 
+Model and demonstration 901
+The PostgreSQL model and fictitious Montagny fixtures were adapted from
+jln-codes/gemapi-qgis at e613acd1110fc520023fd22af1e779c7a15da9bf.
+See model/README.md and demo/data/SOURCES.md for scope and modifications.
+
 Démonstration de Montagny
 © les contributeurs d'OpenStreetMap sous licence ODbL — https://www.openstreetmap.org/copyright
 Communes et assemblages territoriaux distribués sous ODbL 1.0.

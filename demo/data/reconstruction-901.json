@@ -1,0 +1,59 @@
+[
+  {
+    "id": "234bb599-1ce9-51d9-a16b-31f422c20413",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(837006.350654 6507743.080146,837150.541431 6507744.126631)"
+  },
+  {
+    "id": "433f073b-5ab1-5800-bbf1-0e4529b2116e",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(848501.1191625 6498859.326171,848661.081873 6498855.872019)"
+  },
+  {
+    "id": "ae352db6-bb31-5761-a3b6-42100fb1bad8",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(848828.549417 6499179.7073635,848947.47 6499194.72,848984.691549 6499179.7540105)"
+  },
+  {
+    "id": "2db460ae-b3b0-5b22-ba3a-66d2c7a12956",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(850448.114478 6501693.8640215,850486.450037 6501760.3648465)"
+  },
+  {
+    "id": "dfaae562-ea0a-5ca8-95d7-054bf5e8c292",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(852943.21707 6501760.0959815,852947.279423 6501764.657383)"
+  },
+  {
+    "id": "dc95b5df-9145-5194-ad01-66893797742c",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(840695 6520084,840775 6520103,840850 6520125,840905 6520130)"
+  },
+  {
+    "id": "7bf6c489-f67b-5913-9a1e-dffdd257948a",
+    "decision": "Ligne médiane du corridor fictif, coudes conservés",
+    "wkt": "LINESTRING(838775 6500064,838855 6500083,838930 6500105,838985 6500110)"
+  },
+  {
+    "id": "fd79609d-1be2-526f-bf9d-2659acdc38dd",
+    "decision": "Portion du tracé propre de la digue dans le corridor de crête existant",
+    "wkt": "LINESTRING(840704.810164 6514760.075024, 840706.32307 6514759.144005, 840707.505554 6514757.82508, 840710.727833 6514753.08117, 840711.286222 6514752.336225, 840711.911469 6514751.646438, 840712.598156 6514751.017787, 840716.798156 6514747.517787, 840717.578009 6514746.929981, 840718.411479 6514746.421044, 840722.811479 6514744.021044, 840723.552529 6514743.655713, 840729.565744 6514740.994126, 840735.279704 6514738.334179, 840736.231664 6514737.949181, 840737.218087 6514737.663837, 840743.579657 6514736.172844, 840753.8413 6514733.682154, 840753.934865 6514733.65992, 840762.430243 6514731.68425, 840766.914591 6514730.53931, 840786.803701 6514724.97036, 840787.794586 6514724.746495, 840788.80307 6514724.624315, 840789.818746 6514724.605081, 840790.831133 6514724.688992, 841016.431133 6514754.988992, 841017.028292 6514755.087677, 841027.661872 6514757.17736)"
+  },
+  {
+    "id": "6fde92b1-c157-5c08-874f-ee65acaa302b",
+    "decision": "Escalier fictif de 8 m centré sur le point historique, transversal à la tangente locale de la digue",
+    "wkt": "LINESTRING(850348.2606979391 6499867.268253501,850349.224500199 6499859.326522882)"
+  },
+  {
+    "id": "81ad283b-11cd-5436-9668-bfcda8a84de5",
+    "parent": "1024598f-8f4c-5e57-8a28-22c942f6cc5a",
+    "decision": "Affaissement de crête réparé : point intérieur de sa partie physique dans le scénario fictif",
+    "wkt": "POINT(850462.105706 6499870.405194)"
+  },
+  {
+    "id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+    "parent": "f41c613e-9039-5ab7-85a9-6e3d6d5042d9",
+    "decision": "Érosion en berge : point intérieur de sa partie physique dans le scénario fictif",
+    "wkt": "POINT(851323.68895 6499673.392778)"
+  }
+]

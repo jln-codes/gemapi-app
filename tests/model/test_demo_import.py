@@ -1,111 +1,140 @@
-"""Contrôler la démonstration reconstruite et ses sources sur PostgreSQL jetable."""
+"""Comparer Montagny par table, ID, attribut et WKB avec la livraison SQLite 901."""
+from contextlib import closing
+from datetime import date, datetime, timezone
+from decimal import Decimal
+import hashlib
+import json
 from pathlib import Path
+import sqlite3
 
-from osgeo import ogr
 from psycopg2 import sql
 
 from test_demo_topologie import ROOT, territories
 
-PARENTS = ("site_terrestre", "ah_stockage", "ah_ouvrage", "ah_section", "troncon")
-TARGETS = (*PARENTS, "cours_eau", "digue", "vegetation", "mobilier", "cheminement")
-OBSERVATIONS = (*PARENTS, "ouvrage_particulier", "ouvrage_hydraulique", "equipement_mesure",
-                "vegetation", "mobilier", "cheminement", "desordre")
+ORACLE = ROOT / "tests/fixtures/montagny-901.json"
+SOURCE_HASH = "38dfc28030dab2d40b125271ac21fa592b8e34d2e754554764a54c60be8ff0c9"
+TECHNICAL = {"_verrous_traces", "web_revisions", "web_recus"}
 
 
-def check_database(cursor):
-    def rows(statement):
-        cursor.execute(statement)
-        return cursor.fetchall()
+def canonical_value(name, value):
+    if value is None:
+        return None
+    if isinstance(value, (bytes, memoryview)):
+        return bytes(value).hex()
+    if name in {"date_modification", "date_validation", "capture_le", "cree_le"}:
+        stamp = datetime.fromisoformat(value) if isinstance(value, str) else value
+        return stamp.astimezone(timezone.utc).isoformat(timespec="microseconds")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return int(value)
+    if name in {"quantite", "surface_ha"}:
+        return str(Decimal(str(value)).normalize())
+    return value
 
-    for table, expected in territories():
-        keys = sql.SQL("insee,nom") if table == "communes" else sql.SQL("id")
-        data = rows(sql.SQL("SELECT {}, ST_AsBinary(geom,'NDR') FROM {} WHERE ST_SRID(geom)=2154").format(
-            keys, sql.Identifier(table)))
-        assert {tuple(row[:-1]): bytes(row[-1]) for row in data} == expected, table
 
-    for table, count in {"systemes":4, "digues":5, "digues_reperes":5, "troncons":10, "cours_eau":105,
-                         "ah":5, "ah_stockage":5, "ah_ouvrage":6, "ah_sections":5, "sites_terrestres":5,
-                         "prestations":100, "desordres":100, "observations":161, "photos":215}.items():
-        assert rows(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))) == [(count,)], table
+def normalized(rows, columns):
+    return [tuple(canonical_value(name, value) for name, value in zip(columns, row, strict=True))
+            for row in rows]
 
-    for table, targets in (("vegetation", PARENTS), ("mobilier", PARENTS), ("cheminements", PARENTS),
-                           ("observations", OBSERVATIONS), ("prestations", TARGETS)):
-        columns = [sql.Identifier(name + "_id") for name in targets]
-        checks = sql.SQL(",").join(sql.SQL("count({})").format(col) for col in columns)
-        assert min(rows(sql.SQL("SELECT {} FROM {}").format(checks, sql.Identifier(table)))[0]) > 0, table
-        assert rows(sql.SQL("SELECT count(*) FROM {} WHERE num_nonnulls({})<>1").format(
-            sql.Identifier(table), sql.SQL(",").join(columns))) == [(0,)]
 
-    assert rows("SELECT count(*) FROM desordres WHERE date_fin IS NULL") == [(25,)]
-    assert rows("SELECT count(*) FROM desordres WHERE num_nonnulls(" + ",".join(
-        name + "_id" for name in (*OBSERVATIONS[:-1], "digue")) + ") <> 1") == [(0,)]
-    assert rows("SELECT min(n),max(n) FROM (SELECT count(o.id) n FROM desordres d LEFT JOIN observations o "
-                "ON o.desordre_id=d.id GROUP BY d.id) x") == [(1, 2)]
-    assert rows("SELECT min(n),max(n) FROM (SELECT count(p.id) n FROM observations o LEFT JOIN photos p "
-                "ON p.observation_id=o.id GROUP BY o.id) x") == [(1, 2)]
-    assert rows("SELECT count(*) FROM observations o JOIN desordres d ON d.id=o.desordre_id "
-                "WHERE o.date_observation < d.date_debut OR o.date_observation > d.date_fin") == [(0,)]
-    assert rows("SELECT count(*) FROM photos p JOIN observations o ON p.observation_id=o.id "
-                "WHERE p.date_photo<>o.date_observation") == [(0,)]
-    media = rows("SELECT storage_key FROM photos UNION SELECT photo_1 FROM prestations WHERE photo_1 IS NOT NULL "
-                 "UNION SELECT photo_2 FROM prestations WHERE photo_2 IS NOT NULL")
-    for (key,) in media:
-        path = ROOT / "demo" / key
-        assert Path(key).parent == Path("photos") and path.read_bytes().startswith(b"\xff\xd8"), key
+def fingerprint(rows):
+    encoded = json.dumps(rows, separators=(",", ":"), ensure_ascii=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
-    for table in ("digues_carte", "ah_sections_carte"):
-        assert rows(sql.SQL("SELECT DISTINCT {} FROM {}").format(
-            sql.Identifier("etat_referentiel" if table == "digues_carte" else "etat_reference"), sql.Identifier(table))) == [("CONFORME",)]
-    for table, geom in (("digues_carte","geom"), ("sites_terrestres","geom"), ("ah_stockage","geom"),
-                        ("prestations_carte","geom"), ("troncons","geometry"), ("ah_ouvrage","geom")):
-        assert rows(sql.SQL("SELECT count(*) FROM {} CROSS JOIN contour_administratif c "
-                            "WHERE NOT ST_Covers(c.geom,{}.{} ) OR NOT ST_IsValid({}.{})").format(
-            sql.Identifier(table),sql.Identifier(table),sql.Identifier(geom),sql.Identifier(table),sql.Identifier(geom))) == [(0,)], table
-    assert rows("""WITH surfaces AS (
-                      SELECT 'stockage' AS famille, id, geom FROM ah_stockage
-                      UNION ALL SELECT 'site', id, geom FROM sites_terrestres)
-                   SELECT count(*) FROM surfaces a JOIN surfaces b
-                     ON (a.famille,a.id)<(b.famille,b.id) AND ST_Intersects(a.geom,b.geom)""") == [(0,)]
-    assert rows("SELECT count(DISTINCT ST_GeometryType(geom)),count(*) FILTER (WHERE geom IS NULL) FROM prestations") == [(6,12)]
-    assert rows("SELECT count(*) FROM cours_eau WHERE valide AND direction AND section=1 AND ST_IsSimple(geom)") == [(10,)]
-    assert rows("SELECT count(*) FROM ah_ouvrage o JOIN ah_stockage s USING(ah_id) "
-                "WHERE ST_Distance(o.geom,ST_Boundary(s.geom)) > 0.001") == [(0,)]
-    ds = ogr.Open(str(ROOT / "demo/gpkg/cours_eau.gpkg"), 0)
-    sources = {f["id"]: f for f in ds.GetLayerByName("cours_eau")}
-    axes = {str(uid): (name, bytes(wkb)) for uid, name, wkb in rows("SELECT id, nom, ST_AsBinary(geom,'NDR') FROM cours_eau")}
-    assert set(axes) == set(sources)
-    for uid, (name, wkb) in axes.items():
-        f = sources[uid]
-        assert name == f["nom"] and wkb == bytes(f.GetGeometryRef().ExportToWkb(ogr.wkbNDR))
 
-    assert rows("SELECT count(cours_eau_id),count(photo_1)+count(photo_2) FROM prestations") == [(38,85)]
-    assert rows("SELECT count(geometry) FROM desordres") == [(98,)]
-    assert rows("SELECT count(*) FROM troncons WHERE ST_IsSimple(geometry_reperage) AND ST_Length(geometry_reperage)>0") == [(10,)]
-    assert not rows("""SELECT t.id FROM troncons t JOIN digues_reperes r USING(digue_id)
-                       JOIN cours_eau c ON c.id<>r.riviere_id WHERE ST_Intersects(t.geometry,c.geom)
-                       OR ST_Intersects(t.geometry_reperage,c.geom)""")
-    sections = rows("""WITH slices AS (
-        SELECT s.geom_reference AS actual, z.geom AS storage,
-               ST_LineMerge(ST_CollectionExtract(ST_Intersection(z.geom, r.geom),2)) AS expected
-        FROM ah_sections s JOIN ah_stockage z USING(ah_id) JOIN cours_eau r ON r.id=s.cours_eau_id)
-        SELECT GeometryType(expected), abs(ST_Length(actual)-ST_Length(expected)),
-               ST_Covers(ST_Buffer(expected,0.000001),actual),
-               ST_Covers(ST_Buffer(actual,0.000001),expected),
-               ST_Covers(ST_Buffer(storage,0.000001),actual) FROM slices""")
-    assert len(sections) == 5
-    for kind, delta, inside, complete, stored in sections:
-        assert kind == "LINESTRING" and delta < 1e-6 and inside and complete and stored
-    geometry = rows("""SELECT f_table_name, f_geometry_column FROM geometry_columns
-        WHERE f_table_schema=current_schema() AND f_table_name NOT IN
-        ('cours_eau','contour_administratif','bassin_hydrographique','communes')""")
-    for table, field in geometry:
-        assert not rows(sql.SQL("SELECT 1 FROM {} t CROSS JOIN contour_administratif c "
-            "WHERE t.{} IS NOT NULL AND (NOT ST_Covers(c.geom,t.{}) OR NOT ST_IsValid(t.{})) LIMIT 1").format(
-                sql.Identifier(table), *(sql.Identifier(field) for _ in range(3)))), table
+def sqlite_reference(path):
+    with path.open("rb") as stream:
+        assert hashlib.file_digest(stream, "sha256").hexdigest() == SOURCE_HASH
+    tables, records = {}, {}
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+        db.enable_load_extension(True)
+        db.load_extension("mod_spatialite")
+        db.enable_load_extension(False)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        names = db.execute("""SELECT name FROM pragma_table_list WHERE schema='main' AND strict=1
+                              AND name NOT IN ('_ecriture','_qgis_types') ORDER BY name""").fetchall()
+        assert len(names) == 46
+        for (table,) in names:
+            columns = sorted(row[1] for row in db.execute(f'PRAGMA table_xinfo("{table}")')
+                             if row[1] != "controle_rattachement")
+            geometry = dict(db.execute(
+                "SELECT f_geometry_column,srid FROM geometry_columns WHERE f_table_name=?", (table,)))
+            assert all(srid == 2154 for srid in geometry.values())
+            fields = ", ".join(f'ST_AsBinary("{col}")' if col in geometry else f'"{col}"' for col in columns)
+            records[table] = normalized(db.execute(f'SELECT {fields} FROM "{table}" ORDER BY id'), columns)
+            tables[table] = dict(columns=columns, geometry=sorted(geometry), count=len(records[table]),
+                                 sha256=fingerprint(records[table]))
+    return tables, records
+
+
+def check_database(cursor, schema, reference=None):
+    """Le schéma métier et celui de PostGIS sont présents dans le search_path de test."""
+    oracle = json.loads(ORACLE.read_text())
+    actual = {}
+    if reference:
+        evidence, source_rows = sqlite_reference(reference)
+        assert evidence == oracle, "L'oracle suivi diffère de la base SQLite figée"
+    cursor.execute("SELECT relname FROM pg_class WHERE relnamespace=%s::regnamespace AND relkind='r'",
+                   (sql.Identifier(schema).as_string(cursor),))
+    names = {row[0] for row in cursor} - TECHNICAL
+    assert names == set(oracle), (names - set(oracle), set(oracle) - names)
+
+    for name, expected in oracle.items():
+        table = sql.Identifier(schema, name)
+        columns = expected["columns"]
+        cursor.execute("""SELECT column_name FROM information_schema.columns
+                          WHERE table_schema=%s AND table_name=%s ORDER BY column_name COLLATE "C" """,
+                       (schema, name))
+        assert [row[0] for row in cursor] == columns, f"Colonnes : {name}"
+        fields = []
+        for column in columns:
+            field = sql.Identifier(column)
+            if column in expected["geometry"]:
+                cursor.execute(sql.SQL("SELECT id FROM {} WHERE ST_SRID({}) IS DISTINCT FROM 2154").format(table, field))
+                assert not cursor.fetchall(), f"SCR inattendu : {name}.{column}"
+                field = sql.SQL("ST_AsBinary({}, 'NDR')").format(field)
+            fields.append(field)
+        cursor.execute(sql.SQL("SELECT {} FROM {} ORDER BY id").format(sql.SQL(",").join(fields), table))
+        rows = normalized(cursor.fetchall(), columns)
+        if reference and rows != source_rows[name]:
+            keys = columns.index("id")
+            source = {r[keys]: r for r in source_rows[name]}
+            target = {r[keys]: r for r in rows}
+            assert target.keys() == source.keys(), f"Identités divergentes dans {name}"
+            for uid, row in source.items():
+                changed = [key for key, x, y in zip(columns, row, target[uid], strict=True) if x != y]
+                assert not changed, f"Divergence {name}.{uid} : {', '.join(changed)}"
+        actual[name] = fingerprint(rows)
+        assert (len(rows), actual[name]) == (expected["count"], expected["sha256"]), name
+
+    # Les sources territoriales redistribuées conservent les mêmes WKB.
+    for name, expected in territories():
+        keys = sql.SQL("insee,nom") if name == "communes" else sql.SQL("id")
+        cursor.execute(sql.SQL("SELECT {}, ST_AsBinary(geom,'NDR') FROM {}").format(keys, sql.Identifier(schema, name)))
+        assert {tuple(row[:-1]): bytes(row[-1]) for row in cursor} == expected, name
+
+    # Joindre chaque FK installée aux deux relations par leur OID et leur nom
+    # de colonne. Les rapprochements comprennent les nomenclatures et les parents.
+    cursor.execute("""
+        SELECT s.relname, a.attname, t.relname, b.attname
+        FROM pg_constraint k JOIN pg_class s ON s.oid=k.conrelid JOIN pg_class t ON t.oid=k.confrelid
+        JOIN pg_attribute a ON a.attrelid=s.oid AND a.attnum=k.conkey[1]
+        JOIN pg_attribute b ON b.attrelid=t.oid AND b.attnum=k.confkey[1]
+        WHERE k.contype='f' AND s.relnamespace=%s::regnamespace AND cardinality(k.conkey)=1
+        """, (sql.Identifier(schema).as_string(cursor),))
+    for src, fk, dst, pk in cursor.fetchall():
+        cursor.execute(sql.SQL("SELECT 1 FROM {} s LEFT JOIN {} t ON t.{}=s.{} "
+                               "WHERE s.{} IS NOT NULL AND t.{} IS NULL LIMIT 1").format(
+            sql.Identifier(schema, src), sql.Identifier(schema, dst),
+            sql.Identifier(pk), sql.Identifier(fk), sql.Identifier(fk), sql.Identifier(pk)))
+        assert not cursor.fetchall(), f"Référence orpheline : {src}.{fk}"
+
+    from import_demo import check_media_sql
+    cursor.execute(check_media_sql(schema, [p.name for p in (ROOT / "demo/photos").iterdir()]))
+    return actual
 
 
 if __name__ == "__main__":
-    from test_demo_local import qualify
-    from tempfile import TemporaryDirectory
-    with TemporaryDirectory(prefix="gemapi-montagny-") as folder:
-        qualify(Path(folder))
+    from test_demo_local import main
+    main()

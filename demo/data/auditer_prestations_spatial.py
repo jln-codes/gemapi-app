@@ -23,80 +23,43 @@ from osgeo import ogr, osr
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "model"))
 from install import render, trusted_path
 
-INVENTORY_SQL = r"""
-WITH references_patrimoniales AS (
-    SELECT p.id AS prestation_id, 'cours_eau'::text AS famille,
-           c.id AS patrimoine_id, c.nom AS patrimoine_nom,
-           NULL::uuid AS parent_id, NULL::text AS parent_nom, c.geom
-      FROM gemapi.prestations p JOIN gemapi.cours_eau c ON c.id=p.cours_eau_id
-    UNION ALL
-    SELECT p.id, 'digue', d.id, d.nom, NULL::uuid, NULL::text, r.geom_reference
-      FROM gemapi.prestations p
-      JOIN gemapi.digues d ON d.id=p.digue_id
-      JOIN gemapi.digues_reperes r ON r.digue_id=d.id
-    UNION ALL
-    SELECT p.id, 'ah_sections', h.id, c.nom, a.id, a.nom, h.geom_reference
-      FROM gemapi.prestations p JOIN gemapi.ah_sections h ON h.id=p.ah_section_id
-      JOIN gemapi.cours_eau c ON c.id=h.cours_eau_id JOIN gemapi.ah a ON a.id=h.ah_id
-    UNION ALL
-    SELECT p.id, 'ah_stockage', s.id, s.nom, a.id, a.nom, s.geom
-      FROM gemapi.prestations p
-      JOIN gemapi.ah_stockage s ON s.id=p.ah_stockage_id
-      JOIN gemapi.ah a ON a.id=s.ah_id
-    UNION ALL
-    SELECT p.id, 'ah_ouvrage', o.id, o.nom, a.id, a.nom, o.geom
-      FROM gemapi.prestations p
-      JOIN gemapi.ah_ouvrage o ON o.id=p.ah_ouvrage_id
-      JOIN gemapi.ah a ON a.id=o.ah_id
-    UNION ALL
-    SELECT p.id, 'site_terrestre', s.id, s.nom, NULL::uuid, NULL::text, s.geom
-      FROM gemapi.prestations p
-      JOIN gemapi.sites_terrestres s ON s.id=p.site_terrestre_id
-    UNION ALL
-    SELECT p.id, 'troncon', z.id, z.designation, d.id, d.nom, z.geometry FROM gemapi.prestations p JOIN gemapi.troncons z ON z.id=p.troncon_id
-    JOIN gemapi.digues d ON d.id=z.digue_id
-    UNION ALL
-    SELECT p.id, 'mobilier', z.id, z.designation, coalesce(z.site_terrestre_id,z.troncon_id,z.ah_ouvrage_id,z.ah_stockage_id,z.ah_section_id), s.nom, z.geometry
-    FROM gemapi.prestations p JOIN gemapi.mobilier z ON z.id=p.mobilier_id LEFT JOIN gemapi.sites_terrestres s ON s.id=z.site_terrestre_id
-    UNION ALL
-    SELECT p.id, 'cheminement', z.id, z.designation, coalesce(z.site_terrestre_id,z.troncon_id,z.ah_ouvrage_id,z.ah_stockage_id,z.ah_section_id), s.nom, z.geometry
-    FROM gemapi.prestations p JOIN gemapi.cheminements z ON z.id=p.cheminement_id LEFT JOIN gemapi.sites_terrestres s ON s.id=z.site_terrestre_id
-    UNION ALL
-    SELECT p.id, 'vegetation', z.id, z.designation, coalesce(z.site_terrestre_id,z.troncon_id,z.ah_ouvrage_id,z.ah_stockage_id,z.ah_section_id), s.nom, z.geometry
-    FROM gemapi.prestations p JOIN gemapi.vegetation z ON z.id=p.vegetation_id LEFT JOIN gemapi.sites_terrestres s ON s.id=z.site_terrestre_id
+# Les candidats spatiaux et les rattachements déclarés s'appuient sur les mêmes
+# treize familles. Le rapprochement par clé étrangère reste indépendant de la distance.
+SUPPORTS = (
+    ("cours_eau", "cours_eau", "nom", "geom", ()),
+    ("digue", "digues", "nom", "geom", ("systeme_endiguement_id",)),
+    ("ah_section", "ah_sections", "commentaire", "geom_reference", ("ah_id",)),
+    ("ah_stockage", "ah_stockage", "nom", "geom", ("ah_id",)),
+    ("ah_ouvrage", "ah_ouvrage", "nom", "geom", ("ah_id",)),
+    ("site_terrestre", "sites_terrestres", "nom", "geom", ()),
+    ("partie_physique", "parties_physiques", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_section_id")),
+    ("structure", "structures_constitutives", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
+    ("ouvrage_hydraulique", "ouvrages_hydrauliques", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
+    ("ouvrage_particulier", "ouvrages_particuliers", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","site_terrestre_id")),
+    ("equipement_mesure", "equipements_mesure", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
+    ("cheminement", "cheminements", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","site_terrestre_id")),
+    ("vegetation", "vegetation", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","site_terrestre_id")),
+)
+CANDIDATES = []
+for key, table, label, geom, parents in SUPPORTS:
+    parent = "coalesce(" + ",".join(parents) + ")" if parents else "NULL::uuid"
+    CANDIDATES.append(f"SELECT '{key}' AS famille, id AS patrimoine_id, {label} AS patrimoine_nom, "
+                      f"{parent} AS parent_id, {geom} AS geom FROM gemapi.{table}")
+
+TARGETS = ", ".join(f"('{key}',p.{key}_id)" for key, *_ in SUPPORTS)
+INVENTORY_SQL = "WITH objets AS (" + " UNION ALL ".join(CANDIDATES) + r"""),
+parents AS (
+    SELECT patrimoine_id, patrimoine_nom FROM objets
+    UNION ALL SELECT id, nom FROM gemapi.ah
+    UNION ALL SELECT id, libelle FROM gemapi.systemes
 ),
 candidats AS (
-    SELECT 'cours_eau'::text famille, id patrimoine_id, nom patrimoine_nom,
-           NULL::uuid parent_id, NULL::text parent_nom, geom FROM gemapi.cours_eau
-    UNION ALL
-    SELECT 'digue', d.id, d.nom, NULL::uuid, NULL::text, r.geom_reference
-      FROM gemapi.digues d JOIN gemapi.digues_reperes r ON r.digue_id=d.id
-    UNION ALL
-    SELECT 'ah_sections', h.id, c.nom, a.id, a.nom, h.geom_reference
-      FROM gemapi.ah_sections_carte h JOIN gemapi.cours_eau c ON c.id=h.cours_eau_id
-      JOIN gemapi.ah a ON a.id=h.ah_id
-      WHERE h.etat_reference='CONFORME' AND h.cours_eau_qualifie IS TRUE
-    UNION ALL
-    SELECT 'ah_stockage', s.id, s.nom, a.id, a.nom, s.geom
-      FROM gemapi.ah_stockage s JOIN gemapi.ah a ON a.id=s.ah_id
-    UNION ALL
-    SELECT 'ah_ouvrage', o.id, o.nom, a.id, a.nom, o.geom
-      FROM gemapi.ah_ouvrage o JOIN gemapi.ah a ON a.id=o.ah_id
-    UNION ALL
-    SELECT 'site_terrestre', id, nom, NULL::uuid, NULL::text, geom
-      FROM gemapi.sites_terrestres
-    UNION ALL
-    SELECT 'troncon', z.id, z.designation, d.id, d.nom, z.geometry FROM gemapi.troncons z
-    JOIN gemapi.digues d ON d.id=z.digue_id
-    UNION ALL
-    SELECT 'mobilier', z.id, z.designation, coalesce(z.site_terrestre_id,z.troncon_id,z.ah_ouvrage_id,z.ah_stockage_id,z.ah_section_id), s.nom, z.geometry
-    FROM gemapi.mobilier z LEFT JOIN gemapi.sites_terrestres s ON s.id=z.site_terrestre_id
-    UNION ALL
-    SELECT 'cheminement', z.id, z.designation, coalesce(z.site_terrestre_id,z.troncon_id,z.ah_ouvrage_id,z.ah_stockage_id,z.ah_section_id), s.nom, z.geometry
-    FROM gemapi.cheminements z LEFT JOIN gemapi.sites_terrestres s ON s.id=z.site_terrestre_id
-    UNION ALL
-    SELECT 'vegetation', z.id, z.designation, coalesce(z.site_terrestre_id,z.troncon_id,z.ah_ouvrage_id,z.ah_stockage_id,z.ah_section_id), s.nom, z.geometry
-    FROM gemapi.vegetation z LEFT JOIN gemapi.sites_terrestres s ON s.id=z.site_terrestre_id
+    SELECT o.*, p.patrimoine_nom AS parent_nom FROM objets o LEFT JOIN parents p ON p.patrimoine_id=o.parent_id
+),
+references_patrimoniales AS (
+    SELECT p.id AS prestation_id, c.* FROM gemapi.prestations p
+    CROSS JOIN LATERAL (VALUES """ + TARGETS + r""") AS t(famille,id)
+    JOIN candidats c ON c.famille=t.famille AND c.patrimoine_id=t.id
 ),
 base AS (
     SELECT p.*, tp.libelle AS type_prestation, r.famille,
@@ -153,23 +116,13 @@ CLUSTERS_SQL = r"""
 WITH rayons(rayon_m) AS (VALUES (5.0),(10.0),(25.0),(50.0)),
 affectations AS (
     SELECT r.rayon_m, p.id,
-           CASE WHEN p.cours_eau_id IS NOT NULL THEN 'cours_eau'
-                WHEN p.digue_id IS NOT NULL THEN 'digue'
-                WHEN p.ah_section_id IS NOT NULL THEN 'ah_sections'
-                WHEN p.ah_stockage_id IS NOT NULL THEN 'ah_stockage'
-                WHEN p.ah_ouvrage_id IS NOT NULL THEN 'ah_ouvrage'
-                WHEN p.site_terrestre_id IS NOT NULL THEN 'site_terrestre'
-                WHEN p.troncon_id IS NOT NULL THEN 'troncon'
-                WHEN p.mobilier_id IS NOT NULL THEN 'mobilier'
-                WHEN p.cheminement_id IS NOT NULL THEN 'cheminement'
-                WHEN p.vegetation_id IS NOT NULL THEN 'vegetation' END AS famille,
-           coalesce(p.cours_eau_id,p.digue_id,p.ah_stockage_id,p.ah_ouvrage_id,
-                    p.site_terrestre_id,p.troncon_id,p.mobilier_id,p.cheminement_id,p.vegetation_id,p.ah_section_id) AS patrimoine_id,
+           t.famille, t.id AS patrimoine_id,
            p.geom,
            ST_ClusterDBSCAN(p.geom, eps := r.rayon_m, minpoints := 2)
                OVER (PARTITION BY r.rayon_m) AS cluster_id
       FROM rayons r CROSS JOIN gemapi.prestations p
-     WHERE p.geom IS NOT NULL
+      CROSS JOIN LATERAL (VALUES """ + TARGETS + r""") AS t(famille,id)
+     WHERE t.id IS NOT NULL
 )
 SELECT rayon_m, cluster_id, count(*) AS nombre_prestations,
        count(DISTINCT patrimoine_id) AS patrimoines_distincts,
@@ -192,10 +145,7 @@ def bytes_value(value):
 def severity(row):
     """Return (level, label, reason) using diagnostic, non-regulatory bands."""
     distance = row["distance_patrimoine_m"]
-    family = row["famille"]
     if not row["geometrie_presente"]:
-        if family in {"ah_stockage", "ah_ouvrage", "vegetation", "mobilier", "cheminement"}:
-            return 0, "sans_geometrie_autorisee", "Géométrie propre facultative pour ce rattachement"
         return 4, "critique", "Géométrie obligatoire absente"
     if distance is None:
         return 4, "critique", "Patrimoine déclaré ou géométrie de référence introuvable"
@@ -422,7 +372,6 @@ def main():
         "tranches_distance": dict(distance_bands),
         "coherentes_25m": sum(row["geometrie_presente"] and row["distance_patrimoine_m"] is not None
                               and row["distance_patrimoine_m"] <= 25 for row in inventory),
-        "sans_geometrie_autorisee": sum(row["gravite"] == "sans_geometrie_autorisee" for row in inventory),
         "incoherences_fortes": sum(row["niveau_gravite"] >= 3 for row in inventory),
         "alternatives_nettement_plus_proches": sum(row["alternative_nettement_plus_proche"] for row in inventory),
         "ambiguite_25m": sum(row["ambiguite_25m"] for row in inventory),
