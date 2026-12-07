@@ -48,8 +48,10 @@ async function create(page, shape) {
 async function open(page, key, id, edit = false) {
   await page.goto("/carte?entity=" + key + "&id=" + id);
   await expect(page.locator("#map-read-detail")).toBeVisible({ timeout: 45000 });
-  if (edit)
+  if (edit) {
     await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
+    await expect(form(page)).toBeVisible({ timeout: 45000 });
+  }
 }
 function writes(page, id) {
   const requests = [];
@@ -166,7 +168,7 @@ for (const role of ["lecteur", "prestataire", "gestion"])
     }
     expect(mutations).toHaveLength(0);
   });
-test("Tronçon en PWA : liste de sommets 2D et consultation de l’axe indépendant", async ({ page }) => {
+test("Partie physique en PWA : saisie des sommets 2D et conservation du tracé", async ({ page }) => {
   await page.addInitScript(() => {
     const media = window.matchMedia.bind(window);
     window.matchMedia = (q) =>
@@ -175,12 +177,15 @@ test("Tronçon en PWA : liste de sommets 2D et consultation de l’axe indépend
         : media(q);
   });
   await login(page);
-  const id = await page.evaluate(
-    async () => (await GemapiEditing.send("/api/edition/desordres/options/troncon_id")).items[0].id,
-  );
-  await open(page, "troncons", id);
-  await expect(page.getByText("Coordonnées de l’axe de repérage", { exact: true })).toBeVisible();
-  await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
+  const id = await page.evaluate(async () => {
+    const parent = (await GemapiEditing.send("/api/edition/parties_physiques/options/digue_id")).items[0].id;
+    const record = await GemapiEditing.mutation("parties_physiques", null, {
+      type_partie_id:"RISBERME", digue_id:parent, designation:"Essai de sommets",
+      geometry:{type:"LineString", coordinates:[[3,50],[3.1,50.1]]},
+    }, {creation_id:crypto.randomUUID()});
+    return record.id;
+  });
+  await open(page, "parties_physiques", id, true);
   await form(page).locator("[name=geometry_type]").selectOption("LineString");
   await mode(page, "vertices").check();
   const points = form(page).getByLabel("Sommets — longitude latitude, une ligne par sommet");
@@ -297,14 +302,13 @@ test("Dossier déverrouillé hors réseau : lecture projetée et saisie numériq
   }
 });
 
-test("Provenance du rattachement, référence périmée et géométrie absente en consultation", async ({
+test("Observation rattachée, section AH indépendante et AH sans dessin en consultation", async ({
   page,
 }) => {
   test.slow();
   await login(page);
   const located = await create(page, { type: "Point", coordinates: [3, 50] });
-  const empty = await create(page, null);
-  const { observation, section } = await page.evaluate(async (parent) => {
+  const { observation, section, empty } = await page.evaluate(async (parent) => {
     const make = (key, champs, extra) =>
       GemapiEditing.mutation(key, null, champs, { creation_id: crypto.randomUUID(), ...extra });
     const observation = await make("observations", {
@@ -312,27 +316,15 @@ test("Provenance du rattachement, référence périmée et géométrie absente e
       date_observation: "2026-01-01",
       designation: "Observation repérée",
     });
-    const ah = await make("ah", { nom: "AH de recette" });
+    const empty = await make("ah", { nom: "AH sans composant" });
     const river = await make("cours_eau", {
-      nom: "Ligne de recette",
-      source: "Synthétique",
-      direction: true,
-      geom: {
-        type: "MultiLineString",
-        coordinates: [
-          [
-            [3, 50],
-            [3.1, 50.1],
-          ],
-        ],
-      },
+      nom: "Cours descriptif", source: "Synthétique", direction: true,
+      geom: {type:"MultiLineString",coordinates:[[[3,48],[3.1,48.1]]]},
     });
-    const { signature } = await GemapiEditing.send("/api/edition/reference/" + river.id + "/apercu");
-    const section = await make(
-      "ah_sections",
-      { ah_id: ah.id, cours_eau_id: river.id, debut_fraction: 0, fin_fraction: 1 },
-      { signature },
-    );
+    const ah = await make("ah", { nom: "AH de recette", cours_eau_id:river.id });
+    const section = await make("ah_sections", {
+      ah_id: ah.id, geom_reference: {type:"LineString",coordinates:[[3,50],[3.1,50.1]]},
+    });
     await GemapiEditing.mutation("cours_eau", river, {
       geom: {
         type: "MultiLineString",
@@ -344,20 +336,20 @@ test("Provenance du rattachement, référence périmée et géométrie absente e
         ],
       },
     });
-    return { observation: observation.id, section: section.id };
+    return { observation: observation.id, section: section.id, empty: empty.id };
   }, located.id);
   for (const host of ["carte", "base"]) {
     for (const [family, id, origin, value] of [
       ["observations", observation, "Géométrie du rattachement", "X : 700000.000"],
-      ["ah_sections", section, "Géométrie de référence", "État de la référence · REFERENTIEL_MODIFIE"],
-      ["desordres", empty.id, "Sans géométrie", "Géométrie non renseignée"],
+      ["ah_sections", section, "Géométrie propre", "X : 700000.000"],
+      ["ah", empty, "Sans géométrie", "Géométrie non renseignée"],
     ]) {
       await page.goto("/" + host + "?entity=" + family + "&id=" + id);
       const detail = page.locator("[data-spatial-read]").first();
       await detail.locator("summary").click({ timeout: 45000 });
       await expect(detail).toContainText(origin);
       await expect(detail).toContainText(value);
-      if (family === "desordres") await expect(detail.getByText(/EPSG:4326/)).toHaveCount(0);
+      if (family === "ah") await expect(detail.getByText(/EPSG:4326/)).toHaveCount(0);
     }
   }
 });
@@ -368,16 +360,12 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
 }) => {
   test.slow();
   await login(page);
-  const { trunk, record } = await page.evaluate(async () => {
-    const parent = (await GemapiEditing.send("/api/edition/troncons/options/digue_id")).items[0].id;
-    const trunk = await GemapiEditing.mutation(
-      "troncons",
-      null,
-      {
-        type_troncon_id: "INDETERMINE",
-        digue_id: parent,
-        designation: "Axe métrique",
-        geometry_reperage: {
+  const { digue, record } = await page.evaluate(async () => {
+    const parent = (await GemapiEditing.send("/api/edition/digues/options/systeme_endiguement_id")).items[0].id;
+    const digue = await GemapiEditing.mutation(
+      "digues", null, {
+        systeme_endiguement_id: parent, nom: "Tracé métrique de recette",
+        geom: {
           type: "LineString",
           coordinates: [
             [3, 50],
@@ -393,7 +381,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
       null,
       {
         designation: "Bornage de recette",
-        troncon_id: trunk.id,
+        digue_id: digue.id,
         geometry: {
           type: "LineString",
           coordinates: [
@@ -405,7 +393,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
       },
       { creation_id: crypto.randomUUID() },
     );
-    return { trunk, record };
+    return { digue, record };
   });
   await open(page, "desordres", record.id, true);
   const requests = writes(page, record.id);
@@ -445,12 +433,12 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
   await distance("start").fill("0");
   await preview.click();
   await expect(apply).toBeEnabled();
-  await page.evaluate(async (trunk) => {
-    const geometry = trunk.champs.geometry_reperage;
-    await GemapiEditing.mutation("troncons", trunk, {
-      geometry_reperage: { ...geometry, coordinates: geometry.coordinates.toReversed() },
+  await page.evaluate(async (digue) => {
+    const geometry = digue.champs.geom;
+    await GemapiEditing.mutation("digues", digue, {
+      geom: { ...geometry, coordinates: geometry.coordinates.toReversed() },
     });
-  }, trunk);
+  }, digue);
   await apply.click();
   await expect(editor).toContainText("L’axe a changé");
   expect(requests).toHaveLength(1);
@@ -458,7 +446,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
   await distance("start").fill("0");
   await preview.click();
   await expect(apply).toBeEnabled();
-  const endpoint = "**/troncons/" + trunk.id + "/axe?*";
+  const endpoint = "**/digues/" + digue.id + "/axe?*";
   let release;
   const hold = new Promise(resolve => { release = resolve; });
   await page.route(endpoint, async route => { await hold; await route.continue(); }, {times:1});
@@ -478,6 +466,6 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
   await open(page, "desordres", record.id);
   const reading = page.locator("[data-spatial-read]").first();
   await reading.locator("summary").click();
-  await expect(reading).toContainText("Position projetée sur l’axe du tronçon");
+  await expect(reading).toContainText("Position projetée sur le tracé de la digue");
   await expect(reading).toContainText("écart à la position réelle 0.000 m");
 });

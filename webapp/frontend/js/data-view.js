@@ -23,7 +23,7 @@
     onOpenEntity:(key,id,_entities,row) => { focusedRow = row || id; void detail.open(key,id); },
   });
   const canonical = k => ({amenagements_hydrauliques:"ah",zones_stockage:"ah_stockage"})[k] || k;
-  const geo = {aucune:"Sans localisation", propre:"Géométrie propre", référence:"Géométrie de référence", rattachement:"Géométrie du rattachement"};
+  const geo = {aucune:"Sans localisation", propre:"Géométrie propre", calculée:"Tracé calculé sur la digue", référence:"Géométrie de référence", rattachement:"Géométrie du rattachement"};
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
   function locate(key,id) {
     const url = objectUrl(key,id);
@@ -38,7 +38,7 @@
     const def = definitions[key];
     const data = await json(def.fiche + encodeURIComponent(id));
     const links = await json(`/api/consultation/${key}/${id}/relations`);
-    const values = {...data.champs, id, localisation:geo[data.origine]};
+    const values = {...data.champs, id, localisation:key === "prestations" && data.origine === "rattachement" ? "Géométrie capturée du rattachement" : geo[data.origine]};
     const fields = [];
     const captions = {cree_le:"Créé le",date_modification:"Dernière modification",modifie_par:"Modifié par",
       localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence récente",origine_mesures:"Origine des mesures"};
@@ -103,6 +103,31 @@
         view.children.append(view.node("p","base-followup__status","Aucun objet enfant rattaché."));
     }
     append(item.links);
+    if (key === "digues") {
+      const block = view.slot("bilan", "Prestations et Tronçons virtuels");
+      const load = view.button("Calculer le bilan", async () => {
+        load.disabled = true;
+        try {
+          const balance = await json("/api/base/digues/" + id + "/bilan-troncons-virtuels");
+          if (!isCurrent()) return;
+          const number = value => Number(value).toLocaleString("fr-FR", {maximumFractionDigits: 3});
+          const quantities = Object.entries(balance.quantites).map(([unit, val]) => val + " " + unit);
+          block.append(view.node("p", "", [
+            balance.count + " fiches", balance.parties + " parties", balance.points + " points",
+            number(balance.longueur) + " m", number(balance.surface) + " m²", ...quantities,
+          ].join(" · ")));
+          for (const section of balance.secteurs) {
+            block.append(view.node("p", "", number(section.debut) + " – " + number(section.fin) +
+              " m · " + section.count + " fiches · " + number(section.longueur) + " m d’intersection · " +
+              section.points + " points"));
+          }
+          load.remove();
+        } catch (error) {
+          if (isCurrent()) { view.error.textContent = error.message; load.disabled = false; }
+        }
+      });
+      block.append(load);
+    }
     if (key === "desordres") {
       const block = view.slot("reports","Documents"), button = view.button("Fiche PDF",() => {});
       const status = view.node("p","base-detail__editor-status"); status.setAttribute("role","status");
@@ -254,6 +279,8 @@
     reset(); publishScope = null;
     if (!identity) return;
     account=identity; BaseAccess.reset(identity);
+    await window.GemapiChanges?.beforeRead(identity.context);
+    if (identity !== account) return;
     if (history.state?.baseReturn && history.state.baseReturn.context !== identity.context)
       history.replaceState({...history.state,baseReturn:null},"");
     preferenceKey="gemapi:base:vues:"+encodeURIComponent(identity.login);
@@ -305,6 +332,7 @@
     else if (selectionSync.checked) bus?.publish("request-selection",null);
     if (identity !== account) return;
     statsCatalog=catalog;await refreshStatistics();
+    window.GemapiChanges?.ready(identity.context);
   }
   function renderStatistics(catalog,data) {
     $("#base-summary-crs").textContent=data.crs.label; $("#base-summary").hidden=false;
@@ -323,6 +351,16 @@
       section.append(title,list); grid.append(section);
     }
   }
+  addEventListener("gemapi:modifications", ({detail:change}) => {
+    if (!statsCatalog || account?.context !== change.context) return;
+    if (central === "views") void builder.refresh();
+    if (central === "statistics") void refreshStatistics();
+    void heritage.invalidate();
+    const state = detail.getState();
+    if (state.editing || state.creatingChild) {
+      status.textContent = "Des données ont changé. Votre formulaire est conservé.";
+    } else if (selected) void detail.reloadCurrent();
+  });
   addEventListener("gemapi:session",e=>start(e.detail).catch(err=>{ if (e.detail===account && err.name!=="AbortError") status.textContent=err.message; }));
   const help = HelpPanel.mount({root:window,documentTarget:document,fetchImpl:request});
 })();

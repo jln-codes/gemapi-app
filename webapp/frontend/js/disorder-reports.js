@@ -15,7 +15,7 @@
     "Aménagement hydraulique": "amenagements-hydrauliques",
     "Système d'endiguement": "systemes-endiguement",
     "Digue": "digues",
-    "Tronçon": "troncons",
+    "Partie physique": "parties-physiques",
   });
 
   const OFFLINE_MESSAGE =
@@ -23,7 +23,7 @@
   const NETWORK_MESSAGE =
     "Le serveur est injoignable ; vérifiez votre connexion puis réessayez.";
   const NO_SELECTION_MESSAGE =
-    "Sélectionnez un système d'endiguement, une digue, un aménagement hydraulique ou un tronçon dans Patrimoine.";
+    "Sélectionnez un système d'endiguement, une digue, un aménagement hydraulique ou une partie physique dans Patrimoine.";
 
   function isNetworkError(error) {
     return error instanceof TypeError || error?.name === "TimeoutError";
@@ -223,7 +223,7 @@
       onInvoke();
       const scope = getScope?.();
       const context = getContext();
-      const kinds = {systemes:"Système d'endiguement", digues:"Digue", troncons:"Tronçon", ah:"Aménagement hydraulique", amenagements_hydrauliques:"Aménagement hydraulique"};
+      const kinds = {systemes:"Système d'endiguement", digues:"Digue", parties_physiques:"Partie physique", ah:"Aménagement hydraulique", amenagements_hydrauliques:"Aménagement hydraulique"};
       const endpoint = catalogueEndpoint(scope?.resource ? kinds[scope.resource] : scope?.kind, scope?.item?.id);
       if (!endpoint) {
         setStatus(status, scope ? "Le catalogue ne couvre pas cette famille de patrimoine." : NO_SELECTION_MESSAGE, true);

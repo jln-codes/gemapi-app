@@ -3,27 +3,28 @@
   "use strict";
   const groups = {
     "Hydrographie": {cours_eau:"Cours d’eau"},
-    "Systèmes d’endiguement": {troncons:"Tronçons", digues_reperes:"Repères de digues"},
-    "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages d’aménagement", ah_stockage:"Zones de stockage", ah_sections:"Sections référencées"},
+    "Systèmes d’endiguement": {digues:"Digues", troncons_virtuels:"Tronçons virtuels"},
+    "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages d’aménagement", ah_stockage:"Zones de stockage", ah_sections:"Sections AH"},
     "Sites terrestres": {sites_terrestres:"Sites terrestres"},
-    "Éléments patrimoniaux": {vegetation:"Végétation", mobilier:"Mobilier", cheminements:"Cheminements"},
+    "Éléments patrimoniaux": {parties_physiques:"Parties physiques", structures_constitutives:"Structures constitutives", vegetation:"Végétation", cheminements:"Cheminements"},
     "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure"},
     "Interventions": {prestations:"Prestations"}, "Suivi": {desordres:"Désordres"},
     "Contexte": {communes:"Communes"},
   };
   const createGroups = {
-    "Systèmes d’endiguement":["systemes","digues","digues_reperes","troncons"],
+    "Systèmes d’endiguement":["systemes","digues","troncons_virtuels"],
     "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
     "Hydrographie":["cours_eau"], "Sites terrestres":["sites_terrestres"],
-    "Éléments patrimoniaux":["vegetation","mobilier","cheminements"],
+    "Éléments patrimoniaux":["parties_physiques","structures_constitutives","vegetation","cheminements"],
     "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"],
     "Interventions":["prestations"], "Suivi":["desordres","observations","photos"],
   };
-  const createLabels = {digues:"Digue (avec son repère)", ah_sections:"Section hydraulique", photos:"Photographie"};
-  const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues_reperes"];
+  const createLabels = {digues:"Digue", ah_sections:"Section hydraulique", photos:"Photographie"};
+  const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues", "troncons_virtuels", "cheminements"];
   const polygons = ["communes", "sites_terrestres", "ah_stockage"];
   const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
-    ["Point", "LineString", "Polygon"];
+    key === "equipements_mesure" ? ["Point"] :
+    ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
   const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
     equipements_mesure:"equipements-mesure"})[key] || key;
   const canonical = key => ({amenagements_hydrauliques:"ah", zones_stockage:"ah_stockage"})[key] || key;
@@ -157,11 +158,7 @@
     function style(key, feature) {
       if (key === "desordres") return DisorderUrgencyStyle.pathStyle(feature);
       const palette = MapLayerControls.categoryStyle(category(key));
-      const p = feature.properties;
-      if (key === "ah_sections") return {color:({CONFORME:"#11824b",REFERENTIEL_MODIFIE:"#cd2828",
-        COURS_EAU_NON_QUALIFIE:"#e1820f"})[p.etat_reference], weight:4};
-      if (key === "digues_reperes") return {color:p.etat_referentiel === "CONFORME" ? "#1f78b4" :
-        p.rive === "G" ? "#d6263a" : "#ff0000", weight:4, dashArray:p.rive === "D" ? "9 4" : null};
+      if (key === "troncons_virtuels") return {color:"#7d3993", weight:4, dashArray:"8 5"};
       return {...palette.path, fillColor:palette.fillColor, fillOpacity:key === "communes" ? 0.035 : 0.35,
         weight:key === "communes" ? 1 : 3};
     }
@@ -738,7 +735,7 @@
     narrow.addEventListener("change", leaveRoomForEditor);
     new MutationObserver(leaveRoomForEditor).observe(editor,{attributes:true, attributeFilter:["hidden"]});
     const legendHost = $("#legend-business-layers"), territoryControls = $("#legend-territory-controls");
-    const tronconLabel = $('[data-legend-category="troncons"]');
+    const tronconLabel = $('[data-legend-category="parties_physiques"]');
     const disorderBlock = $(".legend-disorders-group");
     function buildLegend() {
       for (const [title,entries] of Object.entries(groups)) {
@@ -750,7 +747,7 @@
         for (const [key,label] of Object.entries(entries)) {
           const group = L.layerGroup();
           let toggle;
-          if (key === "desordres" || key === "troncons") {
+          if (key === "desordres" || key === "parties_physiques") {
             const row = key === "desordres" ? disorderBlock : tronconLabel;
             section.append(row); toggle = row.querySelector("input"); toggle.checked = false;
           } else {
@@ -837,14 +834,14 @@
     $("#previous-photo").onclick = () => void showPhoto(photoIndex-1);
     $("#next-photo").onclick = () => void showPhoto(photoIndex+1);
     function invalidateRelief(family) {
-      if (["systemes","digues","troncons","ah","ah_ouvrage","ah_stockage"].includes(family))
+      if (["systemes","digues","parties_physiques","ah","ah_ouvrage","ah_stockage"].includes(family))
         dispatchEvent(new Event("gemapi:patrimoine-lidar"));
     }
     const formEditor=MapEditing.mount({map,host,panel:editor,
       onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
       onSave:(key,id)=>{
         invalidateRelief(key);
-        closeDetail();refresh();perform(heritage.invalidate());
+        closeDetail();void loadLayer(key);perform(heritage.invalidate());
         window.InterPageBus?.publish("edition-validee",{famille:key,id});
         if(id)perform(inspect(key,id));
       }});
@@ -868,7 +865,7 @@
       if (status) status.textContent = "";
       selectionGeometry = data.geometry && {type:"Feature", geometry:data.geometry,properties:data.champs};
       const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre",
-        rattachement:"Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
+        calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
       const fields = {};
       for (const name of Object.keys(values)) {
         if (/^photo_[12]_presente$/.test(name) || (name.endsWith("_id") && name.slice(0,-3) in values)) continue;
@@ -998,6 +995,8 @@
       if (!account) return;
       identity = account; preferences.refresh(); BaseAccess.reset(account); map.getContainer().setAttribute("aria-busy","true");
       const signal = begin("démarrage");
+      await window.GemapiChanges?.beforeRead(account.context);
+      if (signal.aborted) return;
       if (crypto.subtle) {
         const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(location.origin + "/" + account.login));
         if (signal.aborted) return;
@@ -1048,14 +1047,15 @@
       createToggle.disabled=!createList.children.length;
       window.InterPageBus?.subscribe("edition-validee",item=>{
         invalidateRelief(item?.famille);
-        refresh();perform(heritage.invalidate());
-        if(active?.id===item?.id && !host.querySelector("#terrain-edition"))perform(inspect(item.famille,item.id));
+        if (item?.famille) void loadLayer(item.famille);
+        perform(heritage.invalidate());
+        if(active?.id===item?.id && !formEditor.isOpen())perform(inspect(item.famille,item.id));
       });
       window.InterPageBus?.subscribe("territoire-modifie",territoryChanged);
       window.InterPageBus?.subscribe("request-selection",publishSelection);
       window.InterPageBus?.subscribe("base-selection",item => {
         if (HeritageSelectionSync.readPreference() && catalogue.has(item?.famille)
-            && (active?.id !== item.id || active.famille !== item.famille) && !host.querySelector("#terrain-edition"))
+            && (active?.id !== item.id || active.famille !== item.famille) && !formEditor.isOpen())
           perform(inspect(item.famille,item.id,{announce:false}));
       });
       publishScope = HeritageSelectionSync.bindScope(window.InterPageBus, account.context, heritage);
@@ -1063,6 +1063,7 @@
         if (catalogue.has(item?.famille)) perform(zoom(item.famille,item.id));
       });
       ready = true;
+      window.GemapiChanges?.ready(account.context);
       try {
         if (await formEditor.resume()) return;
         if (initialFrameDone || signal.aborted || cameraRevision) return;
@@ -1088,7 +1089,25 @@
     window.FieldTerrain?.mount(map,()=>active && {famille:active.famille,id:active.id},()=>{
       refresh();
       perform(heritage.invalidate());
-      if (active && !host.querySelector("#terrain-edition")) perform(inspect(active.famille,active.id));
+      if (active && !formEditor.isOpen()) perform(inspect(active.famille,active.id));
+    });
+    addEventListener("gemapi:modifications", ({detail}) => {
+      if (!ready || detail.context !== identity?.context) return;
+      const touched = new Set(detail.families);
+      if (touched.has("observations") || touched.has("urgences")) touched.add("desordres");
+      if (touched.has("statuts_prestations")) touched.add("prestations");
+      if (touched.has("digues")) touched.add("troncons_virtuels");
+      for (const key of touched) {
+        if (layers.get(key)?.toggle.checked) void loadLayer(key);
+        invalidateRelief(key);
+      }
+      perform(heritage.invalidate());
+      const form = host.querySelector("#terrain-edition");
+      if (form) {
+        if (touched.has(form.dataset.family)) status.textContent =
+          "Des données de cette famille ont changé. Votre saisie est conservée.";
+      } else if (!formEditor.isOpen() && active)
+        perform(inspect(active.famille, active.id, {announce:false}));
     });
     addEventListener("gemapi:session",event => perform(start(event.detail)));
   }

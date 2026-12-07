@@ -38,6 +38,7 @@ const SHELL_URLS = [
   "/static/js/field-operations.js",
   "/static/js/field-terrain.js",
   "/static/js/shell-session.js",
+  "/static/js/change-feed.js",
   "/static/js/data-view-default.js",
   "/static/js/troncon-form.js",
   "/static/js/troncon-reperage.js",

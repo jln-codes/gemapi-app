@@ -12,11 +12,12 @@
   const FAMILIES = Object.freeze({
     communes: ["Commune", "Nouvelle"], cours_eau: ["Cours d’eau", "Nouveau"],
     ah: ["Aménagement hydraulique", "Nouvel"], ah_stockage: ["Zone de stockage", "Nouvelle"],
-    ah_ouvrage: ["Ouvrage d’aménagement", "Nouvel"], ah_sections: ["Section référencée", "Nouvelle"],
-    sites_terrestres: ["Site terrestre", "Nouveau"], digues_reperes: ["Repère de digue", "Nouveau"],
+    ah_ouvrage: ["Ouvrage d’aménagement", "Nouvel"], ah_sections: ["Section AH", "Nouvelle"],
+    sites_terrestres: ["Site terrestre", "Nouveau"],
     ouvrages_hydrauliques: ["Ouvrage hydraulique", "Nouvel"],
     systemes: ["Système d’endiguement", "Nouveau"], digues: ["Digue", "Nouvelle"],
-    troncons: ["Tronçon", "Nouveau"], desordres: ["Désordre", "Nouveau"],
+    parties_physiques: ["Partie physique", "Nouvelle"], structures_constitutives: ["Structure constitutive", "Nouvelle"],
+    troncons_virtuels: ["Tronçons virtuels", ""], desordres: ["Désordre", "Nouveau"],
     mobilier: ["Mobilier", "Nouveau"], equipements_mesure: ["Équipement de mesure", "Nouvel"],
     reseaux_techniques: ["Réseau technique", "Nouveau"], ouvrages_particuliers: ["Ouvrage particulier", "Nouvel"],
     cheminements: ["Cheminement", "Nouveau"], vegetation: ["Végétation", "Nouvelle"],
@@ -472,11 +473,11 @@
           const cancel = button("cancel-bornage", "Annuler la saisie");
           const preview = spec.metricAxis && button("preview-bornage", "Prévisualiser le bornage");
           if (preview) actions.append(preview);
-          const notice = node("p", "help", spec.metricAxis ? "Distance le long de l’axe, depuis son premier ou son dernier sommet." : "La confirmation remplace le dessin par la géométrie calculée depuis les bornes.");
+          const notice = node("p", "help", spec.metricAxis ? "Distance le long du tracé de la digue, depuis son premier ou son dernier sommet." : "La confirmation remplace le dessin par la géométrie calculée depuis les bornes.");
           actions.append(confirm, cancel);
           panel.append(notice, actions);
           component.append(reference, panel);
-          const retry = spec.metricAxis && button("retry-bornage-axis", "Relire l’axe du tronçon");
+          const retry = spec.metricAxis && button("retry-bornage-axis", "Relire le tracé de la digue");
           if (retry) { retry.hidden = true; component.append(retry); }
           bornage = { panel, confirm, cancel, preview, notice, retry, reference, referenceInput: controls.get("bornage_reference"),
             parent: controls.get(spec.reperageParent),

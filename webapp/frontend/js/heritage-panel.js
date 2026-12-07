@@ -36,8 +36,8 @@
     ["ouvrages_hydrauliques", "Ouvrage hydraulique"], ["ouvrages_particuliers", "Ouvrage particulier"],
     ["equipements_mesure", "Équipement de mesure"],
   ];
-  const families = new Set(["systemes", "digues", "troncons", "digues_reperes", "ah", "ah_stockage",
-    "ah_ouvrage", "ah_sections", "cours_eau", "sites_terrestres", "vegetation", "mobilier", "cheminements",
+  const families = new Set(["systemes", "digues", "parties_physiques", "structures_constitutives", "troncons_virtuels", "ah", "ah_stockage",
+    "ah_ouvrage", "ah_sections", "cours_eau", "sites_terrestres", "vegetation", "cheminements",
     ...equipment.map(([key]) => key)]);
   function normalizeSelection(selection) {
     const groups = selection?.excluded;
@@ -295,16 +295,15 @@
         section.append(heading); tree.append(section); return section;
       };
       const elementNodes = (parent, level) => [
-        ["vegetation", "Végétation"], ["mobilier", "Mobilier"], ["cheminements", "Cheminement"], ...equipment,
+        ["vegetation", "Végétation"], ["parties_physiques", "Partie physique"], ["structures_constitutives", "Structure constitutive"], ["cheminements", "Cheminement"], ...equipment,
       ].flatMap(([resource, label]) => (parent[resource] || []).map(item =>
         createNode(label, item, parent, [], level, {showKindIcon: true, resource})));
       const systemsBranch = branch("Systèmes d'endiguement");
       data.systemes.forEach((systeme) => {
         const digues = systeme.digues.map((digue) => {
-          const troncons = digue.troncons.map((troncon) => createNode("Tronçon", troncon, digue, elementNodes(troncon, 4), 3,
-            { typeLabel: troncon.type_physique_libelle || troncon.type_physique_id }));
-          for (const row of digue.reperes || []) troncons.push(createNode("Repère", row, digue, [], 3, {showKindIcon:true,resource:"digues_reperes"}));
-          return createNode("Digue", digue, systeme, troncons, 2);
+          const virtuals = (digue.troncons_virtuels || []).map(row =>
+            createNode("Tronçons virtuels", row, digue, [], 3, {resource:"troncons_virtuels"}));
+          return createNode("Digue", digue, systeme, [...elementNodes(digue, 3), ...virtuals], 2);
         });
         systemsBranch.append(createNode("Système d'endiguement", systeme, null, digues, 1));
       });
@@ -315,14 +314,12 @@
             { showKindIcon: true, resource: "zones_stockage", typeLabel: "Zone" })),
           ...(ah.ouvrages || []).map(o => createNode("Ouvrage d’aménagement",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_ouvrage"})),
           ...(ah.sections || []).map(o => createNode("Section",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_sections"})),
-          ...(ah.troncons || []).map(troncon => createNode("Tronçon", troncon, ah, elementNodes(troncon, 3), 2,
-            { resource: "troncons", typeLabel: troncon.type_physique_libelle || troncon.type_physique_id })),
         ];
         ahBranch.append(createNode("Aménagement hydraulique", ah, null, children, 1,
           { showKindIcon: true, resource: "amenagements_hydrauliques" }));
       }
       for (const [key,title,kind,children] of [
-        ["cours_eau","Hydrographie","Cours d’eau",[["sections","Section","ah_sections"],["reperes","Repère","digues_reperes"]]],
+        ["cours_eau","Hydrographie","Cours d’eau",[["digues","Digue","digues"],["ah","Aménagement hydraulique","ah"]]],
         ["sites_terrestres","Sites terrestres","Site terrestre",[]]
       ]) {
         if (!data[key]) continue;
@@ -342,13 +339,6 @@
             section.append(createNode(kind, item, null, [], 1, {showKindIcon:true, resource}));
           }
         }
-      }
-      const unbound=data.troncons_sans_parent?.length && branch("Tronçons sans parent");
-      for(const row of data.troncons_sans_parent || []) unbound.append(createNode("Tronçon",row,null,elementNodes(row, 2),1,{typeLabel:row.type_physique_libelle}));
-      if (data.troncons_hors_se?.length) {
-        const prepared = branch("Autres tronçons préparés");
-        for (const row of data.troncons_hors_se) prepared.append(createNode("Tronçon", row, null, elementNodes(row, 2), 1,
-          { typeLabel: row.type_physique_libelle || row.type_physique_id }));
       }
       if (!Array.isArray(data.amenagements_hydrauliques)) {
         const unavailable = document.createElement("p"); unavailable.className = "field-help";

@@ -3,7 +3,7 @@
   "use strict";
   function mount({ map, host, panel, onReturn, onSave, api = GemapiEditing, formId = "terrain-edition" }) {
     let current = null,
-      generation = 0;
+      generation = 0, opening = null;
     function discard(force = false) {
       if (!force && MapGeometryEditor.busy(map)) return false;
       if (
@@ -17,6 +17,7 @@
       )
         return false;
       generation++;
+      opening = null;
       current?.dispose();
       current = null;
       return true;
@@ -24,30 +25,25 @@
     async function open(key, id, held = null) {
       if (!discard()) return;
       const seq = generation;
-      const spec = await api.loadForm(key, id);
-      const firstRepere = key === "digues" && !id;
-      const extra = firstRepere
-        ? (await api.loadForm("digues_reperes")).champs.filter((f) => f.name !== "digue_id")
-        : [];
+      opening = key;
+      let spec;
+      try { spec = await api.loadForm(key, id); }
+      finally { if (seq === generation) opening = null; }
       if (seq !== generation || MapGeometryEditor.busy(map)) return;
       const owner = api.owner();
       let state = held?.state || spec.objet,
-        signature = null,
-        preview = null,
+        captureParent = Boolean(held?.captureParent),
         geometryEditor = null,
         restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
-      const columns = [...spec.champs.filter((f) => f.name !== "geometry_reperage"), ...extra];
+      const columns = spec.champs;
       const geom = columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
-      const inputs = columns.filter(
-        (f) => !f.types && !(id && key === "digues_reperes" && f.name === "digue_id"),
-      );
+      const inputs = columns.filter(f => !f.types);
       const fields = { identification: [], characteristics: [], attachments: [] };
       const initial = new Map(),
-        linkChanges = [],
         files = {};
-      const parent = api.parentSelector(inputs);
+      const parent = api.parentSelector(inputs, key);
       for (const field of inputs) {
         const section = field.reference
           ? "attachments"
@@ -80,11 +76,11 @@
         types, editable: true, required: geom.required, controls: "draft",
         coordinates: geom.types.some(t => ["Point", "LineString"].includes(t)) &&
           (key !== "desordres" || !PwaGeolocation.isStandalone()),
-        vertexCoordinates: key === "troncons" && Boolean(id),
+        vertexCoordinates: Boolean(id),
       };
       if (descriptor.geometry?.coordinates && !api.local && !PwaGeolocation.isStandalone() &&
-          inputs.some(field => field.name === "troncon_id")) {
-        Object.assign(descriptor.geometry, {reperageParent:"troncon_id", metricAxis:true});
+          inputs.some(field => field.name === "digue_id")) {
+        Object.assign(descriptor.geometry, {reperageParent:"digue_id", metricAxis:true});
       }
       const close = () => {
         if (discard()) onReturn(key, state?.id);
@@ -107,7 +103,6 @@
         pending: false,
         dispose() {
           geometryEditor?.dispose();
-          preview?.remove();
           view.element.remove();
           removeEventListener("beforeunload", warn);
         },
@@ -128,105 +123,23 @@
         input.value = v ?? "";
         initial.set(field.name, input.value);
         if (field.reference) {
-          const owner = extra.includes(field) ? "digues_reperes" : key;
-          api.attachOptions(input, "/api/edition/" + owner + "/options/" + field.name, live, (msg) =>
+          api.attachOptions(input, "/api/edition/" + key + "/options/" + field.name, live, (msg) =>
             view.setStatus(msg, true),
           );
         }
       }
+      if (id && !api.local) view.extensions.append(api.compareLink(key, id));
+      view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
-      const river = view.controls.get("riviere_id") || view.controls.get("cours_eau_id");
-      if (river) {
-        river.onchange = () => {
-          signature = null;
-          preview?.remove();
-        };
-        const riverHost = parent ? river.closest("label") : view.extensions;
-        view.controls.get("famille_patrimoniale")?.addEventListener("change", river.onchange);
-        riverHost.append(
-          api.button("Prévisualiser le cours d’eau", async () => {
-            if (MapGeometryEditor.busy(map)) return;
-            try {
-              const selected = river.value;
-              const r = await api.send("/api/edition/reference/" + selected + "/apercu");
-              if (!live() || selected !== river.value || MapGeometryEditor.busy(map)) return;
-              signature = r.signature;
-              preview?.remove();
-              preview = L.geoJSON(r.geometry).addTo(map);
-              map.fitBounds(preview.getBounds());
-              view.setStatus("Référence affichée · " + r.nom);
-            } catch (e) {
-              if (live()) view.setStatus(e.message, true);
-            }
-          }),
-        );
-      }
-      if (key === "ouvrages_hydrauliques") {
-        const section = document.createElement("fieldset"),
-          title = document.createElement("legend");
-        title.textContent = "Objets liés";
-        section.append(title);
-        view.extensions.append(section);
-        for (const row of state?.objets_lies || []) {
-          const item = document.createElement("div");
-          item.append(
-            row.champ.replaceAll("_", " ") + " · " + row.cible,
-            api.button("Retirer", () => {
-              linkChanges.push({ id: row.id, revision: row.revision, action: "retirer" });
-              item.remove();
-              changed();
-            }),
-          );
-          section.append(item);
-        }
-        const type = document.createElement("select"),
-          target = document.createElement("span");
-        for (const [field, title] of Object.entries({
-          cheminement_id: "Cheminement",
-          autre_ouvrage_hydraulique_id: "Ouvrage hydraulique",
-          ouvrage_particulier_id: "Ouvrage particulier",
-          equipement_mesure_id: "Équipement",
-          berge_id: "Tronçon de berge",
-          digue_id: "Digue",
-        }))
-          type.add(new Option(title, field));
-        section.append(type, target);
-        const selectTarget = () => {
-          const select = document.createElement("select");
-          target.replaceChildren(select);
-          api.attachOptions(
-            select,
-            "/api/edition/" + key + "/options/lien_" + type.value,
-            () => live() && select.isConnected,
-            (msg) => view.setStatus(msg, true),
-          );
-        };
-        type.onchange = selectTarget;
-        selectTarget();
-        section.append(
-          api.button("Ajouter un lien", () => {
-            const select = target.querySelector("select");
-            if (!select.value) return;
-            const link = {
-              id: crypto.randomUUID(),
-              champ: type.value,
-              cible: select.value,
-              action: "ajouter",
-            };
-            linkChanges.push(link);
-            changed();
-            const item = document.createElement("div");
-            item.append(
-              select.selectedOptions[0].textContent,
-              api.button("Annuler le lien", () => {
-                linkChanges.splice(linkChanges.indexOf(link), 1);
-                item.remove();
-              }),
-            );
-            section.append(item);
-          }),
-        );
+      if (key === "prestations") {
+        const label = document.createElement("label");
+        const copy = document.createElement("input");
+        copy.type = "checkbox";
+        copy.checked = captureParent;
+        copy.onchange = () => { captureParent = copy.checked; changed(); };
+        label.append(copy, "Capturer la géométrie actuelle de l’objet de rattachement");
+        view.extensions.append(label);
       }
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
@@ -260,16 +173,8 @@
               if (editor.dirty || editor.pending || !confirm("Supprimer définitivement cette fiche ?"))
                 return;
               editor.pending = true;
-              const params =
-                key === "digues"
-                  ? "?" +
-                    new URLSearchParams({
-                      repere: state.repere.id,
-                      revision: state.repere.revision_validation,
-                    })
-                  : "";
               try {
-                await api.send(api.capabilities.get(key).path + "/" + state.id + params, {
+                await api.send("/api/edition/" + key + "/" + state.id, {
                   method: "DELETE",
                   headers: { "If-Match": '"' + state.revision + '"' },
                 });
@@ -297,7 +202,6 @@
           key,
           button: api.button,
           original: () => state?.champs[geom.name] || null,
-          originalAxis: () => state?.champs.geometry_reperage,
           available: () => live() && !editor.pending && !editor.uncertain,
           changed,
         });
@@ -320,9 +224,8 @@
           values,
           uploads,
           initial: new Map(initial),
-          signature,
+          captureParent,
           ...geometryEditor?.capture(),
-          links: [...linkChanges],
           uncertain: editor.pending || editor.uncertain,
         });
       };
@@ -350,8 +253,6 @@
         initial.clear();
         for (const entry of held.initial) initial.set(...entry);
         geometryEditor?.restore(held);
-        signature = held.signature;
-        linkChanges.push(...held.links);
         editor.dirty = true;
         editor.uncertain = held.uncertain;
         view.sync({ uncertain: editor.uncertain });
@@ -381,28 +282,32 @@
               changes[field.name] = api.value(field, input);
           }
           if (geometryEditor) {
-            const multi =
-              geom.types.every((t) => t.startsWith("Multi")) ||
-              (key === "prestations" && view.controls.get("site_terrestre_id").value);
+            const multi = geom.types.every(t => t.startsWith("Multi"));
             Object.assign(changes, geometryEditor.changes(multi));
           }
-          if (linkChanges.length) extras.liens = linkChanges;
-          if (geom?.required && !state && !changes[geom.name])
-            throw new Error("Renseignez la géométrie obligatoire.");
-          if (firstRepere && !state) {
-            extras.repere = { signature };
-            for (const f of extra) {
-              extras.repere[f.name] = changes[f.name];
-              delete changes[f.name];
+          if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
+            const intervals = state.decoupage.troncons.map(t => t.debut_m + "–" + t.fin_m + " m");
+            if (!confirm("Conserver ces Tronçons virtuels sur le tracé modifié ? " + intervals.join(", "))) return;
+            extras.revalider_decoupage = state.decoupage.revision;
+          }
+          if (captureParent) {
+            if (changes[geom.name]) throw new Error("Choisissez le dessin ou la capture du rattachement.");
+            extras.capture_parent = true;
+            if (api.local) {
+              const support = inputs.find(f => f.parent_unique && view.controls.get(f.name).value);
+              if (!support) throw new Error("Choisissez le rattachement préparé avant la capture.");
+              changes[support.name] = view.controls.get(support.name).value;
             }
-          } else if (signature) extras.signature = signature;
+          }
+          if (geom?.required && !state && !captureParent && !changes[geom.name])
+            throw new Error("Renseignez la géométrie obligatoire.");
           editor.pending = true;
           view.sync({ pending: true });
-          if (!state || Object.keys(changes).length || extras.liens) {
+          if (!state || Object.keys(changes).length || extras.capture_parent) {
             state = await api.mutation(key, state, changes, extras);
             if (!live()) return;
             for (const f of inputs) initial.set(f.name, view.controls.get(f.name).value);
-            linkChanges.length = 0;
+            captureParent = false;
             geometryEditor?.saved();
           }
           for (const slot of Object.keys(files)) {
@@ -437,6 +342,7 @@
     if (!api.local) addEventListener("gemapi:suspend-edition", () => current?.hold?.());
     return {
       open,
+      isOpen: () => Boolean(opening || current),
       discard,
       hold: () => current?.hold?.(),
       async resume() {

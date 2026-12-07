@@ -8,10 +8,11 @@
   const ENTITY_CLASSES = Object.freeze([
     "systemes",
     "digues",
-    "troncons",
+    "parties_physiques",
+    "structures_constitutives",
+    "troncons_virtuels",
     "troncons_lit",
     "elements_morphologiques_lit",
-    "mobilier",
     "equipements_mesure",
     "reseaux_techniques",
     "ouvrages_particuliers",
@@ -20,7 +21,7 @@
     "amenagements_hydrauliques",
     "zones_stockage",
     "prestations", "cours_eau", "ah", "ah_stockage", "ah_ouvrage", "ah_sections", "sites_terrestres",
-    "digues_reperes", "ouvrages_hydrauliques", "desordres", "observations", "photos", "communes",
+    "ouvrages_hydrauliques", "desordres", "observations", "photos", "communes",
   ]);
   const classes = new Set(ENTITY_CLASSES);
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

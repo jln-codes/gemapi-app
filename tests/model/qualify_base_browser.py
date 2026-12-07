@@ -39,9 +39,10 @@ def prepare_camera_fixture():
 
 def prepare_base_fiches_fixture():
     Fixture.admin.execute(
-        """INSERT INTO desordres(id,designation,date_debut,date_fin,valid,commentaire,digue_id)
+        """INSERT INTO desordres(id,designation,date_debut,date_fin,valid,commentaire,digue_id,geometry)
         VALUES ('00000000-0000-4000-8000-000000000810','Désordre de qualification',
-                DATE '2024-01-01', DATE '2024-12-31', TRUE, 'Commentaire de qualification',(SELECT id FROM digues LIMIT 1));
+                DATE '2024-01-01', DATE '2024-12-31', TRUE, 'Commentaire de qualification',(SELECT id FROM digues ORDER BY id LIMIT 1),
+                (SELECT ST_StartPoint(geom) FROM digues ORDER BY id LIMIT 1));
         INSERT INTO observations(id,desordre_id,date_observation,designation,observateur,evolution,suite,valid)
         VALUES ('00000000-0000-4000-8000-000000000811','00000000-0000-4000-8000-000000000810',
                 DATE '2024-12-21','Suivi récent','Équipe terrain','Évolution renseignée','Contrôle',TRUE),

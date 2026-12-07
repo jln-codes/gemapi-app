@@ -88,7 +88,10 @@ def verify_http(db, srid, controls, folder):
         assert api.get("/api/base-summary").json()["crs"]["srid"] == srid
         owner = api.get("/api/terrain/identite").json()
         assert owner["srid"] == srid
-        parent = str(db.execute("INSERT INTO ouvrages_particuliers(designation) VALUES ('Parent de recette') RETURNING id").fetchone()[0])
+        parent = str(db.execute(
+            "INSERT INTO ouvrages_particuliers(designation,geometry) VALUES ('Parent de recette',"
+            "ST_Transform(ST_GeomFromText('POINT(3 47)',4326),%s)) RETURNING id", (srid,),
+        ).fetchone()[0])
         expected_xy = {}
         for control in controls:
             lon, lat = control["lonlat"]
@@ -151,18 +154,18 @@ def verify_http(db, srid, controls, folder):
             "AND r.rolname='patrimoine'",
             (SCHEMA,),
         ).fetchone()
-        components = [owner["instance"], owner["generation"], base, schema, role, MODEL_SIGNATURE]
-        if srid == 3950:
-            components.append(2154)
+        components = [owner["instance"], owner["generation"], base, schema, role, MODEL_SIGNATURE,
+                      3950 if srid == 2154 else 2154]
         incompatible = hashlib.sha256(json.dumps(components).encode()).hexdigest()
-        body = {"creation_id": str(uuid4()), "champs": {"designation": "Replay", "ouvrage_particulier_id": parent}}
+        body = {"creation_id": str(uuid4()), "champs": {"designation": "Replay", "ouvrage_particulier_id": parent,
+                "geometry": {"type": "Point", "coordinates": controls[0]["lonlat"]}}}
         parent_revision = api.get("/api/edition/ouvrages_particuliers/formulaire", params={"id": parent}).json()["objet"]["revision"]
         body["references"] = {"ouvrage_particulier_id": {parent: parent_revision}}
         refused = api.post("/api/desordres", json=body, headers={"X-Gemapi-Terrain": incompatible})
         assert refused.status_code == 409
         assert (
             api.post(
-                "/api/desordres", json=body, headers={"X-Gemapi-Terrain": owner["proprietaire"]}
+                "/api/desordres", json=body, headers={"X-Gemapi-Terrain": owner["proprietaire"], "Operation-Id": str(uuid4())}
             ).status_code
             == 201
         )
@@ -228,15 +231,15 @@ def verify_sql(db, srid):
         RETURNING id""",
         (srid,),
     ).fetchone()[0]
-    ah = db.execute("INSERT INTO ah(nom) VALUES ('Essai') RETURNING id").fetchone()[0]
-    assert (
-        db.execute(
-            """INSERT INTO ah_sections(ah_id,cours_eau_id,debut_fraction,fin_fraction)
-        VALUES (%s,%s,.1,.9) RETURNING ST_SRID(geom_reference),ST_Length(geom_reference)""",
-            (ah, river),
-        ).fetchone()
-        == (srid, 400)
-    )
+    ah = db.execute("INSERT INTO ah(nom,cours_eau_id) VALUES ('Essai',%s) RETURNING id",(river,)).fetchone()[0]
+    section, stored, length = db.execute("""
+        INSERT INTO ah_sections(ah_id,geom_reference,valide_par,date_validation)
+        VALUES (%s,ST_GeomFromText('LINESTRING(20 30,260 350)',%s),session_user,statement_timestamp())
+        RETURNING id, ST_SRID(geom_reference), ST_Length(geom_reference)""",(ah,srid)).fetchone()
+    assert (stored,length) == (srid,400)
+    before = db.execute("SELECT ST_AsEWKB(geom_reference),version FROM ah_sections WHERE id=%s",(section,)).fetchone()
+    db.execute("UPDATE cours_eau SET geom=ST_Reverse(geom) WHERE id=%s",(river,))
+    assert db.execute("SELECT ST_AsEWKB(geom_reference),version FROM ah_sections WHERE id=%s",(section,)).fetchone() == before
     for wkt, area in [
         ("POLYGON((0 0,6 0,0 4,0 0))", 12),
         ("MULTIPOLYGON(((0 0,6 0,0 4,0 0)))", 12),
@@ -284,10 +287,10 @@ def seed_shared_schema(db, control):
         """WITH fournisseur AS (INSERT INTO prestataires(nom) VALUES ('Essai') RETURNING id),
                   agent AS (INSERT INTO techniciens(nom) VALUES ('Essai') RETURNING id)
                   INSERT INTO prestations(intitule,type_prestation_id,prestataire_id,technicien_id,statut_id,
-                      cours_eau_id,date_debut,date_fin,geom)
+                      cours_eau_id,date_debut,date_fin,geom,origine_mesures,capture_le)
                   SELECT 'Rapport CRS',(SELECT id FROM types_prestations LIMIT 1),f.id,a.id,
                          (SELECT id FROM statuts_prestations LIMIT 1),r.id,current_date,current_date,
-                         ST_StartPoint(ST_GeometryN(r.geom,1))
+                         ST_StartPoint(ST_GeometryN(r.geom,1)),'Prestation',statement_timestamp()
                   FROM fournisseur f, agent a, cours_eau r WHERE r.id=%s""",
         (river,),
     )

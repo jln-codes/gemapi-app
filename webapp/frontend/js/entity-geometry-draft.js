@@ -162,8 +162,13 @@
 
   function mountReadDetail(container, detail, isCurrent) {
     const doc = container.ownerDocument;
-    const source = {propre:"Géométrie propre", rattachement:"Géométrie du rattachement",
-      référence:"Géométrie de référence", aucune:"Sans géométrie"};
+    const source = {
+      propre: "Géométrie propre",
+      rattachement: detail.famille === "prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",
+      calculée: "Géométrie calculée sur le tracé de la digue",
+      référence: "Géométrie de référence",
+      aucune: "Sans géométrie",
+    };
     function section(label, shape) {
       const disclosure = doc.createElement("details");
       disclosure.dataset.spatialRead = "";
@@ -194,7 +199,7 @@
               disclosure.append(row);
               continue;
             }
-            row.textContent = label + " projetée sur l’axe du tronçon · " +
+            row.textContent = label + " projetée sur le tracé de la digue · " +
               measure.depuis_debut_m.toFixed(3) + " m depuis le début · " +
               measure.depuis_fin_m.toFixed(3) + " m depuis la fin · écart à la position réelle " +
               measure.ecart_m.toFixed(3) + " m";
@@ -212,9 +217,9 @@
       });
       container.append(disclosure);
     }
-    section(detail.famille === "troncons" ? "Coordonnées de la géométrie physique" :
-      "Coordonnées · " + (source[detail.origine] || "Localisation"), detail.geometry);
-    if (detail.famille === "troncons") section("Coordonnées de l’axe de repérage", detail.geometry_reperage);
+    section("Coordonnées · " + (source[detail.origine] || "Localisation"), detail.geometry);
+    if (detail.geometry_reperage && detail.famille === "troncons")
+      section("Coordonnées archivées de l’axe de repérage", detail.geometry_reperage);
   }
 
   // Confirmed coordinates join the existing cartographic draft. Before
@@ -291,7 +296,7 @@
       if (signature !== parentSignature) {
         parentSignature = signature;
         const previous = bornage.referenceInput.value;
-        bornage.referenceInput.replaceChildren(new Option("Choisir un tronçon", ""),
+        bornage.referenceInput.replaceChildren(new Option(bornage.preview ? "Choisir une digue" : "Choisir un tronçon", ""),
           ...selectedOptions.map(option => new Option(option.textContent, option.value)));
         if (selectedOptions.some(option => option.value === previous)) bornage.referenceInput.value = previous;
       }
@@ -306,14 +311,14 @@
       referenceId = next;
       invalidateBornage();
       if (hadReference) geometry.diagnostics.textContent =
-        "Les références du tronçon précédent ont été retirées. Les attributs et la géométrie sont conservés.";
+        "Les références du support précédent ont été retirées. Les attributs et la géométrie sont conservés.";
       if (!next) return;
       const sequence = referenceSequence;
-      const path = bornage.preview ? `/api/edition/troncons/${encodeURIComponent(next)}/axe` :
+      const path = bornage.preview ? `/api/edition/digues/${encodeURIComponent(next)}/axe` :
         `/api/troncons/${encodeURIComponent(next)}/reperage-options`;
       void request(path).then(options => {
         if (sequence !== referenceSequence || next !== referenceId) return;
-        if (options.troncon_id !== next || !identityOf(options)) return;
+        if ((bornage.preview ? options.digue_id : options.troncon_id) !== next || !identityOf(options)) return;
         const choices = bornage.preview ? [{id:"debut", libelle:"Début de l’axe"}, {id:"fin", libelle:"Fin de l’axe"}] : options.bornes;
         if (!choices?.length) return;
         referenceOptions = options;
@@ -594,7 +599,7 @@
         calculating = true;
         render();
         try {
-          const result = await request(`/api/edition/troncons/${id}/axe?${query}`);
+          const result = await request(`/api/edition/digues/${id}/axe?${query}`);
           if (stamp !== calculationSequence || !supported() || referenceId !== id || basis !== draftBasis()) return;
           const proposed = geometryFromCoordinates(shape, result.points.map(p => p.coordinates), getGeometry());
           if (confirm) {

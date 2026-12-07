@@ -1,4 +1,4 @@
-/* Adaptateur des formulaires v0.8.0. La session et les contrôles SQL restent au serveur. */
+/* Adaptateur des formulaires 901. La session et les contrôles SQL restent au serveur. */
 (() => {
   "use strict";
   let identity, lifetime, owner;
@@ -35,7 +35,24 @@
     lifetime = new AbortController();
     capabilities.clear();
   }
-  async function send(url, { method = "GET", headers = {}, body, json } = {}) {
+  let readQueue = Promise.resolve();
+  function send(url, options = {}) {
+    const account = identity;
+    if (options.method && options.method !== "GET") return request(url, options);
+    const run = readQueue.then(async () => {
+      for (const delay of [0, 250, 700]) {
+        if (delay) await new Promise(done => setTimeout(done, delay));
+        if (account !== identity) throw stop();
+        try { return await request(url, options); }
+        catch (error) {
+          if (delay === 700 || error.status !== 503 || !error.message.startsWith("Capacité de connexion")) throw error;
+        }
+      }
+    });
+    readQueue = run.catch(() => {});
+    return run;
+  }
+  async function request(url, { method = "GET", headers = {}, body, json } = {}) {
     const account = identity;
     if (!account) throw stop();
     const h = new Headers(headers);
@@ -78,6 +95,14 @@
     el.addEventListener("click", action);
     return el;
   };
+  function compareLink(family, id) {
+    const link = document.createElement("a");
+    link.href = "/base?" + new URLSearchParams({entity:family, id});
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Relire la fiche enregistrée dans un nouvel onglet";
+    return link;
+  }
   const numeric = new Set(["numeric", "int4", "int8", "float8"]);
   function descriptor(field, value) {
     const kind =
@@ -110,11 +135,11 @@
     };
   }
   // La valeur du sélecteur de famille est le nom de la FK dans le descripteur SQL.
-  function parentSelector(fields) {
+  function parentSelector(fields, key) {
     const parents = fields.filter(f => f.parent_unique);
     if (!parents.length) return null;
     const field = {
-      name: "famille_patrimoniale", kind: "select", label: "Famille patrimoniale", required: true,
+      name: "famille_patrimoniale", kind: "select", label: "Famille patrimoniale", required: !["ouvrages_particuliers", "equipements_mesure"].includes(key),
       options: [["", "—"], ...parents.map(f => [f.name, f.label])],
     };
     function bind(controls, restored) {
@@ -214,6 +239,7 @@
   }
   addEventListener("gemapi:session", (event) => reset(event.detail));
   window.GemapiEditing = {
+    compareLink,
     send,
     permissions,
     capabilities,

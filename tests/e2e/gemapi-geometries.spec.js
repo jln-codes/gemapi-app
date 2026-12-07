@@ -193,13 +193,13 @@ for (const kind of ["Point", "LineString", "Polygon"])
   });
 
 for (const kind of ["LineString", "Polygon"])
-  test("Effacement, dessin annulé et tracking · " + kind, async ({ page }) => {
+  test("Dessin annulé et remplacement par tracking · " + kind, async ({ page }) => {
     const { form, type, draw, writes, save } = await start(page, true, {
       type: "Point",
       coordinates: [2.6, 48.2],
     });
     page.on("dialog", (d) => d.accept());
-    await form.getByText("Effacer la géométrie propre", { exact: true }).click();
+    await expect(form.getByText("Effacer la géométrie propre", { exact: true })).toHaveCount(0);
     await type.selectOption(kind);
     await draw.click();
     await expect(page.locator("#editor-panel")).toBeHidden();
@@ -332,7 +332,9 @@ for (const [family, kind] of [
   ["ah_ouvrage", "LineString"],
   ["ah_stockage", "Polygon"],
   ["prestations", "LineString"],
-  ["troncons", "LineString"],
+  ["parties_physiques", "LineString"],
+  ["structures_constitutives", "Polygon"],
+  ["digues", "LineString"],
 ])
   test("Contrat métier après tracking · " + family, async ({ page }) => {
     await loginWithGps(page, true);
@@ -356,8 +358,14 @@ for (const [family, kind] of [
         ])
           fields[field] = await firstOption(family, field);
         id = (await GemapiEditing.mutation(family, null, fields, { creation_id: crypto.randomUUID() })).id;
+      } else if (family === "digues") {
+        id = (await GemapiEditing.mutation("digues",null,{
+          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), nom:"Digue GPS",
+          geom:{type:"LineString",coordinates:[[2,48],[2.1,48.1]]},
+        },{creation_id:crypto.randomUUID()})).id;
       } else {
-        id = await firstOption("desordres", family === "troncons" ? "troncon_id" : family + "_id");
+        const link = {parties_physiques:"partie_physique_id",structures_constitutives:"structure_id"};
+        id = await firstOption("desordres", link[family] || family + "_id");
       }
       const original = (await GemapiEditing.loadForm(family, id)).objet;
       return { id, original: original.champs, path: GemapiEditing.capabilities.get(family).path + "/" + id };
@@ -370,7 +378,7 @@ for (const [family, kind] of [
       if (r.method() === "PUT" && new URL(r.url()).pathname === fixture.path) writes.push(r);
     });
     const type = form.locator("[name=geometry_type]");
-    if (family === "prestations" || family === "troncons") await type.selectOption(kind);
+    await type.selectOption(kind);
     await expect(type).toHaveValue(kind);
     await expect(form.getByRole("button", { name: "Utiliser ma position" })).toBeHidden();
     const gps = page.locator("[data-gps-owner=" + family + "]");
@@ -380,15 +388,6 @@ for (const [family, kind] of [
     if (kind === "Polygon") await sample(page, "watches", 0, 2.63);
     await gps.locator("[data-gps=finish]").click();
     await gps.locator("[data-gps=confirm]").click();
-    if (family === "troncons") {
-      const axis = form.getByRole("button", { name: "Dessiner l’axe de repérage" });
-      await axis.click();
-      await page.locator("#map").click({ position: { x: 120, y: 200 } });
-      await page.locator("#map").click({ position: { x: 170, y: 210 } });
-      await finish(page).click();
-      await axis.click();
-      await cancel(page).click();
-    }
     expect(writes).toHaveLength(0);
     const response = page.waitForResponse(
       (r) => r.request().method() === "PUT" && new URL(r.url()).pathname === fixture.path,
@@ -400,20 +399,13 @@ for (const [family, kind] of [
       async ({ family, id }) => (await GemapiEditing.loadForm(family, id)).objet.champs,
       { family, id: fixture.id },
     );
-    const field = family === "troncons" ? "geometry" : "geom";
+    const field = ["parties_physiques","structures_constitutives"].includes(family) ? "geometry" : "geom";
     const shape = stored[field];
-    const multi = family === "prestations";
-    expect(shape.type).toBe(multi ? "Multi" + kind : kind);
-    const coords = multi || kind === "Polygon" ? shape.coordinates[0] : shape.coordinates;
+    expect(shape.type).toBe(kind);
+    const coords = kind === "Polygon" ? shape.coordinates[0] : shape.coordinates;
     expect(coords).toHaveLength(kind === "Polygon" ? 4 : 2);
     expect(coords[1][0]).toBeCloseTo(2.6003, 8);
-    const payload = writes[0].postDataJSON().champs;
-    if (family === "troncons") {
-      expect(stored.geometry_reperage.type).toBe("LineString");
-      expect(stored.geometry_reperage.coordinates).toHaveLength(2);
-      expect(stored.geometry_reperage).not.toEqual(shape);
-      expect(Object.keys(payload).sort()).toEqual(["geometry", "geometry_reperage"]);
-    } else expect(Object.keys(payload)).toEqual([field]);
+    expect(Object.keys(writes[0].postDataJSON().champs)).toEqual([field]);
     for (const parent of ["site_terrestre_id", "ah_id", "digue_id"])
       if (fixture.original[parent]) expect(stored[parent]).toBe(fixture.original[parent]);
   });
@@ -466,4 +458,28 @@ test("Remplacement ponctuel annulé après placement : toutes les parties du Mul
   expect(g).toEqual(baseline);
   expect(g.type).toBe("MultiPolygon");
   expect(g.coordinates.map((polygon) => polygon.map((ring) => ring.length))).toEqual([[5, 5], [4]]);
+});
+
+test("Ajout d’une partie sur une ligne, annulation puis confirmation sous le même UUID", async ({ page }) => {
+  const shape = {type:"LineString", coordinates:[[2.6,48.2],[2.6003,48.2],[2.601,48.2]]};
+  const {form,baseline,writes,save} = await start(page,false,shape);
+  const append = form.getByRole("button",{name:"Dessiner une partie supplémentaire"});
+  const map = page.locator("#map");
+  await append.click();
+  await map.click({position:{x:120,y:190}});
+  await cancel(page).click();
+  await expect(append).toBeEnabled();
+  await append.click();
+  await map.click({position:{x:160,y:175}});
+  await map.click({position:{x:235,y:225}});
+  await finish(page).click();
+  expect(writes).toHaveLength(0);
+  const reread = await save();
+  const proposed = writes[0].postDataJSON().champs.geometry;
+  expect(proposed.type).toBe("MultiLineString");
+  expect(proposed.coordinates).toHaveLength(2);
+  expect(proposed.coordinates[0]).toEqual(baseline.coordinates);
+  expect(proposed.coordinates[1]).toHaveLength(2);
+  expect(reread.type).toBe("MultiLineString");
+  expect(reread.coordinates.map(part => part.length)).toEqual([3,2]);
 });

@@ -40,7 +40,7 @@
       heading.textContent = (id ? "Modifier · " : "Ajouter · ") + EntityFormView.familyLabel(key);
       const grid = document.createElement("div");
       grid.className = "base-editor-fields";
-      const fields = spec.champs.filter(f => !f.types && !(key === "digues_reperes" && f.name === "digue_id") &&
+      const fields = spec.champs.filter(f => !f.types &&
         !Object.hasOwn(fixed,f.name) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
       const controls = new Map(), initial = new Map();
       const status = document.createElement("p");
@@ -57,11 +57,11 @@
         group.append(caption,input);
         grid.append(group);
       }
-      const parentSelector = api.parentSelector(fields);
+      const parentSelector = api.parentSelector(fields, key);
       for (const field of fields) {
         if (field.parent_unique && !controls.has(parentSelector.field.name)) {
           const family = document.createElement("select");
-          family.required = true;
+          family.required = parentSelector.field.required;
           for (const [value,text] of parentSelector.field.options) family.add(new Option(text,value));
           controls.set(parentSelector.field.name,family);
           addField(parentSelector.field.name,parentSelector.field.label,family,"wide");
@@ -91,23 +91,6 @@
         fileInput.accept = "image/jpeg,image/png,image/webp";
         addField("original","Fichier photographique",fileInput,"wide");
       }
-      let signature;
-      const river = controls.get("cours_eau_id") || controls.get("riviere_id");
-      if (river) {
-        river.addEventListener("change", () => { signature = null; });
-        const riverHost = parentSelector ? river.closest(".base-editor-field") : form;
-        controls.get("famille_patrimoniale")?.addEventListener("change", () => { signature = null; });
-        riverHost.append(api.button("Vérifier la référence hydrographique",async () => {
-          try {
-            const id = river.value;
-            const r = await api.send("/api/edition/reference/" + id + "/apercu");
-            if (isCurrent() && id === river.value) {
-              signature = r.signature;
-              status.textContent = r.nom + " · référence vérifiée";
-            }
-          } catch (error) { if (isCurrent()) status.textContent = error.message; }
-        }));
-      }
       const actions = document.createElement("div");
       actions.className = "base-editor-actions";
       const save = document.createElement("button");
@@ -117,6 +100,7 @@
         if (close()) void onReturn({saved:current.committed});
       });
       for (const button of [save,cancel]) button.className = "base-detail__button";
+      if (id) actions.append(api.compareLink(key, id));
       actions.append(cancel,save);
       form.prepend(heading,grid);
       form.append(status,actions);
@@ -169,7 +153,7 @@
         onStateChange();
         try {
           if (!record || Object.keys(changes).length) {
-            const extra = record ? (signature ? {signature} : {}) : {creation_id:creationId};
+            const extra = record ? {} : {creation_id:creationId};
             record = await api.mutation(key,record,changes,extra);
             if (!isCurrent()) return;
             current.committed = true;

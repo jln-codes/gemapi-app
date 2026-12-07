@@ -137,25 +137,29 @@
       if (vault !== active || seq !== generation) return;
       data = next;
       touch();
+      const currentModel = ops.compatible(data);
       records.hidden = false;
       entry.hidden = true;
       actions.hidden = operations.hidden = false;
-      $("#prepare-offline").hidden = false;
-      $("#prepare-offline").disabled = offline();
-      sync.disabled = offline() || busy;
+      $("#prepare-offline").hidden = !currentModel;
+      $("#prepare-offline").disabled = offline() || !currentModel;
+      sync.disabled = offline() || busy || !currentModel;
       records.replaceChildren();
       intentions.replaceChildren();
       for (const row of Object.values(data.records)) {
         const line = document.createElement("div");
         button(line, ops.label(row), () => view(row));
-        if (data.forms[row.family]?.droits.edition)
+        if (currentModel && data.forms[row.family]?.droits.edition)
           button(line, "Modifier", () => form(row.family, row.state.id));
         records.append(line);
       }
       for (const [family, desc] of Object.entries(data.forms))
-        if (desc.droits.creation) button(records, "Créer · " + desc.titre, () => form(family));
-      for (const [key, d] of Object.entries(data.drafts))
-        button(records, "Reprendre le brouillon · " + data.forms[d.key].titre, () => form(d.key, d.id, key));
+        if (currentModel && desc.droits.creation) button(records, "Créer · " + desc.titre, () => form(family));
+      for (const [key, draft] of Object.entries(data.drafts)) {
+        const title = data.forms[draft.key]?.titre || draft.key;
+        if (currentModel) button(records, "Reprendre le brouillon · " + title, () => form(draft.key, draft.id, key));
+        else button(records, "Consulter le brouillon · " + title, () => viewArchivedDraft(draft));
+      }
       const counts = { pending: 0, syncing: 0, synced: 0, conflict: 0, failed: 0 };
       let uncertain = false;
       for (const op of data.operations) {
@@ -170,7 +174,7 @@
         row.textContent =
           name + " · " + data.forms[op.family].titre + " · " + op.id + (op.message ? " · " + op.message : "");
         intentions.append(row);
-        if (["envoi", "a_verifier", "refusee"].includes(op.status) && !offline())
+        if (currentModel && ["envoi", "a_verifier", "refusee"].includes(op.status) && !offline())
           button(row, "Consulter l’état serveur", async () => {
             ops.checkOwner(next.identite, await api.send("/api/terrain/identite"));
             const current = (await api.loadForm(op.family, op.id)).objet;
@@ -196,7 +200,7 @@
             comparison.append(note);
             row.append(comparison);
           });
-        if (op.status === "refusee" && [401, 403].includes(op.http) && !offline())
+        if (currentModel && op.status === "refusee" && [401, 403].includes(op.http) && !offline())
           button(intentions, "Réexaminer mes droits", async () => {
             const active = vault;
             ops.checkOwner(data.identite, await api.send("/api/terrain/identite"));
@@ -221,6 +225,25 @@
       operations.querySelector("[data-summary-message]").textContent = uncertain
         ? "Les émissions sans confirmation sont conservées pour rapprochement."
         : "";
+    }
+    async function viewArchivedDraft(draft) {
+      const active = vault, seq = generation;
+      records.replaceChildren();
+      const { uploads, initial, ...saved } = draft;
+      const content = document.createElement("pre");
+      content.textContent = JSON.stringify(saved, null, 2);
+      records.append(content);
+      for (const file of Object.values(uploads || {})) {
+        const blob = await active.file(file);
+        if (vault !== active || seq !== generation) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        urls.add(link.href);
+        link.download = file.nom;
+        link.textContent = file.nom;
+        records.append(link);
+      }
+      button(records, "Retour au dossier", render);
     }
     async function view(record) {
       const active = vault,
@@ -256,7 +279,7 @@
         records.append(row);
         const linked = data.records[link.famille + "/" + link.id];
         if (linked) button(row, "Ouvrir la fiche préparée", () => view(linked));
-        else if (!offline()) button(row, "Préparer cette fiche", () => prepare(link));
+        else if (ops.compatible(data) && !offline()) button(row, "Préparer cette fiche", () => prepare(link));
       }
       if (record.links?.suite != null) {
         const note = document.createElement("p");
@@ -353,18 +376,14 @@
       if (seq !== generation || vault !== opened) return;
       data = restored;
       touch();
+      const adapter = ops.adapter(vault, () => data);
       const local = {
-        ...ops.adapter(vault, () => data),
+        ...adapter,
         preserve: prepareDraft,
         recover: () => null,
         forget: () => {},
       };
-      Object.defineProperty(local, "capabilities", {
-        get: () =>
-          new Map(
-            Object.entries(data?.forms || {}).map(([k, f]) => [k, { ...f.droits, suppression: false }]),
-          ),
-      });
+      Object.defineProperty(local, "capabilities", { get: () => adapter.capabilities });
       editor = MapEditing.mount({
         map,
         host: editorHost,
@@ -375,7 +394,8 @@
         onReturn: run(returnFromForm),
       });
       await render();
-      text("Dossier personnel déverrouillé.");
+      text(ops.compatible(data) ? "Dossier personnel déverrouillé." :
+        "Dossier d’un modèle antérieur. Les fiches, brouillons et originaux sont consultables pour rapprochement.");
       const persistent = await navigator.storage?.persisted?.();
       if (vault === opened)
         $("#field-storage").textContent = persistent
@@ -406,7 +426,7 @@
       const opened = await FieldVault.open(typed, first);
       try {
         const payload = await opened.read();
-        if (!offline()) ops.checkOwner(payload.identite, await api.send("/api/terrain/identite"));
+        if (!offline() && ops.compatible(payload)) ops.checkOwner(payload.identite, await api.send("/api/terrain/identite"));
         if (seq !== generation) {
           await opened.close();
           return;
@@ -424,6 +444,7 @@
     async function prepare(selected) {
       const active = vault,
         seq = generation;
+      if (!ops.compatible(data)) throw new Error("Utilisez un dossier du modèle courant pour préparer de nouvelles fiches.");
       if (!selected?.id) throw new Error("Ouvrez une fiche dans Carte, puis préparez-la depuis ce dossier.");
       if (offline()) throw new Error("La préparation nécessite PostgreSQL.");
       if (!navigator.serviceWorker?.controller)

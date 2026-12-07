@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const owners = new WeakMap();
-  function create({ map, panel, view, field, types, key, srid, request, button, original, originalAxis, available, changed }) {
+  function create({ map, panel, view, field, types, key, srid, request, button, original, available, changed }) {
     const controls = view.geometry;
     const main = document.querySelector("main");
     const bar = document.querySelector("#editor-map-interaction");
@@ -16,7 +16,8 @@
     let active = null,
       locks = [],
       value,
-      axis,
+      appendPart = false,
+      appendButton,
       layer,
       preview,
       gps,
@@ -29,6 +30,11 @@
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
       adjust.hidden = !effective();
+      if (appendButton) {
+        const type = controls.type.value;
+        appendButton.hidden = effective()?.type.replace(/^Multi/, "") !== type ||
+          !field.types.includes("Multi" + type);
+      }
       gps?.refresh();
       entry?.refresh?.();
     }
@@ -126,11 +132,20 @@
       setStatus: view.setStatus,
       canStart: () => mayStart() || active?.kind === "draw",
       onDirty: changed,
-      onCommit: commit,
+      onCommit: shape => {
+        if (!appendPart) return commit(shape);
+        appendPart = false;
+        const previous = effective();
+        const coords = previous.type.startsWith("Multi") ? previous.coordinates : [previous.coordinates];
+        return commit({type: "Multi" + shape.type, coordinates: [...coords, shape.coordinates]});
+      },
       confirmPoint: key === "desordres",
       panel: {
         beginGeometryDrawing({ instruction, cancel: onCancel, finish: onFinish, returnFocusTarget }) {
-          begin("draw", returnFocusTarget, instruction, onCancel);
+          begin("draw", appendPart ? appendButton : returnFocusTarget, instruction, () => {
+            appendPart = false;
+            onCancel();
+          });
           finish.onclick = onFinish;
         },
         updateGeometryDrawing(text, ready) {
@@ -145,9 +160,19 @@
     controls.draw.onclick = () => {
       if (!mayStart() || (effective() && !confirm("Remplacer la géométrie complète par un nouveau dessin ?")))
         return;
+      appendPart = false;
       draw.start();
       changed();
     };
+    if (field.types.some(type => type.startsWith("Multi"))) {
+      appendButton = button("Dessiner une partie supplémentaire", () => {
+        if (!mayStart() || appendButton.hidden) return;
+        appendPart = true;
+        draw.start();
+        changed();
+      });
+      view.extensions.append(appendButton);
+    }
     controls.confirm.onclick = () => {
       if (active?.kind === "draw") draw.confirm();
     };
@@ -198,43 +223,6 @@
           if (mayStart() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
         }),
       );
-    function drawAxis(trigger, vertices = []) {
-      if (!mayStart()) return;
-      let acquisition;
-      function update() {
-        layer?.remove();
-        layer = vertices.length ? L.polyline(vertices, style).addTo(map) : null;
-        finish.hidden = vertices.length < 2;
-        notice.textContent = vertices.length
-          ? vertices.length + " sommets de l’axe"
-          : "Dessinez l’axe, distinct de la géométrie physique.";
-      }
-      const done = (keep) => {
-        if (keep) axis = EntityGeometryDraft.geometryFromVertices("LineString", vertices);
-        acquisition.stop();
-        end();
-        changed();
-      };
-      begin("axis", trigger, "Dessinez l’axe.", () => done(false));
-      finish.onclick = () => acquisition.finish();
-      active.vertices = vertices;
-      acquisition = EntityGeometryDraft.beginAcquisition({
-        map,
-        getType: () => "LineString",
-        getVertices: () => vertices,
-        onVertex: (e) => {
-          vertices.push(e.latlng);
-          update();
-          changed();
-        },
-        finish: () => done(true),
-      });
-      update();
-      changed();
-    }
-    const axisButton = button("Dessiner l’axe de repérage", () => drawAxis(axisButton));
-    if (key === "troncons") view.extensions.append(axisButton);
-
     const messages = {
       PERMISSION_DENIED: "Accès à la position refusé. Autorisez-le puis réessayez.",
       POSITION_UNAVAILABLE: "Position indisponible. Réessayez lorsque le signal revient.",
@@ -324,7 +312,6 @@
     });
     if (entry) {
       const crs = EntityGeometryDraft.businessCRS(srid);
-      const site = view.controls.get("site_terrestre_id");
       EntityGeometryDraft.bindCoordinates({
         view, getCRS:() => crs, loadCRS:async () => crs, project:window.proj4,
         getGeometry:effective, showReading:false, request,
@@ -336,8 +323,7 @@
         canApply:() => {
           const shape = effective();
           return !disposed && available() && !owners.has(map) && !shape?.type.startsWith("Multi") &&
-            !(shape?.type === "Polygon" && shape.coordinates.length > 1) &&
-            !(key === "prestations" && site?.value);
+            !(shape?.type === "Polygon" && shape.coordinates.length > 1);
         },
         applyGeometry:commit,
       });
@@ -348,22 +334,19 @@
     refresh();
     function capture() {
       let interaction;
-      if (active?.kind === "axis")
-        interaction = { kind: "axis", vertices: active.vertices.map(({ lat, lng }) => ({ lat, lng })) };
       if (["point", "adjust"].includes(active?.kind))
         interaction = { kind: active.kind, shape: layer.toGeoJSON(false).features[0].geometry };
       if (active?.kind === "drag") interaction = { kind: "adjust", shape: preview.toGeoJSON(false).geometry };
-      return { editedGeometry: value, numeric:entry?.capture(), axis, geometry: draw.capture(), gps: gps.getState(), interaction };
+      return { editedGeometry: value, appendPart, numeric:entry?.capture(), geometry: draw.capture(), gps: gps.getState(), interaction };
     }
     function restore(held) {
       value = held.editedGeometry;
-      axis = held.axis;
+      appendPart = Boolean(held.appendPart);
       const snapshot = held.geometry;
       if (value === undefined && snapshot?.changed && !snapshot.drawing)
         value = EntityGeometryDraft.geometryFromVertices(snapshot.type, snapshot.vertices);
       showValue();
       if (snapshot) draw.restore(snapshot.drawing ? snapshot : { ...snapshot, vertices: [], changed: false });
-      if (held.interaction?.kind === "axis") drawAxis(axisButton, held.interaction.vertices);
       if (["point", "adjust"].includes(held.interaction?.kind))
         editShape(
           held.interaction.kind,
@@ -391,7 +374,7 @@
       metricPreview?.remove();
       map.off("editable:editing dragend", editingChanged);
       if (active?.kind === "candidate") candidate.cancel();
-      if (active?.kind === "axis" || active?.kind === "adjust" || active?.kind === "point") active.abort();
+      if (active?.kind === "adjust" || active?.kind === "point") active.abort();
       gps.destroy();
       draw.dispose();
       end(false);
@@ -405,26 +388,17 @@
       changes(multi) {
         const result = {};
         const shape = effective();
-        const selected = name => view.controls.get(name)?.value;
-        const requiredTrunk = key === "troncons" && selected("valid") === "true" &&
-          ["RISBERME","FRANC_BORD"].includes(selected("type_troncon_id"));
-        if (requiredTrunk && !["LineString","Polygon"].includes(shape?.type))
-          throw new Error("Un tronçon valide de ce type exige une ligne ou un polygone.");
-        if (key === "prestations" && !shape &&
-            ["site_terrestre_id","digue_id","troncon_id","cours_eau_id","ah_section_id"].some(selected))
-          throw new Error("Ce rattachement de prestation exige une géométrie propre.");
         if (value !== undefined) {
           const proposed = value && multi && !value.type.startsWith("Multi")
             ? {type:"Multi" + value.type, coordinates:[value.coordinates]} : value;
           if (!EntityGeometryDraft.sameGeometry(proposed, original())) result[field.name] = proposed;
         } else if (multi && shape && !shape.type.startsWith("Multi")) {
-          throw new Error("Ce rattachement exige une géométrie multiple. Confirmez son remplacement sur la carte.");
+          throw new Error("Cette famille exige une géométrie multiple. Confirmez son remplacement sur la carte.");
         }
-        if (axis && !EntityGeometryDraft.sameGeometry(axis, originalAxis())) result.geometry_reperage = axis;
         return result;
       },
       saved() {
-        value = axis = undefined;
+        value = undefined;
         showValue();
       },
     };

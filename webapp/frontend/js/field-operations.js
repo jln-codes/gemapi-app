@@ -1,4 +1,4 @@
-/* Adaptation au registre v0.8.0 du cycle préparation, intention, revendication et confirmation. */
+/* Adaptation au registre 901 du cycle préparation, intention, revendication et confirmation. */
 (() => {
   "use strict";
   const entity = (family, id) => family + "/" + id;
@@ -6,10 +6,16 @@
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, references: {}, operations: [], drafts: {} };
   }
+  const compatible = data => data.identite?.version_modele === 901 && Number.isInteger(data.identite.srid);
+
+  // Les dossiers antérieurs à CRS-01 étaient tous en CC50.
+  const storedSrid = identity => identity.srid ?? (identity.version_modele === 901 ? null : 3950);
+
   function checkOwner(expected, actual) {
     if (
       !actual ||
-      (expected.srid ?? 3950) !== (actual.srid ?? 3950) ||
+      expected.version_modele !== 901 || actual.version_modele !== 901 ||
+      !Number.isInteger(expected.srid) || expected.srid !== actual.srid ||
       ["instance", "generation", "modele", "proprietaire"].some(
         (k) => !expected[k] || expected[k] !== actual[k],
       )
@@ -42,25 +48,26 @@
   function spatialDetail(record, data) {
     const fields = record.state.champs;
     const prepared = record.detail;
-    const own = fields.geometry ?? fields.geom;
+    const own = fields.geometry ?? fields.geom ?? fields.geom_reference;
     const derived = ["rattachement", "référence"].includes(prepared?.origine);
-    const hasPhysicalField = "geometry" in fields || "geom" in fields;
+    const hasPhysicalField = "geometry" in fields || "geom" in fields || "geom_reference" in fields;
     const geometry = own ?? (derived || !hasPhysicalField ? prepared?.geometry : null);
     const result = {
-      famille: record.family, srid: data.identite.srid ?? 3950, geometry, champs: prepared?.champs,
-      origine: own ? "propre" : (derived || geometry ? prepared.origine : "aucune"),
+      famille: record.family, srid: storedSrid(data.identite), geometry, champs: prepared?.champs,
+      origine: own ? (record.state.origine_mesures === "Patrimoine de rattachement" ? "rattachement" : "propre")
+        : (derived || geometry ? prepared.origine : "aucune"),
       spatialNotice: !own && prepared?.spatialNotice,
-      geometry_reperage: fields.geometry_reperage,
     };
+    if (!compatible(data) && fields.geometry_reperage)
+      result.geometry_reperage = fields.geometry_reperage;
     const pendingAxis = data.operations?.some(op => op.status !== "confirmee" &&
-      op.family === "troncons" && op.id === fields.troncon_id && "geometry_reperage" in op.champs);
+      op.family === "digues" && op.id === fields.digue_id && "geom" in op.champs);
     if (!pendingAxis) result.reperage_metrique = prepared?.reperage_metrique;
-    if (own || !["observations", "photos", "prestations"].includes(record.family)) return result;
+    if (own || !["observations", "photos"].includes(record.family)) return result;
     // Les cibles localisables du dossier sont déjà décrites par le formulaire préparé.
     const reference = data.forms[record.family]?.champs.find(field => fields[field.name] && (
       record.family === "photos" ? field.name === "observation_id" :
-      record.family === "observations" ? field.parent_unique || EntityNavigation.ENTITY_CLASSES.includes(field.reference) :
-      ["ah_stockage_id", "ah_ouvrage_id", "mobilier_id", "cheminement_id", "vegetation_id"].includes(field.name)
+      field.parent_unique || EntityNavigation.ENTITY_CLASSES.includes(field.reference)
     ));
     const target = reference && data.records[entity(reference.reference, fields[reference.name])];
     if (target) {
@@ -79,6 +86,8 @@
     );
   }
   function intent(data, family, old, fields, extra, media) {
+    if (!compatible(data))
+      throw new Error("Ce dossier antérieur reste consultable. Conservez ses saisies pour rapprochement.");
     const rights = data.forms[family]?.droits;
     if (!rights?.[old ? "edition" : "creation"])
       throw new Error("Cette opération ne figure pas dans la préparation.");
@@ -92,6 +101,7 @@
       entity: key,
       family,
       id,
+      recu: !media,
       action: media ? "media" : old ? "update" : "create",
       base: old?.revision || null,
       champs: fields,
@@ -111,16 +121,6 @@
     }
     for (const field of data.forms[family].champs)
       if (field.reference) reference(field.name, field.reference, fields[field.name]);
-    if (extra.repere)
-      reference(
-        "repere.riviere_id",
-        "cours_eau",
-        extra.repere.riviere_id,
-        data.forms.digues_reperes,
-        "riviere_id",
-      );
-    for (const link of extra.liens || [])
-      if (link.action === "ajouter") reference("lien_" + link.champ, null, link.cible);
     const ids = new Set();
     const walk = (v) => {
       if (typeof v === "string") ids.add(v);
@@ -138,30 +138,40 @@
         op.deps.push(previous.op);
     }
     const state = {
-      id,
-      revision: localRevision(op.op),
-      champs: { ...old?.champs, ...fields },
-      objets_lies: [...(old?.objets_lies || [])],
+      ...old, id, revision: localRevision(op.op), champs: { ...old?.champs, ...fields },
     };
-    for (const change of extra.liens || []) {
-      if (change.action === "retirer")
-        state.objets_lies = state.objets_lies.filter((l) => l.id !== change.id);
-      else state.objets_lies.push({ ...change, revision: state.revision });
-    }
     const record = { ...prior, family, state, medias: { ...prior?.medias } };
-    if (record.detail?.reperage_metrique && ["geometry", "geom", "troncon_id"].some(key => key in fields))
+    if (family === "prestations" && !media) {
+      const targets = data.forms[family].champs.filter(field => field.parent_unique);
+      const changed = targets.some(field => old?.champs[field.name] !== state.champs[field.name]);
+      if (extra.capture_parent || (changed && old?.origine_mesures === "Patrimoine de rattachement" && !fields.geom)) {
+        const support = targets.find(field => state.champs[field.name]);
+        const target = support && data.records[entity(support.reference, state.champs[support.name])];
+        // Mémoriser ce qui est connu maintenant. Les éditions locales ultérieures
+        // du parent laissent le cliché et l'intention de capture indépendants.
+        state.champs.geom = target ? spatialDetail(target, data).geometry : null;
+        state.origine_mesures = "Patrimoine de rattachement";
+        state.capture_le = null;
+        record.detail = {...record.detail, geometry:state.champs.geom,
+          origine:state.champs.geom ? "rattachement" : "aucune",
+          spatialNotice:state.champs.geom ? null : "La capture sera disponible après confirmation du serveur."};
+      } else if (fields.geom) {
+        state.origine_mesures = "Prestation";
+        state.capture_le = null;
+      }
+    }
+    if (record.detail?.reperage_metrique && ["geometry", "geom", "geom_reference", "digue_id"].some(key => key in fields))
       record.detail = {...record.detail, reperage_metrique:null};
-    if (family === "troncons" && "geometry_reperage" in fields) {
+    if (family === "digues" && "geom" in fields) {
       for (const child of Object.values(data.records)) {
-        if (child.state.champs.troncon_id === id && child.detail?.reperage_metrique)
+        if (child.state.champs.digue_id === id && child.detail?.reperage_metrique)
           child.detail = {...child.detail, reperage_metrique:null};
       }
     }
-    if (["rattachement","référence"].includes(record.detail?.origine) &&
-        Object.keys(fields).some(k => old?.champs[k] !== fields[k] &&
-          (data.forms[family].champs.some(f => f.name === k && f.parent_unique) ||
-           ["observation_id","desordre_id","riviere_id","cours_eau_id","debut_fraction","fin_fraction"].includes(k))))
-      record.detail = {...record.detail, geometry:null, spatialNotice:"Localisation à préparer pour le nouveau rattachement ou la nouvelle référence."};
+    if (["observations","photos"].includes(family) && record.detail?.origine === "rattachement" &&
+        data.forms[family].champs.some(f => (f.parent_unique || f.name === "observation_id") &&
+          f.name in fields && old?.champs[f.name] !== fields[f.name]))
+      record.detail = {...record.detail, geometry:null, spatialNotice:"Localisation à préparer pour le nouveau rattachement."};
     if (media) record.medias[media.slot] = media;
     data.records[key] = record;
     data.operations.push(op);
@@ -173,8 +183,6 @@
       const u = new URL(url, location.origin),
         parts = u.pathname.split("/");
       const data = await vault.read();
-      if (parts[3] === "reference" && parts[5] === "apercu" && data.references[parts[4]])
-        return data.references[parts[4]];
       if (parts[4] !== "options") throw new Error("Préparez la référence en ligne avant de partir.");
       const family = parts[3],
         field = parts[5],
@@ -201,7 +209,9 @@
       owner: () => getData().identite.proprietaire,
       get capabilities() {
         return new Map(
-          Object.entries(getData().forms).map(([k, f]) => [k, { ...f.droits, suppression: false }]),
+          Object.entries(getData().forms).map(([k, f]) => [k, compatible(getData())
+            ? { ...f.droits, suppression: false }
+            : { ...f.droits, edition: false, creation: false, suppression: false }]),
         );
       },
       attachOptions: (input, url, live, error) => api.attachOptions(input, url, live, error, read),
@@ -210,14 +220,8 @@
           form = data.forms[key],
           record = data.records[entity(key, id)];
         if (!form || (id && !record)) throw new Error("Cette fiche ne fait pas partie du dossier préparé.");
-        let champs = form.champs;
-        // Les dossiers v0.8 préparés avant FORMULAIRES-02 contiennent déjà les tables référencées.
-        if (["desordres","observations","prestations","vegetation","mobilier","cheminements"].includes(key)
-            && !champs.some(field => field.parent_unique)) {
-          champs = champs.map(field => EntityNavigation.ENTITY_CLASSES.includes(field.reference)
-            ? {...field, parent_unique:true} : field);
-        }
-        return { champs, objet: record?.state, srid: data.identite.srid ?? 3950 };
+        const champs = form.champs;
+        return { champs, objet: record?.state, srid: storedSrid(data.identite) };
       },
       mutation: (key, old, changes, extra) => vault.update((d) => intent(d, key, old, changes, extra)),
       async upload(key, state, slot, file) {
@@ -233,6 +237,7 @@
     if (!capture) throw new Error("Reconnectez-vous à PostgreSQL pour synchroniser.");
     const data = await vault.read(),
       expected = data.identite;
+    if (!compatible(data)) throw new Error("Le modèle du dossier a changé. Conservez les intentions pour rapprochement.");
     function same() {
       if (capture !== api.context()) throw new Error("La session a changé.");
     }
@@ -245,11 +250,13 @@
         const capabilities = await api.send("/api/edition/capacites");
         for (const item of data.operations) {
           same();
-          if (item.status !== "attente") continue;
+          const replayable = op => op.status === "attente" ||
+            (op.recu === true && ["envoi", "a_verifier"].includes(op.status));
+          if (!replayable(item)) continue;
           const claim = await vault.update((d) => {
             const op = d.operations.find((x) => x.op === item.op);
             if (
-              op.status !== "attente" ||
+              !replayable(op) ||
               op.deps.some((id) => d.operations.find((x) => x.op === id)?.status !== "confirmee")
             )
               return null;
@@ -294,6 +301,7 @@
                 headers,
               });
             } else {
+              headers["Operation-Id"] = op.op;
               same();
               response = await api.send(rights.path + (op.action === "create" ? "" : "/" + op.id), {
                 method: op.action === "create" ? "POST" : "PUT",
@@ -326,5 +334,5 @@
       { wait: true },
     );
   }
-  window.FieldOperations = { initial, checkOwner, install, spatialDetail, label, adapter, synchronize };
+  window.FieldOperations = { compatible, initial, checkOwner, install, spatialDetail, label, adapter, synchronize };
 })();

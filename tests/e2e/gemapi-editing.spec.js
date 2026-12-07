@@ -194,7 +194,7 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   await login(page, "gestion");
   await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
   const counts = await page.evaluate(async () => {
-    const families = ["desordres","observations","prestations","vegetation","mobilier","cheminements"];
+    const families = ["desordres","observations","prestations","vegetation","ouvrages_particuliers","cheminements","parties_physiques","structures_constitutives"];
     const counts = [];
     // Le compte de recette possède une seule connexion PostgreSQL individuelle.
     for (const family of families) {
@@ -203,7 +203,7 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
     }
     return counts;
   });
-  expect(counts).toEqual([12,12,10,5,5,5]);
+  expect(counts).toEqual([12,13,13,5,5,5,3,4]);
   await page.locator("#toggle-create-menu").click();
   await page.locator('details:has([data-create-type=desordres]) > summary').click();
   await page.locator("[data-create-type=desordres]").click();
@@ -218,6 +218,10 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   await first.focus();
   await expect(first.locator("option").nth(1)).toBeAttached();
   await first.selectOption({index:1});
+  await form.locator('input[type=radio][value=lonlat]').check();
+  await form.locator('[name=coordinate_start_1]').fill("4.8");
+  await form.locator('[name=coordinate_start_2]').fill("45.6");
+  await form.getByRole("button", {name:"Confirmer les coordonnées"}).click();
   if (process.env.GEMAPI_BASE_CAPTURES) await form.screenshot({path:process.env.GEMAPI_BASE_CAPTURES+"/parent-carte.png"});
   const create = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/desordres"));
   await form.getByRole("button",{name:"Enregistrer"}).click();
