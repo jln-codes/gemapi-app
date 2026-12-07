@@ -41,12 +41,10 @@ const SHELL_URLS = [
   "/static/js/change-feed.js",
   "/static/js/data-view-default.js",
   "/static/js/troncon-form.js",
-  "/static/js/troncon-reperage.js",
   "/static/js/data-entity-detail.js",
   "/static/js/base-detail-registry.js",
   "/static/js/base-detail-repository.js",
   "/static/js/base-detail-view.js",
-  "/static/js/base-detail-editor.js",
   "/static/js/base-detail-controller.js",
   "/static/js/entity-form-view.js",
   "/static/js/display-date.js",
@@ -71,30 +69,10 @@ const SHELL_URLS = [
   "/static/js/inter-page-bus.js",
   "/static/js/interface-coordination.js",
   "/static/js/map.js",
-  "/static/js/map-form-hosts.js",
-  "/static/js/map-heritage-editor.js",
   "/static/js/leaflet-layer-order.js",
   "/static/js/lidar-map.js",
   "/static/js/lidar-canvas.js",
   "/static/js/lidar-prototype-core.js",
-  "/static/js/mobilier-editor.js",
-  "/static/js/mobilier-form.js",
-  "/static/js/ouvrage-particulier-form.js",
-  "/static/js/cheminement-form.js",
-  "/static/js/vegetation-form.js",
-  "/static/js/amenagement-hydraulique-form.js",
-  "/static/js/zone-stockage-form.js",
-  "/static/js/prestation-form.js",
-  "/static/js/reseau-technique-editor.js",
-  "/static/js/ouvrage-particulier-editor.js",
-  "/static/js/lit-form.js",
-  "/static/js/lit-characteristics.js",
-  "/static/js/lit-editor.js",
-  "/static/js/cheminement-editor.js",
-  "/static/js/vegetation-editor.js",
-  "/static/js/amenagement-hydraulique-editor.js",
-  "/static/js/zone-stockage-editor.js",
-  "/static/js/prestation-editor.js",
   "/static/js/map-feature-store.js",
   "/static/js/map-layer-controls.js",
   "/static/js/map-print.js",
@@ -104,8 +82,6 @@ const SHELL_URLS = [
   "/static/js/offline-basemap-store.js",
   "/static/js/offline-basemap-download.js",
   "/static/js/offline-basemap-ui.js",
-  "/static/js/map-resource-invalidators.js",
-  "/static/js/observation-parent-map-invalidation.js",
   "/static/js/pwa.js",
   "/static/js/pwa-geolocation.js",
   "/static/js/pwa-map-position.js",
@@ -116,7 +92,6 @@ const SHELL_URLS = [
   "/static/js/pwa-position-candidate.js",
   "/static/js/reference-data.js",
   "/static/js/relation-selector.js",
-  "/static/js/disorder-related-objects.js",
   "/static/js/resource-invalidation.js",
   "/static/js/resource-events.js",
   "/static/js/resource-concurrency.js",
@@ -126,15 +101,11 @@ const SHELL_URLS = [
   "/static/js/offline-consultation.js",
   "/static/js/offline-operations.js",
   "/static/js/observation-create.js",
-  "/static/js/observation-form.js",
   "/static/js/observation-detail.js",
   "/static/js/observation-parent-list.js",
-  "/static/js/photo-form.js",
-  "/static/js/photo-editor.js",
   "/static/js/photo-file.js",
   "/static/js/photo-offline.js",
   "/static/js/photo-localisation.js",
-  "/static/js/data-resource-invalidators.js",
   "/static/js/sql-tool.js",
   "/static/js/top-navigation.js",
   "/static/vendor/html2canvas/html2canvas.min.js",
@@ -167,7 +138,10 @@ self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     try {
       const cache = await caches.open(SHELL_CACHE);
-      await cache.addAll(SHELL_URLS.map(versionedShellUrl));
+      // Laisser des connexions disponibles pour l'authentification et la fiche déjà ouverte.
+      for (let offset = 0; offset < SHELL_URLS.length; offset += 4) {
+        await cache.addAll(SHELL_URLS.slice(offset, offset + 4).map(versionedShellUrl));
+      }
     } catch (error) {
       await caches.delete(SHELL_CACHE);
       throw error;

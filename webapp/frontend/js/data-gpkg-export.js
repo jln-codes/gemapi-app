@@ -44,30 +44,19 @@
     )));
   }
 
-  const GEOGRAPHIC_CLASSES = new Set(["systemes", "troncons", "desordres", "photos"]);
-
-  function hasPotentialGeometry(entityClasses = []) {
-    return (entityClasses || []).some((entityClass) => GEOGRAPHIC_CLASSES.has(entityClass));
-  }
-
   function buildExportPayload(dataset) {
     return {
       root: dataset?.root,
       fields: (dataset?.fields || []).map((field) => ({
         table: field.table, field: field.field,
       })),
-      hidden_troncon_ids: [...new Set(
-        (dataset?.hiddenTronconIds || []).map(String),
-      )],
-      ...(dataset?.selection && dataset.heritageExclusions && {heritage_exclusions:dataset.heritageExclusions}),
-      ...(dataset?.selection ? dataset.selection : {entity_classes: [...new Set(dataset?.entityClasses || [])]}),
+      heritage_exclusions: dataset?.heritageExclusions || {},
+      ...dataset?.selection,
     };
   }
 
   function buildCsvPayload(dataset) {
-    const payload = buildExportPayload(dataset);
-    delete payload.entity_classes;
-    return payload;
+    return buildExportPayload(dataset);
   }
 
   function downloadName(response) {
@@ -88,8 +77,7 @@
 
     function setDataset(nextDataset) {
       dataset = nextDataset || { columns: [], rows: [] };
-      const available = dataset.fields?.length > 0
-        && (Boolean(dataset.selection) || hasPotentialGeometry(dataset.entityClasses));
+      const available = dataset.fields?.length > 0;
       button.disabled = !available;
       if (hideWhenUnavailable) button.hidden = !available;
       if (!available) status.textContent = "";
@@ -125,8 +113,7 @@
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        button.disabled = !(dataset.fields?.length > 0
-          && (Boolean(dataset.selection) || hasPotentialGeometry(dataset.entityClasses)));
+        button.disabled = !(dataset.fields?.length > 0);
       }
     }
 
@@ -190,6 +177,6 @@
 
   return {
     buildCsvPayload, buildExportPayload, createController, createCsvController,
-    downloadName, hasPotentialGeometry, hasUsableGeometry, isUsableGeometry,
+    downloadName, hasUsableGeometry, isUsableGeometry,
   };
 });

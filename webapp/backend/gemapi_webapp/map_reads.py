@@ -688,7 +688,7 @@ class MapReader:
         }
 
     def initial_view(self):
-        # Les installations antérieures au complément territorial gardent leur repli patrimonial.
+        # Choisir la première emprise territoriale lisible et renseignée pour ce compte.
         relations = {key: f"{self.schema}.{table}" for key, table in CONTOURS.items()}
         readable = {
             row["relation"]

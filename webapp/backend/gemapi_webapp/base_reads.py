@@ -5,11 +5,11 @@ from functools import cache
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
                         fail, geometry_origin, HeritageScope)
-from .models import DataViewQueryRequest
+from .models import DATA_VIEW_DEFAULT_PAGE_SIZE, DATA_VIEW_MAX_FIELDS, DATA_VIEW_MAX_PAGE_SIZE, DataViewFieldSelection
 
 GROUPS = {
     "Hydrographie": ("cours_eau",),
@@ -51,7 +51,10 @@ FIELDS = {key: list(dict.fromkeys([*INITIAL_COLUMNS.get(key, []), *FAMILIES[key]
 EXPORT_LIMIT = 10000
 
 
-class ViewRequest(DataViewQueryRequest, HeritageScope):
+class ViewRequest(HeritageScope):
+    fields: list[DataViewFieldSelection] = Field(min_length=1, max_length=DATA_VIEW_MAX_FIELDS)
+    offset: int = Field(default=0, ge=0)
+    page_size: int = Field(default=DATA_VIEW_DEFAULT_PAGE_SIZE, ge=1, le=DATA_VIEW_MAX_PAGE_SIZE)
     root: str = Field(max_length=40)
     search: str = Field("", max_length=128)
     commune: str = Field("", max_length=5, pattern=r"^(?:[0-9A-Za-z]{5})?$")
@@ -61,6 +64,13 @@ class ViewRequest(DataViewQueryRequest, HeritageScope):
     filter_column: int | None = Field(None, ge=0)
     filter_value: str = Field("", max_length=128)
     selected_ids: list[UUID] = Field(default_factory=list, max_length=2000)
+
+    @field_validator("fields")
+    @classmethod
+    def unique_fields(cls, fields):
+        if len({(f.table, f.field) for f in fields}) != len(fields):
+            raise ValueError("Un champ ne peut être ajouté qu’une fois.")
+        return fields
 
 
 def label(field):
@@ -236,8 +246,6 @@ def view(db, req, *, export=False, spatial=False):
             fail(422, "Le filtre d’archivage concerne les désordres.")
         where.append("t.date_fin IS " + ("NULL" if req.archive == "actifs" else "NOT NULL"))
     where.append(req.predicate(db, root, args))
-    if req.hidden_troncon_ids:
-        fail(422, "Cette sélection de tronçons relève du modèle 800. Recomposez la vue patrimoniale.")
     if req.filter_column is not None and req.filter_column >= len(columns):
         fail(422, "Colonne de filtre inconnue.")
     if req.sort is not None and req.sort >= len(columns):

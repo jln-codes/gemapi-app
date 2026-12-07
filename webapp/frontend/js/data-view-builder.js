@@ -1,26 +1,10 @@
 (function (root, factory) {
-  const mobilierForm = typeof module === "object" && module.exports
-    ? require("./mobilier-form.js") : root.MobilierForm;
-  const ouvrageForm = typeof module === "object" && module.exports
-    ? require("./ouvrage-particulier-form.js") : root.OuvrageParticulierForm;
-  const cheminementForm = typeof module === "object" && module.exports
-    ? require("./cheminement-form.js") : root.CheminementForm;
-  const vegetationForm = typeof module === "object" && module.exports
-    ? require("./vegetation-form.js") : root.VegetationForm;
-  const amenagementForm = typeof module === "object" && module.exports
-    ? require("./amenagement-hydraulique-form.js") : root.AmenagementHydrauliqueForm;
-  const zoneForm = typeof module === "object" && module.exports
-    ? require("./zone-stockage-form.js") : root.ZoneStockageForm;
-  const prestationForm = typeof module === "object" && module.exports
-    ? require("./prestation-form.js") : root.PrestationForm;
   const displayDate = typeof module === "object" && module.exports
     ? require("./display-date.js") : root.DisplayDate;
-  const dataViewBuilder = factory(mobilierForm, ouvrageForm, cheminementForm,
-    vegetationForm, amenagementForm, zoneForm, prestationForm, displayDate);
+  const dataViewBuilder = factory(displayDate);
   if (typeof module === "object" && module.exports) module.exports = dataViewBuilder;
   root.DataViewBuilder = dataViewBuilder;
-})(typeof globalThis !== "undefined" ? globalThis : this, function (MobilierForm, OuvrageForm,
-    CheminementForm, VegetationForm, AmenagementForm, ZoneForm, PrestationForm, DisplayDate) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (DisplayDate) {
   "use strict";
 
   const MIN_BUILDER_HEIGHT = 88;
@@ -28,7 +12,6 @@
   const RESIZER_HEIGHT = 8;
   const PAGE_SIZE = 500;
   const SCROLL_LOAD_THRESHOLD = 160;
-  const GEOGRAPHIC_CLASSES = new Set(["systemes", "troncons", "desordres", "photos"]);
 
   function displayValue(value, column) {
     if (value == null || value === "") return "—";
@@ -157,58 +140,6 @@
     ));
   }
 
-  function relationPath(relations, start, target) {
-    if (!start || !target) return [];
-    if (start === target) return [start];
-    const neighbors = new Map();
-    for (const relation of relations || []) {
-      const parent = String(relation?.parent || "");
-      const child = String(relation?.child || "");
-      if (!parent || !child) continue;
-      if (!neighbors.has(parent)) neighbors.set(parent, []);
-      if (!neighbors.has(child)) neighbors.set(child, []);
-      neighbors.get(parent).push(child);
-      neighbors.get(child).push(parent);
-    }
-    const queue = [[start]];
-    const visited = new Set([start]);
-    while (queue.length) {
-      const path = queue.shift();
-      for (const neighbor of neighbors.get(path[path.length - 1]) || []) {
-        if (visited.has(neighbor)) continue;
-        const nextPath = [...path, neighbor];
-        if (neighbor === target) return nextPath;
-        visited.add(neighbor);
-        queue.push(nextPath);
-      }
-    }
-    return [];
-  }
-
-  function dependenciesForDefinition(definition, relations) {
-    if (!definition?.root || !Array.isArray(definition.fields)
-        || !definition.fields.length) return [];
-    const dependencies = new Set([definition.root]);
-    const pilot = [MobilierForm, OuvrageForm, CheminementForm, VegetationForm,
-      AmenagementForm, ZoneForm, PrestationForm].map(form => form.PROFILES[definition.root]).find(Boolean);
-    if (pilot) {
-      // Le filtre Patrimoine et les libellés de rattachement dépendent aussi de ces parents.
-      return [pilot.resource, ...(pilot.relatedResources || ["troncons", "digues", "systemes"])];
-    }
-    const targets = new Set([
-      ...definition.fields.map((field) => field?.table).filter(Boolean),
-      "troncons",
-    ]);
-    targets.forEach((target) => {
-      const path = relationPath(relations, definition.root, target);
-      if (path.length) path.forEach((resource) => dependencies.add(resource));
-      else if (definition.fields.some((field) => field?.table === target)) {
-        dependencies.add(target);
-      }
-    });
-    return [...dependencies];
-  }
-
   async function defaultFetchJson(url, options = {}) {
     await globalThis.ResourceEventTransport?.bootstrap;
     const response = await (globalThis.OfflineRuntime?.fetch || globalThis.BusinessRuntime?.fetch || fetch)(url, options);
@@ -224,7 +155,6 @@
   function createController({
     rootElement = document,
     fetchJson = defaultFetchJson,
-    hiddenTronconIds = new Set(),
     onOpenEntity = () => {},
     onDatasetChange = () => {},
     preference,
@@ -252,7 +182,6 @@
     }
 
     const documentTarget = rootElement.ownerDocument || document;
-    hiddenTronconIds = new Set(hiddenTronconIds);
     let heritageExclusions = {};
     let catalog = { defaultRoot: "", roots: [], relations: [], tables: [] };
     let catalogPromise = null;
@@ -429,13 +358,12 @@
 
     function publishDataset() {
       const entityClasses = new Set((result.columns || []).map(column => column.source_class));
-      if (GEOGRAPHIC_CLASSES.has(result.granularity)) entityClasses.add(result.granularity);
+      if (result.granularity) entityClasses.add(result.granularity);
       onDatasetChange({
         selection: filters ? { ...criteria, sort, descending, selected_ids: [...picked] } : null,
         root: currentRoot(),
         fields: selectedFields,
         heritageExclusions,
-        hiddenTronconIds: [...hiddenTronconIds],
         columns: result.columns || [],
         entityClasses: [...entityClasses],
       });
@@ -456,7 +384,6 @@
         body: JSON.stringify({
           root: activeDefinition.root,
           fields: activeDefinition.fields,
-          hidden_troncon_ids: [...activeDefinition.hiddenTronconIds],
           ...(filters && {heritage_exclusions:activeDefinition.heritageExclusions}),
           offset: requestedOffset,
           ...(filters ? {...criteria, sort, descending} : {}),
@@ -536,7 +463,6 @@
         root,
         fields: selectedFields.map((field) => ({ ...field })),
         heritageExclusions,
-        hiddenTronconIds: [...hiddenTronconIds],
       };
       return loadNextBatch(generation, propagateError === true);
     }
@@ -548,16 +474,6 @@
       await query(true);
       while (open && result.has_next && result.rows.length < rowCount) await loadNextBatch(requestSequence, true);
       scrollContainer.scrollTop = scrollTop;
-    }
-
-    function dependsOn(resource) {
-      return dependenciesForDefinition({ root: currentRoot(), fields: selectedFields }, catalog.relations).includes(resource);
-    }
-
-    async function invalidate(mutation) {
-      if (!dependsOn(mutation?.resource)) return false;
-      await refresh();
-      return true;
     }
 
     async function loadCatalog(force = false) {
@@ -635,13 +551,6 @@
       if (needsRefresh) return refresh();
     }
 
-    function setHiddenTronconIds(nextHiddenTronconIds) {
-      const next = new Set(nextHiddenTronconIds);
-      if (next.size === hiddenTronconIds.size && [...next].every(id => hiddenTronconIds.has(id))) return;
-      hiddenTronconIds = next;
-      return query();
-    }
-
     function setBuilderHeight(height) {
       const value = clampBuilderHeight(height, workspace.clientHeight);
       workspace.style.setProperty("--data-view-builder-height", `${value}px`);
@@ -715,7 +624,7 @@
     return {
       snapshot() {
         return {root:currentRoot(), fields:selectedFields, criteria, sort, descending,
-          picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop, hidden:[...hiddenTronconIds]};
+          picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop};
       },
       async restore(saved) {
         if (!saved || !filters) return;
@@ -723,7 +632,7 @@
         if (!catalog.roots.some(r => r.id === saved.root) || !Array.isArray(saved.fields) ||
             !saved.fields.every(f => tablesForRoot(catalog,saved.root).some(t => t.id === f.table && t.fields.some(col => col.id === f.field)))) return;
         chosenRoot=saved.root; selectedFields=saved.fields; criteria=saved.criteria || {};
-        sort=saved.sort; descending=saved.descending; picked=new Set(saved.picked); hiddenTronconIds=new Set(saved.hidden);
+        sort=saved.sort; descending=saved.descending; picked=new Set(saved.picked);
         renderSelectedFields(); fillTableSelect(chosenRoot);
         filters.elements.column.value=criteria.filter_column ?? "";
         filters.elements.search.value=criteria.search || ""; filters.elements.value.value=criteria.filter_value || "";
@@ -736,17 +645,14 @@
       reset() {
         ++requestSequence; ++catalogVersion; catalogPromise = null; initialized = false; open = false;
         selectedFields = []; chosenRoot = ""; result = {columns:[],rows:[]}; resetCriteria();
-        catalog = {roots:[],tables:[]}; activeDefinition = null; loadingRequest = null; hiddenTronconIds.clear(); heritageExclusions = {};
+        catalog = {roots:[],tables:[]}; activeDefinition = null; loadingRequest = null; heritageExclusions = {};
         workspace.hidden = true; rootSelect.replaceChildren(); fillTableSelect(); renderSelectedFields(); renderResult();
       },
-      dependsOn,
-      invalidate,
       loadCatalog,
       loadNextBatch,
       query,
       refresh,
       setBuilderHeight,
-      setHiddenTronconIds,
       setHeritageExclusions(excluded) {
         heritageExclusions = excluded;
         picked.clear();
@@ -762,11 +668,9 @@
     availableFields,
     clampBuilderHeight,
     createController,
-    dependenciesForDefinition,
     inferRoot,
     normalizeCatalog,
     removeSelectedField,
-    relationPath,
     tablesForRoot,
   };
 });

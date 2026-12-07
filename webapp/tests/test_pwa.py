@@ -166,7 +166,7 @@ class PwaFrontendContractTest(unittest.TestCase):
     def test_map_and_data_local_shell_assets_are_all_precached(self):
         for page_name, route in (("map.html", "/carte"), ("data.html", "/base")):
             page = (FRONTEND_DIRECTORY / page_name).read_text(encoding="utf-8")
-            shell_urls = set(re.findall(r'(?:src|href)="(/[^"]+)"', page))
+            shell_urls = set(re.findall(r'\s(?:src|href)="(/[^"]+)"', page))
             local_assets = {
                 url for url in shell_urls
                 if url.startswith("/static/") or url.startswith("/branding/")
@@ -176,17 +176,14 @@ class PwaFrontendContractTest(unittest.TestCase):
                 for url in local_assets:
                     self.assertIn(f'"{url}"', self.service_worker)
 
-    def test_shared_business_forms_are_loaded_in_both_hosts_and_precached(self):
-        for filename in ("ouvrage-particulier-form.js", "cheminement-form.js",
-                         "vegetation-form.js", "amenagement-hydraulique-form.js",
-                         "prestation-form.js"):
-            with self.subTest(filename=filename):
-                url = f"/static/js/{filename}"
-                self.assertTrue((FRONTEND_DIRECTORY / "js" / filename).is_file())
-                for page_name in ("map.html", "data.html"):
-                    page = (FRONTEND_DIRECTORY / page_name).read_text(encoding="utf-8")
-                    self.assertIn(f'data-business-src="{url}"', page)
-                self.assertIn(f'"{url}"', self.service_worker)
+    def test_formulaires_901_partages_dans_les_deux_hotes(self):
+        for name in ("entity-form-view.js", "editing.js", "entity-geometry-draft.js"):
+            url = f"/static/js/{name}"
+            for page_name in ("map.html", "data.html"):
+                page = (FRONTEND_DIRECTORY / page_name).read_text(encoding="utf-8")
+                self.assertIn(f'<script src="{url}"', page)
+            self.assertIn(f'"{url}"', self.service_worker)
+        self.assertNotIn('"/static/js/mobilier-editor.js"', self.service_worker)
 
     def test_map_geolocation_service_is_loaded_and_precached_only_for_map(self):
         script = '/static/js/pwa-geolocation.js'
