@@ -1,7 +1,6 @@
 """Read existing prestations and their exact patrimonial links for consultation."""
 
 from pathlib import Path
-import traceback
 from uuid import UUID
 
 from qgis.PyQt import uic
@@ -12,8 +11,8 @@ from qgis.core import QgsDataSourceUri, QgsMessageLog, QgsProject, Qgis
 
 from .record import TARGETS, CATEGORIES, LINKS, build_delete
 from .permissions import prestation_permissions
-from .watercourse_labels import label_sql, section_label_sql
-from .hydro_groups import build_options
+from .postgres_901 import identifier
+from .record import targets_query
 from .filter_picker import FilterPicker
 from .perf import measure, profiled
 from .session_data import CACHE_ENABLED, connection_from_project
@@ -24,47 +23,27 @@ from .report_data import build_management_query, filter_option_queries
 @profiled("manager.sql.list")
 def list_prestations(connection, filters=None, search_text=""):
     """Fetch only UUID and display label; all selection rules come from report_data."""
-    return connection.executeSql(build_management_query(filters or {}, search_text))
+    return connection.executeSql(build_management_query(filters or {}, search_text, db=connection))
 
 
 @profiled("manager.sql.record_and_links")
 def load_prestation(connection, prestation_id):
     """Return fields and stored links selected by one validated UUID."""
     uid = str(UUID(str(prestation_id)))
-    rows = connection.executeSql(
-        "SELECT id::text, intitule, type_prestation_id::text, prestataire_id::text, "
-        "statut_id::text, date_debut::text, date_fin::text, quantite::text, unite, "
-        "description, photo_1, photo_1_commentaire, photo_2, "
-        "photo_2_commentaire, ST_AsText(geom), "
-        "(SELECT libelle FROM gemapi.types_prestations WHERE id = p.type_prestation_id), "
-        "(SELECT nom FROM gemapi.prestataires WHERE id = p.prestataire_id), "
-        "(SELECT libelle FROM gemapi.statuts_prestations WHERE id = p.statut_id), "
-        "p.xmin::text, p.technicien_id::text, "
-        "(SELECT concat_ws(' ', prenom, nom) FROM gemapi.techniciens "
-        "WHERE id = p.technicien_id), p.position, p.rive "
-        f"FROM gemapi.prestations p WHERE p.id = '{uid}'::uuid")
-    if len(rows) != 1 or len(rows[0]) != 23 or str(rows[0][0]) != uid:
-        raise ValueError("Prestation introuvable ou réponse PostgreSQL inattendue.")
-    parts = []
-    for _, table in CATEGORIES:
-        link_table, foreign_key = LINKS[table]
-        predicate = f"l.id = '{uid}'::uuid"
-        if table == "ah_sections":
-            parts.append(
-                f"SELECT 'ah_sections' AS famille, o.id::text AS objet_id, {section_label_sql()} || "
-                "CASE WHEN v.etat_reference<>'CONFORME' THEN ' — référence à revalider' ELSE '' END AS nom "
-                "FROM gemapi.prestations l JOIN gemapi.ah_sections o ON o.id=l.ah_section_id "
-                "JOIN gemapi.ah_sections_carte v ON v.id=o.id "
-                "JOIN gemapi.cours_eau r ON r.id=o.cours_eau_id JOIN gemapi.ah a ON a.id=o.ah_id "
-                f"WHERE {predicate}")
-            continue
-        name = label_sql("o") if table == "cours_eau" else f"COALESCE(NULLIF(btrim(o.{TARGETS[table].name}), ''), 'Objet sans nom')"
-        parts.append(
-            f"SELECT '{table}' AS famille, l.{foreign_key}::text AS objet_id, "
-            f"{name} AS nom "
-            f"FROM gemapi.{link_table} l JOIN gemapi.{table} o "
-            f"ON o.id = l.{foreign_key} WHERE {predicate}")
-    links = connection.executeSql(" UNION ALL ".join(parts) + " ORDER BY famille, nom, objet_id")
+    schema = identifier(connection.schema)
+    postgis = identifier(connection.postgis)
+    rows = connection.executeSql(f"""
+        SELECT f.id::text, f.intitule, f.type_prestation_id::text, f.prestataire_id::text, f.statut_id::text,
+               f.date_debut::text, f.date_fin::text, f.quantite::text, f.unite, f.description,
+               f.photo_1, f.photo_1_commentaire, f.photo_2, f.photo_2_commentaire,
+               {postgis}.ST_AsText(p.geom,17), f.type_prestation, f.prestataire, f.statut,
+               p.xmin::text, f.technicien_id::text, f.technicien, f.position, f.rive, f.origine_mesures,
+               f.capture_le::text, f.nombre_points, f.longueur_m, f.surface_m2
+        FROM {schema}.prestations_fiches f JOIN {schema}.prestations p ON p.id=f.id
+        WHERE f.id='{uid}'::uuid""")
+    if len(rows) != 1 or str(rows[0][0]) != uid:
+        raise ValueError("Prestation introuvable.")
+    links = connection.executeSql(targets_query(connection, selected=uid))
     # QGIS may expose SQL NULL as a null QVariant rather than Python None.
     row = [None if hasattr(value, "isNull") and value.isNull() else value
            for value in rows[0]]
@@ -151,25 +130,8 @@ class ManageDialog(QDialog):
         row, column = divmod(len(self.pickers), columns)
         self.filterGrid.addWidget(self.objectPicker, row, column, 1, columns - column)
 
-    def _hydro_layer(self):
-        return next((layer for layer in QgsProject.instance().mapLayers().values()
-                      if layer.isValid() and layer.providerType() == "postgres" and
-                      QgsDataSourceUri(layer.source()).schema() == "gemapi" and
-                      QgsDataSourceUri(layer.source()).table() == "cours_eau"), None)
-
     def _family_options(self, family, query):
-        if family != "cours_eau":
-            return tuple(self.connection.executeSql(query))
-        layer = self._hydro_layer()
-        if layer is None:
-            return tuple((str(uid), str(label)) for uid, label in self.connection.executeSql(query))
-        def river(feature):
-            kind = feature["type_ecoulement"]
-            return (kind is not None and
-                    not (hasattr(kind, "isNull") and kind.isNull()) and
-                    str(kind).casefold() == "rivière")
-        return tuple(build_options(feature for feature in layer.getFeatures()
-                                   if river(feature)))
+        return tuple(self.connection.executeSql(query))
 
     def _load_family(self, queries):
         family = self.familyCombo.currentData()
@@ -191,13 +153,7 @@ class ManageDialog(QDialog):
                 return tuple(sorted(rows, key=lambda row: (row[1].casefold(), row[0][0], row[0][1])))
         else:
             loader = lambda: self._family_options(family, queries[family])
-        rows = (self.session.get("family.hydro_options", loader, 0)
-                if self.session is not None and family == "cours_eau" and
-                self._hydro_layer() is not None else
-                self.session.get(f"filters.{family}", loader)
-                if self.session is not None and family != "ah" else loader())
-        if family == "cours_eau" and rows and hasattr(rows[0], "ids"):
-            rows = tuple((option.ids, option.label) for option in rows)
+        rows = (self.session.get(f"filters.{family}", loader) if self.session and family != "ah" else loader())
         self.objectPicker.fill(rows, checked=selected)
         for index in range(self.objectPicker.list.count()):
             item = self.objectPicker.list.item(index)
@@ -208,7 +164,7 @@ class ManageDialog(QDialog):
             return
         self.objectPicker.clear_selection()
         if self.connection is not None:
-            self._load_family(filter_option_queries())
+            self._load_family(filter_option_queries(self.connection))
             self._schedule_refresh()
 
     @profiled("manager.refresh")
@@ -242,7 +198,7 @@ class ManageDialog(QDialog):
             self.deleteButton.setVisible(self.permissions["delete"])
             self._selection_changed()
             with measure("manager.filters"):
-                queries = filter_option_queries(include_statuses=True, include_providers=True)
+                queries = filter_option_queries(self.connection, include_statuses=True, include_providers=True)
                 for key in self.pickers:
                     if only_prestations_changed and key != "years":
                         continue
@@ -253,7 +209,7 @@ class ManageDialog(QDialog):
                             rows = self.session.get(
                                 "reference.providers",
                                 lambda: tuple(self.connection.executeSql(
-                                    "SELECT id::text,nom,actif FROM gemapi.prestataires ORDER BY nom,id")))
+                                    f"SELECT id::text,nom,actif FROM {identifier(self.connection.schema)}.prestataires ORDER BY nom,id")))
                         else:
                             cache_key = ("reference.statuses" if key == "statuses"
                                          else f"filters.{key}")
@@ -267,7 +223,7 @@ class ManageDialog(QDialog):
                 if not only_prestations_changed:
                     self._load_family(queries)
         except Exception:
-            QgsMessageLog.logMessage(f"Chargement des filtres :\n{traceback.format_exc()}", "GEMAPI-App", Qgis.Critical)
+            QgsMessageLog.logMessage("Chargement des filtres indisponible.", "GEMAPI-App", Qgis.Critical)
             self.connection = None
             self.permissions = dict.fromkeys(("select", "insert", "update", "delete"), False)
             self.newButton.setVisible(False)
@@ -319,7 +275,7 @@ class ManageDialog(QDialog):
             self.statusLabel.setText(str(error))
             return
         except Exception:
-            QgsMessageLog.logMessage(f"Recherche des prestations :\n{traceback.format_exc()}", "GEMAPI-App", Qgis.Critical)
+            QgsMessageLog.logMessage("Recherche des prestations indisponible.", "GEMAPI-App", Qgis.Critical)
             self.prestationList.clear()
             self.resultLabel.setText("Résultats indisponibles")
             self._selection_changed()
@@ -390,7 +346,7 @@ class ManageDialog(QDialog):
                 raise ValueError("La connexion PostgreSQL a changé. Actualisez la gestion.")
             if not prestation_permissions(connection)["delete"]:
                 raise ValueError("Droit DELETE absent sur gemapi.prestations.")
-            query = build_delete(prestation_id, version)
+            query = build_delete(prestation_id, version, connection.schema)
         except Exception as error:
             self.statusLabel.setText(str(error) if isinstance(error, ValueError)
                                      else "Vérification PostgreSQL impossible.")
@@ -409,7 +365,8 @@ class ManageDialog(QDialog):
                 raise ValueError("La connexion PostgreSQL a changé. Actualisez la gestion.")
             if not prestation_permissions(connection)["delete"]:
                 raise ValueError("Droit DELETE absent sur gemapi.prestations.")
-            connection.executeSql(query)
+            if not connection.executeSql(query):
+                raise ValueError("SIG_PRESTATIONS_CONFLICT")
         except Exception as error:
             message = str(error)
             if "SIG_PRESTATIONS_CONFLICT" in message:
@@ -449,7 +406,7 @@ class ManageDialog(QDialog):
             if not layer.isValid() or layer.providerType() != "postgres":
                 continue
             uri = QgsDataSourceUri(layer.source())
-            if (uri.schema() == "gemapi" and uri.table() == "prestations_carte" and
+            if (uri.schema() == connection.schema and uri.table() in ("prestations", "prestations_fiches") and
                     uri.connectionInfo(False) == source):
                 try:
                     layer.reload()
@@ -457,4 +414,4 @@ class ManageDialog(QDialog):
                     refreshed += 1
                 except Exception:
                     return False
-        return refreshed == 3
+        return refreshed > 0

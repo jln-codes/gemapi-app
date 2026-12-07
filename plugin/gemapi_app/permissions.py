@@ -1,15 +1,14 @@
-"""Effective PostgreSQL permissions for the current project connection."""
+"""Privilèges PostgreSQL effectifs de la fiche dans le projet connecté."""
+
+from .postgres_901 import granted, identifier, literal
 
 
 def prestation_permissions(connection):
+    schema = identifier(connection.schema)
+    table = literal(f"{schema}.prestations")
     rows = connection.executeSql(
-        "SELECT has_table_privilege('gemapi.prestations', 'SELECT'), "
-        "has_table_privilege('gemapi.prestations', 'INSERT'), "
-        "has_table_privilege('gemapi.prestations', 'UPDATE'), "
-        "has_table_privilege('gemapi.prestations', 'DELETE')")
+        f"SELECT has_table_privilege({table}, 'SELECT'), has_table_privilege({table}, 'INSERT'), "
+        f"has_table_privilege({table}, 'UPDATE'), has_table_privilege({table}, 'DELETE')")
     if len(rows) != 1 or len(rows[0]) != 4:
         raise ValueError("Droits PostgreSQL indisponibles.")
-    def granted(value):
-        return value is True or str(value).lower() in ("t", "true", "1")
-    return dict(zip(("select", "insert", "update", "delete"),
-                    (granted(value) for value in rows[0])))
+    return dict(zip(("select", "insert", "update", "delete"), map(granted, rows[0])))

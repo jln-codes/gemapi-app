@@ -263,9 +263,12 @@ def verify_sql(db, srid):
         raise AssertionError("SRID incompatible accepté")
 
 
+QGIS_SCHEMA = "qualification_sig_901"
+
+
 def seed_shared_schema(db, control):
     lon, lat = control["lonlat"]
-    with patch.dict(os.environ, DATABASE_SCHEMA="gemapi"), Fixture().login("patrimoine") as api:
+    with patch.dict(os.environ, DATABASE_SCHEMA=QGIS_SCHEMA), Fixture().login("patrimoine") as api:
         body = {
             "champs": {
                 "nom": "Web vers QGIS",
@@ -282,7 +285,7 @@ def seed_shared_schema(db, control):
         assert west <= lon + 1e-8 and east >= lon + 0.01 - 1e-8
         assert south <= lat + 1e-8 and north >= lat - 1e-8
         assert east - west < 0.02 and north - south < 0.01
-    db.execute("SET search_path=pg_catalog,extensions,gemapi")
+    db.execute(sql.SQL("SET search_path=pg_catalog,extensions,{}").format(sql.Identifier(QGIS_SCHEMA)))
     db.execute(
         """WITH fournisseur AS (INSERT INTO prestataires(nom) VALUES ('Essai') RETURNING id),
                   agent AS (INSERT INTO techniciens(nom) VALUES ('Essai') RETURNING id)
@@ -311,7 +314,7 @@ def qualify(srid, options, folder):
             "CREATE SCHEMA extensions; CREATE EXTENSION postgis SCHEMA extensions; "
             "GRANT USAGE ON SCHEMA extensions TO milieux_consultation"
         )
-        for schema in [SCHEMA, "gemapi"] if options.qgis else [SCHEMA]:
+        for schema in [SCHEMA, QGIS_SCHEMA] if options.qgis else [SCHEMA]:
             destination = ["--database", name, "--schema", schema]
             selection = [] if srid == 2154 else ["--srid", f"EPSG:{srid}"]
             for operation, arguments in (("install", selection), ("permissions", ["--groups", *GROUPS])):
@@ -346,7 +349,7 @@ def qualify(srid, options, folder):
             service.write_text(
                 "".join(
                     f"[{key}]\nhost={env['PGHOST']}\ndbname={name}\nuser={user}\n"
-                    f"password={Fixture.password}\noptions=-csearch_path=pg_catalog,extensions,gemapi\n"
+                    f"password={Fixture.password}\noptions=-csearch_path=pg_catalog,extensions\n"
                     for key, user in (("qualification", "lecture"), ("qualification_edition", "prestation"))
                 )
             )
@@ -365,6 +368,7 @@ def qualify(srid, options, folder):
                     "--generer",
                     "--service",
                     "qualification",
+                    "--schema", QGIS_SCHEMA,
                     str(out),
                 ],
                 env=qenv,
@@ -381,10 +385,10 @@ def qualify(srid, options, folder):
                 env=qenv,
                 check=True,
             )
-            with patch.dict(os.environ, DATABASE_SCHEMA="gemapi"), Fixture().login("lecture") as api:
+            with patch.dict(os.environ, DATABASE_SCHEMA=QGIS_SCHEMA), Fixture().login("lecture") as api:
                 features = api.get("/api/prestations").json()["features"]
                 uid = db.execute(
-                    "SELECT id::text FROM gemapi.prestations WHERE intitule='QGIS vers web'"
+                    sql.SQL("SELECT id::text FROM {}.prestations WHERE intitule='QGIS vers web'").format(sql.Identifier(QGIS_SCHEMA))
                 ).fetchone()[0]
                 created = next(f for f in features if f["id"] == uid)
                 assert math.dist(created["geometry"]["coordinates"], selected[1]["lonlat"]) < 1e-8

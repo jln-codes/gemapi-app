@@ -1,5 +1,7 @@
 """Pure-Python safety and presentation tests for report queries."""
 
+from functools import partial
+from types import SimpleNamespace
 import sys
 import unittest
 from pathlib import Path
@@ -12,20 +14,25 @@ from gemapi_app.report_data import (
 )
 
 
+DB = SimpleNamespace(schema="Carto", postgis="extensions", srid=3948)
+build_report_query = partial(build_report_query, db=DB)
+build_management_query = partial(build_management_query, db=DB)
+filter_option_queries = partial(filter_option_queries, db=DB)
+
+
 ID1 = "11111111-1111-1111-1111-111111111111"
 ID2 = "22222222-2222-2222-2222-222222222222"
 
 
 class ReportDataTests(unittest.TestCase):
-    def test_zone_localisation_and_commune_use_effective_geometry(self):
+    def test_localisation_uses_the_stored_snapshot(self):
         query = build_report_query({"communes":[ID1]}, include_geometry=True)
-        self.assertIn("gemapi.prestations_carte carto WHERE carto.id=p.id", query)
-        self.assertIn("ST_AsText(ST_Transform(p.geom,2154))",query)
-        self.assertIn("p.geom IS NOT NULL",query)
-        self.assertIn("gemapi.prestations_carte",build_management_query({"communes":[ID1]}))
-        point={"has_geometry":False,"reference_measures":None,"reference_geometries":[{
-            "famille":"vegetation","direct":True,"wkt":"POINT(0 0)"}],"quantite":7,"unite":"arbres"}
-        self.assertIn("Géométrie ponctuelle du patrimoine",measure_lines(point))
+        self.assertIn('ST_Intersects(selected_c.geom,p.geom)', query)
+        self.assertIn('ST_AsText(p.geom,17)', query)
+        self.assertNotIn('ST_Transform', query)
+        self.assertIn('3948', query)
+        point = {"has_geometry": True, "own_points":2, "quantite":7, "unite":"arbres"}
+        self.assertIn("Nombre de points cartographiés : 2", measure_lines(point))
         self.assertIn("Quantité déclarée : 7 arbres",measure_lines(point))
 
     def test_filters_and_select_only(self):
@@ -37,26 +44,19 @@ class ReportDataTests(unittest.TestCase):
         self.assertNotIn("UPDATE ", query.upper())
         self.assertIn("s.code IN ('PLANIFIE','EN_COURS','ANNULE')", query)
         self.assertNotIn("p.statut,", query)
-        self.assertIn("JOIN gemapi.statuts_prestations s", query)
+        self.assertIn('JOIN "Carto".statuts_prestations s', query)
         self.assertIn("EXTRACT(YEAR FROM p.date_debut)", query)
         self.assertIn("AND chosen_r.famille=E'ah_stockage'", query)
         self.assertIn("AND chosen_r.famille='cours_eau'", query)
         self.assertIn("OR", query)
         self.assertIn("make_date(2024", query)
         geo_query = build_report_query({}, include_geometry=True)
-        self.assertIn("ST_AsText(ST_Transform(p.geom,2154))", geo_query)
-        self.assertIn("ST_AsText(ST_Transform(r.geom,2154))", geo_query)
+        self.assertIn("ST_AsText(p.geom,17)", geo_query)
+        self.assertIn("ST_AsText(r.geom,17)", geo_query)
         self.assertIn("FROM relations WHERE prestation_id=p.id", geo_query)
-        self.assertIn("false AS direct", query)
-        self.assertIn("s.cours_eau_id=p.cours_eau_id", query)
-        self.assertIn("s.etat_reference='CONFORME'", query)
-        self.assertIn("s.cours_eau_qualifie IS TRUE", query)
-        self.assertIn("ST_Intersects(p.geom,s.geom_reference)", query)
-        self.assertNotIn("ST_DWithin", query)
-        indirect = query.split("NULL::geometry AS geom, false AS direct")[1].split(") SELECT p.id")[0]
-        self.assertNotIn("ST_GeometryType", indirect)
-        self.assertNotIn("ST_Dimension", indirect)
-        self.assertIn("o.id=l.ah_section_id", build_management_query({"ah": [ID1]}))
+        self.assertIn('prestations__ah l', query)
+        self.assertIn('a.cours_eau_id', query)
+        self.assertNotIn('ST_DWithin', query)
         self.assertNotIn("ST_Intersects(p.geom,s.geom_reference)", build_management_query({"ah": [ID1]}))
         self.assertIn("count(DISTINCT p.id)", build_report_query({}, count_only=True))
         self.assertNotIn("INSERT INTO", geo_query)
@@ -81,14 +81,14 @@ class ReportDataTests(unittest.TestCase):
             for identifier in (ID1,ID2):
                 self.assertEqual(group_label(criterion,f"Même nom [{identifier}]"),"Même nom")
         self.assertEqual(direct_attachment_label({"objects":"cours_eau : La Clarence"}),
-                         "La Clarence (cours d’eau)")
+                         "La Clarence (cours d'eau)")
         rows=[dict(id=i,parents=[dict(kind="ah",id=i,nom="Même AH",direct=False,
                section_ids=[ID1])]) for i in (ID1,ID2)]
         self.assertNotEqual(group_values(rows[0],"ah"),group_values(rows[1],"ah"))
         self.assertEqual(len(grouped_entries(rows,("ah",))),2)
         displayed=" ".join(ah_recognition_lines(rows[0]))
         self.assertIn("Même AH",displayed)
-        self.assertIn("reconnaissance indirecte",displayed)
+        self.assertIn("Aménagement hydraulique de rattachement",displayed)
         self.assertNotIn(ID1,displayed)
 
     def test_rejects_invalid_filters(self):
@@ -149,8 +149,8 @@ class ReportDataTests(unittest.TestCase):
         options = filter_option_queries(include_statuses=True, include_providers=True)
         for family in ("ah_stockage", "ah_ouvrage", "cours_eau", "digues", "vegetation"):
             self.assertIn(family, options)
-            self.assertIn(f"gemapi.{family}", options[family])
-            self.assertIn("gemapi.prestations l",
+            self.assertIn(f'"Carto".{family}', options[family])
+            self.assertIn('"Carto".prestations p',
                           build_report_query({family: [ID1]}))
         for parent, parent_kind in (("ah", "ah"), ("site_terrestre", "site_terrestre")):
             query = build_report_query({parent: [ID1]}, count_only=True)
@@ -158,11 +158,9 @@ class ReportDataTests(unittest.TestCase):
             self.assertIn("count(DISTINCT p.id)", query)
         digue = build_report_query({"digues": [ID1]}, count_only=True)
         self.assertIn("chosen_r.famille=E'digues'", digue)
-        self.assertIn("JOIN gemapi.digues_reperes dr", digue)
+        self.assertIn('JOIN "Carto".digues o ON o.id=p.digue_id', digue)
         self.assertNotIn("ST_DWithin", digue)
-        self.assertNotIn("type_ecoulement", options["cours_eau"])
-        self.assertNotIn("IS NOT NULL", options["cours_eau"])
-        self.assertEqual(options["cours_eau"], "SELECT c.id::text,c.nom FROM gemapi.cours_eau c ORDER BY 2,1")
+        self.assertIn('FROM "Carto".cours_eau o', options["cours_eau"])
         self.assertNotIn("fosses", options)
         record = {"id": ID1, "date_debut": "2027-01-01", "type": "Travaux",
                   "own_length": 12.0, "own_area": None,
@@ -176,7 +174,7 @@ class ReportDataTests(unittest.TestCase):
         row = [None] * len(ROW_FIELDS)
         values = {"id": ID1, "intitule": "Prestation ponctuelle", "type": "Type",
                   "technician": "Tech", "provider": "Prestataire",
-                  "has_geometry": True, "reference_measures": "Cours d'eau : 5 m; ZEC : 20 m²",
+                  "has_geometry": True, "own_points": 2,
                   "reference_count": 2, "communes": "A; B"}
         for key, value in values.items():
             row[ROW_FIELDS.index(key)] = value
@@ -184,7 +182,7 @@ class ReportDataTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["reference_geometries"], [])
         self.assertEqual(own_totals(records), (0, 0))
-        self.assertIn("Géométrie ponctuelle", measure_lines(records[0])[0])
+        self.assertIn("Nombre de points cartographiés : 2", measure_lines(records[0])[0])
         self.assertEqual(group_name(records[0], "commune"), "Plusieurs communes")
         self.assertEqual(group_name(records[0], "type"), "Type")
         self.assertEqual(group_name(records[0], "technician"), "Tech")
@@ -204,18 +202,8 @@ class ReportDataTests(unittest.TestCase):
             ({"own_area": 375.2, "quantite": 2, "unite": "ha"},
              ["Surface cartographiée : 375,2 m²", "Quantité déclarée : 2 ha"]),
             ({"own_length": 209.4}, ["Longueur cartographiée : 209,4 m"]),
-            ({"site_child_area": 1250, "quantite": 7, "unite": "arbres"},
-             ["Surface du patrimoine (géométrie parente) : 1 250,0 m²",
-              "Quantité déclarée : 7 arbres"]),
-            ({"site_child_length": 209.45, "quantite": 2, "unite": "ha"},
-             ["Longueur du patrimoine (géométrie parente) : 209,4 m",
-              "Quantité déclarée : 2 ha"]),
-            ({"has_geometry": False, "reference_geometries": [
-                {"famille": "vegetation", "direct": True, "wkt": "MULTIPOINT((0 0))"}]},
-             ["Géométrie ponctuelle du patrimoine"]),
-            ({"own_area": 375.2, "site_child_area": 1250},
-             ["Surface cartographiée : 375,2 m²",
-              "Surface du patrimoine (géométrie parente) : 1 250,0 m²"]),
+            ({"own_points": 3, "quantite": 7, "unite": "arbres"},
+             ["Nombre de points cartographiés : 3", "Quantité déclarée : 7 arbres"]),
         )
         for record, expected in cases:
             with self.subTest(record=record):
@@ -223,9 +211,9 @@ class ReportDataTests(unittest.TestCase):
         overlapping = [dict(own_length=209.4), dict(own_length=209.4)]
         self.assertEqual(own_totals(overlapping), (418.8, 0))
         query = build_report_query({})
-        self.assertIn("p.origine_mesures='Patrimoine de rattachement' THEN p.longueur_m", query)
-        self.assertIn("p.origine_mesures='Patrimoine de rattachement' THEN p.surface_m2", query)
-        self.assertIn("JOIN gemapi.vegetation o ON o.id = l.vegetation_id", query)
+        self.assertIn("THEN p.longueur_m END", query)
+        self.assertIn("THEN p.surface_m2 END", query)
+        self.assertIn('JOIN "Carto".vegetation o ON o.id=p.vegetation_id', query)
 
     def test_hierarchies_count_distinct_uuids_and_keep_start_year(self):
         first = dict(id=ID1, date_debut="2025-12-15", date_fin="2027-02-01",

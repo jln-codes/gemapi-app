@@ -91,7 +91,15 @@ def _prepend_paths(paths, existing, separator):
 
 def worker_environment(prefix, python_executable, environment=None, platform=None):
     """Build the worker environment from the active QGIS installation."""
-    result = dict(os.environ if environment is None else environment)
+    source = os.environ if environment is None else environment
+    allowed = {
+        "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME",
+        "LANG", "LC_ALL", "LC_CTYPE", "PYTHONHOME", "PYTHONPATH",
+        "LD_LIBRARY_PATH", "QGIS_PREFIX_PATH", "QT_PLUGIN_PATH", "GDAL_DATA",
+        "PROJ_DATA", "PROJ_LIB", "FONTCONFIG_PATH", "FONTCONFIG_FILE",
+        "XDG_DATA_DIRS", "XDG_RUNTIME_DIR",
+    }
+    result = {key: value for key, value in source.items() if key.upper() in allowed}
     platform = sys.platform if platform is None else platform
     qgis_prefix = _qgis_prefix(prefix, result)
     result["QGIS_PREFIX_PATH"] = str(qgis_prefix)

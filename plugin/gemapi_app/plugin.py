@@ -1,12 +1,11 @@
 """QGIS entry point for prestation management and reports."""
 from pathlib import Path
-import traceback
 from uuid import UUID
 
 from qgis.PyQt import uic
 from qgis.PyQt.QtCore import QEvent, QObject, Qt, QTimer
-from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction, QDockWidget, QSizePolicy, QTextBrowser, QToolBar
+from qgis.PyQt.QtGui import QIcon, QPixmap
+from qgis.PyQt.QtWidgets import QAction, QDockWidget, QMessageBox, QSizePolicy, QTextBrowser, QToolBar
 from qgis.core import QgsDataSourceUri, QgsMessageLog, QgsProject, Qgis
 
 from .creation import CreationDialog
@@ -14,8 +13,9 @@ from .management import ManageDialog
 from .window_geometry import CompactHomePositioner
 from .perf import profiled
 from .session_data import SessionData
-from .session_data import _connection_info
+from .session_data import destination
 from .permissions import prestation_permissions
+from .postgres_901 import granted, identifier, literal
 
 
 _active_plugin = None
@@ -27,15 +27,16 @@ def resolve_map_prestation(project, layer_id, prestation_id):
     if layer is None or not layer.isValid() or layer.providerType() != "postgres":
         raise ValueError("La couche de prestation n'est plus disponible.")
     uri = QgsDataSourceUri(layer.source())
-    if uri.schema() != "gemapi" or uri.table() != "prestations_carte":
-        raise ValueError("Cette action est réservée à gemapi.prestations_carte.")
-    if uri.connectionInfo(False) != _connection_info(project):
+    info, schema = destination(project)
+    if uri.schema() != schema or uri.table() not in ("prestations", "prestations_fiches"):
+        raise ValueError("Cette action nécessite une couche de prestations de l’instance active.")
+    if uri.connectionInfo(False) != info:
         raise ValueError("La couche utilise une autre connexion PostgreSQL.")
     return str(UUID(str(prestation_id)))
 
 
 def dispatch_map_edit(iface, layer_id, prestation_id):
-    """Entry point for the three explicit prestations_carte QGIS actions."""
+    """Entry point for the native prestation layers and the attribute view."""
     try:
         plugin = _active_plugin
         if plugin is None or plugin.iface is not iface or plugin._unloading:
@@ -49,6 +50,34 @@ def dispatch_map_edit(iface, layer_id, prestation_id):
             iface.messageBar().pushMessage("GEMAPI-App", message,
                                            level=Qgis.Warning, duration=12)
         return None
+
+
+def dispatch_visit_photo(iface, layer_id, photo_id):
+    """Ouvrir une photographie de visite de la couche de l’instance active."""
+    try:
+        plugin = _active_plugin
+        if plugin is None or plugin.iface is not iface or plugin._unloading:
+            raise ValueError("L’extension GEMAPI-App doit être active.")
+        project = QgsProject.instance()
+        layer = project.mapLayer(str(layer_id))
+        if layer is None or not layer.isValid() or layer.providerType() != "postgres":
+            raise ValueError("Couche de photographies indisponible.")
+        info, schema = destination(project)
+        uri = QgsDataSourceUri(layer.source())
+        if (uri.connectionInfo(False), uri.schema(), uri.table()) != (info, schema, "photos"):
+            raise ValueError("Sélectionnez une photo de visite de l’instance active.")
+        data = plugin.session.media(iface.mainWindow()).visit_preview(str(UUID(str(photo_id))))
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(data, "JPEG"):
+            raise ValueError("La photographie reçue est illisible.")
+        dialog = QMessageBox(iface.mainWindow())
+        dialog.setWindowTitle("Photographie de visite")
+        dialog.setIconPixmap(pixmap.scaled(720, 540, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        dialog.setStandardButtons(QMessageBox.Close)
+        dialog.exec_()
+    except Exception as error:
+        message = str(error) if isinstance(error, ValueError) else "Photographie indisponible."
+        iface.messageBar().pushMessage("GEMAPI-App", message, level=Qgis.Warning, duration=12)
 
 
 TOOLBAR_NAME = "SIGMilieuxToolbar"
@@ -125,13 +154,6 @@ class SigMilieuxUX(QObject):
             self.assistant = None
         if _active_plugin is self:
             _active_plugin = None
-        from sys import modules
-        section_actions = modules.get(__package__ + ".ah_sections")
-        if section_actions is not None:
-            section_actions.close_dialogs()
-        digue_actions = modules.get(__package__ + ".digues")
-        if digue_actions is not None:
-            digue_actions.close_dialogs()
         if self.creation is not None:
             self.creation.shutdown()
             self.creation = None
@@ -170,8 +192,28 @@ class SigMilieuxUX(QObject):
             self.session.close()
 
     def create_digue(self, *_):
-        from .digues import create
-        return create(self.iface)
+        try:
+            db = self.session.connection()
+            name = literal(f"{identifier(db.schema)}.digues")
+            rows = db.executeSql(f"SELECT pg_catalog.has_table_privilege({name},'INSERT')")
+            if not rows or not granted(rows[0][0]):
+                raise ValueError("Le droit de créer une digue est requis.")
+            project = QgsProject.instance()
+            info, schema = destination(project)
+            for layer in project.mapLayers().values():
+                if not layer.isValid() or layer.providerType() != "postgres":
+                    continue
+                uri = QgsDataSourceUri(layer.source())
+                if (uri.schema(), uri.table(), uri.connectionInfo(False)) == (schema, "digues", info):
+                    self.iface.setActiveLayer(layer)
+                    if not layer.isEditable() and not layer.startEditing():
+                        raise ValueError("La couche des digues ne permet pas l’édition.")
+                    self.iface.actionAddFeature().trigger()
+                    return
+            raise ValueError("Chargez la couche PostgreSQL des digues dans ce projet.")
+        except Exception as error:
+            message = str(error) if isinstance(error, ValueError) else "Connexion PostgreSQL indisponible."
+            self.iface.messageBar().pushMessage("GEMAPI-App", message, level=Qgis.Warning, duration=12)
 
     @profiled("plugin.open_home")
     def show_dialog(self, *_):
@@ -193,10 +235,22 @@ class SigMilieuxUX(QObject):
             self.home.helpButton.clicked.connect(self.show_help)
             self.home.assistantButton.clicked.connect(self.show_assistant)
         try:
-            self.home.createButton.setVisible(
-                prestation_permissions(self.session.connection())["insert"])
-        except Exception:
-            self.home.createButton.setVisible(False)
+            rights = prestation_permissions(self.session.connection())
+            self.home.createButton.setEnabled(rights["insert"])
+            self.home.manageButton.setEnabled(rights["select"])
+            self.home.assistantButton.setEnabled(rights["insert"])
+            self.home.reportButton.setEnabled(rights["select"])
+            self.home.statusLabel.hide()
+        except Exception as error:
+            self.home.createButton.setEnabled(False)
+            self.home.manageButton.setEnabled(False)
+            self.home.reportButton.setEnabled(False)
+            self.home.assistantButton.setEnabled(False)
+            self.home.statusLabel.setText(str(error) if isinstance(error, ValueError) else "Connexion PostgreSQL indisponible.")
+            self.home.statusLabel.show()
+            if not self.iface.mapCanvas().isVisible() and hasattr(self.iface, "messageBar"):
+                self.iface.messageBar().pushMessage("GEMAPI-App", self.home.statusLabel.text(),
+                                                   level=Qgis.Info, duration=12)
         self._show_home()
 
     def _functional_windows(self):
@@ -317,9 +371,9 @@ class SigMilieuxUX(QObject):
             else:
                 self._show_home()
 
-    def open_creation_draft(self, values, associations):
+    def open_creation_draft(self, values, associations, *, drawing=False):
         if not prestation_permissions(self.session.connection())["insert"]:
-            raise ValueError("Droit INSERT absent sur gemapi.prestations.")
+            raise ValueError("Droit INSERT absent sur les prestations.")
         if self.creation is not None and self.creation._save_completed:
             if self.creation._saved_scope_generation != self.session.scope_generation:
                 self._dispose_creation()
@@ -331,7 +385,7 @@ class SigMilieuxUX(QObject):
             dialog = CreationDialog(self.iface, self.iface.mainWindow(), session=self.session)
         try:
             dialog.mode = "create"
-            dialog.load_draft(values, associations)
+            dialog.load_draft(values, associations, drawing=drawing)
         except Exception:
             if fresh:
                 dialog.deleteLater()
@@ -393,7 +447,7 @@ class SigMilieuxUX(QObject):
     def show_creation(self, *_):
         try:
             if not prestation_permissions(self.session.connection())["insert"]:
-                raise ValueError("Droit INSERT absent sur gemapi.prestations.")
+                raise ValueError("Droit INSERT absent sur les prestations.")
         except Exception as error:
             if hasattr(self.iface, "messageBar"):
                 message = str(error) if isinstance(error, ValueError) else "Connexion PostgreSQL indisponible."
@@ -436,9 +490,7 @@ class SigMilieuxUX(QObject):
         connection = self.session.connection()
         rights = prestation_permissions(connection)
         if not rights["select"]:
-            raise ValueError("Droit SELECT absent sur gemapi.prestations.")
-        if origin == "map" and not rights["update"]:
-            raise ValueError("Modification non autorisée. Utilisez le formulaire QGIS pour consulter la prestation.")
+            raise ValueError("Droit SELECT absent sur les prestations.")
         mode = "edit" if rights["update"] else "view"
         if self.creation is not None and self.creation._save_completed:
             if self.creation._saved_scope_generation == self.session.scope_generation:
@@ -472,7 +524,7 @@ class SigMilieuxUX(QObject):
             dialog.load_existing(connection, uid)
         except Exception:
             QgsMessageLog.logMessage(
-                f"Ouverture de la prestation :\n{traceback.format_exc()}",
+                "Ouverture de la prestation indisponible.",
                 "GEMAPI-App", Qgis.Critical)
             dialog.deleteLater()
             message = "Impossible de charger cette prestation ou ses rattachements. Vérifiez les droits PostgreSQL."

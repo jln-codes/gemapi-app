@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qgis.core import (QgsApplication, QgsGeometry, QgsLayoutItemMap, QgsLayoutPoint, QgsLayoutSize,
                        QgsPrintLayout, QgsProject, QgsRectangle)
-from gemapi_app.report_maps import (MAP_CRS, MAP_WIDTH_MM, MAP_HEIGHT_MM,
+from gemapi_app.report_maps import (report_crs, MAP_WIDTH_MM, MAP_HEIGHT_MM,
                                         MIN_REPORT_MAP_SCALE_DENOMINATOR,
                                         apply_minimum_report_scale, background,
                                         fit_extent, location, location_layers)
@@ -36,75 +36,40 @@ class ReportMapTests(unittest.TestCase):
                     "LINESTRING(700000 6600000,700001 6615000)",
                     "LINESTRING(700000 6600000,715000 6600001)",
                     "POLYGON((700000 6600000,700100 6600000,700100 6600100,700000 6600000))"):
-            record = {"own_wkt": wkt, "reference_geometries": [{
+            record = {"srid": 3948, "own_wkt": wkt, "reference_geometries": [{
                 "famille": "ah_stockage", "objet_id": "one", "nom": "Autre",
                 "direct": True, "wkt": "POINT(100000 100000)"}]}
             layers, extent, text = location_layers(record)
             self.assertEqual(len(layers), 1)
-            self.assertEqual(text, "Géométrie propre")
+            self.assertEqual(text, "Géométrie historique de la prestation")
+            self.assertEqual(layers[0].crs().authid(), "EPSG:3948")
             self.assertAlmostEqual(extent.width() / extent.height(),
                                    MAP_WIDTH_MM / MAP_HEIGHT_MM, places=5)
             self.assertEqual(len(location(record)), 1)
 
-    def test_child_fallback_for_all_three_geometry_types(self):
-        for wkt in ("POINT(1700000 9300000)",
-                    "LINESTRING(1700000 9300000,1700100 9300000)",
-                    "POLYGON((1700000 9300000,1700100 9300000,1700100 9300100,1700000 9300000))"):
-            with self.subTest(wkt=wkt):
-                record = {"own_wkt": None, "quantite": 7,
-                          "unite": "arbres", "reference_geometries": [{
-                              "famille": "vegetation", "objet_id": "zone", "nom": "Zone fictive",
-                              "direct": True, "wkt": wkt}]}
-                before = dict(record)
-                self.assertEqual(location(record)[0][0], wkt)
-                self.assertEqual(location(record)[0][1], "reference")
-                layers, extent, provenance = location_layers(record)
-                self.assertEqual(len(layers), 1)
-                self.assertIsNotNone(extent)
-                self.assertEqual(layers[0].wkbType(), QgsGeometry.fromWkt(wkt).wkbType())
-                self.assertIn("Zone fictive", provenance)
-                grouped_layers, grouped_extent = group_layers_and_extent([record])
-                self.assertEqual(sum(layer.featureCount() for layer in grouped_layers),1)
-                self.assertIsNotNone(grouped_extent)
-                self.assertEqual(grouped_layers[0].name(),"Patrimoine de référence")
-                self.assertEqual(record, before)
-        # Own geometry takes precedence even if the child geometry is unavailable.
-        self.assertEqual(location({"own_wkt":"POINT(0 0)","reference_geometries":[{
-            "famille":"vegetation","objet_id":"zone","wkt":None}]})[0][:2], ("POINT(0 0)", "propre"))
+    def test_historical_copy_stays_spatially_independent_of_parent(self):
+        record = {"srid": 3948, "id":"surface", "own_wkt": "POLYGON((1700000 9300000,1700100 9300000,1700100 9300100,1700000 9300000))",
+                  "reference_geometries": [{"famille":"digues","objet_id":"digue","direct":True,
+                                           "wkt":"LINESTRING(1 1,2 2)"}]}
+        layers, _, _ = location_layers(record)
+        self.assertEqual(layers[0].wkbType(), QgsGeometry.fromWkt(record["own_wkt"]).wkbType())
+        self.assertEqual(layers[0].crs().authid(), "EPSG:3948")
+        self.assertEqual(len(layers), 1)
+        self.assertEqual(location({**record, "own_wkt": None}), [])
 
     def test_offline_basemap_falls_back(self):
         with patch("gemapi_app.report_maps.urlopen", side_effect=OSError("offline")):
             self.assertIsNone(background("epure"))
             self.assertIsNone(background("ortho"))
 
-    def test_multiple_heritage_paths_and_empty(self):
-        references = [
-            {"famille": "ah_stockage", "objet_id": "one", "nom": "ZEC A", "direct": True,
-             "wkt": "POINT(700000 6600000)"},
-            {"famille": "ah_stockage", "objet_id": "one", "nom": "ZEC A", "direct": False,
-             "wkt": "POINT(700000 6600000)"},
-            {"famille": "cours_eau", "objet_id": "two", "nom": "Fossé B",
-             "direct": True, "wkt": "LINESTRING(700100 6600000,700200 6600000)"},
-        ]
-        layers, extent, text = location_layers({"reference_geometries": references})
-        self.assertEqual(len(layers), 2)
-        self.assertIn("ZEC A", text)
-        self.assertIn("Fossé B", text)
-        self.assertTrue(extent.width() > 200)
-        self.assertEqual(location_layers({})[1], None)
-
-    def test_synthetic_group_uses_direct_heritage_when_own_geometry_is_absent(self):
-        records = [
-            {"id": "without", "own_wkt": None, "reference_geometries": [{
-                "famille": "ah_stockage", "objet_id": "storage", "nom": "Stockage",
-                "direct": True,
-                "wkt": "POLYGON((700000 6600000,700100 6600000,700100 6600100,700000 6600000))"}]},
-            {"id": "with", "own_wkt": "POINT(700200 6600100)", "reference_geometries": []},
-        ]
+    def test_synthetic_groups_count_distinct_records_on_the_same_area(self):
+        records = [{"id": uid, "srid": 3948, "own_wkt":"MULTIPOINT((1 1),(2 2))"}
+                   for uid in ("intervention-1", "intervention-2")]
         layers, extent = group_layers_and_extent(records)
         self.assertEqual(sum(layer.featureCount() for layer in layers), 2)
-        self.assertTrue(any(layer.name() == "Patrimoine de référence" for layer in layers))
-        self.assertTrue(extent.width() > 200)
+        self.assertEqual(layers[0].crs().authid(), "EPSG:3948")
+        self.assertGreater(extent.width(), 0)
+        self.assertEqual(location_layers({}), ([], None, "Aucune géométrie localisable."))
 
     def test_pdf_map_scale_floor_preserves_center_geometry_and_frame(self):
         x, y = 1699932, 9226858
@@ -118,7 +83,7 @@ class ReportMapTests(unittest.TestCase):
         )
         for name, wkt, must_expand in cases:
             with self.subTest(name=name):
-                record = {"own_wkt": wkt}
+                record = {"srid": 3948, "own_wkt": wkt}
                 _, initial_extent, _ = location_layers(record)
                 layout = QgsPrintLayout(QgsProject.instance())
                 layout.initializeDefaults()
@@ -126,7 +91,7 @@ class ReportMapTests(unittest.TestCase):
                 layout.addLayoutItem(initial)
                 initial.attemptMove(QgsLayoutPoint(10, 44))
                 initial.attemptResize(QgsLayoutSize(MAP_WIDTH_MM, MAP_HEIGHT_MM))
-                initial.setCrs(MAP_CRS)
+                initial.setCrs(report_crs(record))
                 initial.zoomToExtent(initial_extent)
                 initial_scale = initial.scale()
                 items, retained = [], []
@@ -163,7 +128,7 @@ class ReportMapTests(unittest.TestCase):
                     layout.addLayoutItem(item)
                     item.attemptMove(QgsLayoutPoint(10, 100))
                     item.attemptResize(QgsLayoutSize(190, height))
-                    item.setCrs(MAP_CRS)
+                    item.setCrs(report_crs({"srid": 2154}))
                     extent = fit_extent(
                         QgsRectangle(700000, 6600000, 700000 + width, 6600100),
                         190 / height)

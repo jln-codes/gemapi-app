@@ -8,50 +8,45 @@ from qgis.core import QgsDataSourceUri, QgsProject, QgsProviderRegistry
 
 from .perf import ENABLED as PERF_ENABLED, connect, cache_event, profiled
 from .record import TARGETS
+from .postgres_901 import Connection901, inspect
 
 
 CACHE_ENABLED = os.environ.get("SIG_PRESTATIONS_CACHE", "1").strip().lower() not in (
     "0", "false", "no")
 
 
-def _connection_info(project):
-    anchors = {"prestations", "prestations_fiches", "prestations_carte"}
+def destination(project):
+    anchors = {"prestations", "prestations_fiches"}
     has_anchor = False
-    infos = set()
+    destinations = set()
     for layer in project.mapLayers().values():
         if not layer.isValid() or layer.providerType() != "postgres":
             continue
         uri = QgsDataSourceUri(layer.source())
-        if uri.schema() != "gemapi":
-            if uri.table() in anchors or uri.table() in TARGETS:
-                raise ValueError(f"La couche {uri.table()} doit utiliser le schéma gemapi.")
+        if uri.table() not in anchors and uri.table() not in TARGETS:
             continue
-        if uri.table() in anchors:
-            has_anchor = True
-        infos.add(uri.connectionInfo(False))
-    if len(infos) > 1:
-        raise ValueError("Plusieurs connexions PostgreSQL de prestations sont présentes dans le projet.")
+        has_anchor |= uri.table() in anchors
+        destinations.add((uri.connectionInfo(False), uri.schema()))
+    if len(destinations) > 1:
+        raise ValueError("Plusieurs destinations PostgreSQL métier sont présentes dans le projet.")
     if not has_anchor:
-        raise ValueError("Chargez gemapi.prestations ou gemapi.prestations_fiches depuis PostgreSQL.")
-    return infos.pop()
+        raise ValueError("Ouvrez un projet PostgreSQL contenant les prestations GEMAPI 901.")
+    info, schema = destinations.pop()
+    if not schema:
+        raise ValueError("Le schéma PostgreSQL des prestations est absent.")
+    return info, schema
+
+
+def _connection_info(project):
+    return destination(project)[0]
 
 
 def installed_srid(connection):
     """Un seul SRID sur les types géométriques du schéma, même sans données."""
-    rows = connection.executeSql("""
-        SELECT DISTINCT substring(pg_catalog.format_type(a.atttypid,a.atttypmod)
-                                  from ',([0-9]+)[)]$')::integer
-        FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid
-        JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-        JOIN pg_catalog.pg_type t ON t.oid=a.atttypid
-        JOIN pg_catalog.pg_extension e ON e.extnamespace=t.typnamespace
-        WHERE n.nspname='gemapi' AND t.typname='geometry' AND e.extname='postgis'
-          AND a.attnum>0 AND NOT a.attisdropped
-          AND (c.relkind IN ('r','p') OR (c.relkind IN ('v','m') AND a.atttypmod>=0))
-    """)
-    if len(rows) != 1 or rows[0][0] not in (2154, *range(3942, 3951)):
-        raise ValueError("Le schéma GEMAPI requiert un seul SCR métier qualifié.")
-    return int(rows[0][0])
+    if isinstance(connection, Connection901):
+        return connection.srid
+    _, schema = destination(QgsProject.instance())
+    return inspect(connection, schema).srid
 
 
 def connection_login(project):
@@ -68,7 +63,8 @@ def _open(connection_info):
 
 @profiled("manager.connection")
 def connection_from_project():
-    return _open(_connection_info(QgsProject.instance()))
+    info, schema = destination(QgsProject.instance())
+    return inspect(_open(info), schema)
 
 
 class SessionData:
@@ -80,6 +76,7 @@ class SessionData:
         self._source_digest = None
         self._identity = None
         self._values = {}
+        self._media = None
         self.scope_generation = 0
         self.prestations_generation = 0
         for signal in (self.project.cleared, self.project.readProject,
@@ -90,19 +87,37 @@ class SessionData:
         self.clear("project")
 
     def connection(self):
-        info = _connection_info(self.project)
-        digest = hashlib.sha256(info.encode("utf-8")).digest()
+        info, schema = destination(self.project)
+        digest = hashlib.sha256((info + "\0" + schema).encode("utf-8")).digest()
         if self._connection is not None and digest == self._source_digest:
             return self._connection
         self.clear("connection")
-        connection = _open(info)
-        identity = connection.executeSql("SELECT current_user::text, session_user::text")
-        if len(identity) != 1 or len(identity[0]) != 2:
-            raise ValueError("Identité PostgreSQL indisponible.")
+        connection = inspect(_open(info), schema)
         self._connection = connection
         self._source_digest = digest
-        self._identity = tuple(str(value) for value in identity[0])
+        self._identity = connection.login
         return connection
+
+    def media(self, parent):
+        from qgis.PyQt.QtWidgets import QInputDialog, QLineEdit
+        from .media_http import configured_origin, MediaError, MediaSession
+
+        db = self.connection()
+        origin = configured_origin()
+        if self._media is not None and self._media.verified and self._media.origin == origin:
+            return self._media
+        if self._media is not None:
+            self._media.close()
+        client = MediaSession()
+        client.verify_origin()
+        password, ok = QInputDialog.getText(parent, "Photographies de la webapp",
+                                            f"Mot de passe PostgreSQL de {db.login} pour {origin}",
+                                            QLineEdit.Password)
+        if not ok or not password:
+            raise MediaError("Connexion aux photographies annulée.")
+        client.login(db, password)
+        self._media = client
+        return client
 
     def get(self, key, loader, avoided_queries=1):
         self.connection()  # Detect a changed project or connection before every hit.
@@ -130,6 +145,9 @@ class SessionData:
         cache_event("invalidate", "family")
 
     def clear(self, reason="manual"):
+        if self._media is not None:
+            self._media.close()
+            self._media = None
         self._values.clear()
         self._connection = None
         self._source_digest = None

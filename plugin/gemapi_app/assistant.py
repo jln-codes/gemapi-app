@@ -10,13 +10,14 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from uuid import UUID
 
-from .record import SITE_CHILDREN, TARGETS, validate
+from .postgres_901 import identifier
+from .record import TARGETS, targets_query, validate
 
 ENDPOINT = "https://api.mistral.ai/v1/chat/completions"
 MODEL = "mistral-small-latest"
 
-ALLOWED_FAMILIES = ("ah_ouvrage", "ah_stockage", *SITE_CHILDREN)
-FAMILIES = ALLOWED_FAMILIES + ("cours_eau", "digues", "ah_sections", "sites_terrestres", "inconnue")
+ALLOWED_FAMILIES = tuple(TARGETS)
+FAMILIES = (*ALLOWED_FAMILIES, "inconnue")
 LABELS = {
     "famille": "famille patrimoniale", "patrimoine": "objet patrimonial",
     "type_prestation": "type de prestation", "categorie": "catégorie",
@@ -131,10 +132,8 @@ Dans les champs métier, donne le candidat canonique unique, ou conserve la
 formulation utilisateur en cas d'ambiguïté/absence. Une correction sans nouveau
 nom laisse l'entrée correspondances de ce champ à null, pour la conserver.
 
-Familles : ah_ouvrage pour ouvrage hydraulique, AH ouvrage ou A H ouvrage ;
-ah_stockage pour stockage hydraulique ; mobilier, cheminements ou vegetation pour un enfant direct de site terrestre.
-Identifie aussi cours_eau, digues, ah_sections et sites_terrestres pour signaler leur
-exclusion, ou inconnue. Un seul objet est autorisé : plusieurs_objets=true si plusieurs
+Familles : utilise la famille exacte du catalogue patrimonial présenté.
+Pour une famille incertaine retourne inconnue. Un seul objet est autorisé : plusieurs_objets=true si plusieurs
 sont demandés, false uniquement après correction explicite. geometrie_demandee=true
 si une géométrie propre est explicitement demandée, false uniquement si l'utilisateur y renonce.
 Dans ce cas, copie la demande ou renonciation littérale dans preuve_geometrie.
@@ -425,32 +424,28 @@ def validate_proposal(proposal):
 
 
 # Fixed identifiers only. No part of model output enters a query.
-REFERENCE_QUERIES = {
-    "type_prestation": "SELECT t.id::text,t.libelle,c.libelle FROM gemapi.types_prestations t "
-                       "JOIN gemapi.prestations_categorie c ON c.id=t.categorie_id WHERE t.actif ORDER BY t.libelle,t.id",
-    "prestataire": "SELECT id::text,nom,'' FROM gemapi.prestataires WHERE actif ORDER BY nom,id",
-    "technicien": "SELECT id::text,concat_ws(' ',prenom,nom),'' FROM gemapi.techniciens WHERE actif ORDER BY nom,prenom,id",
-    "statut": "SELECT id::text,libelle,'' FROM gemapi.statuts_prestations ORDER BY libelle,id",
-}
-OBJECT_QUERIES = {
-    "ah_ouvrage": "SELECT o.id::text,o.nom,a.nom FROM gemapi.ah_ouvrage o JOIN gemapi.ah a ON a.id=o.ah_id ORDER BY o.nom,o.id",
-    "ah_stockage": "SELECT o.id::text,o.nom,a.nom FROM gemapi.ah_stockage o JOIN gemapi.ah a ON a.id=o.ah_id ORDER BY o.nom,o.id",
-    **{key: (f"SELECT o.id::text,o.{TARGETS[key].name},s.nom FROM gemapi.{key} o "
-             "JOIN gemapi.sites_terrestres s ON s.id=o.site_terrestre_id "
-             f"ORDER BY o.{TARGETS[key].name},o.id") for key in SITE_CHILDREN},
-}
-
-
 def load_catalog(connection, family, for_interpretation=False):
-    queries = dict(REFERENCE_QUERIES)
-    if family in OBJECT_QUERIES:
-        queries["patrimoine"] = OBJECT_QUERIES[family]
-    catalog = {key: [(str(UUID(str(uid))), str(label or "Objet sans nom"), str(context or ""))
-                  for uid, label, context in connection.executeSql(query)]
-            for key, query in queries.items()}
-    if for_interpretation:
-        catalog["patrimoines"] = {key: [(str(UUID(str(uid))), str(label or "Objet sans nom"), str(context or ""))
-            for uid, label, context in connection.executeSql(query)] for key, query in OBJECT_QUERIES.items()}
+    schema = identifier(connection.schema)
+    queries = {
+        "type_prestation": f"SELECT t.id::text,t.libelle,c.libelle FROM {schema}.types_prestations t "
+                           f"JOIN {schema}.prestations_categorie c ON c.id=t.categorie_id "
+                           "WHERE t.actif ORDER BY t.libelle,t.id",
+        "prestataire": f"SELECT id::text,nom,'' FROM {schema}.prestataires WHERE actif ORDER BY nom,id",
+        "technicien": f"SELECT id::text,concat_ws(' ',prenom,nom),'' FROM {schema}.techniciens "
+                      "WHERE actif ORDER BY nom,prenom,id",
+        "statut": f"SELECT id::text,libelle,'' FROM {schema}.statuts_prestations ORDER BY libelle,id",
+    }
+    catalog = {key: [(str(UUID(str(uid))), str(label or "Sans nom"), str(context or ""))
+                     for uid, label, context in connection.executeSql(query)]
+               for key, query in queries.items()}
+    if for_interpretation or family in TARGETS:
+        families = {key: [] for key in TARGETS}
+        for key, uid, label in connection.executeSql(targets_query(connection)):
+            families[key].append((str(UUID(str(uid))), str(label), ""))
+        if family in families:
+            catalog["patrimoine"] = families[family]
+        if for_interpretation:
+            catalog["patrimoines"] = families
     return catalog
 
 
@@ -721,7 +716,7 @@ def spoken_result(draft, resolution):
     if pending:
         return "Des correspondances restent à confirmer. Veuillez choisir les références dans les listes proposées."
     if draft.names.get("geometrie_demandee"):
-        return "La géométrie demandée nécessite une clarification. Consultez le récapitulatif avant de poursuivre."
+        return "Le formulaire vous permettra de dessiner la géométrie de la prestation avant enregistrement."
     intro = ("L'objet patrimonial et le type de prestation sont identifiés. "
              if "patrimoine" in verified and "type_prestation" in verified else "")
     if not draft.names.get("date_debut") and not draft.names.get("date_fin"):
@@ -946,13 +941,11 @@ class Draft:
         issues, pending, verified = [], {}, {}
         family = self.names.get("famille")
         if not family:
-            issues.append("Précisez la famille : ouvrage hydraulique, stockage hydraulique ou enfant de site (mobilier, cheminement, végétation).")
+            issues.append("Précisez la famille de l’objet patrimonial.")
         elif family not in ALLOWED_FAMILIES:
-            issues.append("Famille hors périmètre : choisissez un ouvrage AH, un stockage AH ou un enfant direct de site.")
+            issues.append("Choisissez une famille présente dans le catalogue patrimonial.")
         if self.names.get("plusieurs_objets"):
             issues.append("Choisissez un seul objet patrimonial.")
-        if self.names.get("geometrie_demandee"):
-            issues.append("Ce prototype exige une géométrie propre NULL. Renoncez explicitement à la géométrie demandée.")
         for key in (*REFERENCES, "patrimoine"):
             name = self.names.get(key, "")
             if not name and key not in self.matches and key not in self.reference_diagnostics:

@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual({PurePosixPath(name).parts[0] for name in names},
                                  {"gemapi_app"})
                 self.assertEqual(set(names),
-                                 {f"{build.PACKAGE_NAME}/{name}" for name in build.REQUIRED_FILES})
+                                 {f"{build.PACKAGE_NAME}/{name}" for name in build.archive_files()})
                 self.assertIn(b"SPDX-License-Identifier: GPL-2.0-or-later",
                               package.read("gemapi_app/LICENSE"))
                 self.assertIn(b"Version 2, June 1991", package.read("gemapi_app/COPYING"))
@@ -62,7 +62,7 @@ class PackageTests(unittest.TestCase):
                 for entry in package.infolist():
                     self.assertEqual(entry.date_time, build.ARCHIVE_TIMESTAMP)
                     relative = PurePosixPath(entry.filename).relative_to(build.PACKAGE_NAME)
-                    self.assertEqual(package.read(entry), build.archive_content(build.PLUGIN_DIR / relative))
+                    self.assertEqual(package.read(entry), build.archive_files()[relative.as_posix()].read_bytes())
                 installed = plugin_path / build.PACKAGE_NAME
                 installed.mkdir(parents=True)
                 (installed / "metadata.txt").write_text(
@@ -125,16 +125,11 @@ plugin.initGui()
 assert plugin.toolbar.actions() == [action]
 action.trigger()
 assert plugin.home.isVisible() and action.isChecked()
-plugin.home.assistantButton.click()
-conversation = plugin.assistant
-assert conversation is not None and conversation.isVisible()
-assert type(conversation).__module__ == 'gemapi_app.assistant_dialog'
-assert not plugin.home.isVisible()
-plugin.menu_action.trigger()
+assert '901' in plugin.home.statusLabel.text()
+assert not plugin.home.assistantButton.isEnabled()
+assert not plugin.home.createButton.isEnabled()
 assert plugin.home.assistantButton.text() == 'Assistant IA'
 assert plugin.home.assistantButton.icon().isNull()
-plugin.home.assistantButton.click()
-assert plugin.assistant is conversation
 toolbar = plugin.toolbar
 plugin.show_help()
 assert 'Créer une prestation' in plugin.help_dock.widget().toPlainText()

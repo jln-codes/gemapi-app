@@ -8,12 +8,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from qgis.core import QgsApplication, QgsDataSourceUri, QgsProject
+from qgis.core import QgsApplication, QgsDataSourceUri, QgsFeatureRequest, QgsProject
 from psycopg import sql
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/model"))
 sys.path.insert(0, str(ROOT / "plugin/tools"))
+sys.path.insert(0, str(ROOT / "plugin"))
+from gemapi_app.plugin import resolve_map_prestation
 from projet_qgis import installed_project
 from test_map_consultation import DisposableDemo, SCHEMA
 
@@ -54,13 +56,21 @@ class ProjectProvider901(DisposableDemo, unittest.TestCase):
                                       .format(sql.Identifier(uri.table())) + sql.SQL(uri.sql())).fetchall()
                             actual = [str(feature["id"]).strip("{}") for feature in layer.getFeatures()]
                             self.assertCountEqual(actual, [row[0] for row in expected])
-                actions = [(name, action) for name, group in observed.items() for layer in group
+                actions = [(name, layer, action) for name, group in observed.items() for layer in group
                            for action in layer.actions().actions() if action.name() == "Ouvrir cette prestation"]
-                self.assertCountEqual([name for name, _ in actions], ["prestations_fiches"] * 4)
-                for _, action in actions:
+                self.assertCountEqual([name for name, _, _ in actions], ["prestations"] * 3 + ["prestations_fiches"])
+                for _, layer, action in actions:
+                    feature = next(layer.getFeatures(QgsFeatureRequest().setLimit(1)))
+                    uid = str(feature["id"]).strip("{}")
+                    self.assertEqual(resolve_map_prestation(project, layer.id(), uid), uid)
                     self.assertIn("dispatch_map_edit", action.command())
                     self.assertIn('[% "id" %]', action.command())
                 relations = project.relationManager().relations()
+                photo_layer, = observed["photos"]
+                photo_action, = [a for a in photo_layer.actions().actions() if a.name() == "Voir la photographie"]
+                self.assertIn("dispatch_visit_photo", photo_action.command())
+                photo = next(photo_layer.getFeatures())
+                self.assertIsNotNone(self.admin.execute("SELECT id FROM photos WHERE id=%s", (str(photo["id"]).strip("{}"),)).fetchone())
                 self.assertEqual(len(relations), 168)
                 self.assertEqual([r.id() for r in relations.values() if not r.isValid()], [])
                 for view in ("troncons_virtuels_carte", "prestations_fiches"):

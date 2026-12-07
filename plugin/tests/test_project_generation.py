@@ -56,6 +56,21 @@ class ProjetDemo(unittest.TestCase):
                 compare(first, second)
 
 
+    def test_actions_prestations_sur_uuid(self):
+        actions = {layer.findtext("layername"): action.attrib["action"]
+                   for layer in archive(REFERENCE)["root"].findall("projectlayers/maplayer")
+                   for action in layer.findall("attributeactions/actionsetting")
+                   if action.attrib.get("name") == "Ouvrir cette prestation"}
+        self.assertEqual(set(actions), {"prestations-lignes", "prestations-points", "prestations-polygones",
+                                      "prestations_fiches"})
+        for code in actions.values():
+            self.assertIn('dispatch_map_edit(iface, "[% @layer_id %]", "[% "id" %]")', code)
+        photos = [action.get("action") for layer in archive(REFERENCE)["root"].findall("projectlayers/maplayer")
+                  if layer.findtext("layername") == "Photos des observations"
+                  for action in layer.findall("attributeactions/actionsetting") if action.get("name") == "Voir la photographie"]
+        self.assertEqual(len(photos), 1)
+        self.assertIn('dispatch_visit_photo(iface, "[% @layer_id %]", "[% "id" %]")', photos[0])
+
     def test_service_schema_and_storage_crs_offline(self):
         from qgis.core import QgsApplication
         from gemapi.crs import QUALIFIED_BUSINESS_CRS

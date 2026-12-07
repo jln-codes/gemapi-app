@@ -10,6 +10,8 @@
     <property name="rightMargin"><number>0</number></property>
     <item><widget class="QGroupBox" name="geometryGroup"><property name="title"><string>Géométrie de la prestation</string></property>
      <layout class="QVBoxLayout" name="geometryLayout">
+      <item><widget class="QLabel" name="historyLabel"><property name="text"><string/></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+      <item><widget class="QCheckBox" name="captureParent"><property name="text"><string>Capturer la géométrie du rattachement à l’enregistrement</string></property></widget></item>
       <item><widget class="QLabel" name="geometryStatusLabel"><property name="text"><string>Aucune géométrie dessinée</string></property></widget></item>
       <item><layout class="QHBoxLayout" name="geometryActions">
        <item><widget class="QPushButton" name="pointButton"><property name="text"><string>Point</string></property></widget></item>

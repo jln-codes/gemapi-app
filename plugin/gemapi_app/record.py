@@ -9,6 +9,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
+from .postgres_901 import identifier
+
 
 @dataclass(frozen=True)
 class Target:
@@ -19,18 +21,20 @@ class Target:
 
 
 TARGETS = {
-    "ah_sections": Target("Section AH", "ah_section_id"),
+    "ah_sections": Target("Section AH", "ah_section_id", "id", "geom_reference"),
     "ah_stockage": Target("Stockage AH", "ah_stockage_id"),
     "ah_ouvrage": Target("Ouvrage AH", "ah_ouvrage_id"),
     "cours_eau": Target("Cours d'eau", "cours_eau_id"),
     "digues": Target("Digue", "digue_id"),
     "sites_terrestres": Target("Site terrestre", "site_terrestre_id"),
-    "troncons": Target("Tronçon", "troncon_id", "designation", "geometry"),
-    "mobilier": Target("Mobilier", "mobilier_id", "designation", "geometry"),
+    "parties_physiques": Target("Partie physique", "partie_physique_id", "designation", "geometry"),
+    "structures_constitutives": Target("Structure constitutive", "structure_id", "designation", "geometry"),
+    "ouvrages_particuliers": Target("Ouvrage particulier", "ouvrage_particulier_id", "designation", "geometry"),
+    "ouvrages_hydrauliques": Target("Ouvrage hydraulique", "ouvrage_hydraulique_id", "designation", "geometry"),
+    "equipements_mesure": Target("Équipement de mesure", "equipement_mesure_id", "designation", "geometry"),
     "cheminements": Target("Cheminement", "cheminement_id", "designation", "geometry"),
     "vegetation": Target("Végétation", "vegetation_id", "designation", "geometry"),
 }
-SITE_CHILDREN = ("mobilier", "cheminements", "vegetation")
 LINKS = {table: ("prestations", target.fk) for table, target in TARGETS.items()}
 CATEGORIES = tuple((target.label, table) for table, target in TARGETS.items())
 POSITIONS = (
@@ -90,9 +94,6 @@ def validate(values, associations, geometry_wkt=None):
         raise ValueError("Sélectionnez au moins un rattachement patrimonial.")
     if len(families) > 1:
         raise ValueError("Une seule catégorie patrimoniale est autorisée par prestation.")
-    family = next(iter(families))
-    if family in ("cours_eau", "digues", "ah_sections", "troncons", "sites_terrestres") and not str(geometry_wkt or "").strip():
-        raise ValueError("La géométrie propre est obligatoire pour un cours d'eau, une digue, une section AH, un tronçon ou un site terrestre.")
     if len(normalized) > 1:
         raise ValueError("Une prestation doit avoir un seul rattachement patrimonial.")
     if values["position"] != "Indéfini" and not families.intersection(("cours_eau", "digues", "ah_sections", "ah_ouvrage")):
@@ -117,93 +118,88 @@ def geometry_literal(wkt, srid):
     return literal(f"SRID={int(srid)};{wkt}" if srid is not None else wkt)
 
 
-def build_insert(values, associations, geometry_wkt=None, *, srid=None):
-    values, associations = validate(values, associations, geometry_wkt)
-    casts = {"type_prestation_id": "::uuid", "prestataire_id": "::uuid",
-             "statut_id": "::uuid", "technicien_id": "::uuid",
-             "date_debut": "::date", "date_fin": "::date", "quantite": "::numeric"}
-    direct_columns = [key for table, key in LINKS.values() if table == "prestations"]
-    direct_values = {LINKS[family][1]: uid for family, uid in associations}
-    columns = ", ".join((*FIELDS, "geom", *direct_columns))
-    # The target geometry column invokes PostGIS's input parser for EWKT.
-    # This avoids relying on a PostGIS function in the connection search_path.
-    geom_literal = geometry_literal(geometry_wkt, srid)
-    parameters = ", ".join([*(literal(values[key], casts.get(key, "")) for key in FIELDS), geom_literal,
-                            *(literal(direct_values.get(key), "::uuid") for key in direct_columns)])
-    return ("WITH new_prestation AS (INSERT INTO gemapi.prestations "
-            f"({columns}) VALUES ({parameters}) RETURNING id) "
-            "SELECT id::text, 0 FROM new_prestation")
+def targets_query(connection, *, selected=None, nearby_wkt=None, distance=0):
+    """Libellés patrimoniaux par FK. Le filtre spatial est facultatif et descriptif."""
+    import math
+    metres = float(distance)
+    if not math.isfinite(metres) or metres < 0:
+        raise ValueError("Distance de recherche invalide.")
+    schema = identifier(connection.schema)
+    ext = identifier(connection.postgis)
+    branches = []
+    for family, spec in TARGETS.items():
+        name = f"COALESCE(NULLIF(o.{spec.name}::text,''),'Sans nom')"
+        source = f"{schema}.{family} o"
+        if family in ("ah_sections", "ah_ouvrage", "ah_stockage"):
+            source += f" JOIN {schema}.ah a ON a.id=o.ah_id"
+            name = f"a.nom || ' — ' || ({name})"
+        conditions = []
+        if selected is not None:
+            uid = str(UUID(str(selected)))
+            conditions.append(f"o.id=(SELECT {spec.fk} FROM {schema}.prestations WHERE id='{uid}'::uuid)")
+        if nearby_wkt is not None:
+            reference = f"{ext}.ST_GeomFromText({literal(nearby_wkt)},{int(connection.srid)})"
+            conditions.append(f"{ext}.ST_DWithin(o.{spec.geometry},{reference},{metres})")
+        where = " WHERE " + " AND ".join(conditions) if conditions else ""
+        branches.append(f"SELECT '{family}' AS famille, o.id::text AS uid, {name} AS libelle FROM {source}{where}")
+    return " UNION ALL ".join(branches) + " ORDER BY 1,3,2"
+
+
+def geometry_columns(schema, links, wkt, srid, capture_parent):
+    if capture_parent:
+        family, uid = links[0]
+        column = TARGETS[family].geometry
+        return (f"(SELECT {column} FROM {identifier(schema)}.{family} WHERE id={literal(uid, '::uuid')})",
+                "'Patrimoine de rattachement'", "statement_timestamp()")
+    if not wkt or not srid:
+        raise ValueError("Dessinez une géométrie ou confirmez la capture du rattachement.")
+    return geometry_literal(wkt, srid), "'Prestation'", "statement_timestamp()"
+
+
+def build_insert(values, associations, geometry_wkt=None, *, srid=None, schema="gemapi", capture_parent=False):
+    values, links = validate(values, associations, geometry_wkt)
+    casts = {"type_prestation_id": "::uuid", "prestataire_id": "::uuid", "statut_id": "::uuid",
+             "technicien_id": "::uuid", "date_debut": "::date", "date_fin": "::date", "quantite": "::numeric"}
+    family, uid = links[0]
+    columns = [*FIELDS, TARGETS[family].fk, "geom", "origine_mesures", "capture_le"]
+    parameters = [literal(values[key], casts.get(key, "")) for key in FIELDS]
+    parameters.extend((literal(uid, "::uuid"), *geometry_columns(schema, links, geometry_wkt, srid, capture_parent)))
+    return (f"INSERT INTO {identifier(schema)}.prestations ({', '.join(columns)}) "
+            f"VALUES ({', '.join(parameters)}) RETURNING id::text, 0")
 
 
 def build_update(prestation_id, version, previous_values, values,
                  previous_associations, associations, previous_geometry_wkt,
-                 geometry_wkt, *, srid=None):
-    """Build one guarded, atomic edit without writing unchanged fields."""
+                 geometry_wkt, *, srid=None, schema="gemapi", capture_parent=False, previous_origin="Prestation"):
     uid = str(UUID(str(prestation_id)))
-    if not str(version).isdigit():
+    if not str(version).isdecimal():
         raise ValueError("Version de la prestation absente ou invalide.")
-    old_values, old_links = validate(
-        previous_values, previous_associations, previous_geometry_wkt)
-    new_values, new_links = validate(values, associations, geometry_wkt)
-    old_links, new_links = set(old_links), set(new_links)
-    casts = {"type_prestation_id": "::uuid", "prestataire_id": "::uuid",
-             "statut_id": "::uuid", "technicien_id": "::uuid", "date_debut": "::date",
-             "date_fin": "::date", "quantite": "::numeric"}
+    old_values, old_links = validate(previous_values, previous_associations)
+    new_values, new_links = validate(values, associations)
+    casts = {"type_prestation_id": "::uuid", "prestataire_id": "::uuid", "statut_id": "::uuid",
+             "technicien_id": "::uuid", "date_debut": "::date", "date_fin": "::date", "quantite": "::numeric"}
     assignments = [f"{key} = {literal(new_values[key], casts.get(key, ''))}"
                    for key in FIELDS if old_values[key] != new_values[key]]
-    if previous_geometry_wkt != geometry_wkt:
-        assignments.append("geom = " + geometry_literal(geometry_wkt, srid))
-    old_direct = {LINKS[family][1]: uid for family, uid in old_links}
-    new_direct = {LINKS[family][1]: uid for family, uid in new_links}
-    for _, column in LINKS.values():
-        if old_direct.get(column) != new_direct.get(column):
-            assignments.append(f"{column} = {literal(new_direct.get(column), '::uuid')}")
+    if old_links != new_links:
+        old_family, _ = old_links[0]
+        new_family, parent = new_links[0]
+        if old_family != new_family:
+            assignments.append(f"{TARGETS[old_family].fk}=NULL")
+        assignments.append(f"{TARGETS[new_family].fk}={literal(parent, '::uuid')}")
+    if old_links != new_links and previous_origin == "Patrimoine de rattachement" and previous_geometry_wkt == geometry_wkt:
+        capture_parent = True
+    if capture_parent or previous_geometry_wkt != geometry_wkt:
+        geometry = geometry_columns(schema, new_links, geometry_wkt, srid, capture_parent)
+        assignments.extend(f"{column}={value}" for column, value in zip(("geom", "origine_mesures", "capture_le"), geometry))
     if not assignments:
         return None
-
-    header = [
-        "DECLARE current_version text; BEGIN",
-        f"SELECT xmin::text INTO current_version FROM gemapi.prestations "
-        f"WHERE id = '{uid}'::uuid FOR UPDATE;",
-        "IF NOT FOUND THEN RAISE EXCEPTION 'SIG_PRESTATIONS_NOT_FOUND'; END IF;",
-        f"IF current_version <> '{version}' THEN "
-        "RAISE EXCEPTION 'SIG_PRESTATIONS_CONFLICT'; END IF;",
-    ]
-    for _, foreign_key in LINKS.values():
-        expected = literal(old_direct.get(foreign_key), "::uuid")
-        header.append(f"IF (SELECT {foreign_key} FROM gemapi.prestations WHERE id='{uid}'::uuid) "
-                      f"IS DISTINCT FROM {expected} THEN RAISE EXCEPTION 'SIG_PRESTATIONS_CONFLICT'; END IF;")
-    if assignments:
-        header.append(f"UPDATE gemapi.prestations SET {', '.join(assignments)} "
-                      f"WHERE id = '{uid}'::uuid;")
-    header.append("END")
-    body = "\n".join(header)
-    delimiter = "$sig_prestations$"
-    suffix = 1
-    while delimiter in body:
-        delimiter = f"$sig_prestations_{suffix}$"
-        suffix += 1
-    return f"DO {delimiter}\n{body}\n{delimiter};"
+    return (f"UPDATE {identifier(schema)}.prestations SET {', '.join(assignments)} "
+            f"WHERE id='{uid}'::uuid AND xmin::text='{int(version)}' RETURNING id::text")
 
 
-def build_delete(prestation_id, version):
-    """Delete exactly one unchanged prestation under a PostgreSQL row lock."""
+def build_delete(prestation_id, version, schema="gemapi"):
     uid = str(UUID(str(prestation_id)))
-    if not str(version).isdigit():
+    if not str(version).isdecimal():
         raise ValueError("Version de la prestation absente ou invalide.")
-    return (
-        "DO $sig_prestations_delete$\n"
-        "DECLARE current_version text; deleted_count integer; BEGIN\n"
-        "IF NOT has_table_privilege('gemapi.prestations', 'DELETE') THEN "
-        "RAISE EXCEPTION 'SIG_PRESTATIONS_FORBIDDEN'; END IF;\n"
-        "SELECT xmin::text INTO current_version FROM gemapi.prestations "
-        f"WHERE id = '{uid}'::uuid FOR UPDATE;\n"
-        "IF NOT FOUND THEN RAISE EXCEPTION 'SIG_PRESTATIONS_NOT_FOUND'; END IF;\n"
-        f"IF current_version <> '{version}' THEN "
-        "RAISE EXCEPTION 'SIG_PRESTATIONS_CONFLICT'; END IF;\n"
-        "DELETE FROM gemapi.prestations "
-        f"WHERE id = '{uid}'::uuid AND xmin::text = '{version}';\n"
-        "GET DIAGNOSTICS deleted_count = ROW_COUNT;\n"
-        "IF deleted_count <> 1 THEN RAISE EXCEPTION 'SIG_PRESTATIONS_CONFLICT'; END IF;\n"
-        "END\n$sig_prestations_delete$;"
-    )
+    return (f"DELETE FROM {identifier(schema)}.prestations WHERE id='{uid}'::uuid "
+            f"AND xmin::text='{int(version)}' RETURNING id::text")

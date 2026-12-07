@@ -15,11 +15,11 @@ from qgis.core import (
 )
 
 from .report_data import (GROUPS, ah_recognition_lines, direct_attachment_label,
-                          distinct_records, format_measure, site_child_measure,
+                          distinct_records, format_measure,
                           group_label,
                           grouped_entries, normalized_filters,
                           own_totals, report_context, report_warnings)
-from .report_maps import (MAP_CRS, apply_minimum_report_scale,
+from .report_maps import (report_crs, apply_minimum_report_scale,
                           background, fit_extent, IgnNetworkProbe, location)
 from .perf import ENABLED, _log, measure
 from .report_pdf import (BLUE, DARK_BLUE, GRAY, GROUP_BAND_GAP_MM,
@@ -84,7 +84,7 @@ def group_layers_and_extent(records):
     layers = []
     for (wkb, own), shapes in geometries.items():
         kind = QgsWkbTypes.geometryType(wkb)
-        layer = QgsVectorLayer(QgsWkbTypes.displayString(wkb) + "?crs=EPSG:2154",
+        layer = QgsVectorLayer(QgsWkbTypes.displayString(wkb) + "?crs=" + report_crs(records[0]).authid(),
                                "Prestations du groupe" if own else "Patrimoine de référence", "memory")
         if not layer.isValid():
             raise RuntimeError("Couche cartographique temporaire invalide.")
@@ -219,9 +219,6 @@ def _cell_lines(record, grouped):
         territory.append("Surface cartographiée : " + format_measure(record["own_area"]) + " m²")
     if record.get("own_points") is not None:
         territory.append(f"Nombre de points cartographiés : {record['own_points']}")
-    child_measure = site_child_measure(record)
-    if child_measure:
-        territory.append(child_measure)
     dates = [str(record.get("date_debut") or "—"),
              str(record.get("date_fin") or "—")]
     return (pieces(dates, TABLE_COLUMNS[0][2]),
@@ -324,7 +321,7 @@ def export_synthetic_portrait_report(records, filters, destination, progress=Non
         layout.addLayoutItem(map_item)
         map_item.attemptMove(QgsLayoutPoint(LEFT_MM, y))
         map_item.attemptResize(QgsLayoutSize(MAP_WIDTH_MM, MAP_HEIGHT_MM))
-        map_item.setCrs(MAP_CRS)
+        map_item.setCrs(overlays[0].crs())
         map_item.setLayers(overlays + [basemap])
         map_item.setKeepLayerSet(True)
         map_item.setFrameEnabled(True)

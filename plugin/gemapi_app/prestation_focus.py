@@ -3,12 +3,15 @@
 import math
 from uuid import UUID
 
+from .postgres_901 import identifier
+from .record import TARGETS
+
 from qgis.PyQt.QtCore import Qt
 from qgis.core import (Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
                        QgsGeometry, QgsProject, QgsRectangle, QgsUnitTypes)
 
 
-def focus_prestation(iface, connection, prestation_id, project=None):
+def focus_prestation(iface, connection, prestation_id, project=None, family="prestations"):
     """Read the canonical map view, transform a copy and keep extent on failure."""
     try:
         uid = str(UUID(str(prestation_id)))
@@ -16,9 +19,11 @@ def focus_prestation(iface, connection, prestation_id, project=None):
         iface.mainWindow().raise_()
         iface.mainWindow().activateWindow()
         canvas.setFocus(Qt.OtherFocusReason)
+        column = "geom" if family == "prestations" else TARGETS[family].geometry
+        ext = identifier(connection.postgis)
         rows = connection.executeSql(
-            "SELECT ST_AsText(geom),ST_SRID(geom) FROM gemapi.prestations_carte "
-            f"WHERE id='{uid}'::uuid AND geom IS NOT NULL LIMIT 1")
+            f"SELECT {ext}.ST_AsText({column}),{connection.srid} FROM {identifier(connection.schema)}.{identifier(family)} "
+            f"WHERE id='{uid}'::uuid")
         if len(rows) != 1 or not rows[0][0]:
             raise ValueError("No effective geometry")
         geometry = QgsGeometry.fromWkt(str(rows[0][0]))
@@ -51,6 +56,6 @@ def focus_prestation(iface, connection, prestation_id, project=None):
     except Exception:
         if hasattr(iface, "messageBar"):
             iface.messageBar().pushMessage(
-                "GEMAPI-App", "Prestation enregistrée ; géométrie cartographique indisponible. "
+                "GEMAPI-App", "Géométrie cartographique indisponible. "
                 "L'emprise actuelle est conservée.", level=Qgis.Warning, duration=10)
         return False

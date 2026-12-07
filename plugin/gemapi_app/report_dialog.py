@@ -3,7 +3,6 @@
 import json
 import os
 import tempfile
-import traceback
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -14,7 +13,7 @@ from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QLabel, QMessageBox, QProgressBar, QVBoxLayout,
 )
-from qgis.core import QgsApplication, QgsMessageLog, QgsProject, Qgis
+from qgis.core import QgsApplication, QgsMessageLog, QgsProject, QgsTask, Qgis
 
 from .report_data import (
     GROUPS, PATRIMONY_GROUPS, REPORT_FILTERS, PATRIMONY, build_report_query,
@@ -24,6 +23,7 @@ from .report_data import (
 from .perf import ENABLED, measure, profiled
 from .filter_picker import FilterPicker
 from .pdf_runtime import select_python, worker_environment
+from .media_http import MediaError
 from .session_data import connection_from_project, connection_login
 from .window_geometry import initialize_window
 
@@ -133,6 +133,7 @@ class ReportDialog(QDialog):
         self._process = None
         self._progress = None
         self._temporary = None
+        self._media_task = None
         self._partial = None
         self._destination = None
         self._worker_buffer = ""
@@ -248,23 +249,7 @@ class ReportDialog(QDialog):
     def _load_options(self):
         try:
             self.connection = self._connection()
-            def preflight():
-                available = self.connection.executeSql(
-                    "SELECT count(*) FROM information_schema.columns "
-                    "WHERE table_schema='gemapi' AND table_name='prestations' "
-                    "AND column_name='statut_id'")
-                if int(available[0][0]) != 1:
-                    raise ValueError("La colonne statut_id est absente du schéma courant.")
-                pending = self.connection.executeSql(
-                    "SELECT count(*) FROM gemapi.prestations WHERE statut_id IS NULL "
-                    "OR type_prestation_id IS NULL OR prestataire_id IS NULL "
-                    "OR date_debut IS NULL OR date_fin IS NULL OR date_fin < date_debut")
-                if int(pending[0][0]):
-                    raise ValueError(
-                        f"{int(pending[0][0])} prestation(s) incomplète(s) pour le rapport.")
-                return True
-            preflight()
-            for key, query in filter_option_queries(include_statuses=True,
+            for key, query in filter_option_queries(self.connection, include_statuses=True,
                                                     include_providers=True).items():
                 if key not in self.pickers:
                     continue
@@ -281,7 +266,7 @@ class ReportDialog(QDialog):
             self.connection = None
             self.statusLabel.setText(str(error))
         except Exception:
-            QgsMessageLog.logMessage(f"Chargement des filtres du rapport :\n{traceback.format_exc()}", "GEMAPI-App", Qgis.Critical)
+            QgsMessageLog.logMessage("Chargement des filtres du rapport indisponible.", "GEMAPI-App", Qgis.Critical)
             self.connection = None
             self.statusLabel.setText(
                 "Impossible de lire les référentiels PostgreSQL avec la connexion QGIS actuelle.")
@@ -348,14 +333,14 @@ class ReportDialog(QDialog):
                     if self.connection is None:
                         return
             filters = normalized_filters(self.filters())
-            rows = self.connection.executeSql(build_report_query(filters, count_only=True))
+            rows = self.connection.executeSql(build_report_query(filters, self.connection, count_only=True))
             count = int(rows[0][0])
         except ValueError as error:
             self.statusLabel.setText(str(error))
             self.summaryLabel.setText("Effectif indisponible.")
             return
         except Exception:
-            QgsMessageLog.logMessage(f"Comptage du rapport :\n{traceback.format_exc()}", "GEMAPI-App", Qgis.Critical)
+            QgsMessageLog.logMessage("Comptage du rapport indisponible.", "GEMAPI-App", Qgis.Critical)
             self.statusLabel.setText("Le comptage PostgreSQL a échoué ; vérifiez les droits SELECT.")
             self.summaryLabel.setText("Effectif indisponible.")
             return
@@ -423,7 +408,7 @@ class ReportDialog(QDialog):
                 if self._loaded_scope != self.session.scope_generation:
                     raise ValueError("La connexion PostgreSQL a changé ; rouvrez le rapport.")
             with measure("report.sql.fetch"):
-                query = build_report_query(self._filters, include_geometry=self._include_maps)
+                query = build_report_query(self._filters, self.connection, include_geometry=self._include_maps)
                 raw_rows = self.connection.executeSql(query)
             with measure("report.python.prepare_rows"):
                 records = prepare_rows(raw_rows)
@@ -436,12 +421,73 @@ class ReportDialog(QDialog):
             self._editor_login, self._editor_name = resolve_report_editor(
                 self.connection, connection_login(
                     self.session.project if self.session is not None else QgsProject.instance()))
-            self._start_worker(records, warnings)
+            if (self._report_kind == "detailed" and self.session is not None
+                    and os.environ.get("GEMAPI_WEB_ORIGIN")
+                    and any(item.get("photo_1") or item.get("photo_2") for item in records)):
+                self._prepare_photos(records, warnings)
+            else:
+                self._start_worker(records, warnings)
         except ValueError as error:
             self._finish_failure(str(error))
         except Exception:
-            QgsMessageLog.logMessage(f"Lecture des prestations du rapport :\n{traceback.format_exc()}", "GEMAPI-App", Qgis.Critical)
+            QgsMessageLog.logMessage("Lecture des prestations du rapport indisponible.", "GEMAPI-App", Qgis.Critical)
             self._finish_failure("La lecture PostgreSQL du rapport a échoué ; vérifiez les droits SELECT.")
+
+    def _prepare_photos(self, records, warnings):
+        """Lire les octets hors du thread UI. Le worker PDF ne reçoit que ses fichiers."""
+        client = self.session.media(self)
+        generation = self.session.scope_generation
+
+        def download(task):
+            temporary = tempfile.TemporaryDirectory(prefix="gemapi-rapport-")
+            folder = Path(temporary.name) / "photos"
+            folder.mkdir(mode=0o700)
+            try:
+                for record in records:
+                    for slot in (1, 2):
+                        if task.isCanceled():
+                            raise MediaError("Téléchargement des photographies annulé.")
+                        key = f"photo_{slot}"
+                        if not record.get(key):
+                            continue
+                        try:
+                            image = client.preview(record["id"], slot)
+                        except MediaError as error:
+                            if error.status == 404:
+                                continue
+                            raise
+                        name = uuid4().hex + ".jpg"
+                        (folder / name).write_bytes(image)
+                        record[key] = name
+                return temporary
+            except BaseException:
+                temporary.cleanup()
+                raise
+
+        def finished(error, temporary=None):
+            self._media_task = None
+            if not self._busy:
+                if temporary is not None:
+                    temporary.cleanup()
+                return
+            try:
+                if error is not None:
+                    raise error
+                self.session.connection()
+                if self.session.scope_generation != generation:
+                    raise MediaError("La connexion PostgreSQL du rapport a changé.")
+                self._temporary = temporary
+                self._start_worker(records, warnings)
+            except Exception as failure:
+                if temporary is not None:
+                    temporary.cleanup()
+                self._finish_failure(str(failure) if isinstance(failure, MediaError)
+                                     else "La préparation des photographies a échoué.")
+
+        self._progress.update_stage("Téléchargement des photographies")
+        self._media_task = QgsTask.fromFunction("Photographies du rapport GEMAPI", download,
+                                                on_finished=finished)
+        QgsApplication.taskManager().addTask(self._media_task)
 
     def _python_executable(self):
         return select_python(QgsApplication.prefixPath())
@@ -449,7 +495,16 @@ class ReportDialog(QDialog):
     @profiled("report.worker.start")
     def _start_worker(self, records, warnings):
         program = self._python_executable()
-        self._temporary = tempfile.TemporaryDirectory(prefix="sig-prestations-report-")
+        if self._temporary is None:
+            self._temporary = tempfile.TemporaryDirectory(prefix="gemapi-rapport-")
+        # Une référence SQL peut être absente, périmée ou contenir un ancien chemin privé.
+        # Le processus d’impression reçoit uniquement les noms de ses copies temporaires.
+        photos = Path(self._temporary.name) / "photos"
+        allowed_names = {item.name for item in photos.iterdir()} if photos.is_dir() else set()
+        for record in records:
+            for field in ("photo_1", "photo_2"):
+                if record.get(field) and record[field] not in allowed_names:
+                    record[field] = "Photographie indisponible"
         payload_path = Path(self._temporary.name) / "rapport.json"
         payload_path.write_text(json.dumps({
             "records": records, "filters": self._filters, "summary": self._summary,
@@ -468,15 +523,8 @@ class ReportDialog(QDialog):
         environment = QProcessEnvironment()
         for name, value in worker_environment(QgsApplication.prefixPath(), program).items():
             environment.insert(name, value)
-        if not environment.value("SIG_PRESTATIONS_PHOTOS_DIR"):
-            from .photo_paths import photo_root
-            root = photo_root()
-            if root:
-                environment.insert("SIG_PRESTATIONS_PHOTOS_DIR", str(root))
-        from .photo_paths import project_file
-        source = project_file()
-        if source:
-            environment.insert("SIG_PRESTATIONS_PROJECT_FILE", str(source))
+        if photos.is_dir():
+            environment.insert("GEMAPI_PDF_PHOTOS", str(photos))
         process.setProcessEnvironment(environment)
         process.readyReadStandardOutput.connect(self._read_worker_output)
         process.readyReadStandardError.connect(self._read_worker_stderr)
@@ -629,6 +677,8 @@ class ReportDialog(QDialog):
 
     def shutdown(self):
         self._busy = False
+        if self._media_task is not None:
+            self._media_task.cancel()
         if self._process is not None and self._process.state() != QProcess.NotRunning:
             self._process.kill()
             self._process.waitForFinished(5000)

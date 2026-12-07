@@ -8,23 +8,26 @@ from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsDataSourc
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gemapi_app.digitize import geometry_from_vertices
+from gemapi_app.postgres_901 import identifier, inspect
 from gemapi_app.record import build_insert
 from gemapi_app.session_data import connection_from_project, installed_srid
 
 
-def write_capture(point, srid):
+def write_capture(point, srid, schema):
     provider = QgsProviderRegistry.instance().providerMetadata("postgres")
     writer = provider.createConnection("service='qualification_edition'", {})
+    inspect(writer, schema)
+    name = identifier(schema)
     fields = ("type_prestation_id", "prestataire_id", "statut_id", "technicien_id", "date_debut", "date_fin")
     columns = ", ".join(f"{field}::text" for field in fields)
     row = writer.executeSql(
-        f"SELECT {columns}, cours_eau_id::text FROM gemapi.prestations WHERE intitule='Rapport CRS'"
+        f"SELECT {columns}, cours_eau_id::text FROM {name}.prestations WHERE intitule='Rapport CRS'"
     )[0]
     values = dict(zip(fields, row))
     values["intitule"] = "QGIS vers web"
-    writer.executeSql(build_insert(values, [("cours_eau", row[-1])], point.asWkt(17), srid=srid))
+    writer.executeSql(build_insert(values, [("cours_eau", row[-1])], point.asWkt(17), srid=srid, schema=schema))
     assert writer.executeSql(
-        "SELECT modifie_par, ST_SRID(geom) FROM gemapi.prestations WHERE intitule='QGIS vers web'"
+        f"SELECT modifie_par, ST_SRID(geom) FROM {name}.prestations WHERE intitule='QGIS vers web'"
     ) == [["prestation", srid]]
 
 
@@ -37,7 +40,7 @@ def main(path, srid, shared=False):
     target = QgsCoordinateReferenceSystem.fromEpsgId(srid)
     assert project.crs() == target
     layers = [layer for layer in project.mapLayers().values() if layer.providerType() == "postgres"]
-    assert len(layers) == 35
+    assert len(layers) == 66
     for layer in layers:
         assert layer.isValid(), layer.name()
         uri = QgsDataSourceUri(layer.source())
@@ -48,18 +51,20 @@ def main(path, srid, shared=False):
     connection = connection_from_project()
     assert installed_srid(connection) == srid
     if shared:
+        name = identifier(connection.schema)
         assert connection.executeSql(
-            "SELECT modifie_par FROM gemapi.cours_eau WHERE nom='Web vers QGIS'"
+            f"SELECT modifie_par FROM {name}.cours_eau WHERE nom='Web vers QGIS'"
         ) == [["patrimoine"]]
         from gemapi_app.report_data import build_report_query, prepare_rows
         from gemapi_app.report_maps import location_layers
 
-        records = prepare_rows(connection.executeSql(build_report_query({}, include_geometry=True)))
-        overlays, bounds, _ = location_layers(records[0])
+        records = prepare_rows(connection.executeSql(build_report_query({}, connection, include_geometry=True)))
+        record = next(row for row in records if row["intitule"] == "Rapport CRS")
+        overlays, bounds, _ = location_layers(record)
         assert bounds and len(overlays) == 1
         expected = connection.executeSql(
-            "SELECT ST_X(p), ST_Y(p) FROM (SELECT ST_Transform(geom,2154) p "
-            "FROM gemapi.prestations WHERE intitule='Rapport CRS') f"
+            "SELECT ST_X(p), ST_Y(p) FROM (SELECT geom p "
+            f"FROM {name}.prestations WHERE intitule='Rapport CRS') f"
         )[0]
         observed = next(overlays[0].getFeatures()).geometry().asPoint()
         assert observed.distance(QgsPointXY(*expected)) < 0.001
@@ -73,7 +78,7 @@ def main(path, srid, shared=False):
         )
         assert geometry.asPoint().distance(QgsPointXY(*control["xy"])) < 0.001
         if shared and control == selected[1]:
-            write_capture(geometry, srid)
+            write_capture(geometry, srid, connection.schema)
     assert all(r.isValid() for r in project.relationManager().relations().values())
     project.clear()
 

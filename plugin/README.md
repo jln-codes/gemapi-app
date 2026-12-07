@@ -19,6 +19,10 @@ La génération hors connexion utilise un SCR et un schéma PostGIS explicitemen
   --schema-postgis postgis --srid 3946 projet-neuf.qgz
 ```
 
+## Photographies de l’instance
+
+Configurer `GEMAPI_WEB_ORIGIN=https://hote[:port]` dans l’environnement de QGIS. Pour une autorité de certification interne, le magasin de confiance utilisé par Python peut être indiqué avec `SSL_CERT_FILE`. L’origine provient de la configuration du poste. La session HTTPS est ouverte avec le compte PostgreSQL individuel. Le client et la webapp vérifient que leurs connexions concernent la même instance, le même schéma et le même compte. L’action **Voir la photographie** de la couche Photos des observations charge un aperçu à la demande. Les rapports peuvent intégrer les photographies accessibles sous ces droits.
+
 ## Extension et contrôles locaux
 
 L’identifiant Python est `gemapi_app`. L’icône reprend `branding/logo-seul.png`. La construction vérifie les imports, les licences et la correspondance des entrées du ZIP avec les sources. Le module de contrôle de conformité commun est inclus à la construction. Le paquet local sert aux essais avec un profil vierge. L’activation de la distribution exige la recette croisée du projet et de l’extension, notamment les écritures concurrentes et l’accès authentifié aux médias.

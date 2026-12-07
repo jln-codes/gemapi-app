@@ -20,7 +20,11 @@ MARGIN_METERS = 75
 MAP_WIDTH_MM = 277
 MAP_HEIGHT_MM = 60
 MIN_REPORT_MAP_SCALE_DENOMINATOR = 7500
-MAP_CRS = QgsCoordinateReferenceSystem("EPSG:2154")
+
+
+def report_crs(record):
+    return QgsCoordinateReferenceSystem(f"EPSG:{int(record['srid'])}")
+
 
 IGN_STYLE = "https://data.geopf.fr/annexes/ressources/vectorTiles/styles/PLAN.IGN/epure.json"
 IGN_TILES = "https://data.geopf.fr/tms/1.0.0/PLAN.IGN/{z}/{x}/{y}.pbf"
@@ -123,11 +127,11 @@ def location(record):
     """Keep the complete work geometry and show its site as map context."""
     references = record.get("reference_geometries") or []
     own = record.get("own_wkt")
-    if own:
-        references = [reference for reference in references
-                      if reference.get("famille") == "sites_terrestres"]
+    if not own:
+        return []
+    references = [ref for ref in references if ref.get("famille") == "sites_terrestres"]
     seen = set()
-    result = [(own, "propre", "Géométrie propre")] if own else []
+    result = [(own, "propre", "Géométrie historique de la prestation")]
     for reference in references:
         if not reference.get("direct", True) or reference.get("famille") not in TARGETS:
             continue
@@ -158,7 +162,7 @@ def location_layers(record, map_ratio=MAP_WIDTH_MM / MAP_HEIGHT_MM):
         else:
             extent_data.combineExtentWith(bounds)
         wkb = geometry.wkbType()
-        layer = QgsVectorLayer(QgsWkbTypes.displayString(wkb) + "?crs=EPSG:2154",
+        layer = QgsVectorLayer(QgsWkbTypes.displayString(wkb) + "?crs=" + report_crs(record).authid(),
                                label, "memory")
         if not layer.isValid():
             continue
