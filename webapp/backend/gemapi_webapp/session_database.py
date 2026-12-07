@@ -106,16 +106,18 @@ def open_individual(login, password, idle_seconds):
                                        "ssl_max_protocol_version", "channel_binding") if k in source}
         if not host.startswith("/") and source.get("sslmode", "verify-full") != "verify-full":
             raise DatabaseUnavailable
-        # Après une partition, PostgreSQL peut ignorer longtemps la disparition du client.
-        # Le délai serveur reste borné même lorsque le FIN TCP ne peut pas lui parvenir.
         idle_ms = min(idle_seconds * 1000, 2_147_483_647)
+        options = ("-c search_path=pg_catalog,pg_temp -c jit=off -c statement_timeout=15000 -c lock_timeout=5000 "
+                   f"-c idle_session_timeout={idle_ms} -c idle_in_transaction_session_timeout=15000")
+        if not host.startswith("/"):
+            # Le serveur doit aussi sonder le client si une partition empêche la réception du FIN.
+            options += " -c tcp_keepalives_idle=15 -c tcp_keepalives_interval=5"
         connection = psycopg.connect(
             host=host, port=source.get("port", "5432"), dbname=database, user=login, password=password,
             sslmode="verify-full", gssencmode="disable", **tls, application_name="gemapi-web",
             tcp_user_timeout=5000, keepalives_idle=15, keepalives_interval=5, keepalives_count=2,
             require_auth="scram-sha-256", connect_timeout=config.connect_timeout, autocommit=True,
-            options=("-c search_path=pg_catalog,pg_temp -c jit=off -c statement_timeout=15000 -c lock_timeout=5000 "
-                     f"-c idle_session_timeout={idle_ms} -c idle_in_transaction_session_timeout=15000"),
+            options=options,
         )
     except psycopg.OperationalError as exc:
         # libpq doesn't consistently expose an SQLSTATE for startup failures.

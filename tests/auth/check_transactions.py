@@ -7,7 +7,7 @@ from psycopg.pq import TransactionStatus
 from gemapi_webapp.sessions import Sessions
 from gemapi_webapp.session_database import DatabaseUnavailable, open_individual
 from unittest.mock import patch
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 
 def verify():
@@ -16,22 +16,27 @@ def verify():
     # Même serveur via un autre alias DNS, puis certificat racine indisponible.
     # Dans les deux cas, la connexion doit échouer avant la création de la session.
     source = os.environ["DATABASE_URL"]
-    for invalid in (make_conninfo(source, host="alias-sql"),
-                    make_conninfo(source, sslrootcert="/tmp/missing-root.crt")):
-        with patch.dict(os.environ, {"DATABASE_URL": invalid}):
-            try:
-                conn, _ = open_individual("lecteur", password, sessions.sql_idle_seconds)
-            except DatabaseUnavailable:
-                pass
-            else:
-                conn.close()
-                raise AssertionError("Connexion TLS acceptée avec un certificat non vérifiable")
+    if not conninfo_to_dict(source)["host"].startswith("/"):
+        for invalid in (make_conninfo(source, host="alias-sql"),
+                        make_conninfo(source, sslrootcert="/tmp/missing-root.crt")):
+            with patch.dict(os.environ, {"DATABASE_URL": invalid}):
+                try:
+                    conn, _ = open_individual("lecteur", password, sessions.sql_idle_seconds)
+                except DatabaseUnavailable:
+                    pass
+                else:
+                    conn.close()
+                    raise AssertionError("Connexion TLS acceptée avec un certificat non vérifiable")
     editor, identity = sessions.login("gestion", password, None)
     reader, _ = sessions.login("lecteur", password, None)
     try:
         try:
             with sessions.transaction(editor, expected=identity["context"]) as current:
                 conn = current.connection
+                if not conninfo_to_dict(source)["host"].startswith("/"):
+                    timers = dict(conn.execute("SELECT name,setting::int FROM pg_settings WHERE name IN "
+                                              "('tcp_keepalives_idle','tcp_keepalives_interval')").fetchall())
+                    assert timers == {"tcp_keepalives_idle": 15, "tcp_keepalives_interval": 5}
                 author = conn.execute("INSERT INTO ah(nom) VALUES ('Qualification') "
                                       "RETURNING session_user,current_user,modifie_par").fetchone()
                 assert author == ("gestion", "gestion", "gestion")

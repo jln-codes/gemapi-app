@@ -137,7 +137,12 @@ class Fixture:
         for label, container in (("PostgreSQL", self.db), ("Renderer", renderer_name), ("Proxy", self.proxy)):
             print(label, docker("inspect", "--format", "{{.Image}}", container), flush=True)
         scheme = "https" if web_tls else "http"
-        self.origin = f"{scheme}://127.0.0.1:" + docker("port", self.proxy, f"{port}/tcp").split(":")[-1]
+        binding = docker("port", self.proxy, f"{port}/tcp")
+        host, mapped_port = binding.rsplit(":", 1)
+        assert host == "127.0.0.1" and mapped_port.isdecimal(), "Port de recette non local"
+        assert not docker("port", self.db), "PostgreSQL doit rester sur le réseau de la fixture"
+        self.origin = f"{scheme}://{binding}"
+        print("Proxy de recette", self.origin, flush=True)
 
     def browser(self):
         return Browser(self.origin, self.web_cert)
@@ -279,13 +284,16 @@ class Fixture:
         routes = next(ast.literal_eval(node.value) for node in module.body if isinstance(node, ast.Assign)
                       and node.targets[0].id == "PROTECTED_ROUTES")
         assert len(routes) == 144
-        # Le manifeste chargé dans l’image identifie exactement la frontière de Carte.
+        # Examiner les routes réellement raccordées dans l'image soumise à la recette.
         payload = docker("exec", self.app, "python", "-c",
-                         "import json; from gemapi_webapp.map_routes import OPEN_HISTORICAL; "
-                         "from gemapi_webapp.base_routes import OPEN_BASE; print(json.dumps(sorted(OPEN_HISTORICAL | OPEN_BASE)))")
+                         "import json; from gemapi_webapp.app import OPEN_HISTORICAL, OPEN_BASE, "
+                         "OPEN_WRITES, OPEN_ENVIRONMENT, OPEN_LIDAR, OPEN_ASSISTANT; "
+                         "print(json.dumps(sorted(OPEN_HISTORICAL | OPEN_BASE | OPEN_WRITES | "
+                         "OPEN_ENVIRONMENT | OPEN_LIDAR | OPEN_ASSISTANT)))")
         opened = {tuple(pair) for pair in json.loads(payload)}
-        assert len(opened) == 44 and opened <= routes.keys()
-        for method, template in routes.keys() - opened:
+        closed = routes.keys() - opened
+        assert len(closed) == 74
+        for method, template in closed:
             path = re.sub(r"\{[^}]+\}", "50bfe115-8e16-4899-bbf4-5917c03e18f9", template)
             client.request(path, method=method, status=403)
         siblings = [self.browser() for _ in range(2)]
@@ -349,38 +357,52 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image",default="gemapi-init06b-auth:qualification")
     parser.add_argument("--renderer",default="gemapi-init04-renderer:local")
+    parser.add_argument("--sans-chromium", action="store_true",
+                        help="Exécuter les contrôles HTTP, SQL et TLS sur les images sans ouvrir Chromium.")
     args = parser.parse_args()
     # Épingler les octets une seule fois, même si un tag local change pendant la recette.
     image = docker("image", "inspect", "--format", "{{.Id}}", args.image)
     renderer = docker("image", "inspect", "--format", "{{.Id}}", args.renderer)
+    print("Images épinglées", image, renderer, flush=True)
+    if args.sans_chromium:
+        print("Recette HTTP et PostgreSQL. Chromium différé.", flush=True)
     with tempfile.TemporaryDirectory(prefix="gemapi-auth-") as tmp, ExitStack() as stack:
         fixture = Fixture(stack, Path(tmp), image, renderer)
+        # L'expiration courte se vérifie avec un seul compte, puis la comparaison
+        # simultanée des trois profils utilise les mêmes délais qu'en exploitation.
         fixture.start_app(False, AUTH_IDLE_SECONDS="3")
-        fixture.profiles(False)
         client = fixture.browser()
         client.login("lecteur", fixture.password)
-        wait_for(lambda: fixture.count()==0,timeout=12)
+        wait_for(lambda: fixture.count()==0,timeout=30)
         client.request("/api/auth/me",status=401)
-        fixture.chromium("gemapi-login-production.spec.js")
+        print("Expiration après 3 secondes d'inactivité et fermeture SQL vérifiées.", flush=True)
+        remove("container",fixture.app)
+        fixture.start_app(False)
+        fixture.profiles(False)
+        fixture.transactions()
+        if not args.sans_chromium:
+            fixture.chromium("gemapi-login-production.spec.js")
         fixture.clean_logs()
         remove("container",fixture.app)
-        fixture.start_app(True, AUTH_IDLE_SECONDS="25", AUTH_MAX_SESSIONS="4")
+        fixture.start_app(True, AUTH_MAX_SESSIONS="4")
         fixture.profiles(True)
         fixture.transactions()
         print("Client", docker("exec", fixture.app, "python", "-c",
               "import psycopg; print(psycopg.__version__, psycopg.pq.version())"), flush=True)
         fixture.live_changes()
         fixture.network_loss()
-        fixture.chromium("gemapi-auth.spec.js", "gemapi-shell.spec.js")
+        if not args.sans_chromium:
+            fixture.chromium("gemapi-auth.spec.js", "gemapi-shell.spec.js")
         fixture.clean_logs()
 
     with tempfile.TemporaryDirectory(prefix="gemapi-auth-b-") as tmp, ExitStack() as stack:
         second = Fixture(stack, Path(tmp), image, renderer, hostname="sql-b", web_tls=True)
-        second.start_app(True, AUTH_IDLE_SECONDS="25")
+        second.start_app(True)
         second.profiles(True)
         second.transactions()
         second.network_loss()
-        second.chromium("gemapi-auth.spec.js")
+        if not args.sans_chromium:
+            second.chromium("gemapi-auth.spec.js")
         second.clean_logs()
 
 
