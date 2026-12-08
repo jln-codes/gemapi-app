@@ -126,6 +126,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="gemapi-coexistence-") as directory:
         temporary = Path(directory)
+        runtime = temporary / "runtime"
+        runtime.mkdir(mode=0o700)
         profile = temporary / "profiles" / "coexistence"
         plugins = profile / "python" / "plugins"
         plugins.mkdir(parents=True)
@@ -141,10 +143,11 @@ def main():
                            f"desktop(Path({str(profile)!r}), Path({str(report)!r}), {packages!r})\n")
         env = {key: value for key, value in os.environ.items()
                if not key.startswith(("PG", "QGIS_", "PYTHON"))}
-        env.update(QT_QPA_PLATFORM="xcb", MESA_SHADER_CACHE_DISABLE="true", XDG_CACHE_HOME=str(temporary / "cache"),
+        env.update(QT_QPA_PLATFORM="xcb", MESA_SHADER_CACHE_DISABLE="true", XDG_RUNTIME_DIR=str(runtime),
+                   XDG_CACHE_HOME=str(temporary / "cache"),
                    XDG_CONFIG_HOME=str(temporary / "config"), XDG_DATA_HOME=str(temporary / "data"),
                    PYTHONDONTWRITEBYTECODE="1")
-        command = ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24 -nolisten tcp", "qgis",
+        command = ["dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1280x900x24 -nolisten tcp", "qgis",
                    "--nologo", "--noversioncheck", "--noplugins", "--profiles-path", str(temporary),
                    "--profile", "coexistence", "--code", str(startup)]
         with (output / "qgis.log").open("w") as log:
@@ -162,9 +165,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
-        for artifact in (report, temporary / "gemapi_app-accueil.png", temporary / "gemapi_qgis-accueil.png"):
-            if artifact.exists():
-                (output / artifact.name).write_bytes(artifact.read_bytes())
+                for artifact in (report, temporary / "gemapi_app-accueil.png", temporary / "gemapi_qgis-accueil.png"):
+                    if artifact.exists():
+                        (output / artifact.name).write_bytes(artifact.read_bytes())
         assert report.exists(), "Le processus QGIS n’a produit aucun résultat"
         result = json.loads(report.read_text())
         assert result["resultat"] == "réussi" and process.returncode == 0, result

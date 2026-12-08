@@ -2,7 +2,7 @@
 
 ## Convergence vers 901 sur development
 
-Le constructeur et la démonstration installent directement 901. La source métier est la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. La distribution du kit QGIS attend la qualification croisée de l’extension et du QGZ. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
+Le constructeur et la démonstration installent directement 901. La source métier est la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. Base → Outils contrôle la signature SQL, le SCR, le schéma et les empreintes du projet et de l’extension préparés pour l’instance. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
 
 ## Historique des chantiers
 
@@ -231,7 +231,7 @@ Prévoir un nettoyage ciblé du panneau dormant de Base, de `sql-tool.js`, des s
 
 **Exécution.** Pour chaque consultation, y compris la résolution de la sélection et l’introspection utile, utiliser la connexion individuelle de la session GEMAPI dans une transaction PostgreSQL `READ ONLY`, quel que soit le profil. Interdire les mutations, le DDL et l’accès aux autres schémas métier, même si le login possède des droits plus étendus dans QGIS. Imposer côté serveur les relations, colonnes, fonctions de lecture et opérations autorisées, y compris dans les jointures, prédicats et agrégats. Qualifier les fonctions PostGIS utilisées indépendamment du schéma d’installation de l’extension. Résoudre les références contre le catalogue autorisé avant exécution, y compris celles des vues et des expressions calculées. Une expression dont les sources ou les effets ne peuvent pas être établis est refusée. Le `search_path` et le prompt seuls ne garantissent pas cette isolation. Revalider les droits et la session avant chaque lecture et restitution. Tout DDL ou changement de privilèges communs nécessite une validation préalable.
 
-**Données personnelles.** Construire la projection consultable à partir du [DDL métier](../model/schema_v0.8.0.sql) et des droits effectifs. Examiner aussi les vues et expressions dérivées. Lorsqu’un champ peut contenir des informations personnelles, exposer uniquement une représentation dont l’innocuité est établie ou omettre ce champ. Appliquer ce contrôle avant qu’un outil, Mistral ou la mémoire de conversation puisse recevoir la valeur. Une colonne nouvelle reste à qualifier.
+**Données personnelles.** Construire la projection consultable à partir du [DDL métier](../model/schema_v0.9.1.sql) et des droits effectifs. Examiner aussi les vues et expressions dérivées. Lorsqu’un champ peut contenir des informations personnelles, exposer uniquement une représentation dont l’innocuité est établie ou omettre ce champ. Appliquer ce contrôle avant qu’un outil, Mistral ou la mémoire de conversation puisse recevoir la valeur. Une colonne nouvelle reste à qualifier.
 
 | Champs à traiter dans le modèle actuel | Règle à qualifier |
 |---|---|

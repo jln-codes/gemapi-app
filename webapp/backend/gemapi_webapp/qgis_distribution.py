@@ -21,7 +21,10 @@ from .database import BusinessCRSMetadataError, read_business_crs
 
 ARCHIVES = Path("/run/gemapi-qgis")
 # Chaque couple (ZIP installable, QGZ source) doit avoir passé la recette croisée.
-QUALIFIED_PAIRS = frozenset()
+QUALIFIED_PAIRS = frozenset({
+    ("f745bc2bf52fd23c45116239d0c96a2c364ecc951a7a1859cbf7ebfb5f231da1",
+     "f38ed4b4b8a66113c66254ef7c9e10aad0bb874ef8c55df5f3930792a4259b46"),
+})
 MEMBERS = {"gemapi.qgz", "gemapi-app.zip", "LISEZ-MOI.md", "LICENSE", "NOTICE"}
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 

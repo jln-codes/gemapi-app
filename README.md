@@ -57,7 +57,7 @@ La DSI configure le service et l’accès à une seule destination PostgreSQL/Po
 
 ## Modèle, démonstration et QGIS
 
-La branche `development` installe le modèle 901 dans un schéma neuf. La reconstruction locale de Montagny utilise les exports WKB du produit 901 et cinq photographies. La webapp vérifie le catalogue à la connexion. La diffusion du kit QGIS est suspendue pendant son adaptation. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
+La branche `development` installe le modèle 901 dans un schéma neuf. La reconstruction locale de Montagny utilise les exports WKB du produit 901 et cinq photographies. La webapp vérifie le catalogue à la connexion. Dans Base → Outils, une session admise peut télécharger le projet et l’extension lorsque le kit de l’instance correspond au couple qualifié. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
 
 ## Licences
 

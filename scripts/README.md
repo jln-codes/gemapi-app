@@ -10,7 +10,7 @@ Les commandes ci-dessous se lancent depuis la racine du clone. Les scripts d’i
 
 | Script | Usage, entrées et dépendances | Effets et sorties |
 |---|---|---|
-| `install_production.py` | `--target FICHE install\|check\|qgis\|start`. Poste de maintenance PostgreSQL 16+ avec psycopg 3. La commande `qgis DOSSIER` construit un kit local de recette avec PyQGIS 3.44. Le téléchargement Web dépend de la qualification du couple. | Installe le modèle sous son propriétaire, vérifie les ACL et le HBA, démarre la pile après contrôle. [Procédure](../docs/GEMAPI-DEPLOY-PRODUCTION-01.md) |
+| `install_production.py` | `--target FICHE install\|check\|qgis\|start`. Poste de maintenance PostgreSQL 16+ avec psycopg 3. La commande `qgis DOSSIER` construit le kit de l’instance avec PyQGIS 3.44. Le téléchargement Web contrôle le couple projet/extension qualifié. | Installe le modèle sous son propriétaire, vérifie les ACL et le HBA, démarre la pile après contrôle. [Procédure](../docs/GEMAPI-DEPLOY-PRODUCTION-01.md) |
 | `production_accounts.py` | `--target FICHE` puis `list`, `create`, `profile`, `rotate` ou `revoke`. | Gère les seuls logins individuels de la cible. Saisie masquée ou tube privé, révocation des sessions SQL. |
 | `production.py` | Module commun aux deux commandes de production. | Lit la fiche TOML et vérifie destination, propriétaires, groupes, permissions et HBA. |
 | `install-demo.sh` | Point d’entrée Bash. Transmet tous ses arguments à Python. `bash scripts/install-demo.sh --help` | Avec les options d’installation, prépare et vérifie la démonstration GEMAPI. |

@@ -1,6 +1,6 @@
 # GEMAPI-App pour QGIS PostgreSQL 901
 
-Le projet QGIS ouvre le même schéma métier que la webapp avec les identifiants PostgreSQL individuels de l’utilisateur. Le projet fourni dans le dépôt sert à la qualification locale de Montagny. Le téléchargement de l’extension et du projet depuis Base → Outils est suspendu pendant la qualification du couple.
+Le projet QGIS ouvre le même schéma métier que la webapp avec les identifiants PostgreSQL individuels de l’utilisateur. Le projet fourni dans le dépôt sert à la qualification locale de Montagny. Dans Base → Outils, le téléchargement réunit le projet de l’instance, l’extension et les notices. Son admission nécessite le modèle 901 et un kit dont les empreintes sont vérifiées par la webapp.
 
 ## Projet et connexion
 
@@ -19,6 +19,8 @@ options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on
 ```
 
 Dans QGIS, désactiver les transactions groupées du projet. Les couches sont ouvertes en consultation. L’extension active l’édition des tables autorisées après la vérification du service et des droits individuels. Elle relève les révisions à l’entrée en édition, puis verrouille les seuls UUID concernés pendant l’enregistrement. En cas de conflit, reprendre les valeurs du tampon après relecture de la fiche. Une sauvegarde du projet conserve la consultation par défaut à sa prochaine ouverture.
+
+Quand le projet est ouvert, l’extension vérifie toutes les quatre secondes les compteurs de modification du schéma avec le compte individuel. Elle recharge les couches et les vues concernées. En cours d’édition, elle conserve le tampon et signale le changement extérieur. Un enregistrement avec une révision périmée demande une relecture.
 
 La génération hors connexion utilise un SCR et un schéma PostGIS explicitement renseignés. Les emprises de Montagny sont réservées au projet de la démonstration.
 
