@@ -331,6 +331,9 @@ assert layer.isValid() and layer.featureCount()==1
                                           "GEMAPI_TEST_QGIS_SHA":digest,"GEMAPI_TEST_QGIS_MODE":mode},
                         capture_output=True,text=True,timeout=240)
             self.assertEqual(result.returncode,0,result.stdout[-2000:].replace(password,"[masqué]"))
+            marker = "KIT_QGIS_TELECHARGE_SHA256=" + digest if mode == "qualified" else "KIT_QGIS_REFUS=" + mode + "/503"
+            self.assertIn(marker, result.stdout)
+            print(marker, flush=True)
 
         mode = os.getenv("PRODUCTION_TEST_QGIS_MODE","qualified")
         self.assertIn(mode, ("qualified", "pending"))

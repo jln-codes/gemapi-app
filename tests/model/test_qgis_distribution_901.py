@@ -49,15 +49,11 @@ bundle(sys.argv[1], sys.argv[2], 2154, 'extensions', Path(sys.argv[3]))
         cls.original = cls.archive.read_bytes()
         with ZipFile(BytesIO(cls.original)) as archive:
             cls.members = {name: archive.read(name) for name in archive.namelist()}
-        cls.qualified = (sha256(cls.members["gemapi-app.zip"]).hexdigest(),
-                         sha256((ROOT / "demo/prestations_demo.qgz").read_bytes()).hexdigest())
         cls.enterClassContext(patch.object(distribution, "ARCHIVES", cls.folder))
 
     def setUp(self):
         self.archive.write_bytes(self.original)
         self.enterContext(patch.dict(os.environ, {"GEMAPI_QGIS_SHA256": sha256(self.original).hexdigest()}))
-        # L’admission du couple examiné est simulée exclusivement dans ce processus de recette.
-        self.enterContext(patch.object(distribution, "QUALIFIED_PAIRS", {self.qualified}))
 
     def replace(self, content):
         self.archive.write_bytes(content)

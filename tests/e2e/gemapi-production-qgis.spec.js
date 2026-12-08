@@ -27,7 +27,9 @@ test("Base → Outils contrôle le kit QGIS de l’instance puis télécharge le
       const download = await receipt;
       expect(download.suggestedFilename()).toBe("gemapi-qgis.zip");
       const content = await readFile(await download.path());
-      expect(createHash("sha256").update(content).digest("hex")).toBe(digest);
+      const received = createHash("sha256").update(content).digest("hex");
+      expect(received).toBe(digest);
+      console.log("KIT_QGIS_TELECHARGE_SHA256=" + received);
     } else {
       expect((await checked).status()).toBe(503);
       const label = mode === "pending" ? /en attente de qualification/ : /indisponible pour cette instance/;
@@ -35,6 +37,7 @@ test("Base → Outils contrôle le kit QGIS de l’instance puis télécharge le
       const response = await page.request.get("/api/qgis/archive", {headers});
       expect(response.status()).toBe(503);
       expect((await response.json()).detail).toContain("901");
+      console.log("KIT_QGIS_REFUS=" + mode + "/503");
     }
   } finally {
     await page.request.post("/api/auth/logout", {headers:{...headers,"Origin":new URL(page.url()).origin,"X-Gemapi-CSRF":"1"}});
