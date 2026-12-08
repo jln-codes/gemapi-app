@@ -16,6 +16,7 @@ from .session_data import SessionData
 from .session_data import destination
 from .permissions import prestation_permissions
 from .native_edit import NativeEditing
+from .refresh import ProjectRefresh
 from .postgres_901 import granted, identifier, literal
 
 
@@ -107,6 +108,7 @@ class SigMilieuxUX(QObject):
         self._last_functional = None
         self.session = SessionData()
         self.native = None
+        self.refresh = None
 
     @profiled("plugin.init_gui")
     def initGui(self):
@@ -115,6 +117,7 @@ class SigMilieuxUX(QObject):
             return
         _active_plugin = self
         self.native = NativeEditing(self.iface, self.session)
+        self.refresh = ProjectRefresh(self.session, self._external_changes)
         metadata = Path(__file__).with_name("metadata.txt").read_text(encoding="utf-8")
         version = next((line.partition("=")[2].strip() for line in metadata.splitlines()
                         if line.startswith("version=")), "inconnue")
@@ -150,6 +153,9 @@ class SigMilieuxUX(QObject):
         if self._unloading:
             return
         self._unloading = True
+        if self.refresh:
+            self.refresh.close()
+            self.refresh = None
         if self.native:
             self.native.close()
             self.native = None
@@ -258,6 +264,28 @@ class SigMilieuxUX(QObject):
                 self.iface.messageBar().pushMessage("GEMAPI-App", self.home.statusLabel.text(),
                                                    level=Qgis.Info, duration=12)
         self._show_home()
+
+    def _external_changes(self, tables, waiting):
+        self.session.invalidate_options(tables)
+        if self.manage is not None:
+            if tables != {"prestations"}:
+                self.manage._loaded_generation = None
+            if self.manage.isVisible():
+                self.manage.refresh()
+        if self.creation is not None and self.creation.isVisible() and self.creation.current_prestation_id:
+            if self.creation.mode == "view" and "prestations" in tables:
+                try:
+                    self.creation.load_existing(self.session.connection(), self.creation.current_prestation_id)
+                except Exception:
+                    self.creation.statusLabel.setText("La fiche a été supprimée ou sa lecture a été refusée.")
+            elif self.creation.mode == "edit" and "prestations" in tables:
+                self.creation.statusLabel.setText("Des prestations ont changé. Votre brouillon est conservé. Relisez la fiche avant de le reprendre.")
+        if self.report is not None and self.report.isVisible() and not self.report._busy:
+            self.report._load_options()
+            self.report._invalidate()
+        if waiting and hasattr(self.iface, "messageBar"):
+            self.iface.messageBar().pushMessage("GEMAPI-App", "Une couche en édition a changé. Votre brouillon est conservé.",
+                                                level=Qgis.Info, duration=7)
 
     def _functional_windows(self):
         return (self.home, self.creation, self.manage, self.report, self.assistant, self.help_dock)

@@ -16,7 +16,7 @@ from psycopg import sql
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/model"))
 sys.path.insert(0, str(ROOT / "plugin/tools"))
-sys.path.insert(0, str(ROOT / "plugin"))
+sys.path.append(str(ROOT / "plugin"))
 from gemapi_app.plugin import resolve_map_prestation
 from projet_qgis import installed_project
 from gemapi_app.native_edit import NativeEditing
@@ -37,8 +37,10 @@ class ProjectProvider901(DisposableDemo, unittest.TestCase):
             with patch.dict(os.environ, {"PGSERVICEFILE": str(service_file),
                             "QT_QPA_PLATFORM": "offscreen", "QGIS_CUSTOM_CONFIG_PATH": str(folder)}):
                 QgsApplication.setPrefixPath("/usr", True)
-                app = QgsApplication.instance() or QgsApplication([], False, str(folder))
-                app.initQgis()
+                app = QgsApplication.instance()
+                if app is None:
+                    app = QgsApplication([], False, str(folder))
+                    app.initQgis()
                 destination = folder / "recette.qgz"
                 destination.write_bytes(installed_project("recette_qgis", schema=SCHEMA))
                 project = QgsProject.instance()

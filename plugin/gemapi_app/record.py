@@ -50,7 +50,7 @@ FIELDS = (
 )
 
 
-def validate(values, associations, geometry_wkt=None):
+def validate(values, associations, geometry_wkt=None, *, existing_quantity=None):
     values = {key: (values.get(key) or "").strip() for key in FIELDS}
     values["position"] = values["position"] or "Indéfini"
     values["rive"] = values["rive"] or "Indéfinie"
@@ -76,7 +76,7 @@ def validate(values, associations, geometry_wkt=None):
             values[key] = date.fromisoformat(values[key]).isoformat()
     if values["date_debut"] and values["date_fin"] and values["date_fin"] < values["date_debut"]:
         raise ValueError("La date de fin doit suivre la date de début.")
-    if values["quantite"]:
+    if values["quantite"] and values["quantite"] != existing_quantity:
         try:
             quantity = Decimal(values["quantite"].replace(",", "."))
         except InvalidOperation as error:
@@ -91,7 +91,7 @@ def validate(values, associations, geometry_wkt=None):
         normalized.add((table, str(UUID(str(object_id)))))
     families = {table for table, _ in normalized}
     if not families:
-        raise ValueError("Sélectionnez au moins un rattachement patrimonial.")
+        raise ValueError("Sélectionnez le rattachement patrimonial de la prestation.")
     if len(families) > 1:
         raise ValueError("Une seule catégorie patrimoniale est autorisée par prestation.")
     if len(normalized) > 1:
@@ -177,8 +177,10 @@ def build_update(prestation_id, version, previous_values, values,
     uid = str(UUID(str(prestation_id)))
     if not str(version).isdecimal():
         raise ValueError("Version de la prestation absente ou invalide.")
-    old_values, old_links = validate(previous_values, previous_associations)
-    new_values, new_links = validate(values, associations)
+    previous_quantity = previous_values.get("quantite")
+    preserved = previous_quantity if previous_quantity in ("NaN", "Infinity", "-Infinity") else None
+    old_values, old_links = validate(previous_values, previous_associations, existing_quantity=preserved)
+    new_values, new_links = validate(values, associations, existing_quantity=preserved)
     casts = {"type_prestation_id": "::uuid", "prestataire_id": "::uuid", "statut_id": "::uuid",
              "technicien_id": "::uuid", "date_debut": "::date", "date_fin": "::date", "quantite": "::numeric"}
     assignments = [f"{key} = {literal(new_values[key], casts.get(key, ''))}"

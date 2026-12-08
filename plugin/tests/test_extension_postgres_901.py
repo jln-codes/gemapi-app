@@ -23,6 +23,7 @@ from gemapi_app.postgres_901 import inspect
 from gemapi_app.assistant import load_catalog
 from gemapi_app.media_http import MediaError, MediaSession, configured_origin
 from gemapi_app.native_edit import NativeEditing, write_one
+from gemapi_app.refresh import ProjectRefresh
 from gemapi_app.record import TARGETS, build_delete, build_insert, build_update, targets_query
 from gemapi_app.report_pdf import export_detailed_report, photo_slots
 from gemapi_app.report_data import build_report_query, direct_attachment_label, prepare_rows
@@ -73,6 +74,10 @@ class Extension(DisposableDemo, unittest.TestCase):
         form = CreationDialog(self.iface, self.iface.mainWindow(), mode="edit", session=session)
         self.addCleanup(form.deleteLater)
         form.load_existing(session.connection(), uid)
+        from qgis.PyQt.QtWidgets import QLabel
+        self.assertTrue(any("capture depuis son rattachement" in note.text()
+                            for note in form.geometryGroup.findChildren(QLabel)))
+        self.assertEqual(form.selectedLabel.text(), "Rattachement retenu")
         self.assertIn("Patrimoine de rattachement", form.historyLabel.text())
         self.assertTrue(form.saveButton.isEnabled(), form.statusLabel.text())
         self.assertEqual({row[0] for row in form.objects}, set(TARGETS))
@@ -289,6 +294,216 @@ class Extension(DisposableDemo, unittest.TestCase):
                         session.close()
                         project.removeAllMapLayers()
 
+    def test_quantites_historiques_non_finies(self):
+        db, uri = self.connection("prestation")
+        uri.setDataSource(SCHEMA, "prestations_fiches", "", "", "id")
+        layer = QgsVectorLayer(uri.uri(False), "Fiches", "postgres")
+        self.assertTrue(layer.isValid())
+        project = QgsProject.instance()
+        project.addMapLayer(layer)
+        self.addCleanup(project.removeMapLayer, layer.id())
+        session = SessionData(project)
+        self.addCleanup(session.close)
+        form = CreationDialog(self.iface, self.iface.mainWindow(), mode="edit", session=session)
+        self.addCleanup(form.deleteLater)
+        fixtures = self.admin.execute("SELECT id::text,quantite::text,intitule FROM prestations "
+                                      "WHERE date_fin IS NOT NULL AND technicien_id IS NOT NULL ORDER BY id LIMIT 3").fetchall()
+        cases = (("NaN", "Infinity", "12,500000000000000000001", "12.500000000000000000001"),
+                 ("Infinity", "-Infinity", "", None), ("-Infinity", "NaN", "0", "0"))
+        for (uid, previous, title), (special, rejected, corrected, expected) in zip(fixtures, cases, strict=True):
+            with self.subTest(quantity=special):
+                try:
+                    self.admin.execute("UPDATE prestations SET quantite=%s::numeric WHERE id=%s", (special, uid))
+                    def state():
+                        return self.admin.execute("SELECT quantite::text,intitule,ST_AsEWKB(geom),capture_le "
+                                                  "FROM prestations WHERE id=%s", (uid,)).fetchone()
+                    before = state()
+                    form.load_existing(db, uid)
+                    self.assertEqual(form.quantiteEdit.text(), special)
+                    fields, links, geometry = form._snapshot()
+                    with self.assertRaisesRegex(ValueError, "fini"):
+                        build_insert(fields, links, geometry, srid=db.srid, schema=db.schema)
+                    form.intituleEdit.setText("Quantité historique conservée")
+                    form._save()
+                    self.assertTrue(form._save_completed, form.statusLabel.text())
+                    self.assertEqual(state(), (special, "Quantité historique conservée", *before[2:]))
+                    form.load_existing(db, uid)
+                    form.quantiteEdit.setText(rejected)
+                    form._save()
+                    self.assertFalse(form._save_completed)
+                    self.assertIn("fini", form.statusLabel.text())
+                    self.assertEqual(state()[0], special)
+                    form.quantiteEdit.setText(corrected)
+                    form._save()
+                    self.assertTrue(form._save_completed, form.statusLabel.text())
+                    self.assertEqual(state(), (expected, "Quantité historique conservée", *before[2:]))
+                finally:
+                    self.admin.execute("UPDATE prestations SET quantite=%s::numeric,intitule=%s WHERE id=%s",
+                                       (previous, title, uid))
+
+    def test_rafraichissement_du_projet_apres_ecriture_web(self):
+        project = QgsProject.instance()
+        self.addCleanup(project.removeAllMapLayers)
+        service = Path(self.folder.name) / "actualisation.conf"
+        service.touch(mode=0o600)
+        service.write_text(f"[actualisation]\nhost={os.environ['PGHOST']}\nport=5432\ndbname=demo_carte\n"
+                           f"user=patrimoine\npassword={self.password}\n"
+                           "options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on\n")
+        environment = patch.dict(os.environ, {"PGSERVICEFILE": str(service)})
+        environment.start()
+        self.addCleanup(environment.stop)
+        uri = QgsDataSourceUri()
+        uri.setConnection("actualisation", "", "", "", QgsDataSourceUri.SslPrefer)
+        layers = {}
+        for name, geom in (("digues", "geom"), ("troncons_virtuels_carte", "geom"),
+                           ("cours_eau", "geom"), ("prestations_fiches", "")):
+            uri.setDataSource(SCHEMA, name, geom, "", "id")
+            layers[name] = QgsVectorLayer(uri.uri(False), name, "postgres")
+            self.assertTrue(layers[name].isValid(), name)
+        project.addMapLayers(list(layers.values()))
+        canvas = self.iface.mapCanvas()
+        canvas.setDestinationCrs(layers["digues"].crs())
+        canvas.setLayers([layers["digues"], layers["troncons_virtuels_carte"]])
+        canvas.setExtent(layers["digues"].extent())
+        canvas.refresh()
+        def close_canvas():
+            canvas.stopRendering()
+            canvas.setLayers([])
+            canvas.waitWhileRendering()
+            self.app.processEvents()
+        self.addCleanup(close_canvas)
+        session = SessionData(project)
+        guard = NativeEditing(self.iface, session)
+        self.addCleanup(session.close)
+        self.addCleanup(guard.close)
+        guard.arm()
+        events = []
+        refresh = ProjectRefresh(session, lambda tables, draft: events.append((tables, draft)))
+        self.addCleanup(refresh.close)
+        observers = {name: patch.object(layer, "reload", wraps=layer.reload) for name, layer in layers.items()}
+        reloaded = {name: observer.start() for name, observer in observers.items()}
+        for observer in observers.values():
+            self.addCleanup(observer.stop)
+
+        def wait_until(condition):
+            deadline = time.monotonic() + 40
+            while not condition() and time.monotonic() < deadline:
+                self.app.processEvents()
+                time.sleep(0.02)
+            self.assertTrue(condition(), "Échéance de l'actualisation du projet")
+
+        wait_until(lambda: refresh.previous is not None)
+        self.assertIn("troncons_virtuels_carte", refresh.dependencies["digues"])
+        for observer in reloaded.values():
+            observer.reset_mock()
+        layer = layers["digues"]
+        feature = next(layer.getFeatures())
+        uid = str(feature["id"]).strip("{}")
+        field = layer.fields().indexOf("commentaire")
+        with self.login("patrimoine") as api:
+            def put(value):
+                row = api.get("/api/edition/digues/formulaire", params={"id": uid}).json()["objet"]
+                reply = api.put("/api/digues/" + uid, json={"champs": {"commentaire": value}},
+                                headers={"If-Match": '"' + row["revision"] + '"'})
+                self.assertEqual(reply.status_code, 200, reply.text)
+
+            put("Carte actualisée")
+            start = time.monotonic()
+            wait_until(lambda: bool(events))
+            print(f"Web → canevas QGIS {time.monotonic() - start:.3f} s après réponse, période {refresh.interval} ms", flush=True)
+            self.assertEqual(events.pop(), ({"digues"}, False))
+            self.assertEqual({name for name, observer in reloaded.items() if observer.called},
+                             {"digues", "troncons_virtuels_carte"})
+            self.assertEqual(layer.getFeature(feature.id())["commentaire"], "Carte actualisée")
+            with self.admin.transaction(force_rollback=True):
+                self.admin.execute("UPDATE digues SET commentaire='Annulé' WHERE id=%s", (uid,))
+            refresh.timer.stop()
+            refresh.poll()
+            wait_until(lambda: refresh.task is None)
+            self.assertEqual(events, [])
+            self.assertTrue(layer.startEditing())
+            self.assertTrue(layer.changeAttributeValue(feature.id(), field, "Brouillon natif"))
+            reloaded["digues"].reset_mock()
+            put("Autre agent Web")
+            wait_until(lambda: bool(events))
+            self.assertEqual(events.pop(), ({"digues"}, True))
+            self.assertFalse(reloaded["digues"].called)
+            self.assertEqual(layer.getFeature(feature.id())["commentaire"], "Brouillon natif")
+            self.assertFalse(layer.commitChanges())
+            self.assertEqual(layer.editBuffer().changedAttributeValues()[feature.id()][field], "Brouillon natif")
+            self.assertTrue(layer.rollBack())
+            wait_until(lambda: not refresh.deferred)
+            self.assertEqual(layer.getFeature(feature.id())["commentaire"], "Autre agent Web")
+            refresh.timer.stop()
+            put("Reprise du projet")
+            resumed = ProjectRefresh(session, lambda *_: None)
+            self.addCleanup(resumed.close)
+            reloaded["digues"].reset_mock()
+            wait_until(lambda: resumed.previous is not None)
+            self.assertTrue(reloaded["digues"].called)
+            self.assertEqual(layer.getFeature(feature.id())["commentaire"], "Reprise du projet")
+
+    def assert_native_commit_visible_in_web_stream(self, reader):
+        import json
+        from http.client import HTTPSConnection
+
+        service = Path(self.folder.name) / "flux.conf"
+        service.touch(mode=0o600)
+        service.write_text(f"[flux_sig]\nhost={os.environ['PGHOST']}\nport=5432\ndbname=demo_carte\n"
+                           f"user=patrimoine\npassword={self.password}\n"
+                           "options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on\n")
+        connection = HTTPSConnection(reader.address.hostname, reader.address.port, timeout=40, context=reader.tls)
+        response = None
+        try:
+            connection.request("GET", "/api/consultation/modifications", headers={
+                "Cookie": reader.cookie, "Origin": reader.origin, "X-Gemapi-Context": reader.context})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+
+            def vector():
+                for line in response:
+                    if line.startswith(b"data: "):
+                        return json.loads(line[6:])
+                self.fail("Flux SSE fermé prématurément")
+
+            previous = vector()
+            with patch.dict(os.environ, {"PGSERVICEFILE": str(service)}):
+                uri = QgsDataSourceUri()
+                uri.setConnection("flux_sig", "", "", "", QgsDataSourceUri.SslPrefer)
+                project = QgsProject()
+                for table in ("prestations_fiches", "systemes"):
+                    uri.setDataSource(SCHEMA, table, "", "", "id")
+                    layer = QgsVectorLayer(uri.uri(False), table, "postgres")
+                    self.assertTrue(layer.isValid())
+                    project.addMapLayer(layer)
+                session = SessionData(project)
+                guard = NativeEditing(self.iface, session)
+                try:
+                    guard.arm()
+                    item = next(layer.getFeatures())
+                    uid, field = str(item["id"]).strip("{}"), layer.fields().indexOf("commentaire")
+                    self.assertTrue(layer.startEditing())
+                    self.assertTrue(layer.changeAttributeValue(item.id(), field, "Annulé dans QGIS"))
+                    self.assertTrue(layer.rollBack())
+                    self.assertTrue(layer.startEditing())
+                    self.assertTrue(layer.changeAttributeValue(item.id(), field, "Visible au bureau"))
+                    self.assertTrue(layer.commitChanges(), layer.commitErrors())
+                    start = time.monotonic()
+                    after = vector()
+                    print(f"QGIS → SSE Web {time.monotonic() - start:.3f} s après commit", flush=True)
+                    self.assertEqual({key for key, value in previous.items() if after[key] != value}, {"systemes"})
+                    self.assertEqual(int(after["systemes"]), int(previous["systemes"]) + 1)
+                    fetched = reader._request("GET", "/api/systemes-endiguement/" + uid)
+                    self.assertEqual(fetched["champs"]["commentaire"], "Visible au bureau")
+                finally:
+                    guard.close()
+                    session.close()
+                    project.clear()
+        finally:
+            if response is not None:
+                response.close()
+            connection.close()
+
     def test_https_photos_et_identite_des_deux_connexions(self):
         import uvicorn
         from gemapi_webapp.app import create_app
@@ -324,6 +539,7 @@ class Extension(DisposableDemo, unittest.TestCase):
                         client.verify_origin()
                         client.login(db, self.password)
                         self.assertTrue(client.verified)
+                        self.assert_native_commit_visible_in_web_stream(client)
                         uid = self.admin.execute("SELECT id::text FROM prestations WHERE photo_1 IS NOT NULL AND "
                                                  "photo_1 IN (SELECT storage_key FROM photos) LIMIT 1").fetchone()[0]
                         preview = client.preview(uid, 1)

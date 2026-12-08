@@ -15,6 +15,24 @@ class Signal:
         self.callback = None
 
 
+class Timer:
+    def __init__(self):
+        self.timeout = Signal()
+
+    @staticmethod
+    def singleShot(*_):
+        pass
+
+    def setSingleShot(self, _enabled):
+        pass
+
+    def start(self, _milliseconds):
+        pass
+
+    def stop(self):
+        pass
+
+
 class Project:
     def __init__(self):
         self.cleared = Signal()
@@ -125,7 +143,7 @@ def main(package_root=None, package_name="gemapi_app"):
     module("qgis")
     module("qgis.PyQt", uic=SimpleNamespace(loadUi=None))
     module("qgis.PyQt.QtCore", QObject=dummy, QPoint=dummy, QDate=dummy, QEvent=dummy,
-           QTimer=SimpleNamespace(singleShot=lambda *_: None), QUrl=dummy, QSignalBlocker=dummy,
+           QTimer=Timer, QUrl=dummy, QSignalBlocker=dummy,
            Qt=SimpleNamespace(UserRole=32, RightDockWidgetArea=2, ToolButtonIconOnly=0),
            pyqtSignal=lambda *args: Signal())
     module("qgis.PyQt.QtGui", QDesktopServices=dummy, QIcon=Icon, QImageReader=dummy,
@@ -140,7 +158,7 @@ def main(package_root=None, package_name="gemapi_app"):
         GeometryOperationResult=SimpleNamespace(Success=0), Info=0, Warning=1, Critical=2),
            QgsMessageLog=SimpleNamespace(logMessage=lambda *_: None),
            **{name: dummy for name in (
-        "QgsCoordinateTransform", "QgsFeatureRequest", "QgsTransaction", "QgsGeometry", "QgsDataSourceUri",
+        "QgsCoordinateTransform", "QgsFeatureRequest", "QgsTransaction", "QgsTask", "QgsGeometry", "QgsDataSourceUri",
         "QgsProviderRegistry", "QgsCoordinateReferenceSystem", "QgsPointXY", "QgsWkbTypes",
         "QgsRectangle", "QgsSpatialIndex", "QgsVectorLayer", "QgsUnitTypes",
     )}, QgsProject=Project, QgsApplication=dummy)

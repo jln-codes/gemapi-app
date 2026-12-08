@@ -256,8 +256,9 @@ class ReportDialog(QDialog):
                 rows = (self.session.get(
                     f"filters.{key}", lambda q=query: tuple(self.connection.executeSql(q)))
                     if self.session is not None else self.connection.executeSql(query))
-                self.pickers[key].fill(((row[0], row[0]) if key == "years" else row[:2]
-                                        for row in rows))
+                picker = self.pickers[key]
+                selected = (picker.values() if self.session and self._loaded_scope == self.session.scope_generation else ())
+                picker.fill(((row[0], row[0]) if key == "years" else row[:2] for row in rows), checked=selected)
             self.other_statuses = ()
             self._loaded_scope = (self.session.scope_generation
                                   if self.session is not None else None)

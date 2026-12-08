@@ -234,7 +234,7 @@ class CreationDialog(QDialog):
         selected_column.addWidget(self.removeButton)
         self.selectedList.setMinimumHeight(85)
         self.selectedList.setMaximumHeight(115)
-        self.selectedLabel.setText("Rattachements retenus — au moins un obligatoire")
+        self.selectedLabel.setText("Rattachement obligatoire")
         contents.addLayout(selected_column)
         self.geometryGroup.setTitle("Géométrie de la prestation")
         self.associationGroup.setTitle("Patrimoine concerné")
@@ -244,7 +244,8 @@ class CreationDialog(QDialog):
             "Sur la carte : clic pour un point, clic droit pour terminer une ligne "
             "ou un polygone. Ajoutez une partie pour une géométrie multiple ; "
             "Échap annule le dessin en cours.")
-        geometry_help = QLabel("La géométrie propre est obligatoire pour les cours d'eau, les digues, les sections AH et les sites terrestres, facultative pour les stockages et ouvrages AH et pour les enfants des sites. Sans dessin, la carte localise la prestation sur son patrimoine.")
+        geometry_help = QLabel("Dessinez l’emprise de la prestation ou cochez la capture depuis son rattachement. "
+                               "La fiche conserve cette géométrie et ses mesures.")
         geometry_help.setWordWrap(True)
         self.geometryLayout.insertWidget(0, geometry_help)
         patrimony_help = QLabel("Sélectionnez directement un patrimoine ou dessinez une géométrie"
@@ -943,7 +944,7 @@ class CreationDialog(QDialog):
             label = str(name)
             item = QListWidgetItem(self._selected_text(table, label, (object_id,), (object_id,)), self.selectedList)
             item.setData(Qt.UserRole, (table, (object_id,), label, (object_id,)))
-        self.selectedLabel.setText("Rattachements retenus")
+        self.selectedLabel.setText("Rattachement retenu")
         self.selectedLabel.setToolTip("")
         self.positionCombo.setCurrentIndex(
             max(0, self.positionCombo.findData(str(row[21] or "Indéfini"))))
@@ -1246,7 +1247,7 @@ class CreationDialog(QDialog):
         self.positionCombo.setCurrentIndex(0)
         self.riveCombo.setCurrentIndex(0)
         self._update_position_state()
-        self.selectedLabel.setText("Rattachements retenus")
+        self.selectedLabel.setText("Rattachement retenu")
         self.selectedLabel.setToolTip("")
         self.nearbyOnly.setChecked(False)
         self.distanceSpin.setValue(500)

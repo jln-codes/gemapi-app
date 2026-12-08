@@ -144,6 +144,23 @@ class SessionData:
             self._values.pop(key, None)
         cache_event("invalidate", "family")
 
+    def invalidate_options(self, tables):
+        aliases = {
+            "prestations": ("filters.years",),
+            "techniciens": ("reference.technicians", "filters.technicians"),
+            "prestataires": ("reference.providers", "filters.providers"),
+            "types_prestations": ("reference.type_hierarchy", "filters.types"),
+            "prestations_categorie": ("reference.type_hierarchy",),
+            "statuts_prestations": ("reference.statuses", "filters.statuses", "filters.years"),
+            "sites_terrestres": ("filters.site_terrestre",),
+            "ah": ("filters.ah_sections", "filters.ah_stockage", "filters.ah_ouvrage"),
+        }
+        self.prestations_generation += 1
+        for table in tables:
+            self.invalidate_family(table)
+            for key in (f"filters.{table}", f"reference.{table}", *aliases.get(table, ())):
+                self._values.pop(key, None)
+
     def clear(self, reason="manual"):
         if self._media is not None:
             self._media.close()

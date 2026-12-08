@@ -286,7 +286,7 @@ def seed_shared_schema(db, control):
         assert south <= lat + 1e-8 and north >= lat - 1e-8
         assert east - west < 0.02 and north - south < 0.01
     db.execute(sql.SQL("SET search_path=pg_catalog,extensions,{}").format(sql.Identifier(QGIS_SCHEMA)))
-    db.execute(
+    prestation_id = db.execute(
         """WITH fournisseur AS (INSERT INTO prestataires(nom) VALUES ('Essai') RETURNING id),
                   agent AS (INSERT INTO techniciens(nom) VALUES ('Essai') RETURNING id)
                   INSERT INTO prestations(intitule,type_prestation_id,prestataire_id,technicien_id,statut_id,
@@ -294,9 +294,16 @@ def seed_shared_schema(db, control):
                   SELECT 'Rapport CRS',(SELECT id FROM types_prestations LIMIT 1),f.id,a.id,
                          (SELECT id FROM statuts_prestations LIMIT 1),r.id,current_date,current_date,
                          ST_StartPoint(ST_GeometryN(r.geom,1)),'Prestation',statement_timestamp()
-                  FROM fournisseur f, agent a, cours_eau r WHERE r.id=%s""",
+                  FROM fournisseur f, agent a, cours_eau r WHERE r.id=%s RETURNING id::text""",
         (river,),
-    )
+    ).fetchone()[0]
+    with patch.dict(os.environ, DATABASE_SCHEMA=QGIS_SCHEMA), Fixture().login("patrimoine") as api:
+        form = api.get("/api/edition/prestations/formulaire", params={"id": prestation_id})
+        assert form.status_code == 200, form.text
+        edited = api.put("/api/prestations/" + prestation_id, json={"champs": {"description": "Saisie Web croisée"}},
+                         headers={"If-Match": '"' + form.json()["objet"]["revision"] + '"'})
+        assert edited.status_code == 200, edited.text
+        return prestation_id, edited.json()["revision"]
 
 
 def qualify(srid, options, folder):
@@ -314,7 +321,10 @@ def qualify(srid, options, folder):
             "CREATE SCHEMA extensions; CREATE EXTENSION postgis SCHEMA extensions; "
             "GRANT USAGE ON SCHEMA extensions TO milieux_consultation"
         )
-        for schema in [SCHEMA, QGIS_SCHEMA] if options.qgis else [SCHEMA]:
+        schemas = [] if options.qgis_only else [SCHEMA]
+        if options.qgis:
+            schemas.append(QGIS_SCHEMA)
+        for schema in schemas:
             destination = ["--database", name, "--schema", schema]
             selection = [] if srid == 2154 else ["--srid", f"EPSG:{srid}"]
             for operation, arguments in (("install", selection), ("permissions", ["--groups", *GROUPS])):
@@ -324,36 +334,35 @@ def qualify(srid, options, folder):
                     check=True,
                     stdout=subprocess.DEVNULL,
                 )
-        db.execute(sql.SQL("SET search_path=pg_catalog,extensions,{}").format(sql.Identifier(SCHEMA)))
         controls = json.loads((ROOT / "tests/fixtures/metropolitan-crs-controls.json").read_text())[
             "controls"
         ]
         selected = [c for c in controls if c["srid"] == srid]
-        assert read_business_crs(db, SCHEMA).srid == srid  # Tables métier encore vides.
-        if srid in (2154, 3950):
-            verify_initial_extent(db, srid)
-        verify_http(db, srid, selected, folder)
-        for other in (4326, 3950 if srid == 2154 else 2154):
-            with db.transaction(force_rollback=True):
-                db.execute(
-                    sql.SQL("CREATE TABLE {}.temoin_incompatible(geom geometry(Point,{}))").format(
-                        sql.Identifier(SCHEMA), sql.Literal(other)
+        if not options.qgis_only:
+            db.execute(sql.SQL("SET search_path=pg_catalog,extensions,{}").format(sql.Identifier(SCHEMA)))
+            assert read_business_crs(db, SCHEMA).srid == srid  # Tables métier encore vides.
+            if srid in (2154, 3950):
+                verify_initial_extent(db, srid)
+            verify_http(db, srid, selected, folder)
+            for other in (4326, 3950 if srid == 2154 else 2154):
+                with db.transaction(force_rollback=True):
+                    db.execute(
+                        sql.SQL("CREATE TABLE {}.temoin_incompatible(geom geometry(Point,{}))").format(
+                            sql.Identifier(SCHEMA), sql.Literal(other)
+                        )
                     )
-                )
-                with Fixture().assertRaises(BusinessCRSMetadataError):
-                    read_business_crs(db, SCHEMA)
-        verify_sql(db, srid)
+                    with Fixture().assertRaises(BusinessCRSMetadataError):
+                        read_business_crs(db, SCHEMA)
+            verify_sql(db, srid)
         if options.qgis:
-            seed_shared_schema(db, selected[0])
+            prestation_id, web_revision = seed_shared_schema(db, selected[0])
             service = folder / "services.conf"
+            service.touch(mode=0o600)
             service.write_text(
-                "".join(
-                    f"[{key}]\nhost={env['PGHOST']}\ndbname={name}\nuser={user}\n"
-                    f"password={Fixture.password}\noptions=-csearch_path=pg_catalog,extensions\n"
-                    for key, user in (("qualification", "lecture"), ("qualification_edition", "prestation"))
-                )
+                f"[qualification]\nhost={env['PGHOST']}\ndbname={name}\nuser=prestation\n"
+                f"password={Fixture.password}\n"
+                "options=-c search_path=pg_catalog,extensions -c default_transaction_read_only=on\n"
             )
-            service.chmod(0o600)
             qenv = dict(
                 env,
                 PGSERVICEFILE=str(service),
@@ -362,28 +371,9 @@ def qualify(srid, options, folder):
             )
             out = folder / "qualification.qgz"
             subprocess.run(
-                [
-                    "/usr/bin/python3",
-                    str(ROOT / "plugin/tools/projet_qgis.py"),
-                    "--generer",
-                    "--service",
-                    "qualification",
-                    "--schema", QGIS_SCHEMA,
-                    str(out),
-                ],
-                env=qenv,
-                check=True,
-            )
-            subprocess.run(
-                [
-                    "/usr/bin/python3",
-                    str(ROOT / "plugin/tests/open_crs_project.py"),
-                    str(out),
-                    str(srid),
-                    "--shared",
-                ],
-                env=qenv,
-                check=True,
+                ["/usr/bin/python3", str(ROOT / "plugin/tests/open_crs_project.py"),
+                 str(out), str(srid), "--generate", QGIS_SCHEMA, "--shared"],
+                env=qenv, check=True, timeout=420,
             )
             with patch.dict(os.environ, DATABASE_SCHEMA=QGIS_SCHEMA), Fixture().login("lecture") as api:
                 features = api.get("/api/prestations").json()["features"]
@@ -391,7 +381,15 @@ def qualify(srid, options, folder):
                     sql.SQL("SELECT id::text FROM {}.prestations WHERE intitule='QGIS vers web'").format(sql.Identifier(QGIS_SCHEMA))
                 ).fetchone()[0]
                 created = next(f for f in features if f["id"] == uid)
-                assert math.dist(created["geometry"]["coordinates"], selected[1]["lonlat"]) < 1e-8
+                assert uid == prestation_id
+                assert created["geometry"]["type"] == "MultiPoint"
+                for actual, control in zip(created["geometry"]["coordinates"], selected[1:], strict=True):
+                    assert math.dist(actual, control["lonlat"]) < 1e-8
+            with patch.dict(os.environ, DATABASE_SCHEMA=QGIS_SCHEMA), Fixture().login("patrimoine") as api:
+                refused = api.put("/api/prestations/" + prestation_id, json={"champs": {"intitule": "Périmée Web"}},
+                                  headers={"If-Match": '"' + web_revision + '"'})
+                assert refused.status_code == 409, refused.text
+            print(f"EPSG:{srid} QGZ 66 couches, prestation native attributs et géométrie, Web ↔ QGIS et refus périmé", flush=True)
         if options.browser:
             browser(env, folder, ["gemapi-editing.spec.js", "gemapi-field.spec.js"], "GPS")
         if options.coordinates:
@@ -403,9 +401,14 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--browser", action="store_true")
     cli.add_argument("--qgis", action="store_true")
+    cli.add_argument("--qgis-only", action="store_true", help="Exécuter le parcours croisé Web–QGIS sur chaque SCR.")
     cli.add_argument("--coordinates", action="store_true", help="Qualifier la saisie numérique dans le schéma installé.")
     cli.add_argument("--srid", nargs="+", type=int, choices=QUALIFIED_BUSINESS_CRS)
     options = cli.parse_args()
+    if options.qgis_only:
+        if options.browser or options.coordinates:
+            cli.error("--qgis-only concerne le fournisseur et les lectures et écritures croisées.")
+        options.qgis = True
     try:
         Fixture.setUpClass()
         for user, group in zip(("lecteur", "gestion"), (GROUPS[0], GROUPS[2])):
@@ -421,11 +424,15 @@ def main():
                     qualify(srid, options, Path(folder))
             except Exception as error:
                 error.add_note(f"EPSG:{srid}")
+                print(f"EPSG:{srid} échec {type(error).__name__} {error}", flush=True)
                 failures.append(error)
         if failures:
             raise ExceptionGroup("Échecs de la recette CRS par projection", failures)
     finally:
         Fixture.doClassCleanups()
+        if Fixture.tearDown_exceptions:
+            raise ExceptionGroup("Fermeture de la recette PostgreSQL", [error for _, error, _ in Fixture.tearDown_exceptions])
+    print("Cluster et répertoires de recette fermés", flush=True)
 
 
 if __name__ == "__main__":

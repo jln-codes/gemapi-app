@@ -50,7 +50,7 @@
         <item><spacer name="actionsBottomSpacer"><property name="orientation"><enum>Qt::Vertical</enum></property><property name="sizeHint" stdset="0"><size><width>0</width><height>20</height></size></property></spacer></item>
        </layout></item>
        <item stretch="42"><layout class="QVBoxLayout" name="selectedColumn">
-        <item><widget class="QLabel" name="selectedLabel"><property name="text"><string>Rattachements retenus</string></property></widget></item>
+        <item><widget class="QLabel" name="selectedLabel"><property name="text"><string>Rattachement retenu</string></property></widget></item>
         <item><widget class="QListWidget" name="selectedList"><property name="minimumHeight"><number>145</number></property><property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property><property name="selectionMode"><enum>QAbstractItemView::ExtendedSelection</enum></property></widget></item>
        </layout></item>
       </layout></item>
@@ -104,7 +104,7 @@
       </layout></item>
      </layout></widget></item>
    </layout></widget></widget></item>
-  <item><widget class="QLabel" name="statusLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Choisissez un patrimoine porteur. Une géométrie propre est requise pour les cours d'eau, les digues, les sections AH et les sites terrestres parents.</string></property></widget></item>
+  <item><widget class="QLabel" name="statusLabel"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>Choisissez le rattachement patrimonial de la prestation, puis dessinez son emprise ou confirmez la capture de la géométrie du rattachement.</string></property></widget></item>
   <item><layout class="QHBoxLayout" name="bottomActions">
    <item><widget class="QPushButton" name="saveButton"><property name="text"><string>Enregistrer la prestation</string></property></widget></item>
    <item><widget class="QPushButton" name="reloadButton"><property name="text"><string>Recharger la fiche</string></property></widget></item>
