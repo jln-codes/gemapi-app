@@ -45,6 +45,7 @@ erDiagram
     ah ||--o{ ah_stockage : "ah_id"
     bassin_hydrographique {
         smallint id PK
+        text nom
         geometry geom
     }
     categories_desordre {
@@ -89,6 +90,7 @@ erDiagram
     }
     contour_administratif {
         smallint id PK
+        text nom
         geometry geom
     }
     cotes {

@@ -644,6 +644,7 @@ CREATE TABLE gemapi.prestations (
 
 CREATE TABLE gemapi.contour_administratif (
     id smallint PRIMARY KEY CHECK (id=1),
+    nom text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     CONSTRAINT contour_administratif_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
@@ -652,6 +653,7 @@ CREATE TABLE gemapi.contour_administratif (
 
 CREATE TABLE gemapi.bassin_hydrographique (
     id smallint PRIMARY KEY CHECK (id=1),
+    nom text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     CONSTRAINT bassin_hydrographique_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)

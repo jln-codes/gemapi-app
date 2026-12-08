@@ -206,6 +206,21 @@ class Qualification:
                 with self.subTest(table=table, invalid=invalid), self.rejected(None):
                     insert(self.c, table, **{**fields,column:invalid})
 
+    def test_noms_perimetres(self):
+        for table in ("contour_administratif", "bassin_hydrographique"):
+            with self.subTest(table=table):
+                self.assertEqual(self.rows(
+                    "SELECT data_type,is_nullable,column_default FROM information_schema.columns "
+                    "WHERE table_schema='gemapi' AND table_name=%s AND column_name='nom'", (table,)),
+                    [("text", "YES", None)])
+                uid = insert(self.c, table, id=1, geom="SRID=3950;MULTIPOLYGON(((0 0,4 0,4 4,0 0)))")
+                self.assertEqual(self.rows(f"SELECT nom FROM {table} WHERE id=%s", (uid,)), [(None,)])
+                self.c.execute(f"UPDATE {table} SET nom=%s WHERE id=%s", ("Périmètre d’essai", uid))
+                self.assertEqual(self.rows(f"SELECT nom FROM {table} WHERE id=%s", (uid,)),
+                                 [("Périmètre d’essai",)])
+                self.c.execute(f"UPDATE {table} SET nom=NULL WHERE id=%s", (uid,))
+                self.assertEqual(self.rows(f"SELECT nom FROM {table} WHERE id=%s", (uid,)), [(None,)])
+
     def test_supports_et_cles(self):
         supports = {
             "digues":"digue_id", "ah_ouvrage":"ah_ouvrage_id", "ah_stockage":"ah_stockage_id",
@@ -311,6 +326,8 @@ class Qualification:
                 self.db.commit()
 
     def test_catalogue_et_profils(self):
+        from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+        self.assertEqual(self.rows(MODEL_STRUCTURE, ("gemapi",)), [(MODEL_SIGNATURE, True)])
         technical = ("web_revisions","web_recus","_verrous_traces")
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
@@ -371,7 +388,7 @@ class PostgisPublic(Qualification, unittest.TestCase):
                     source = {r[1] for r in reference.execute(f"PRAGMA table_xinfo({table})")} - {"controle_rattachement"}
                     actual = {name for name, in self.rows("SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass "
                                                        "AND attnum>0 AND NOT attisdropped",(table,))}
-                    self.assertEqual(actual,source)
+                    self.assertEqual(actual, source | ({"nom"} if table in ("contour_administratif", "bassin_hydrographique") else set()))
                     fks = {(col,parent,dest,action) for _,_,parent,col,dest,_,action,_ in
                            reference.execute(f"PRAGMA foreign_key_list({table})") if col!="controle_rattachement"}
                     actual = self.rows("""

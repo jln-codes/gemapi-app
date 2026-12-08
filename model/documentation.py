@@ -112,7 +112,7 @@ def build(database, schema, output, diagram=None):
     fks = sum(k == "f" for o in tables for k, _ in o["constraints"])
     views = len(objects) - len(tables)
     counts = (len(tables), fields, fks, views)
-    if counts != (46, 431, 109, 4):
+    if counts != (46, 433, 109, 4):
         raise ValueError(f"Installation incompatible avec la référence v{VERSION} : {counts}")
     flow = [paragraph("Modèle patrimonial GEMAPI", "Title"),
             paragraph(f"Dictionnaire PostgreSQL/PostGIS · version {VERSION}", "Heading2"),

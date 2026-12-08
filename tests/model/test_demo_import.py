@@ -86,7 +86,11 @@ def check_database(cursor, schema, reference=None):
         cursor.execute("""SELECT column_name FROM information_schema.columns
                           WHERE table_schema=%s AND table_name=%s ORDER BY column_name COLLATE "C" """,
                        (schema, name))
-        assert [row[0] for row in cursor] == columns, f"Colonnes : {name}"
+        extra_columns = ["nom"] if name in ("contour_administratif", "bassin_hydrographique") else []
+        assert [row[0] for row in cursor] == sorted(columns + extra_columns), f"Colonnes : {name}"
+        if extra_columns:
+            cursor.execute(sql.SQL("SELECT id FROM {} WHERE nom IS NOT NULL").format(table))
+            assert not cursor.fetchall(), f"Nom territorial de démonstration non NULL : {name}"
         fields = []
         for column in columns:
             field = sql.Identifier(column)
