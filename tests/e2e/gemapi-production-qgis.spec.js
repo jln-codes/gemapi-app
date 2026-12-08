@@ -1,16 +1,42 @@
 const {test, expect} = require("@playwright/test");
+const {createHash} = require("node:crypto");
+const {readFile} = require("node:fs/promises");
 const {enterSession} = require("./fixtures/session-login");
 
-test("Base → Outils signale la suspension du kit QGIS 901", async ({page}) => {
-  test.skip(!process.env.GEMAPI_TEST_QGIS_SHA, "Production locale jetable requise.");
+test.use({serviceWorkers:"block"});
+
+test("Base → Outils contrôle le kit QGIS de l’instance puis télécharge les octets qualifiés", async ({page}) => {
+  const digest = process.env.GEMAPI_TEST_QGIS_SHA;
+  const mode = process.env.GEMAPI_TEST_QGIS_MODE;
+  test.skip(!digest, "Production locale jetable requise.");
+  expect(["qualified", "pending", "absent"]).toContain(mode);
   await page.goto("/?retour=base");
   await expect(page.getByLabel("Identifiant PostgreSQL")).toHaveValue("");
   await enterSession(page, "personne");
-  await page.goto("/base");
-  await page.getByRole("button", {name: "Outils", exact: true}).click();
-  await expect(page.getByRole("menuitem", {name: /Kit QGIS 901 en attente/})).toBeDisabled();
+  const checked = page.waitForResponse(r => r.url().endsWith("/api/qgis/archive") && r.request().method() === "HEAD");
+  await page.getByRole("button", {name: "Outils", exact: true}).click({timeout:45000});
   const me = await (await page.request.get("/api/auth/me")).json();
-  const response = await page.request.get("/api/qgis/archive", {headers:{"X-Gemapi-Context":me.context}});
-  expect(response.status()).toBe(503);
-  expect((await response.json()).detail).toContain("901");
+  const headers = {"X-Gemapi-Context":me.context};
+  try {
+    if (mode === "qualified") {
+      expect((await checked).status()).toBe(200);
+      const button = page.getByRole("menuitem", {name:/Télécharger le kit QGIS 901/});
+      await expect(button).toBeEnabled();
+      const receipt = page.waitForEvent("download");
+      await button.click();
+      const download = await receipt;
+      expect(download.suggestedFilename()).toBe("gemapi-qgis.zip");
+      const content = await readFile(await download.path());
+      expect(createHash("sha256").update(content).digest("hex")).toBe(digest);
+    } else {
+      expect((await checked).status()).toBe(503);
+      const label = mode === "pending" ? /en attente de qualification/ : /indisponible pour cette instance/;
+      await expect(page.getByRole("menuitem", {name:label})).toBeDisabled();
+      const response = await page.request.get("/api/qgis/archive", {headers});
+      expect(response.status()).toBe(503);
+      expect((await response.json()).detail).toContain("901");
+    }
+  } finally {
+    await page.request.post("/api/auth/logout", {headers:{...headers,"Origin":new URL(page.url()).origin,"X-Gemapi-CSRF":"1"}});
+  }
 });

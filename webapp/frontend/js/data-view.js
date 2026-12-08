@@ -6,6 +6,7 @@
   const statistics = $("#data-statistics-view"), detailPanel = $("#data-entity-detail");
   const statsButton = $("#show-statistics"), viewsButton = $("#toggle-views");
   const toolsButton = $("#toggle-tools-menu"), toolsMenu = $("#tools-menu-list");
+  const qgisDownload = $('[data-tool-action=qgis-download]');
   const status = $("#status"), selectionSync = $("#sync-heritage-selection");
   const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help"),$("#url-content-mode")];
   const definitions = Object.create(null);
@@ -160,15 +161,32 @@
       if (origin !== "remote") publishScope?.(selection);
     },
   });
+  async function checkQgisDownload() {
+    const identity = account;
+    qgisDownload.disabled = true;
+    if (!identity) return;
+    qgisDownload.textContent = "Vérification du kit QGIS 901…";
+    try {
+      const response = await request("/api/qgis/archive", {method:"HEAD"});
+      if (account !== identity) return;
+      qgisDownload.disabled = !response.ok;
+      qgisDownload.textContent = response.ok ? "Télécharger le kit QGIS 901…" :
+        response.headers.get("X-Gemapi-QGIS-State") === "qualification" ? "Kit QGIS 901 en attente de qualification" :
+          "Kit QGIS 901 indisponible pour cette instance";
+    } catch (error) {
+      if (account === identity && error.name !== "AbortError")
+        qgisDownload.textContent = "Kit QGIS 901 indisponible pour cette instance";
+    }
+  }
   const navigation = TopNavigation.createController({entries:{
     heritage:{panel:heritage.panel,toggleButton:heritage.toggleButton,closeButton:heritage.closeButton,setOpen:heritage.setOpen},
-    tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); }},
+    tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open) void checkQgisDownload(); }},
   },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);}});
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
   DisorderReports.createCatalogueController({button:$('[data-tool-action=disorder-catalogue]'),status,
     getScope:() => detail.getState().creatingChild ? null : selected ? {resource:selected.key,item:selected} : scope,
     getContext:() => account?.context,fetchImpl:request,onInvoke:() => navigation.close("tools")});
-  $('[data-tool-action=qgis-download]').onclick = async () => {
+  qgisDownload.onclick = async () => {
     navigation.close("tools");
     try {
       const response = await request("/api/qgis/archive");
@@ -249,6 +267,7 @@
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     clearTimeout(communeTimer); communeList.replaceChildren();
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=scope=remoteSelection=null;
+    qgisDownload.disabled=true; qgisDownload.textContent="Kit QGIS 901 indisponible";
     focusedRow=null; followup.clear(); privateControls.forEach(c => c.disabled=true);
     preferences.refresh();
     workspace.hidden=true;

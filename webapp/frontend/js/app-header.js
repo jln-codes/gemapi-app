@@ -132,7 +132,7 @@ ${technical ? "" : `
         <div id="tools-menu-list" class="tools-menu-list" role="menu" hidden>
           <button type="button" role="menuitem" data-tool-action="offline-consultation"
             aria-haspopup="dialog">Synchronisation locale</button>
-          <button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 en attente de qualification</button>
+          <button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>
           <button type="button" role="menuitem"
             data-tool-action="disorder-catalogue">Catalogue des désordres…</button>
         </div>

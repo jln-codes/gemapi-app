@@ -50,7 +50,12 @@ function page(search="") {
     CSS:{escape:String},
     AppHeader:{bindPreferences:()=>({refresh(){},newTab:new Port()})},
     AppHeaderController:{positionMenus(){}},HelpPanel:{mount:()=>({close(){}})},
-    BaseAccess:{reset(){}, request(){throw Error("HTTP inattendu");},async json(uri){
+    BaseAccess:{reset(){}, async request(uri, options){
+      assert.equal(uri,"/api/qgis/archive");
+      assert.equal(options.method,"HEAD");
+      calls.push("HEAD "+uri);
+      return state.kit;
+    },async json(uri){
       calls.push(uri);
       if(uri==="/api/consultation/catalogue-carte") return mapCatalog;
       if(uri==="/api/data/view-catalog") return catalog;
@@ -112,6 +117,24 @@ test("une fiche ouverte par son URL canonique revient aux statistiques",async()=
   assert.equal(p.bindings.location.searchParams.get("entity"),key);
   await p.detail.back();p.mode("statistics");
   assert.equal(p.bindings.location.search,"");
+});
+test("Outils contrôle le kit à chaque ouverture et ignore une réponse d’une session fermée", async()=>{
+  const p=page(), button=p.element("[data-tool-action=qgis-download]");
+  p.session(p.state.context);await settle();
+  assert.ok(!p.calls.includes("HEAD /api/qgis/archive"));
+  p.state.kit={ok:false,headers:new Map([["X-Gemapi-QGIS-State","qualification"]])};
+  p.navigation.open("tools");await settle();
+  assert.equal(button.disabled,true);
+  assert.match(button.textContent,/en attente de qualification/);
+  p.navigation.close("tools");p.state.kit={ok:true};
+  p.navigation.open("tools");await settle();
+  assert.equal(button.disabled,false);
+  assert.match(button.textContent,/Télécharger/);
+  let release;
+  p.navigation.close("tools");p.state.kit=new Promise(r=>{release=r});
+  p.navigation.open("tools");p.session(null);release({ok:true});await settle();
+  assert.equal(button.disabled,true);
+  assert.match(button.textContent,/indisponible/);
 });
 test("les URL incomplètes ou de familles inconnues gardent la vue statistique",async()=>{
   for(const query of ["?entity="+key,"?entity=troncons&id="+id,"?entity="+key+"&id=invalide"]){

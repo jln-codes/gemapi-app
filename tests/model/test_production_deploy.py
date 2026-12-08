@@ -237,6 +237,8 @@ srid = 2154
             manifest = json.loads(archive.read("manifest.json"))
             self.assertEqual((manifest["modele"], manifest["instance"], manifest["schema"]),
                              (901, self.instance, "gemapi"))
+            self.assertEqual(manifest["projet_reference_sha256"],
+                             hashlib.sha256((ROOT / "demo/prestations_demo.qgz").read_bytes()).hexdigest())
             self.assertEqual(set(manifest["sha256"]), set(archive.namelist()) - {"manifest.json"})
             for name, sha in manifest["sha256"].items():
                 self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), sha)
@@ -260,6 +262,8 @@ srid = 2154
                                 self.assertIn(manifest["service"],source)
                                 self.assertFalse(re.search(r"(?i)\b(?:host|user|password|authcfg|dbname|passfile)\s*=",source))
         self.qualify_qgis_provider(sources,password)
+        if os.getenv("PRODUCTION_TEST_APP_IMAGE") and os.getenv("PRODUCTION_TEST_BASEMAP_IMAGE"):
+            self.qualify_compose(folder, digest, password)
 
     def qualify_qgis_provider(self,sources,password):
         # Paramètres personnels hors du projet, lisibles du seul utilisateur.
@@ -309,7 +313,7 @@ assert layer.isValid() and layer.featureCount()==1
         env = {k:v for k,v in os.environ.items() if k not in values}
         self.addCleanup(subprocess.run,[*base,"down","-v"],env=env,capture_output=True,check=True)
         with patch.dict(os.environ,env,clear=True):
-            self.install("start","--env-file",envfile,"--override",files[2],"--override",overrides)
+            self.install("start","--env-file",envfile,"--override",files[1],"--override",files[2],"--override",overrides)
         for _ in range(80):
             try:
                 with urlopen(origin+"/api/health",timeout=1) as response:
@@ -317,11 +321,28 @@ assert layer.isValid() and layer.featureCount()==1
                         break
             except OSError:
                 time.sleep(.5)
-        result = subprocess.run(["npx","--no-install","playwright","test","--workers=1",
-                    "--output",str(self.work/"playwright"),"tests/e2e/gemapi-production-qgis.spec.js"],
-                    cwd=ROOT,env=env|{"GEMAPI_E2E_URL":origin,"GEMAPI_TEST_PASSWORD":password,
-                                      "GEMAPI_TEST_QGIS_SHA":digest},capture_output=True,text=True)
-        self.assertEqual(result.returncode,0,result.stdout[-2000:].replace(password,"[masqué]"))
+        else:
+            self.fail("Le service HTTP de recette QGIS est resté indisponible sur le port jetable.")
+
+        def browser(mode):
+            result = subprocess.run(["npx","--no-install","playwright","test","--workers=1",
+                        "--output",str(self.work/"playwright"),"tests/e2e/gemapi-production-qgis.spec.js"],
+                        cwd=ROOT,env=env|{"GEMAPI_E2E_URL":origin,"GEMAPI_TEST_PASSWORD":password,
+                                          "GEMAPI_TEST_QGIS_SHA":digest,"GEMAPI_TEST_QGIS_MODE":mode},
+                        capture_output=True,text=True,timeout=240)
+            self.assertEqual(result.returncode,0,result.stdout[-2000:].replace(password,"[masqué]"))
+
+        mode = os.getenv("PRODUCTION_TEST_QGIS_MODE","qualified")
+        self.assertIn(mode, ("qualified", "pending"))
+        browser(mode)
+        if mode == "qualified":
+            package, = folder.glob("*.zip")
+            reserved = package.with_suffix(".reserve")
+            package.rename(reserved)
+            try:
+                browser("absent")
+            finally:
+                reserved.rename(package)
         logs = subprocess.check_output([*base,"logs","--no-color"],env=env)
         for needle in (password.encode(), self.password.encode(), b"SCRAM-SHA-256$"):
             self.assertFalse(needle in logs, "Secret détecté dans les journaux Compose")
