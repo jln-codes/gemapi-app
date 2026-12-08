@@ -18,6 +18,7 @@ from gemapi_app import classFactory
 from gemapi_app.creation import CreationDialog
 from gemapi_app.management import ManageDialog
 from gemapi_app.prestation_focus import focus_prestation
+from gemapi_app.record import TARGETS
 REAL_REFRESH = CreationDialog._refresh_layers
 
 
@@ -36,22 +37,24 @@ class Connection:
         self.form = None
         self.wkt = LINE
         self.srid = 3950
+        self.schema = "gemapi"
+        self.postgis = "extensions"
     def executeSql(self, query):
         self.queries.append(query)
         if 'FROM pg_catalog.pg_attribute' in query:
             return [(3950,)]
         if query.startswith('SELECT has_table_privilege'):
             return [(True, True, True, True)]
-        if query.startswith('SELECT ST_AsText(geom),ST_SRID(geom)'):
+        if query.startswith('SELECT "extensions".ST_AsText(geom),'):
             return [] if self.wkt is None else [(self.wkt, self.srid)]
-        if query.startswith('WITH new_prestation') or query.startswith('DO $sig_prestations$'):
+        if query.startswith(('INSERT INTO "gemapi".prestations ', 'UPDATE "gemapi".prestations ')):
             if self.error:
                 raise RuntimeError(self.error)
             self.writes.append(query)
             self.version += 1
             if self.form is not None:
                 self.title = self.form.intituleEdit.text()
-            return [(SAVED, '0')] if query.startswith('WITH new_prestation') else []
+            return [(SAVED, '0')]
         return []
 
 
@@ -91,6 +94,10 @@ class FocusTests(unittest.TestCase):
         self.stack = ExitStack()
         self.iface = Interface()
         self.db = Connection()
+        self.stack.enter_context(patch('gemapi_app.creation.installed_srid', side_effect=lambda db: db.srid))
+        self.stack.enter_context(patch('gemapi_app.creation.uuid4', return_value=SAVED))
+        self.stack.enter_context(patch('gemapi_app.creation.write_one',
+                                       side_effect=lambda connection, query: connection.executeSql(query)))
         self.plugin = classFactory(self.iface)
         self.plugin.initGui()
         self.stack.enter_context(patch.object(self.plugin.session, 'connection', return_value=self.db))
@@ -111,8 +118,8 @@ class FocusTests(unittest.TestCase):
         def load(connection, identifier):
             self.assertIs(connection, self.db)
             return ([identifier, self.db.title, TYPE, PROVIDER, STATUS, '2026-11-11', '2026-11-11', '', '', '',
-                     '', '', '', '', None, 'Entretien', 'Entreprise test', 'Terminé', str(self.db.version),
-                     TECH, 'Technicien test', 'Indéfini', 'Indéfinie'], [('ah_ouvrage', OBJECT, 'Ouvrage test')])
+                     '', '', '', '', LINE, 'Entretien', 'Entreprise test', 'Terminé', str(self.db.version),
+                     TECH, 'Technicien test', 'Indéfini', 'Indéfinie', 'Prestation', '2026-11-11', 0, 141.42, 0], [('ah_ouvrage', OBJECT, 'Ouvrage test')])
         self.load = self.stack.enter_context(patch('gemapi_app.creation.load_prestation', side_effect=load))
         self.plugin.show_dialog()
         self.app.processEvents()
@@ -136,6 +143,8 @@ class FocusTests(unittest.TestCase):
         if family in ('cours_eau', 'digues', 'ah_sections', 'sites_terrestres'):
             form.geometry = QgsGeometry.fromWkt(LINE)
             form.geometry_kind = "line"
+        else:
+            form.captureParent.setChecked(True)
         form._update_position_state()
         form._update_geometry_status()
 
@@ -151,7 +160,7 @@ class FocusTests(unittest.TestCase):
                 bounds = QgsGeometry.fromWkt(geometry).boundingBox()
                 self.assertTrue(self.iface.canvas.extent().contains(bounds))
                 self.assertGreater(self.iface.canvas.extent().width(), 0)
-                self.assertIn('FROM gemapi.prestations_carte', self.db.queries[-1])
+                self.assertIn('FROM "gemapi"."prestations"', self.db.queries[-1])
                 self.assertIn(SAVED, self.db.queries[-1])
         self.assertFalse(self.db.writes)
 
@@ -179,7 +188,7 @@ class FocusTests(unittest.TestCase):
             form.saveButton.click()
             self.app.processEvents()
             self.assertEqual(form.saved_prestation_id, SAVED)
-            self.assertIsNone(form.geometry)  # Effective map geometry came from the view instead.
+            self.assertIsNone(form.geometry)  # Capture depuis le rattachement, relue sur la prestation.
             self.assertTrue(form._save_completed)
             self.assertFalse(form.isVisible())
             self.assertTrue(self.plugin.home.isVisible())
@@ -296,7 +305,7 @@ class FocusTests(unittest.TestCase):
             focus.assert_not_called()
             edit.intituleEdit.setText('Conflit simulé')
             self.db.form = edit
-            self.db.error = 'SIG_PRESTATIONS_CONFLICT'
+            self.db.error = 'GEMAPI_CONFLIT'
             edit._save_edit()
             self.assertIn('changé', edit.statusLabel.text())
             self.assertTrue(edit.isVisible())
@@ -305,21 +314,20 @@ class FocusTests(unittest.TestCase):
         edit._saved_snapshot = edit._snapshot()
         self.assertFalse(self.db.writes)
 
-    def test_focus_is_shared_by_all_seven_direct_attachment_families(self):
-        for family in ('ah_ouvrage', 'ah_stockage', 'mobilier', 'cheminements', 'vegetation', 'cours_eau', 'digues', 'ah_sections', 'sites_terrestres'):
+    def test_focus_is_shared_by_all_direct_attachment_families(self):
+        for family in TARGETS:
             with self.subTest(family=family):
                 self.plugin.show_creation()
                 form = self.plugin.creation
                 self.fill(form, family)
-                with patch.object(form, '_check_spatial_attachment'):
-                    form.saveButton.click()
+                form.saveButton.click()
                 self.app.processEvents()
                 self.assertTrue(form._save_completed)
                 self.assertFalse(form.isVisible())
                 self.assertTrue(self.plugin.home.isVisible())
                 self.assertTrue(self.iface.canvas.extent().contains(QgsGeometry.fromWkt(LINE).boundingBox()))
-                self.assertIn('FROM gemapi.prestations_carte', self.db.queries[-1])
-        self.assertEqual(len(self.db.writes), 9)
+                self.assertIn('FROM "gemapi"."prestations"', self.db.queries[-1])
+        self.assertEqual(len(self.db.writes), len(TARGETS))
 
     def test_cancel_returns_to_correct_previous_window(self):
         manager = Manager(self.iface.window)
@@ -349,7 +357,7 @@ class FocusTests(unittest.TestCase):
             return SimpleNamespace(isValid=lambda: True, providerType=lambda: 'postgres',
                                    source=lambda: uri.uri(False), reload=Mock(), triggerRepaint=Mock())
         anchor = layer('prestations')
-        selected = [anchor, layer('prestations_fiches'), layer('prestations_carte'), layer('ah_ouvrage')]
+        selected = [anchor, layer('prestations_fiches'), layer('ah_ouvrage')]
         untouched = [layer('techniciens'), layer('ah_stockage'), layer('prestations', 'connection-b'),
                      layer('prestations', schema='other')]
         self.plugin.show_creation()

@@ -3,7 +3,8 @@
 import sys
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gemapi_app import session_data  # noqa: E402
@@ -31,16 +32,7 @@ class Project:
         self.fileNameChanged = Signal()
 
 
-class Connection:
-    def __init__(self, role):
-        self.role = role
-
-    def executeSql(self, query):
-        assert query == "SELECT current_user::text, session_user::text"
-        return [[self.role, self.role]]
-
-
-def main():
+def test_cache_scope():
     def layer(schema, table, service="gemapi_demo"):
         item = Mock()
         item.isValid.return_value = True
@@ -50,24 +42,18 @@ def main():
 
     project_layers = Mock()
     anchor = layer("gemapi", "prestations_fiches")
-    project_layers.mapLayers.return_value = {"a": anchor, "b": layer("gemapi", "mobilier")}
+    project_layers.mapLayers.return_value = {"a": anchor, "b": layer("gemapi", "ouvrages_particuliers")}
     assert "gemapi_demo" in session_data._connection_info(project_layers)
-    project_layers.mapLayers.return_value["b"] = layer("autre", "mobilier")
-    with TestCase().assertRaisesRegex(ValueError, "schéma gemapi"):
+    project_layers.mapLayers.return_value["b"] = layer("autre", "ouvrages_particuliers")
+    with TestCase().assertRaisesRegex(ValueError, "Plusieurs destinations"):
         session_data._connection_info(project_layers)
-    project_layers.mapLayers.return_value["b"] = layer("gemapi", "mobilier", "autre")
-    with TestCase().assertRaisesRegex(ValueError, "Plusieurs connexions"):
+    project_layers.mapLayers.return_value["b"] = layer("gemapi", "ouvrages_particuliers", "autre")
+    with TestCase().assertRaisesRegex(ValueError, "Plusieurs destinations"):
         session_data._connection_info(project_layers)
 
     source = ["host=one user=alice"]
     role = ["alice"]
     opened = []
-    original_info = session_data._connection_info
-    original_open = session_data._open
-    original_enabled = session_data.CACHE_ENABLED
-    session_data._connection_info = lambda _project: source[0]
-    session_data._open = lambda info: opened.append(info) or Connection(role[0])
-    session_data.CACHE_ENABLED = True
     project = Project()
     cache = session_data.SessionData(project)
     loads = []
@@ -76,11 +62,18 @@ def main():
         loads.append(True)
         return (len(loads),)
 
-    try:
+    def open_provider(info):
+        opened.append(info)
+        return SimpleNamespace(login=role[0])
+
+    with patch.object(session_data, 'destination', side_effect=lambda _: (source[0], "Patrimoine")), \
+         patch.object(session_data, '_open', side_effect=open_provider), \
+         patch.object(session_data, 'inspect', side_effect=lambda provider, schema: provider), \
+         patch.object(session_data, 'CACHE_ENABLED', True):
         assert cache.get("reference.providers", load) == (1,)
         assert cache.get("reference.providers", load) == (1,)
         assert len(loads) == len(opened) == 1
-        assert cache._identity == ("alice", "alice")
+        assert cache._identity == "alice"
         cache.get("filters.years", load)
         cache.invalidate_prestations()
         assert cache.get("reference.providers", load) == (1,)
@@ -88,7 +81,7 @@ def main():
         source[0] = "host=two user=bob"
         role[0] = "bob"
         assert cache.get("reference.providers", load) == (4,)
-        assert cache._identity == ("bob", "bob")
+        assert cache._identity == "bob"
         assert len(opened) == 2 and cache.scope_generation >= 2
         cache.clear("manual")
         assert cache.get("reference.providers", load) == (5,)
@@ -101,12 +94,8 @@ def main():
         assert not project.cleared.callbacks
         assert not project.readProject.callbacks
         assert not project.fileNameChanged.callbacks
-    finally:
-        session_data._connection_info = original_info
-        session_data._open = original_open
-        session_data.CACHE_ENABLED = original_enabled
     print("Cache session : réutilisation, invalidation, rôles et désactivation OK")
 
 
 if __name__ == "__main__":
-    main()
+    test_cache_scope()
