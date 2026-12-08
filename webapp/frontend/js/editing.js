@@ -110,7 +110,7 @@
         ? "select"
         : field.type === "date"
           ? "date"
-          : numeric.has(field.type)
+          : numeric.has(field.type) && field.name !== "quantite"
             ? "number"
             : ["commentaire", "description", "evolution", "suite"].includes(field.name)
               ? "textarea"

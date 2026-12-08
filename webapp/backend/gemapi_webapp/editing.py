@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 
 from .base_reads import label
 from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, fail
+from .prestation_quantity import writable_quantity
 
 FIELDS = {
     "systemes": "libelle designation commentaire classement population_protegee niveau_protection valid",
@@ -247,6 +248,12 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
     if identifier:
         previous = snapshot(db, key, identifier, lock=True)
         require_revision(revision, previous)
+    if key == "prestations" and "quantite" in values:
+        try:
+            quantity = writable_quantity(values["quantite"], previous["champs"]["quantite"] if previous else None)
+        except ValueError as error:
+            fail(422, str(error))
+        values = {**values, "quantite": quantity}
     intervals = []
     if revalider_decoupage is not None:
         if key != "digues" or previous is None or "geom" not in values:

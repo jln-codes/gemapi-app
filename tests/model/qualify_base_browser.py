@@ -107,6 +107,11 @@ def main():
                         ImageOps.fit(picture, size).save(media / "photos" / f"recette-{suffix}.jpg")
             env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
                      GEMAPI_TEST_PASSWORD=Fixture.password)
+            if os.getenv("GEMAPI_TEST_QUANTITES"):
+                env["GEMAPI_TEST_QUANTITE_ID"] = str(Fixture.admin.execute(
+                    "UPDATE prestations SET quantite='NaN' WHERE id=(SELECT id FROM prestations "
+                    "WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1) RETURNING id"
+                ).fetchone()[0])
             if os.getenv("GEMAPI_TEST_ABSOLUTE_SECONDS"):
                 env["AUTH_ABSOLUTE_SECONDS"] = os.environ["GEMAPI_TEST_ABSOLUTE_SECONDS"]
                 env["AUTH_IDLE_SECONDS"] = env["AUTH_ABSOLUTE_SECONDS"]

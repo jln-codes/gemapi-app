@@ -1,6 +1,10 @@
 """Écritures via HTTP sur un cluster local jetable et conflits avec un second client SQL."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import csv
+import io
+import sqlite3
 from time import monotonic, sleep
 import unittest
 from uuid import uuid4
@@ -35,6 +39,62 @@ class EditingTest(DisposableDemo, unittest.TestCase):
         self.assertEqual(res.status_code, expect or (200 if state else 201), (key, res.text))
         self.assertEqual(res.headers["cache-control"], "private, no-store")
         return res.json()
+
+    def test_prestation_quantites_historiques_et_precision(self):
+        identifier, digue, original = self.admin.execute(
+            "SELECT id,digue_id,quantite FROM prestations WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1"
+        ).fetchone()
+        identifier = str(identifier)
+        exact = "123456789012345678.123456789"
+        view = {"root":"prestations", "fields":[{"table":"prestations", "field":"quantite"}],
+                "selected_ids":[identifier]}
+        try:
+            with self.login("patrimoine") as client:
+                for raw, expected in (("NaN","NaN"), ("Infinity","Infinity"), ("-Infinity","-Infinity"),
+                                      (exact,exact), ("0.1",0.1), ("12.50",12.5), ("9",9)):
+                    with self.subTest(raw=raw):
+                        self.admin.execute("UPDATE prestations SET quantite=%s WHERE id=%s", (raw,identifier))
+                        state = self.template(client, "prestations", identifier)
+                        self.assertEqual(state["champs"]["quantite"], expected)
+                        self.assertEqual(client.get("/api/prestations/" + identifier).json()["champs"]["quantite"], expected)
+                        layer = client.get("/api/prestations").json()["features"]
+                        self.assertEqual(next(f for f in layer if f["id"] == identifier)["properties"]["quantite"], expected)
+                        row, = client.post("/api/data/view-query", json=view).json()["rows"]
+                        self.assertEqual(row["values"], [expected])
+                        self.assertEqual(row["entities"][0]["attributes"]["quantite"], expected)
+                        csv_data = client.post("/api/data/export-csv", json=view)
+                        self.assertEqual(list(csv.reader(io.StringIO(csv_data.text), delimiter=";"))[-1],
+                                         [identifier, raw])
+                        if raw in ("-Infinity", exact):
+                            gpkg = client.post("/api/data/export-gpkg", json=view)
+                            self.assertEqual(gpkg.status_code, 200)
+                            with closing(sqlite3.connect(":memory:")) as contents:
+                                contents.deserialize(gpkg.content)
+                                self.assertIn(raw, contents.execute("SELECT * FROM vue_resultats").fetchone())
+                        if raw in ("NaN","Infinity","-Infinity"):
+                            balance = client.get(f"/api/base/digues/{digue}/bilan-troncons-virtuels").json()
+                            self.assertTrue(any(x.startswith(raw + " ") for x in balance["quantites_non_finies"]))
+                            # Une édition explicite peut conserver la valeur historique strictement identique.
+                            saved = self.save(client,"prestations",{"quantite":raw},state)
+                            self.assertEqual(saved["champs"]["quantite"],raw)
+
+                state = self.template(client, "prestations", identifier)
+                for raw in ("NaN","Infinity","-Infinity"):
+                    error = self.save(client,"prestations",{"quantite":raw},state,expect=422)
+                    self.assertIn("nombre fini",error["detail"])
+                    error = self.save(client,"prestations",{"quantite":raw},expect=422,creation_id=str(uuid4()))
+                    self.assertIn("nombre fini",error["detail"])
+                saved = self.save(client,"prestations",{"quantite":exact.replace(".",",")},state)
+                self.assertEqual(saved["champs"]["quantite"],exact)
+                saved = self.save(client,"prestations",{"quantite":None},saved)
+                self.assertIsNone(saved["champs"]["quantite"])
+                response = client.put("/api/prestations/" + identifier,
+                    headers={"Content-Type":"application/json", "If-Match":'"' + saved["revision"] + '"'},
+                    content='{"champs":{"quantite":' + exact + '}}')
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.json()["champs"]["quantite"],exact)
+        finally:
+            self.admin.execute("UPDATE prestations SET quantite=%s WHERE id=%s", (original,identifier))
 
     def test_all_families_create_update_under_real_identity(self):
         with self.login("patrimoine") as c:

@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
+from .prestation_quantity import readable_quantity
 
 from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
                         fail, geometry_origin, HeritageScope)
@@ -300,7 +301,8 @@ def view(db, req, *, export=False, spatial=False):
     for row in rows:
         if row["id"] is None:
             continue
-        values = [row[f"c{i}"] for i in range(len(columns))]
+        values = [readable_quantity(row[f"c{i}"]) if not export and column["key"] == "prestations.quantite"
+                  else row[f"c{i}"] for i, column in enumerate(columns)]
         entity = {"class": root, "id": row["id"], "attributes": {c["source_field"]: v for c, v in
                   zip(columns, values) if c["source_class"] == root}}
         if spatial:

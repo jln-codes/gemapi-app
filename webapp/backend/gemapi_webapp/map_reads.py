@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import axis_reference
 from .database import quote_identifier, read_business_crs
+from .prestation_quantity import readable_quantity
 from .territoire import CONTOURS
 
 
@@ -308,7 +309,11 @@ class MapReader:
     def rows(self, query, args=None):
         with self.db.cursor(row_factory=dict_row) as cur:
             cur.execute(query, args)
-            return cur.fetchall()
+            rows = cur.fetchall()
+        if rows and "quantite" in rows[0]:
+            for row in rows:
+                row["quantite"] = readable_quantity(row["quantite"])
+        return rows
 
     def location(self, family):
         if family == "prestations":

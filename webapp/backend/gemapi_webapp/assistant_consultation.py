@@ -7,6 +7,7 @@ import unicodedata
 
 from fastapi import HTTPException
 from .map_reads import FAMILIES, PARENTS, LINKS
+from .prestation_quantity import readable_quantity
 
 # Colonnes revues du DDL. Les textes libres, identités, URL, médias et champs de vues
 # peuvent transporter des renseignements personnels, même sur une famille patrimoniale.
@@ -63,6 +64,14 @@ def safe_scalar(value):
     if type(value) is date:
         return value.isoformat()
     raise HTTPException(409, "Projection métier incompatible avec le modèle installé.")
+
+
+def quantity_scalar(value):
+    if isinstance(value, Decimal):
+        precise = readable_quantity(value)
+        if isinstance(precise, str):
+            return precise
+    return safe_scalar(value)
 
 
 def consultation(db, families, selection=None, *, examples=False):
@@ -125,7 +134,8 @@ def consultation(db, families, selection=None, *, examples=False):
                               f"min(t.quantite) AS minimum,max(t.quantite) AS maximum "
                               f"FROM {db.schema}.prestations t{predicate} GROUP BY 1", (list(units), *args))
             result[key]["quantites_declarees"] = [
-                {"unite":units[r["unite"]-1], "minimum":safe_scalar(r["minimum"]), "maximum":safe_scalar(r["maximum"])}
+                {"unite":units[r["unite"]-1], "minimum":quantity_scalar(r["minimum"]),
+                 "maximum":quantity_scalar(r["maximum"])}
                 for r in quantities if r["unite"] is not None]
         if key in BUSINESS_STATES:
             fk, table, field, codes = BUSINESS_STATES[key]

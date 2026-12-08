@@ -3,7 +3,9 @@
 from contextlib import contextmanager
 import hashlib
 import hmac
+import json
 import secrets
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 from typing import Literal
 
@@ -171,7 +173,7 @@ def register_edit_routes(app, auth):
 
         return write_sql(request, write)
 
-    async def changes(request):
+    async def changes(request, key):
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             fail(415, "Le formulaire attend un document JSON.")
         data = bytearray()
@@ -180,19 +182,28 @@ def register_edit_routes(app, auth):
                 fail(413, "La saisie dépasse 4 Mio.")
             data.extend(chunk)
         try:
-            return Changes.model_validate_json(data)
-        except ValidationError:
+            body = Changes.model_validate_json(data)
+            quantity = body.champs.get("quantite")
+            if key == "prestations" and isinstance(quantity, float):
+                # Un client HTTP peut envoyer un littéral décimal au lieu du
+                # texte utilisé par le formulaire. Retrouver ses chiffres si
+                # le premier décodage les a arrondis avant la transaction.
+                literal = json.loads(data, parse_float=str, parse_int=str)["champs"]["quantite"]
+                if isinstance(literal, str) and Decimal(literal) != Decimal(str(quantity)):
+                    body.champs["quantite"] = literal
+            return body
+        except (ValidationError, InvalidOperation, json.JSONDecodeError):
             fail(422, "Format de saisie invalide.")
 
     def create(key):
         async def edition_create(request: Request):
-            return await run_in_threadpool(mutate, request, key, await changes(request))
+            return await run_in_threadpool(mutate, request, key, await changes(request, key))
 
         return edition_create
 
     def update(key):
         async def edition_update(request: Request, identifier: UUID = Path(alias=FAMILIES[key].parameter)):
-            return await run_in_threadpool(mutate, request, key, await changes(request), identifier)
+            return await run_in_threadpool(mutate, request, key, await changes(request, key), identifier)
 
         return edition_update
 

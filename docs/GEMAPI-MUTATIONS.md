@@ -30,6 +30,8 @@ La digue possède un tracé orienté, la section AH une géométrie propre dans 
 
 Pour une prestation dessinée, transmettre `champs.geom`. Pour copier le support, transmettre `capture_parent: true` et le rattachement sélectionné. PostgreSQL conserve la géométrie de capture dans la prestation. Une édition attributaire omet ces deux paramètres. Lors d’un changement de cible seul, la prestation dessinée conserve sa géométrie et une prestation capturée reprend la géométrie de sa nouvelle cible. La révision protège le redessin et la recapture. La quantité déclarée et son unité restent indépendantes des mesures géométriques.
 
+Dans les réponses JSON, la quantité déclarée est un nombre lorsque le navigateur peut la restituer exactement. Une valeur de haute précision ou une valeur historique `NaN`, `Infinity` ou `-Infinity` est une chaîne. L’édition d’un autre champ conserve la quantité. Une correction peut fournir une valeur finie ou effacer la quantité. Un client peut transmettre une chaîne décimale pour conserver tous les chiffres.
+
 Le transport géométrique utilise les coordonnées WGS84 longitude/latitude. PostGIS transforme dans le SCR installé. Le champ `types` de chaque descripteur géométrique énumère les types simples et multiples permis par la famille. Un attribut modifié seul conserve les octets de la géométrie. La dernière date de suivi et l’urgence proviennent de l’observation. Une date de fin archive le désordre.
 
 ## Originaux photographiques
