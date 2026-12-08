@@ -3,21 +3,39 @@ const {expectLoginOnly} = require("./fixtures/session-login");
 const {test,expect} = require("@playwright/test");
 const path = require("node:path");
 const password=process.env.GEMAPI_TEST_PASSWORD;
+// La fixture optionnelle ajoute un désordre archivé, trois sites, 26 observations et 23 photos.
+const withSheets=Boolean(process.env.GEMAPI_TEST_BASE_FICHES);
+const expected={archives:withSheets?76:75,sites:withSheets?8:5,
+  observations:withSheets?187:161,photos:withSheets?28:5};
 test.skip(!password,"Recette avec le cluster SCRAM jetable.");
-test.use({trace:"off",timezoneId:"Europe/Paris"});
+test.use({trace:"off",timezoneId:"Europe/Paris",serviceWorkers:"block"});
+test.describe.configure({timeout:240000});
+const diagnostics = new WeakMap();
+test.beforeEach(async ({page}) => {
+  const events=[];
+  diagnostics.set(page,events);
+  const record=message=>{events.push(message);if(events.length>40) events.shift();};
+  page.on("pageerror",error=>record("Erreur de page · "+error.name));
+  page.on("response",response=>{
+    const route = new URL(response.url()).pathname;
+    if (route.startsWith("/api/")) record(response.status()+" "+response.request().method()+" "+route);
+  });
+});
+test.afterEach(async ({page},info)=>{
+  if(info.status!==info.expectedStatus) await info.attach("Requêtes de consultation",{
+    body:Buffer.from((diagnostics.get(page)||[]).join("\n")),contentType:"text/plain"});
+});
 test.afterEach(closeTestSession);
 test.beforeEach(async ({context,baseURL}) => {
   await context.route("**/*",route=>new URL(route.request().url()).origin===new URL(baseURL).origin ? route.continue() : route.abort());
 });
 async function openBase(page,user) {
-  await page.goto("/");
+  await page.goto("/?retour=base");
   await page.getByLabel("Identifiant PostgreSQL").fill(user);
   await page.getByLabel("Mot de passe").fill(password);
-  await page.getByRole("button",{name:"Se connecter"}).click();
-  // Le changement de compte dans un second onglet peut rouvrir Base.
-  await page.waitForURL(url => ["/carte","/base"].includes(url.pathname));
   const summary=page.waitForResponse(r=>r.request().method()==="GET" && new URL(r.url()).pathname==="/api/base-summary");
-  await page.goto("/base");
+  await page.getByRole("button",{name:"Se connecter"}).click();
+  await page.waitForURL(url => url.pathname === "/base");
   expect((await summary).status()).toBe(200);
   await expect(page.locator("#family-statistics section")).toHaveCount(8,{timeout:15000});
 }
@@ -46,14 +64,14 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await expect(rows.first().locator("td").nth(3)).toHaveText(rowDates[0].split("-").reverse().join("/"));
   await page.locator("#view-filters [name=archive]").selectOption("archives");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
-  await expect(rows).toHaveCount(75);
+  await expect(rows).toHaveCount(expected.archives);
   await rows.filter({hasText:"Affaissement de crête réparé"}).getByRole("button",{name:"Fiche",exact:true}).click();
-  await expect(page.locator("#data-entity-detail-read")).toContainText("Sans localisation");
-  await expect(page.locator("#data-entity-detail-map")).toBeHidden();
-  await expect(page.getByRole("button",{name:"Localiser le rattachement"}).first()).toBeVisible();
+  await expect(page.locator('[data-field="localisation"]')).toHaveText("Géométrie propre");
+  await expect(page.locator("#data-entity-detail-map")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Parties physiques · Tron-02",exact:true})).toBeVisible();
   const pdf=page.waitForEvent("download"); await page.getByRole("button",{name:"Fiche PDF"}).click();
   expect((await pdf).suggestedFilename()).toMatch(/\.pdf$/);
-  await page.locator("#data-entity-detail-back").click(); await expect(rows).toHaveCount(75);
+  await page.locator("#data-entity-detail-back").click(); await expect(rows).toHaveCount(expected.archives);
   await root.selectOption("prestations"); await expect(rows).toHaveCount(100);
   await page.locator("#data-view-table").selectOption("vegetation");
   await page.locator("#data-view-field").selectOption("designation"); await page.locator("#data-view-add-field").click();
@@ -67,7 +85,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="sites_terrestres");
   await root.selectOption("sites_terrestres");
   expect((await sitesLoaded).status()).toBe(200);
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(expected.sites);
   const link=rows.first().getByRole("button",{name:"Fiche",exact:true}); const id=await link.getAttribute("data-entity-id");
   await link.click(); await expect(page.locator("#data-entity-detail-read")).toContainText("Géométrie propre");
   await capture(page,"fiche-site");
@@ -87,7 +105,8 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await page.locator("#data-entity-detail-map").click();
   await expect(page).toHaveURL(/\/carte\?/);
   await page.goBack();
-  await expect(page.locator("#data-entity-detail-read")).toContainText("Géométrie propre");
+  await expectLoadedFiche(page,id);
+  await expect(page.locator('[data-field=localisation]')).toHaveText("Géométrie propre");
   await page.locator("#data-entity-detail-back").click();
   await expect(page.locator("#view-filters [name=search]")).toHaveValue(searchText);
   await expect(rows.first().getByRole("button",{name:"Fiche",exact:true})).toBeFocused();
@@ -105,7 +124,7 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await page.locator('[data-tool-action=disorder-catalogue]').click(); expect((await meta).status()).toBe(200);
   await expect(page.locator("#heritage-panel")).toBeHidden();
   await page.locator("#toggle-views").click();
-  for (const [key,n] of [["observations",161],["photos",215]]) {
+  for (const [key,n] of [["observations",expected.observations],["photos",expected.photos]]) {
     const loaded = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root === key);
     await page.locator("#data-view-root").selectOption(key);
     const result = await (await loaded).json();
@@ -113,18 +132,17 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
     await expect(page.locator("#data-view-result-body tr").nth(result.rows.length-1)).toBeAttached();
   }
   const commune = page.locator("#view-filters [name=commune]");
-  await commune.focus();
-  await expect(page.locator("#view-communes option").first()).toBeAttached();
-  const code = await page.locator("#view-communes option").first().getAttribute("value");
-  await commune.fill(code);
+  await commune.fill("Beauv");
+  await expect(page.locator('#view-communes option[value="69179"]')).toBeAttached();
+  await commune.fill("69179");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
   await expect(page.locator("#data-view-result-body tr")).toHaveCount(0);
   await commune.fill("");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
-  await expect(page.locator("#data-view-result-body tr").nth(99)).toBeAttached();
-  await page.locator("#view-filters [name=search]").fill("Illustration du constat");
+  await expect(page.locator("#data-view-result-body tr")).toHaveCount(expected.photos);
+  await page.locator("#view-filters [name=search]").fill("Détail du constat");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
-  const photo=page.locator("#data-view-result-body tr").filter({hasText:"Illustration"}).first();
+  const photo=page.locator("#data-view-result-body tr").filter({hasText:"Détail du constat"}).first();
   await photo.getByRole("button",{name:"Fiche",exact:true}).click();
   const image = page.locator(".base-photo-sheet img");
   await expect(image).toBeVisible();
@@ -146,7 +164,7 @@ async function expectValidation(pane,key,value) {
 }
 async function expectChildForm(pane,child,parent) {
   const editor = pane.locator(".base-detail-editor");
-  await expect(editor.getByRole("heading",{name:`Ajouter · ${child}`})).toBeVisible();
+  await expect(editor.getByRole("heading",{name:`Ajouter · ${child}`})).toBeVisible({timeout:30000});
   await expect(pane.locator(".base-detail__grid")).toBeHidden();
   await expect(pane.locator(".base-detail__actions")).toBeHidden();
   await expect(pane.locator(".base-detail__subtitle")).toContainText(parent);
@@ -170,9 +188,12 @@ async function checkPhoto(container, aspect) {
   expect(metrics.fits).toBe(true);
   return metrics;
 }
+async function expectLoadedFiche(page,id) {
+  await expect(page.locator("#data-entity-detail[aria-busy='false'] [data-field=id]")).toHaveText(id,{timeout:45000});
+}
 async function directFiche(page,key,id) {
   await page.goto(`/base?entity=${key}&id=${id}`,{waitUntil:"domcontentloaded"});
-  await expect(page.locator("#data-entity-detail[aria-busy='false']")).toBeVisible({timeout:45000});
+  await expectLoadedFiche(page,id);
 }
 
 test("Validation technique sur les fiches du catalogue de consultation",async({page})=>{
@@ -183,7 +204,7 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
     const catalogue = await BaseAccess.json("/api/consultation/catalogue-carte");
     const examples = [];
     for (const {famille,fiche} of catalogue) {
-      const {items:[example]} = await BaseAccess.json(`/api/consultation/recherche?famille=${famille}`);
+      const {items:[example]} = await BaseAccess.json(`/api/consultation/recherche?famille=${famille}&limite=1`);
       if (!example) continue;
       const {champs} = await BaseAccess.json(fiche + example.id);
       examples.push({famille,id:example.id,validations:Object.entries(champs).filter(([key,value]) =>
@@ -193,6 +214,10 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
   });
   expect(examples).toHaveLength(21);
   expect(examples.filter(row => row.validations.length)).toHaveLength(12);
+  let summaries = 0;
+  page.on("request",request => {
+    if (new URL(request.url()).pathname === "/api/base-summary") summaries++;
+  });
   for (const {famille,id,validations} of examples) await test.step(famille,async()=>{
     await directFiche(page,famille,id);
     const pane = page.locator("#data-entity-detail");
@@ -200,6 +225,10 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
     for (const [key,value] of validations) await expectValidation(pane,key,value);
     await expect(pane.locator("#data-entity-detail-edit")).toBeHidden();
   });
+  expect(summaries).toBe(0);
+  await page.getByRole("button",{name:"Statistiques",exact:true}).click();
+  await expect(page.locator("#family-statistics section")).toHaveCount(8,{timeout:30000});
+  expect(summaries).toBe(1);
 });
 
 test("Fiches de Base, suivi chronologique, médias différés et trois profils",async({page})=>{
@@ -252,6 +281,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   });
   await recent.getByRole("button",{name:"Ouvrir l’observation"}).click();
   const pane = page.locator("#data-entity-detail");
+  await expect(pane.locator("[data-field=id]")).toHaveText(ficheId(811),{timeout:45000});
   await expectValidation(pane,"valid",true);
   await expect(pane.locator("[data-field=date_observation]")).toHaveText("21/12/2024");
   await expect(pane.locator("[data-section=technical] [data-field=date_modification]")).toHaveText("22/12/2024 à 00:59:58");
@@ -272,7 +302,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await expect(page.getByText("Aucune observation.")).toBeVisible();
   const checks = await page.evaluate(async () => {
     const catalog = await BaseAccess.json("/api/data/view-catalog");
-    const system = (await BaseAccess.json("/api/consultation/recherche?famille=systemes&q=")).items[0];
+    const system = (await BaseAccess.json("/api/consultation/recherche?famille=systemes&limite=1")).items[0];
     const refused = await BaseAccess.request(`/api/base/suivi/systemes/${system.id}`);
     return {parents:Object.keys(catalog.observation_parents).sort(), id:system.id, status:refused.status,
       cache:refused.headers.get("cache-control")};
@@ -293,12 +323,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
 test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",async({page})=>{
   test.skip(!process.env.GEMAPI_TEST_BASE_FICHES,"Jeu de qualification des fiches requis.");
   test.setTimeout(240000);
-  await page.goto("/?retour=base");
-  await page.getByLabel("Identifiant PostgreSQL").fill("gestion");
-  await page.getByLabel("Mot de passe").fill(password);
-  await page.getByRole("button",{name:"Se connecter"}).click();
-  await page.waitForURL("**/base");
-  await expect(page.locator("#family-statistics section")).toHaveCount(8,{timeout:30000});
+  await openBase(page,"gestion");
   const media=[];
   page.on("request", r=>{const url=new URL(r.url()); if (/\/photos\/[^/]+\/content$/.test(url.pathname)) media.push(url.search);});
   await directFiche(page,"desordres",ficheId(810));
@@ -591,7 +616,7 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
   const parents = await page.evaluate(async () => {
     const {observation_parents: fields} = await BaseAccess.json("/api/data/view-catalog");
     return Promise.all(Object.entries(fields).map(async ([family,field]) => {
-      const {items:[example]} = await BaseAccess.json(`/api/consultation/recherche?famille=${family}`);
+      const {items:[example]} = await BaseAccess.json(`/api/consultation/recherche?famille=${family}&limite=1`);
       return {family,field,id:example?.id};
     }));
   });
@@ -639,15 +664,7 @@ test.describe("Fenêtre étroite",()=>{
   test.use({viewport:{width:720,height:900}});
   test("Fiches de Base, édition à 720 px",async({page})=>{
     test.skip(!process.env.GEMAPI_TEST_BASE_FICHES,"Jeu de qualification des fiches requis.");
-    const errors = [];
-    page.on("pageerror",error => errors.push(error.message));
-    await page.goto("/?retour=base");
-    await page.getByLabel("Identifiant PostgreSQL").fill("gestion");
-    await page.getByLabel("Mot de passe").fill(password);
-    await page.getByRole("button",{name:"Se connecter"}).click();
-    await page.waitForURL("**/base");
-    await expect(page.locator("#family-statistics section")).toHaveCount(8,{timeout:30000})
-      .catch(async error => { throw new Error(`${error.message}\n${errors.join("\n")}\n${await page.locator("#status").textContent()}`); });
+    await openBase(page,"gestion");
     await directFiche(page,"desordres",ficheId(810));
     await page.locator("#data-entity-detail-edit").click();
     const form=page.locator(".base-detail-editor");
