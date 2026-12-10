@@ -33,11 +33,11 @@ async function openBase(page,user) {
   await page.goto("/?retour=base");
   await page.getByLabel("Identifiant PostgreSQL").fill(user);
   await page.getByLabel("Mot de passe").fill(password);
-  const summary=page.waitForResponse(r=>r.request().method()==="GET" && new URL(r.url()).pathname==="/api/base-summary");
+  const summary=page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname==="/api/base/statistiques");
   await page.getByRole("button",{name:"Se connecter"}).click();
   await page.waitForURL(url => url.pathname === "/base");
   expect((await summary).status()).toBe(200);
-  await expect(page.locator("#family-statistics section")).toHaveCount(8,{timeout:15000});
+  await expect(page.locator("#family-statistics section")).toHaveCount(5,{timeout:15000});
 }
 async function capture(page,name) {
   if (process.env.GEMAPI_BASE_CAPTURES) await page.screenshot({path:path.join(process.env.GEMAPI_BASE_CAPTURES,name+".png"),animations:"disabled"});
@@ -216,7 +216,7 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
   expect(examples.filter(row => row.validations.length)).toHaveLength(12);
   let summaries = 0;
   page.on("request",request => {
-    if (new URL(request.url()).pathname === "/api/base-summary") summaries++;
+    if (new URL(request.url()).pathname === "/api/base/statistiques") summaries++;
   });
   for (const {famille,id,validations} of examples) await test.step(famille,async()=>{
     await directFiche(page,famille,id);
@@ -227,7 +227,7 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
   });
   expect(summaries).toBe(0);
   await page.getByRole("button",{name:"Statistiques",exact:true}).click();
-  await expect(page.locator("#family-statistics section")).toHaveCount(8,{timeout:30000});
+  await expect(page.locator("#family-statistics section")).toHaveCount(5,{timeout:30000});
   expect(summaries).toBe(1);
 });
 

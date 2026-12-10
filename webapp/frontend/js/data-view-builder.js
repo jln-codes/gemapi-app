@@ -199,6 +199,14 @@
     const filters = byId("view-filters");
     let chosenRoot = "", sort = null, descending = false;
     let criteria = {}, picked = new Set(), catalogVersion = 0;
+    let patrimoine = null, patrimoineLabel = "";
+    const perimeter = byId("data-view-perimeter");
+    const perimeterLabel = byId("data-view-perimeter-label");
+    function renderPerimeter() {
+      if (!perimeter) return;
+      perimeter.hidden = !patrimoine;
+      perimeterLabel.textContent = patrimoineLabel;
+    }
     function currentRoot() {
       return chosenRoot || inferRoot(catalog, selectedFields);
     }
@@ -360,7 +368,8 @@
       const entityClasses = new Set((result.columns || []).map(column => column.source_class));
       if (result.granularity) entityClasses.add(result.granularity);
       onDatasetChange({
-        selection: filters ? { ...criteria, sort, descending, selected_ids: [...picked] } : null,
+        selection: filters ? { ...criteria, sort, descending, selected_ids: [...picked],
+          ...(patrimoine && {patrimoine}) } : null,
         root: currentRoot(),
         fields: selectedFields,
         heritageExclusions,
@@ -385,6 +394,7 @@
           root: activeDefinition.root,
           fields: activeDefinition.fields,
           ...(filters && {heritage_exclusions:activeDefinition.heritageExclusions}),
+          ...(activeDefinition.patrimoine && {patrimoine:activeDefinition.patrimoine}),
           offset: requestedOffset,
           ...(filters ? {...criteria, sort, descending} : {}),
           page_size: filters ? 100 : PAGE_SIZE,
@@ -463,6 +473,7 @@
         root,
         fields: selectedFields.map((field) => ({ ...field })),
         heritageExclusions,
+        patrimoine,
       };
       return loadNextBatch(generation, propagateError === true);
     }
@@ -561,6 +572,10 @@
     function resetCriteria() {
       filters?.reset(); criteria = {}; sort = null; descending = false; picked.clear();
     }
+    byId("data-view-perimeter-clear")?.addEventListener("click", () => {
+      patrimoine = null; patrimoineLabel = ""; picked.clear(); renderPerimeter();
+      void query();
+    });
     filters?.addEventListener("submit", event => {
       event.preventDefault(); picked.clear();
       criteria = {search:filters.elements.search.value.trim(), commune:filters.elements.commune.value.trim(), archive:currentRoot() === "desordres" ? filters.elements.archive.value : "tous",
@@ -624,7 +639,7 @@
     return {
       snapshot() {
         return {root:currentRoot(), fields:selectedFields, criteria, sort, descending,
-          picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop};
+          picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop, patrimoine, patrimoineLabel};
       },
       async restore(saved) {
         if (!saved || !filters) return;
@@ -633,6 +648,8 @@
             !saved.fields.every(f => tablesForRoot(catalog,saved.root).some(t => t.id === f.table && t.fields.some(col => col.id === f.field)))) return;
         chosenRoot=saved.root; selectedFields=saved.fields; criteria=saved.criteria || {};
         sort=saved.sort; descending=saved.descending; picked=new Set(saved.picked);
+        patrimoine=saved.patrimoine || null; patrimoineLabel=saved.patrimoineLabel || "";
+        renderPerimeter();
         renderSelectedFields(); fillTableSelect(chosenRoot);
         filters.elements.column.value=criteria.filter_column ?? "";
         filters.elements.search.value=criteria.search || ""; filters.elements.value.value=criteria.filter_value || "";
@@ -642,10 +659,32 @@
         while (open && result.has_next && result.rows.length < saved.loaded) await loadNextBatch(requestSequence,true);
         scrollContainer.scrollTop=saved.scroll;
       },
+      async prepareStatisticsView({root, archive, patrimoine:scope, patrimoineLabel:label}, isCurrent) {
+        const pending = loadCatalog();
+        const loadedVersion = catalogVersion;
+        await pending;
+        if (!isCurrent() || catalogVersion !== loadedVersion || !initialized ||
+            !catalog.roots.some(item => item.id === root)) return false;
+        const table = catalog.tables.find(item => item.id === root);
+        if (!table?.fields.length) return false;
+        chosenRoot = root;
+        selectedFields = table.fields.slice(0, 4).map(field => ({table:root,field:field.id}));
+        resetCriteria();
+        criteria = {archive};
+        patrimoine = scope;
+        patrimoineLabel = label;
+        renderPerimeter();
+        renderSelectedFields();
+        filters.elements.archive.value = archive;
+        fillTableSelect(root);
+        needsRefresh = true;
+        return true;
+      },
       reset() {
         ++requestSequence; ++catalogVersion; catalogPromise = null; initialized = false; open = false;
         selectedFields = []; chosenRoot = ""; result = {columns:[],rows:[]}; resetCriteria();
         catalog = {roots:[],tables:[]}; activeDefinition = null; loadingRequest = null; heritageExclusions = {};
+        patrimoine = null; patrimoineLabel = ""; renderPerimeter();
         workspace.hidden = true; rootSelect.replaceChildren(); fillTableSelect(); renderSelectedFields(); renderResult();
       },
       loadCatalog,

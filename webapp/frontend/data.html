@@ -24,7 +24,13 @@
       <div id="app-workspace" hidden class="data-workspace">
         <section id="data-statistics-view" class="data-statistics-view" aria-labelledby="data-statistics-title">
           <h1 id="data-statistics-title">Statistiques</h1>
-          <div id="family-statistics"></div>
+          <div class="statistics-scope">
+            <p id="statistics-perimeter">Ensemble du territoire</p>
+            <button type="button" id="statistics-global" hidden>Revenir à l’ensemble du territoire</button>
+          </div>
+          <p id="statistics-exclusions" class="field-help"></p>
+          <p id="statistics-status" role="status"></p>
+          <div id="family-statistics" aria-busy="false"></div>
         </section>
         <section id="data-view-builder-workspace" class="data-view-builder-workspace" aria-label="Constructeur de vues" hidden>
           <section id="base-summary" class="base-summary" aria-labelledby="base-summary-title" hidden>
@@ -68,8 +74,12 @@
           ></div>
           <section class="data-view-result" aria-labelledby="data-view-result-title">
             <header class="data-view-result-header">
-              <h2 id="data-view-result-title">Tableau résultant</h2>
+              <h2 id="data-view-result-title" tabindex="-1">Tableau résultant</h2>
               <p id="data-view-result-status" role="status"></p>
+              <div id="data-view-perimeter" class="statistics-scope" hidden>
+                <p id="data-view-perimeter-label"></p>
+                <button type="button" id="data-view-perimeter-clear">Retirer le périmètre patrimonial</button>
+              </div>
               <form id="view-filters" class="data-view-builder-controls">
                 <label>Recherche <input name="search" maxlength="128" type="search"></label>
                 <label>Colonne <select name="column"></select></label>

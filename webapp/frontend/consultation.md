@@ -1,6 +1,8 @@
 # Consulter le patrimoine dans Base
 
-Statistiques présente les effectifs de l’instance. Ouvrez Vues pour choisir une famille, ajouter des colonnes et filtrer les résultats. Chaque ligne correspond à un objet de la famille racine. Une colonne liée peut regrouper plusieurs valeurs.
+Statistiques présente les effectifs et les mesures de l’instance. Dans le panneau Patrimoine, utilisez le bouton **Stat.** sur un système d’endiguement, une digue, un aménagement hydraulique ou un site terrestre. Le nom de l’objet indique le périmètre actif. **Revenir à l’ensemble du territoire** rétablit la synthèse globale.
+
+Cliquez sur un effectif pour ouvrir les lignes correspondantes dans Vues. Le périmètre, les exclusions du panneau et le filtre Actifs ou Archivés du compteur restent appliqués. La vue peut ensuite être triée, filtrée et exportée. Chaque ligne correspond à un objet de la famille racine. Une colonne liée peut regrouper plusieurs valeurs.
 
 Cliquez sur une désignation pour ouvrir la fiche. Retour retrouve la ligne du tableau. La commande Carte ouvre la localisation de l’objet ou de ses descendants. Pour un objet sans géométrie, les liens de rattachement donnent accès à ses parents.
 
@@ -20,4 +22,4 @@ Dans Patrimoine, ouvrez la fiche d’un système, d’une digue, d’une partie 
 
 Dans la légende de Carte, ouvrez **Statuts des prestations** pour choisir les interventions à dessiner. Les quatre statuts du référentiel et les valeurs absentes ou inconnues sont visibles par défaut lorsque la couche Prestations est activée. Le choix s’applique aux points, aux lignes et aux surfaces du périmètre patrimonial.
 
-Dans **Suivi**, la case **Désordres** commande toute la couche. Dépliez les niveaux d’urgence pour filtrer la dernière observation du désordre. **Indéfini** est une valeur du référentiel. **Urgence non renseignée** correspond à une observation sans valeur et **Sans observation** à un désordre encore sans suivi.
+Dans **Suivi**, la case **Désordres** commande toute la couche. Dépliez les niveaux d’urgence pour filtrer la dernière observation du désordre. **Indéfini** est l’urgence initiale de chaque nouvelle observation. **Sans observation** indique un désordre encore sans suivi.

@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import Depends, Path, Query, Request
 from fastapi.responses import Response
 
-from . import base_reads, base_reports
+from . import base_reads, base_reports, base_statistics
 from .geopackage import DataGeoPackageError, build_geopackage
 from .map_reads import PARENTS, HeritageScope, fail
 from .resources import frontend_directory
@@ -18,6 +18,7 @@ OPEN_BASE = {("GET", path) for path in ["/api/base-summary", "/api/data/view-cat
              "/api/desordres/{desordre_id}/pdf", "/api/help/documents", "/api/help/documents/{document_id}",
              *REPORT_PATHS.values(), *(p + "/pdf" for p in REPORT_PATHS.values())]}
 OPEN_BASE.update(("POST", "/api/data/" + op) for op in ("view-query", "export-csv", "export-gpkg"))
+OPEN_BASE.add(("POST", "/api/base/statistiques"))
 OBSERVATION_PARENTS = {family: fk for fk, family in PARENTS["observations"].items()}
 
 
@@ -45,6 +46,11 @@ def register_base_routes(app, read, verify_origin):
     def base_filtered_summary(body: HeritageScope, request: Request):
         with read(request) as db:
             return base_reads.summary(db, body)
+
+    @app.post("/api/base/statistiques", dependencies=[Depends(csrf)])
+    def base_statistics_summary(body: base_statistics.StatisticsRequest, request: Request):
+        with read(request) as db:
+            return base_statistics.statistics(db, body)
 
     @app.get("/api/base/digues/{id}/bilan-troncons-virtuels")
     def base_bilan_troncons(id: UUID, request: Request):

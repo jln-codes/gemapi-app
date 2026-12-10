@@ -31,6 +31,10 @@ jobs:
           python -m unittest discover -s tests/model -p test_axis_reference.py
       - name: Vérifier la suite frontend étendue
         run: node --test --test-concurrency=1 webapp/tests/test_*.js
+      - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
+        run: |
+          PYTHONPATH=tests/model python -m unittest test_heritage_scope test_base_statistics
+          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
       - name: Qualifier la saisie et la consultation dans les deux projections

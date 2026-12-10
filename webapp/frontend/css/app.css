@@ -2041,6 +2041,23 @@ button.header-action:focus-visible {
 
 .tree-row-actions > [hidden] { display: none; }
 
+.tree-statistics {
+  grid-column: 3;
+  grid-row: 1;
+  border: 0;
+  border-radius: .2rem;
+  background: transparent;
+  color: var(--app-green-dark);
+  font: inherit;
+  font-size: .73rem;
+  padding: .25rem;
+  cursor: pointer;
+}
+
+.tree-statistics:hover, .tree-statistics:focus-visible {
+  background: var(--app-green-pale);
+}
+
 .tree-visibility {
   grid-column: 1;
   cursor: pointer;
@@ -3300,12 +3317,14 @@ main[data-layout="single-tool"].editor-open .map-user-position-status {
 }
 
 .data-statistics-view {
+  --statistics-gutter: 2.5rem;
   background: var(--app-white);
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
   overflow: auto;
   padding: 1rem;
+  padding-inline-start: calc(var(--heritage-shift) + var(--statistics-gutter) + env(safe-area-inset-left));
 }
 
 .data-statistics-view[hidden],
@@ -4538,11 +4557,9 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
   }
 }
 
-/* La languette Patrimoine peut mesurer 44px sur écran tactile. Le titre Base
-   commence après elle en paysage étroit, même lorsque le header grandit. */
-@media (orientation: landscape) and (max-width: 1024px) {
+@media (pointer: coarse) {
   .data-statistics-view {
-    padding-inline-start: calc(3.75rem + env(safe-area-inset-left));
+    --statistics-gutter: 3.75rem;
   }
 }
 
@@ -4872,9 +4889,48 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 }
 
 .base-commands, .base-settings { display: contents; }
+.data-statistics-view > h1 { margin: 0 0 .45rem; }
+.statistics-scope {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+}
+.statistics-scope[hidden] { display: none; }
+.statistics-scope p { margin: 0; font-weight: 600; }
+.statistics-scope button {
+  border: 1px solid var(--app-border);
+  border-radius: .25rem;
+  padding: .3rem .55rem;
+  background: #f7f9f8;
+  color: var(--app-green-dark);
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+}
+.statistics-scope button:hover, .statistics-counter:hover { background: var(--app-border); }
+#statistics-exclusions:empty, #statistics-status:empty { display: none; }
+#statistics-exclusions, #statistics-status { margin-block: .4rem; }
 #family-statistics { display: grid; gap: .65rem; margin-block: 1rem; }
-#family-statistics .base-summary { padding: 1rem; }
-#family-statistics dd { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+#family-statistics .base-summary { grid-template-columns: minmax(0, 1fr); gap: .55rem; padding: .85rem 1rem; }
+#family-statistics .base-summary h2 { font-size: .97rem; }
+#family-statistics .base-summary-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+#family-statistics dt { font-size: .83rem; }
+#family-statistics dd { overflow-wrap: anywhere; font-size: 1.06rem; font-variant-numeric: tabular-nums; }
+.statistics-counter {
+  border: 0;
+  border-radius: .2rem;
+  padding: .1rem .25rem;
+  color: var(--app-green-dark);
+  background: var(--app-green-pale);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+  font: inherit;
+  cursor: pointer;
+}
+#family-statistics .statistics-note { margin: 0; color: var(--app-text-muted); font-size: .82rem; }
+#data-view-perimeter { grid-column: 1 / -1; }
+#data-view-perimeter-label { font-size: .85rem; }
 #view-filters { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
 #view-filters input, #view-filters select { max-width: 13rem; }
 .data-page .data-grid-table th button { background: transparent; color: inherit; border: 0; font: inherit; cursor: pointer; }

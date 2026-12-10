@@ -28,6 +28,8 @@
     const tables = new Set([selection.root, ...selection.fields.map(f => f.table)]);
     const sources = new Set();
     for (const table of tables) for (const family of byTable[table] || []) sources.add(family);
+    for (const family of catalog.dependances_perimetre?.[selection.root]?.[selection.patrimoine?.famille] || [])
+      sources.add(family);
     if (selection.criteria?.commune) {
       sources.add("communes");
       for (const family of catalog.dependances_fiche[selection.root] || []) sources.add(family);

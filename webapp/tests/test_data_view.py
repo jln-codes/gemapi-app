@@ -118,7 +118,7 @@ class DataViewTest(unittest.TestCase):
         self.assertIn("Système de coordonnées", self.data_page)
         self.assertNotIn('id="base-summary"', self.map_page)
         self.assertNotIn("RGF93 / CC50", self.data_page)
-        self.assertIn('json("/api/base-summary")', self.data_script)
+        self.assertIn('json("/api/base/statistiques",', self.data_script)
         self.assertIn('$("#base-summary-crs").textContent=data.crs.label', self.data_script)
 
         base_rule = self.app_css.split(".base-summary {", 1)[1].split("}", 1)[0]

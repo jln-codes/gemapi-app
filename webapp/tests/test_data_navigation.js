@@ -60,7 +60,7 @@ function page(search="", {hasCatalogue=true}={}) {
       calls.push(uri);
       if(uri==="/api/consultation/catalogue-carte") return mapCatalog;
       if(uri==="/api/data/view-catalog") return catalog;
-      if(uri==="/api/base-summary") return {effectifs:{},crs:{label:"SCR"}};
+      if(uri==="/api/base/statistiques") return {effectifs:{parties_physiques:1,systemes:1},crs:{label:"SCR"}};
       if(uri.endsWith("/relations")) return {items:[]};
       if(state.pending) await state.pending;
       const [, , , famille, id]=uri.split("/");
@@ -106,7 +106,7 @@ function page(search="", {hasCatalogue=true}={}) {
 test("l'accueil de la session lit le catalogue et les statistiques, les Vues restent accessibles",async()=>{
   const p=page();p.session(p.state.context);await settle();p.mode("statistics");
   assert.deepEqual(p.ready,["session-un"],p.element("#status").textContent);
-  assert.deepEqual(p.calls,["/api/consultation/catalogue-carte","/api/data/view-catalog","/api/base-summary"]);
+  assert.deepEqual(p.calls,["/api/consultation/catalogue-carte","/api/data/view-catalog","/api/base/statistiques"]);
   p.click("toggle-views");p.mode("views");
   p.navigation.open("heritage");p.mode("views");
   assert.equal(p.navigation.getState().heritage,true);
@@ -156,7 +156,7 @@ test("une lecture tardive ne rouvre ni la fiche ni son URL",async()=>{
 
 test("les statistiques masquées restent différées après invalidation et reconnexion",async()=>{
   const p=page("?entity="+key+"&id="+id);
-  const count=()=>p.calls.filter(uri=>uri==="/api/base-summary").length;
+  const count=()=>p.calls.filter(uri=>uri==="/api/base/statistiques").length;
   const invalidate=context=>p.bindings.dispatchEvent(new CustomEvent("gemapi:modifications",{
     detail:{context,families:["systemes"]}}));
   p.session(p.state.context);await settle();p.mode("detail");

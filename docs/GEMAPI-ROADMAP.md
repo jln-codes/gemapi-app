@@ -10,9 +10,33 @@ L’extension QGIS PostgreSQL est un client complémentaire qui s’adapte à ge
 
 Le téléchargement du kit via Base est suspendu temporairement. La commande et les méthodes GET et HEAD de `/api/qgis/archive` sont désactivées. Le menu Outils reste disponible lorsqu’il propose une commande. Les sources de l’extension, le QGZ, leurs générateurs, les mécanismes de distribution et l’accès SQL direct autorisé sont conservés. La construction, l’actualisation et la qualification du kit relèvent de la filière QGIS et sont indépendantes de la livraison web. Une éventuelle reprise de la distribution exigera un kit dont la compatibilité avec l’instance aura été vérifiée.
 
+## GEMAPI-STATISTIQUES-01 — Statistiques patrimoniales dans Base
+
+Le modèle PostgreSQL 0.9.2 (902) porte la catégorie sur l’AH, calcule les surfaces des stockages et des périmètres territoriaux et rend l’urgence obligatoire. La synthèse AH additionne les surfaces de stockage. La démonstration se reconstruit dans un schéma neuf. Les anciens dossiers terrain sont conservés pour rapprochement.
+
+Base utilise la filiation PostgreSQL pour ses statistiques globales et celles des systèmes, des digues, des AH et des sites terrestres. Les compteurs ouvrent les Vues avec le même périmètre et les mêmes exclusions patrimoniales. La filiation de gestion conserve les objets autonomes et distingue les références hydrographiques et les appartenances analytiques. La qualification du kit QGIS relève d’un arbitrage distinct. [Modèle](../model/README.md) · [Contrat de lecture](GEMAPI-READ-CONTRACTS-PROPOSAL.md)
+
+## GEMAPI-RAPPORTS-01 — Prochain chantier, priorité très haute
+
+Porter deux restitutions dans Base → Outils, aux côtés du catalogue PDF des désordres. Prévoir des fiches détaillées de prestations et un rapport synthétique cartographique. Prendre pour référence fonctionnelle GEMAPI-RAPPORTS-01A de gemapi-qgis 0.9.9 (`f759a38`), les générateurs et les exemples PDF produits. Le catalogue et les fiches de désordres de gemapi-app sont conservés. Le registre « Visites du patrimoine » et le rapport indépendant « Bilan des tronçons virtuels » sont exclus du portage. [RAPPORTS-01A et exemples PDF](https://github.com/jln-codes/gemapi-qgis/blob/f759a38/docs/GEMAPI-RAPPORTS-01A.md)
+
+La présélection patrimoniale utilise neuf familles. Cours d’eau, systèmes d’endiguement, digues, tronçons virtuels, AH, ouvrages AH, sections AH, stockages AH et sites terrestres. Les prestations des sept familles secondaires sont incluses par filiation et gardent leur véritable rattachement dans les fiches. Ces familles restent pleinement utilisables dans Patrimoine, les formulaires et les Vues. Le cours d’eau sélectionne ses prestations directement rattachées. La filiation des prestations par tronçon exige d’abord la même digue, puis la rencontre entre la géométrie historique et le tracé du tronçon selon les conventions métriques qualifiées. Les prestations sans unité structurante sont traitées explicitement, avec un éventuel filtre spécifique soumis à validation utilisateur.
+
+Prévoir des filtres métier combinables, le comptage préalable, un OU entre valeurs d’un même critère et un ET entre critères. Les synthèses proposent jusqu’à trois niveaux compatibles, avec les chaînes SE → Digue → Tronçon virtuel ou AH → une famille de composantes AH et des axes métier intercalables. Une prestation peut contribuer à plusieurs groupes, avec un seul UUID au total général. Distinguer les mesures historiques de celles d’intersection, conserver intégralement les quantités déclarées et calculer les totaux de périmètres recouvrants sur les UUID distincts. Préserver les cartes de situation et le choix du fond, les photographies et commentaires, les proportions des images, les mentions d’indisponibilité, la pagination automatique et le suivi de progression.
+
+Réutiliser ReportLab, PostGIS, le renderer, `gemapi/reports/` et le stockage filesystem des photographies. Concevoir le portage indépendamment de PyQGIS, PyQt et SpatiaLite. Examiner les licences avant toute reprise de code GPL dans le socle Apache 2.0. [Dialogue de référence](https://github.com/jln-codes/gemapi-qgis/blob/0cda2ee/plugin/gemapi_qgis/report_dialog.py) · [Données](https://github.com/jln-codes/gemapi-qgis/blob/0cda2ee/plugin/gemapi_qgis/report_data.py) · [Fiches PDF](https://github.com/jln-codes/gemapi-qgis/blob/0cda2ee/plugin/gemapi_qgis/report_pdf.py) · [Synthèse PDF](https://github.com/jln-codes/gemapi-qgis/blob/0cda2ee/plugin/gemapi_qgis/report_synthetic_portrait.py)
+
+## Chantiers patrimoniaux suivants
+
+- **GEMAPI-FICHES-01** enrichit les fiches SE et AH avec les synthèses contextuelles et les listes de composantes structurantes. Réutiliser le moteur statistique et étudier l’extension aux digues et sites terrestres.
+- **GEMAPI-NAVIGATION-01** étend le fil d’Ariane et les parcours ascendants et descendants. L’harmonisation des périmètres des rapports attend un arbitrage fonctionnel.
+- **GEMAPI-SURVEILLANCE-01** traite l’historique chronologique des observations, la dernière observation, la galerie et la navigation entre désordre, patrimoine et observations. Examiner au préalable les résultats définitifs de FORMULAIRES-03 et les capacités de gemapi-app.
+- Les recettes sur téléphone physique et sur serveur PostgreSQL réellement distant restent à conduire.
+- **GEMAPI-IMPORT-01**, en fin de feuille de route, traite l’importation massive des patrimoines structurants et l’aide à l’initialisation des données.
+
 ## Convergence vers 901 sur development
 
-Le constructeur et la démonstration installent directement 901. Ce lot a repris les apports métier de la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
+Le constructeur et la démonstration ont installé directement 901 lors de ce chantier. Le lot a repris les apports métier de la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
 
 ## Historique des chantiers
 
@@ -241,7 +265,7 @@ Prévoir un nettoyage ciblé du panneau dormant de Base, de `sql-tool.js`, des s
 
 **Exécution.** Pour chaque consultation, y compris la résolution de la sélection et l’introspection utile, utiliser la connexion individuelle de la session GEMAPI dans une transaction PostgreSQL `READ ONLY`, quel que soit le profil. Interdire les mutations, le DDL et l’accès aux autres schémas métier, même si le login possède des droits plus étendus dans QGIS. Imposer côté serveur les relations, colonnes, fonctions de lecture et opérations autorisées, y compris dans les jointures, prédicats et agrégats. Qualifier les fonctions PostGIS utilisées indépendamment du schéma d’installation de l’extension. Résoudre les références contre le catalogue autorisé avant exécution, y compris celles des vues et des expressions calculées. Une expression dont les sources ou les effets ne peuvent pas être établis est refusée. Le `search_path` et le prompt seuls ne garantissent pas cette isolation. Revalider les droits et la session avant chaque lecture et restitution. Tout DDL ou changement de privilèges communs nécessite une validation préalable.
 
-**Données personnelles.** Construire la projection consultable à partir du [DDL métier](../model/schema_v0.9.1.sql) et des droits effectifs. Examiner aussi les vues et expressions dérivées. Lorsqu’un champ peut contenir des informations personnelles, exposer uniquement une représentation dont l’innocuité est établie ou omettre ce champ. Appliquer ce contrôle avant qu’un outil, Mistral ou la mémoire de conversation puisse recevoir la valeur. Une colonne nouvelle reste à qualifier.
+**Données personnelles.** Construire la projection consultable à partir du [DDL métier](../model/schema_v0.9.2.sql) et des droits effectifs. Examiner aussi les vues et expressions dérivées. Lorsqu’un champ peut contenir des informations personnelles, exposer uniquement une représentation dont l’innocuité est établie ou omettre ce champ. Appliquer ce contrôle avant qu’un outil, Mistral ou la mémoire de conversation puisse recevoir la valeur. Une colonne nouvelle reste à qualifier.
 
 | Champs à traiter dans le modèle actuel | Règle à qualifier |
 |---|---|

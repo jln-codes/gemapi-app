@@ -69,6 +69,7 @@
     getShowUuid = () => false,
     canZoom = () => false,
     onZoom = () => {},
+    statisticsAction = () => null,
     onSelection = () => {},
     onScopeChange = () => {},
     onDataChange = () => {},
@@ -251,6 +252,17 @@
         onZoom(kind, item, tronconIds, resource);
       });
       actions.append(visibility, zoom);
+      const openStatistics = statisticsAction(resource, item, label(item));
+      if (openStatistics) {
+        const statistics = document.createElement("button");
+        statistics.type = "button";
+        statistics.className = "tree-statistics";
+        statistics.textContent = "Stat.";
+        statistics.title = `Statistiques de ${label(item)}`;
+        statistics.setAttribute("aria-label", statistics.title);
+        statistics.addEventListener("click", openStatistics);
+        actions.append(statistics);
+      }
       controls.push({ input: visibility, zoomButton: zoom, tronconIds, item, keys });
       row.append(toggle, name);
       row.append(actions);
