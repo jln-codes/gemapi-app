@@ -180,13 +180,13 @@
   }
   const navigation = TopNavigation.createController({entries:{
     heritage:{panel:heritage.panel,toggleButton:heritage.toggleButton,closeButton:heritage.closeButton,setOpen:heritage.setOpen},
-    tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open) void checkQgisDownload(); }},
+    tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open && qgisDownload) void checkQgisDownload(); }},
   },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);}});
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
   DisorderReports.createCatalogueController({button:$('[data-tool-action=disorder-catalogue]'),status,
     getScope:() => detail.getState().creatingChild ? null : selected ? {resource:selected.key,item:selected} : scope,
     getContext:() => account?.context,fetchImpl:request,onInvoke:() => navigation.close("tools")});
-  qgisDownload.onclick = async () => {
+  qgisDownload?.addEventListener("click", async () => {
     navigation.close("tools");
     try {
       const response = await request("/api/qgis/archive");
@@ -200,11 +200,12 @@
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = error.message || "Téléchargement QGIS indisponible.";
     }
-  };
+  });
   function openMode(mode) { if (central === "detail" && !detail.close()) return; setMode(mode); }
   statsButton.onclick = () => openMode("statistics");
   viewsButton.onclick = () => openMode(central === "views" ? "statistics" : "views");
   $('[data-tool-action=offline-consultation]').hidden = true;
+  toolsButton.hidden = !toolsMenu.querySelector('[role="menuitem"]:not([hidden])');
   const preferences = AppHeader.bindPreferences({getAccount:() => account, onUrlChange:syncUrl,
     onSelectionChange(enabled) {
       publishScope?.(heritage.getSelection());
@@ -267,7 +268,9 @@
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     clearTimeout(communeTimer); communeList.replaceChildren();
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=scope=remoteSelection=null;
-    qgisDownload.disabled=true; qgisDownload.textContent="Kit QGIS 901 indisponible";
+    if (qgisDownload) {
+      qgisDownload.disabled=true; qgisDownload.textContent="Kit QGIS 901 indisponible";
+    }
     focusedRow=null; followup.clear(); privateControls.forEach(c => c.disabled=true);
     preferences.refresh();
     workspace.hidden=true;

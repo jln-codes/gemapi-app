@@ -26,6 +26,7 @@
   const INTERFACES = new Set(["map", "data"]);
   const NETWORK_STATUSES = new Set(["unknown", "checking", "online", "offline"]);
   const DATA_MIN_WIDTH = 700;
+  const QGIS_ARCHIVE_ENABLED = false; // Suspension temporaire ARCHITECTURE-WEB-01.
   const CONFIG = Object.freeze({
     map: Object.freeze({
       switchHref: "/base",
@@ -132,7 +133,7 @@ ${technical ? "" : `
         <div id="tools-menu-list" class="tools-menu-list" role="menu" hidden>
           <button type="button" role="menuitem" data-tool-action="offline-consultation"
             aria-haspopup="dialog">Synchronisation locale</button>
-          <button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>
+          ${QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
           <button type="button" role="menuitem"
             data-tool-action="disorder-catalogue">Catalogue des désordres…</button>
         </div>

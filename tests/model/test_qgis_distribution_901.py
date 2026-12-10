@@ -1,4 +1,4 @@
-"""Recette HTTP du kit construit sur le poste SIG, avec les sessions individuelles de Montagny jetable."""
+"""Recette isolée du mécanisme suspendu, avec le kit SIG et un Montagny jetable."""
 
 from hashlib import sha256
 from io import BytesIO
@@ -50,6 +50,7 @@ bundle(sys.argv[1], sys.argv[2], 2154, 'extensions', Path(sys.argv[3]))
         with ZipFile(BytesIO(cls.original)) as archive:
             cls.members = {name: archive.read(name) for name in archive.namelist()}
         cls.enterClassContext(patch.object(distribution, "ARCHIVES", cls.folder))
+        cls.enterClassContext(patch("gemapi_webapp.app.QGIS_ARCHIVE_ENABLED", True))
 
     def setUp(self):
         self.archive.write_bytes(self.original)

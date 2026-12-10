@@ -164,7 +164,8 @@ srid = 2154
         headers = {"Origin":ORIGIN,"X-Gemapi-CSRF":"1"}
         client = self.enterContext(TestClient(create_app(),base_url=ORIGIN))
         self.assertEqual(client.post("/api/auth/demo",headers=headers).json(),{})
-        self.assertEqual(client.get("/api/qgis/archive").status_code,401)
+        for method in (client.get, client.head):
+            self.assertEqual(method("/api/qgis/archive").status_code, 404)
         self.assertEqual(client.get("/static/qgis/prestations_demo.qgz").status_code,404)
         def login(password):
             return client.post("/api/auth/login",headers=headers,json={"login":"personne","password":password})
@@ -202,10 +203,11 @@ srid = 2154
         response = login(new_password)
         self.assertEqual(response.status_code,200,response.text)
         headers["X-Gemapi-Context"] = response.json()["context"]
-        response = client.get("/api/qgis/archive", headers=headers)
-        self.assertEqual(response.status_code, 503)
-        self.assertIn("901", response.json()["detail"])
+        for method in (client.get, client.head):
+            self.assertEqual(method("/api/qgis/archive", headers=headers).status_code, 404)
         self.qualify_restore(client,headers)
+        if os.getenv("PRODUCTION_TEST_APP_IMAGE") and os.getenv("PRODUCTION_TEST_BASEMAP_IMAGE"):
+            self.qualify_compose(new_password)
         with closing(self.direct(new_password)) as active:
             self.account("revoke","personne")
             with self.assertRaises(psycopg.OperationalError):
@@ -220,6 +222,7 @@ srid = 2154
         for value in (self.password,new_password,"SCRAM-SHA-256$"):
             self.assertFalse(value in logs, "Secret détecté dans les journaux de recette")
 
+    @unittest.skipUnless(os.getenv("GEMAPI_TEST_DISTRIBUTION_QGIS") == "1", "Recette SIG facultative")
     def test_archive_qgis_901(self):
         self.install("install")
         self.account("create","personne","--profile","patrimoine","--limit","3",secret=self.password)
@@ -262,8 +265,6 @@ srid = 2154
                                 self.assertIn(manifest["service"],source)
                                 self.assertFalse(re.search(r"(?i)\b(?:host|user|password|authcfg|dbname|passfile)\s*=",source))
         self.qualify_qgis_provider(sources,password)
-        if os.getenv("PRODUCTION_TEST_APP_IMAGE") and os.getenv("PRODUCTION_TEST_BASEMAP_IMAGE"):
-            self.qualify_compose(folder, digest, password)
 
     def qualify_qgis_provider(self,sources,password):
         # Paramètres personnels hors du projet, lisibles du seul utilisateur.
@@ -289,7 +290,7 @@ assert layer.isValid() and layer.featureCount()==1
         self.assertFalse(password in result.stderr, "Secret détecté dans la sortie QGIS")
         self.assertEqual(result.returncode,0,result.stderr[-700:])
 
-    def qualify_compose(self,folder,digest,password):
+    def qualify_compose(self,password):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
             port = sock.getsockname()[1]
@@ -297,14 +298,14 @@ assert layer.isValid() and layer.featureCount()==1
         envfile = self.work/"production.env"
         values = dict(AUTH_DEPLOYMENT="production",AUTH_ORIGIN=origin,AUTH_READER_GROUP="prod_read",
                       FIELD_INSTANCE_ID=self.instance,FIELD_DATA_EPOCH=os.environ["FIELD_DATA_EPOCH"],
-                      GEMAPI_QGIS_DIRECTORY=str(folder),GEMAPI_QGIS_SHA256=digest,GEMAPI_PORT=port,
+                      GEMAPI_PORT=port,
                       DATABASE_URL=f"host=/run/pg port={self.port} dbname=territory",
                       GEMAPI_APP_IMAGE=os.environ["PRODUCTION_TEST_APP_IMAGE"],
                       GEMAPI_BASEMAP_IMAGE=os.environ["PRODUCTION_TEST_BASEMAP_IMAGE"])
         envfile.write_text("".join(f"{key}='{value}'\n" for key,value in values.items()))
         overrides = self.work/"socket.yaml"
         overrides.write_text(f"services:\n  app:\n    volumes:\n      - {self.sockdir}:/run/pg:ro\n")
-        files = [ROOT/"compose.yaml",ROOT/"docker/compose.production.yaml",ROOT/"docker/compose.ghcr.yaml",overrides]
+        files = [ROOT/"compose.yaml",ROOT/"docker/compose.ghcr.yaml",overrides]
         base = ["docker","compose","-p","gemapi-prod-"+self.instance.replace("-",""),
                 "--env-file",str(envfile)]
         for file in files:
@@ -313,7 +314,7 @@ assert layer.isValid() and layer.featureCount()==1
         env = {k:v for k,v in os.environ.items() if k not in values}
         self.addCleanup(subprocess.run,[*base,"down","-v"],env=env,capture_output=True,check=True)
         with patch.dict(os.environ,env,clear=True):
-            self.install("start","--env-file",envfile,"--override",files[1],"--override",files[2],"--override",overrides)
+            self.install("start","--env-file",envfile,"--override",files[1],"--override",overrides)
         for _ in range(80):
             try:
                 with urlopen(origin+"/api/health",timeout=1) as response:
@@ -322,30 +323,15 @@ assert layer.isValid() and layer.featureCount()==1
             except OSError:
                 time.sleep(.5)
         else:
-            self.fail("Le service HTTP de recette QGIS est resté indisponible sur le port jetable.")
+            self.fail("Le service HTTP de recette est resté indisponible sur le port jetable.")
 
-        def browser(mode):
-            result = subprocess.run(["npx","--no-install","playwright","test","--workers=1",
-                        "--output",str(self.work/"playwright"),"tests/e2e/gemapi-production-qgis.spec.js"],
-                        cwd=ROOT,env=env|{"GEMAPI_E2E_URL":origin,"GEMAPI_TEST_PASSWORD":password,
-                                          "GEMAPI_TEST_QGIS_SHA":digest,"GEMAPI_TEST_QGIS_MODE":mode},
-                        capture_output=True,text=True,timeout=240)
-            self.assertEqual(result.returncode,0,result.stdout[-2000:].replace(password,"[masqué]"))
-            marker = "KIT_QGIS_TELECHARGE_SHA256=" + digest if mode == "qualified" else "KIT_QGIS_REFUS=" + mode + "/503"
-            self.assertIn(marker, result.stdout)
-            print(marker, flush=True)
-
-        mode = os.getenv("PRODUCTION_TEST_QGIS_MODE","qualified")
-        self.assertIn(mode, ("qualified", "pending"))
-        browser(mode)
-        if mode == "qualified":
-            package, = folder.glob("*.zip")
-            reserved = package.with_suffix(".reserve")
-            package.rename(reserved)
-            try:
-                browser("absent")
-            finally:
-                reserved.rename(package)
+        result = subprocess.run(["npx","--no-install","playwright","test","--workers=1",
+                    "--output",str(self.work/"playwright"),"tests/e2e/gemapi-production-qgis.spec.js"],
+                    cwd=ROOT,env=env|{"GEMAPI_E2E_URL":origin,"GEMAPI_TEST_PASSWORD":password,
+                                      "GEMAPI_TEST_PRODUCTION":"1"},
+                    capture_output=True,text=True,timeout=240)
+        self.assertEqual(result.returncode,0,result.stdout[-2000:].replace(password,"[masqué]"))
+        self.assertIn("1 passed", result.stdout)
         logs = subprocess.check_output([*base,"logs","--no-color"],env=env)
         for needle in (password.encode(), self.password.encode(), b"SCRAM-SHA-256$"):
             self.assertFalse(needle in logs, "Secret détecté dans les journaux Compose")

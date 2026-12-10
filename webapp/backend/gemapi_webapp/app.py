@@ -27,6 +27,7 @@ from .resources import frontend_directory
 
 FRONTEND_DIRECTORY = frontend_directory()
 APP_VERSION = "0.1.0"
+QGIS_ARCHIVE_ENABLED = False  # Suspension temporaire ARCHITECTURE-WEB-01.
 
 
 def calculate_frontend_build_id(frontend_directory: Path) -> str:
@@ -66,7 +67,8 @@ def create_app() -> FastAPI:
 
     application = FastAPI(title="gemapi.app", version=APP_VERSION, lifespan=lifespan)
     auth.register(application)
-    register_qgis(application, auth)
+    if QGIS_ARCHIVE_ENABLED:
+        register_qgis(application, auth)
     register_qgis_media_session(application, auth)
     changes.register(application, auth)
 
