@@ -218,3 +218,141 @@ dialog.interface-settings::backdrop { background: rgb(13 20 16 / 35%); }
 #map-settings-host :is(h2, .pwa-settings-checkbox) { grid-column: 1 / -1; }
 #map-settings-host input[type="number"] { box-sizing: border-box; text-align: right; }
 #pwa-settings-message:empty { display: none; }
+
+dialog.prestation-report {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  margin: auto;
+  max-width: calc(100vw - 2rem);
+  width: 68rem;
+}
+
+.prestation-report:not([open]),
+.prestation-report [hidden] { display: none; }
+
+.prestation-report::backdrop { background: rgb(13 20 16 / 35%); }
+
+.prestation-report-settings {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .15rem .3rem .1rem;
+}
+
+.prestation-report-configuration {
+  display: grid;
+  gap: .65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.prestation-report-configuration label {
+  display: grid;
+  font-weight: 650;
+  gap: .25rem;
+  min-width: 0;
+}
+
+.prestation-report button:where(.secondary, [data-report-clear], [aria-label^="Afficher plus"]) {
+  background: #f7f9f8;
+  border: 1px solid #aebcb8;
+  border-radius: .25rem;
+  color: var(--app-green-dark);
+  cursor: pointer;
+  font: inherit;
+  padding: .2rem .45rem;
+}
+
+.prestation-report button:where(.secondary, [data-report-clear], [aria-label^="Afficher plus"]):hover {
+  background: var(--app-green-pale);
+}
+
+.prestation-report :is(select, input[type="search"]) {
+  background: white;
+  border: 1px solid #aebcb8;
+  border-radius: .25rem;
+  box-sizing: border-box;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  padding: .28rem .4rem;
+  width: 100%;
+}
+
+.prestation-report-groups,
+.prestation-report-picker {
+  background: #f7f9f8;
+  border: 1px solid #ccd7d3;
+  border-radius: .3rem;
+  margin: 0;
+  min-width: 0;
+  padding: .4rem .55rem .5rem;
+}
+
+.prestation-report-groups { margin-top: .75rem; }
+.prestation-report :is(legend, h3) { color: var(--app-green-dark); font-weight: 700; }
+
+.prestation-report-filter-title {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .85rem;
+  justify-content: space-between;
+  margin-top: .85rem;
+}
+
+.prestation-report-filter-title h3 { font-size: 1rem; margin: 0; }
+.prestation-report-note { font-size: .88rem; margin: .25rem 0 .65rem; }
+
+.prestation-report-filters {
+  display: grid;
+  gap: .5rem .65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14.5rem), 1fr));
+}
+
+.prestation-report-picker-choices {
+  margin-top: .2rem;
+  max-block-size: 7em;
+  overflow-y: auto;
+}
+
+.prestation-report-picker-choices label {
+  align-items: baseline;
+  display: flex;
+  gap: .35rem;
+  min-height: 1.5rem;
+  padding: .05rem .2rem;
+}
+
+.prestation-report-picker-choices label:has(input:checked) { background: var(--app-green-pale); }
+.prestation-report-picker-choices label:hover { background: #e8f1ed; }
+.prestation-report-picker-choices input { accent-color: var(--app-green-strong); margin: 0; }
+.prestation-report-picker-choices span { overflow-wrap: anywhere; }
+.prestation-report-picker-choices small { display: block; font-weight: 650; }
+.prestation-report-picker-choices p { color: #53605c; margin: .2rem; }
+
+.prestation-report-footer {
+  align-items: center;
+  border-top: 1px solid #ccd7d3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  justify-content: space-between;
+  min-height: 2rem;
+  padding-top: .65rem;
+}
+
+.prestation-report-footer > div:first-child {
+  flex: 1 1 20rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.prestation-report-footer p { margin: .2rem 0; }
+.prestation-report-footer p:empty { display: none; }
+.prestation-report-selection { color: #435751; font-size: .88rem; }
+.prestation-report-footer .error { color: #8d2923; }
+.prestation-report-footer progress { accent-color: var(--app-green-strong); }
+.prestation-report-actions { align-items: center; flex-wrap: wrap; }
+.prestation-report button:focus-visible,
+.prestation-report-picker-choices:focus-visible { outline: 2px solid #2e6958; outline-offset: 2px; }

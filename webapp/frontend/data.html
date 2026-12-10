@@ -238,6 +238,57 @@
         </section>
       </div>
     </div>
+    <dialog id="prestation-report" class="app-modal-dialog prestation-report" aria-labelledby="prestation-report-title">
+      <header class="app-modal-header">
+        <h2 id="prestation-report-title">Éditer un rapport de prestations</h2>
+        <button type="button" class="app-modal-close" data-report-close aria-label="Fermer l’éditeur" autofocus>×</button>
+      </header>
+      <fieldset class="prestation-report-settings" data-report-settings aria-label="Configuration du rapport" disabled>
+        <div class="prestation-report-configuration">
+          <label>Type de rapport
+            <select data-report-type>
+              <option value="fiches">Fiches de prestations</option>
+              <option value="synthese">Rapport synthétique</option>
+            </select>
+          </label>
+          <label>Fond cartographique
+            <select data-report-background>
+              <option value="epure">IGN Plan Épuré</option>
+              <option value="orthophoto">IGN Orthophotographies</option>
+              <option value="sans">Sans fond</option>
+            </select>
+          </label>
+        </div>
+        <fieldset class="prestation-report-groups" data-report-groups hidden>
+          <legend>Regroupements</legend>
+          <div class="prestation-report-configuration">
+            <label>Niveau 1 <select data-report-group></select></label>
+            <label>Niveau 2 <select data-report-group></select></label>
+            <label>Niveau 3 <select data-report-group></select></label>
+          </div>
+        </fieldset>
+        <div class="prestation-report-filter-title">
+          <h3>Présélection</h3>
+          <button type="button" data-report-clear>Réinitialiser les filtres</button>
+        </div>
+        <p class="prestation-report-note">Plusieurs valeurs d’un même critère s’ajoutent. Les critères différents se croisent. Seul le statut « Terminé » indique une prestation achevée.</p>
+        <div class="prestation-report-filters" data-report-filters></div>
+      </fieldset>
+      <footer class="prestation-report-footer">
+        <div>
+          <strong data-report-count aria-live="polite"></strong>
+          <p data-report-selection class="prestation-report-selection"></p>
+          <p data-report-message role="status"></p>
+          <progress data-report-progress aria-label="Progression de la génération" hidden></progress>
+        </div>
+        <div class="app-modal-actions prestation-report-actions">
+          <button type="button" class="secondary" data-report-retry hidden>Réessayer</button>
+          <button type="button" class="secondary" data-report-cancel hidden>Annuler la génération</button>
+          <button type="button" data-report-generate disabled>Générer le PDF</button>
+          <button type="button" data-report-download hidden>Télécharger le PDF</button>
+        </div>
+      </footer>
+    </dialog>
     <script data-session-scoped src="/static/js/inter-page-bus.js" data-source="data"></script>
     <script src="/static/js/top-navigation.js"></script>
     <script src="/static/js/help-panel.js" data-session-scoped></script>
@@ -295,6 +346,7 @@
     <script type="application/x-business-script" data-business-src="/static/js/base-detail-editor.js"></script>
     <script src="/static/js/base-detail-controller.js"></script>
     <script src="/static/js/base-access.js"></script>
+    <script src="/static/js/prestation-reports.js"></script>
     <script src="/static/js/editing.js"></script>
     <script src="/static/js/base-followup.js"></script>
     <script src="/static/js/base-editing.js"></script>

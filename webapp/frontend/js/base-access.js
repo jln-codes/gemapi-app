@@ -16,18 +16,20 @@
     const run = queue.then(async () => {
       const headers = new Headers(options.headers);
       headers.set("X-Gemapi-Context",context);
-      if (options.method === "POST") headers.set("X-Gemapi-CSRF","1");
+      if (["POST", "DELETE"].includes(options.method)) headers.set("X-Gemapi-CSRF","1");
+      const requestSignal = options.signal ? AbortSignal.any([signal, options.signal]) : signal;
       for (const delay of [0,250,700]) {
         if (delay) await new Promise(resolve => setTimeout(resolve,delay));
         check();
-        const res = await fetch(url,{...options, signal, headers, credentials:"same-origin", cache:"no-store"});
+        const res = await fetch(url,{...options, signal:requestSignal, headers, credentials:"same-origin", cache:"no-store"});
         const bytes = await res.arrayBuffer();
         check();
-        const buffered = new Response(bytes,{status:res.status,headers:res.headers});
+        const buffered = new Response(bytes.byteLength ? bytes : null,{status:res.status,headers:res.headers});
         if (res.ok) return buffered;
         const error = await buffered.clone().json().catch(() => ({}));
         check();
-        if (res.status === 401 || res.status === 409 || (res.status === 403 && error.detail === "Compte non autorisé dans cette instance.")) {
+        const staleReport = error.detail?.code === "revision_obsolete";
+        if (res.status === 401 || (res.status === 409 && !staleReport) || (res.status === 403 && error.detail === "Compte non autorisé dans cette instance.")) {
           dispatchEvent(new Event("gemapi:access-lost")); check();
         }
         if (res.status !== 503 || delay === 700 || !String(error.detail).startsWith("Capacité de connexion")) return buffered;

@@ -136,6 +136,8 @@ ${technical ? "" : `
           ${QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
           <button type="button" role="menuitem"
             data-tool-action="disorder-catalogue">Catalogue des désordres…</button>
+          <button type="button" role="menuitem" data-tool-action="prestation-report"
+            aria-haspopup="dialog" aria-controls="prestation-report">Éditer un rapport de prestations</button>
         </div>
       </div>`;
   }

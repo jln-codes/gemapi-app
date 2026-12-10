@@ -200,6 +200,9 @@
   DisorderReports.createCatalogueController({button:$('[data-tool-action=disorder-catalogue]'),status,
     getScope:() => detail.getState().creatingChild ? null : selected ? {resource:selected.key,item:selected} : scope,
     getContext:() => account?.context,fetchImpl:request,onInvoke:() => navigation.close("tools")});
+  const prestationReports = window.PrestationReports?.mount({dialog:$("#prestation-report"),
+    button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
+    closeMenu:() => navigation.close("tools"),returnFocus:toolsButton});
   qgisDownload?.addEventListener("click", async () => {
     navigation.close("tools");
     try {
@@ -318,6 +321,7 @@
     }
   }
   function reset() {
+    prestationReports?.reset();
     for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     clearTimeout(communeTimer); communeList.replaceChildren();
