@@ -1,6 +1,7 @@
 """Entrée FastAPI du socle gemapi.app."""
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 import httpx
 import hashlib
@@ -10,6 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from .assistant_routes import OPEN_ASSISTANT, register_assistant
 from .lidar_routes import OPEN_LIDAR, register_lidar_routes
@@ -17,6 +19,8 @@ from .environment_routes import OPEN_ENVIRONMENT, register_environment_routes
 from .edit_routes import OPEN_WRITES, register_edit_routes
 from .base_routes import OPEN_BASE, register_base_routes
 from .map_routes import OPEN_HISTORICAL, register_map_routes
+from .prestation_reports_jobs import ReportJobs
+from .prestation_reports_routes import OPEN_PRESTATION_REPORTS, register_prestation_reports
 from .change_stream import ChangeStream
 from .auth import Authentication
 from .basemap_catalog import basemap_catalog_payload
@@ -56,13 +60,27 @@ BUILD_ID = calculate_frontend_build_id(FRONTEND_DIRECTORY)
 def create_app() -> FastAPI:
     auth = Authentication()
     changes = ChangeStream()
+    reports = ReportJobs(auth.sessions.context_active)
+
+    async def reap_reports(stop):
+        while not stop.is_set():
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=5)
+            except TimeoutError:
+                await run_in_threadpool(reports.reap)
+
     @asynccontextmanager
     async def lifespan(app):
         async with auth.lifespan(app), httpx.AsyncClient(timeout=45, trust_env=False, follow_redirects=False) as client:
             app.state.lidar_http_client = client
+            stop_reports = asyncio.Event()
+            report_cleanup = asyncio.create_task(reap_reports(stop_reports))
             try:
                 yield
             finally:
+                stop_reports.set()
+                await report_cleanup
+                await run_in_threadpool(reports.close)
                 await changes.close()
 
     application = FastAPI(title="gemapi.app", version=APP_VERSION, lifespan=lifespan)
@@ -130,12 +148,14 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok"}
 
-    register_closed_routes(application, OPEN_HISTORICAL | OPEN_BASE | OPEN_WRITES | OPEN_ENVIRONMENT | OPEN_LIDAR | OPEN_ASSISTANT)
+    register_closed_routes(application, OPEN_HISTORICAL | OPEN_BASE | OPEN_WRITES | OPEN_ENVIRONMENT |
+                           OPEN_LIDAR | OPEN_ASSISTANT | OPEN_PRESTATION_REPORTS)
     register_assistant(application, auth)
     register_lidar_routes(application, auth)
     register_environment_routes(application, auth)
     read = register_map_routes(application, auth)
     register_base_routes(application, read, auth.same_origin)
+    register_prestation_reports(application, read, auth.same_origin, reports)
     register_edit_routes(application, auth)
     application.mount("/branding", StaticFiles(directory=FRONTEND_DIRECTORY / "branding"), name="branding")
     application.mount("/static", StaticFiles(directory=FRONTEND_DIRECTORY), name="static")

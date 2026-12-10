@@ -131,6 +131,13 @@ class Sessions:
         now = self.clock()
         return now - session.created >= self.absolute or now - session.touched >= self.idle
 
+    def context_active(self, context):
+        """Vérifier en mémoire que le contexte possède encore sa session."""
+        with self.lock:
+            return any(session.context == context and not session.revoked and
+                       not session.connection.closed and not self.expired(session)
+                       for session in self.active.values())
+
     def _close(self, key, session):
         # Caller has the session lock. Count the slot until the socket is closed.
         session.revoked = True
