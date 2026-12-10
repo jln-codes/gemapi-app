@@ -1,4 +1,4 @@
-"""Transcrire les sept lots de Montagny depuis l'unique livraison SQLite 901."""
+"""Transcrire les sept lots PostgreSQL de Montagny depuis la livraison source SQLite 901."""
 import argparse
 from contextlib import closing
 import hashlib
@@ -42,6 +42,8 @@ def table_sql(db, name):
     for _, column, kind, _, _, _, generated in db.execute(f"PRAGMA table_xinfo({name})"):
         if generated or (name == "prestations" and column in METRICS):
             continue
+        if name == "ah_stockage" and column in {"categorie", "surface_ha"}:
+            continue
         columns.append(column)
         if kind == "BLOB":
             if db.execute(f"SELECT 1 FROM {name} WHERE ST_SRID({column}) IS NOT 2154 LIMIT 1").fetchone():
@@ -49,11 +51,16 @@ def table_sql(db, name):
             expressions.append(f"ST_AsBinary({column})")
         else:
             expressions.append(column)
+        if name == "ah" and column == "nom":
+            columns.append("categorie")
+            expressions.append("(SELECT max(s.categorie) FROM ah_stockage AS s WHERE s.ah_id=ah.id)")
     yield f"INSERT INTO gemapi.{name} ({', '.join(columns)}) VALUES"
     rows = db.execute(f"SELECT {', '.join(expressions)} FROM {name} ORDER BY id").fetchall()
     for i, row in enumerate(rows):
         values = []
         for column, value in zip(columns, row, strict=True):
+            if name == "observations" and column == "urgence_id" and value is None:
+                value = "RefUrgence:99"
             if column in BOOLEAN and value is not None:
                 if value not in (0, 1):
                     raise ValueError(f"Booléen invalide : {name}.{column}")
@@ -89,6 +96,8 @@ def export(source, output, verify):
         db.enable_load_extension(False)
         if db.execute("PRAGMA user_version").fetchone() != (901,) or db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Version ou intégrité référentielle inattendue")
+        if db.execute("SELECT ah_id FROM ah_stockage GROUP BY ah_id HAVING count(DISTINCT categorie)>1").fetchone():
+            raise ValueError("Catégories de stockage divergentes pour un même AH de Montagny")
         for stem, tables in BATCHES.items():
             lines = ["-- Montagny 901, gemapi-qgis e613acd. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]

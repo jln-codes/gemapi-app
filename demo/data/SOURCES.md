@@ -2,6 +2,8 @@
 
 Les sept lots de `demo/sql/` transcrivent les lignes métier du seul produit `dist/montagny.sqlite` de `jln-codes/gemapi-qgis`, révision de livraison `e613acd1110fc520023fd22af1e779c7a15da9bf`. Le modèle métier correspond à `127470d12f85cdb505ecd5102637eeb28d379ece`. SHA-256 de la base source : `38dfc28030dab2d40b125271ac21fa592b8e34d2e754554764a54c60be8ff0c9`. L’extraction ordonne chaque table par identifiant, conserve les octets WKB sans arrondi et transpose les booléens pour PostgreSQL. L’installation des nomenclatures utilise la définition commune du modèle.
 
+La révision PostgreSQL 902 conserve ces sources. Le lot `14_patrimoine.sql` reporte les catégories sur les cinq UUID d’AH et omet les anciennes surfaces saisies des stockages. Le lot `16_suivi.sql` substitue « Indéfini » aux onze urgences NULL. Les WKB, les dates, les révisions, les associations et les cinq JPEG sont conservés.
+
 ## Limites communales et contours
 
 **© les contributeurs d'OpenStreetMap sous licence ODbL**. Les fichiers `communes.gpkg`, `territoire_administratif.gpkg` et `bassin_versant.gpkg` du répertoire `demo/gpkg/` contiennent la sélection de 64 communes de l’export français de 2022 et les deux contours dérivés du lot de Montagny. Ces données géographiques modifiées sont redistribuées sous ODbL 1.0. Le périmètre administratif et le bassin de surveillance sont des assemblages de scénario. Le lot a été lu via le lecteur GeoPackage de TERRITOIRE-01, validé, projeté et exporté sans simplification. [Source](https://www.data.gouv.fr/datasets/decoupage-administratif-communal-francais-issu-d-openstreetmap) · [Attribution](https://www.openstreetmap.org/copyright) · [Licence](https://opendatacommons.org/licenses/odbl/1-0/)

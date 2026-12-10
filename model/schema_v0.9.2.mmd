@@ -3,6 +3,7 @@ erDiagram
         uuid id PK
         uuid cours_eau_id FK
         text nom
+        text categorie
         timestamp_with_time_zone cree_le
         text modifie_par
         timestamp_with_time_zone date_modification
@@ -35,9 +36,10 @@ erDiagram
         uuid id PK
         uuid ah_id FK
         text nom
-        text categorie
-        numeric surface_ha
         geometry geom
+        double_precision surface_m2
+        double_precision surface_ha
+        double_precision surface_km2
         timestamp_with_time_zone cree_le
         text modifie_par
         timestamp_with_time_zone date_modification
@@ -47,6 +49,7 @@ erDiagram
         smallint id PK
         text nom
         geometry geom
+        double_precision surface_km2
     }
     categories_desordre {
         text id PK
@@ -92,6 +95,7 @@ erDiagram
         smallint id PK
         text nom
         geometry geom
+        double_precision surface_km2
     }
     cotes {
         text id PK
@@ -266,7 +270,7 @@ erDiagram
     sites_terrestres |o--o{ observations : "site_terrestre_id"
     structures_constitutives |o--o{ observations : "structure_id"
     suites_apporter |o--o{ observations : "suite_apporter_id"
-    urgences |o--o{ observations : "urgence_id"
+    urgences ||--o{ observations : "urgence_id"
     vegetation |o--o{ observations : "vegetation_id"
     ouvrages_hydrauliques {
         uuid id PK

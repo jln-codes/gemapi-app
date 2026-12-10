@@ -7,6 +7,7 @@ import os
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
+from gemapi.compatibility import MODEL_VERSION
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from . import editing
@@ -39,7 +40,7 @@ def identity(db):
         "instance": instance,
         "generation": epoch,
         "modele": fingerprint,
-        "version_modele": 901,
+        "version_modele": MODEL_VERSION,
         "srid": db.crs.srid,
         "proprietaire": hashlib.sha256(subject.encode()).hexdigest(),
     }

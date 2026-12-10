@@ -37,7 +37,7 @@ def media_target(compose, docker_env, root, project):
 
 
 def reset_body():
-    # Le reset ne touche qu'au contrat 901 de cette démo. Les reçus et
+    # Le reset ne touche qu'au contrat PostgreSQL reconnu de cette démo. Les reçus et
     # compteurs de la webapp restent associés à leur génération d'origine.
     tables = (
         "ah", "ah_ouvrage", "ah_sections", "ah_stockage", "bassin_hydrographique", "categories_desordre",

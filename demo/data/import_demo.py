@@ -18,9 +18,9 @@ FILES = {
     "06_contour_administratif.sql": "79c473e2878c427095d11e95dcbfa1747c73f0603922fd02369b5fc7d3037ae3",
     "07_bassin_hydrographique.sql": "d018cd7c92591d60886e29a6da6a5f9f78988388d9cf4839885946d73468c16f",
     "11_cours_eau.sql": "36394bf76dd9c61a071c46fd3c77703eea29244e1163712a4980f2ec787dbe55",
-    "14_patrimoine.sql": "ae1a016f7e88578fdf0733a6e9f48df4e31512d642eeb9a63ad1e2a5abc2aef3",
+    "14_patrimoine.sql": "8e1596ee77c223174ec92a7ca980cab71a6011335bc3fe1332619b35b11baf95",
     "15_prestations.sql": "44063a4f76c7805b60e1363fa166cc4ae90f8bd101aed3a232e852a4b4318370",
-    "16_suivi.sql": "57150293eb4fc0960976a339bbff9ec15e1b2bff0db53834897728f243863a72",
+    "16_suivi.sql": "81c75cdb39f8f868ab222bc9070d7c0677fd4a303576ea96afa834f090464e98",
 }
 
 
@@ -74,18 +74,18 @@ BEGIN
         HAVING count(*) FILTER (WHERE path=ANY(presents)) <> 85
             OR count(*) FILTER (WHERE path='photos/absente-test-pdf-' || id || '-' || slot || '.jpg') <> 20
             OR count(*) <> 105)
-    THEN RAISE EXCEPTION 'Inventaire photographique de Montagny 901 incohérent'; END IF;
+    THEN RAISE EXCEPTION 'Inventaire photographique de Montagny incohérent'; END IF;
 END $medias$;
 """, schema)
 
 
 def dataset(schema):
-    """Restaurer exclusivement les exports 901 attestés dans la transaction de maintenance."""
+    """Restaurer exclusivement les exports PostgreSQL attestés dans la transaction de maintenance."""
     statements = []
     for filename, digest in FILES.items():
         data = (SQL / filename).read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError(f"Lot de démonstration 901 altéré : {filename}")
+            raise ValueError(f"Lot de démonstration altéré : {filename}")
         statements.append(render(data.decode(), schema))
     # Les écritures usuelles calculent la provenance et la traçabilité.
     # Le propriétaire restaure les valeurs déjà publiées. Toutes les contraintes

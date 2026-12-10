@@ -1,4 +1,4 @@
-"""Qualification SQL GEMAPI 901, exclusivement dans des clusters privés sans TCP."""
+"""Qualification SQL GEMAPI, exclusivement dans des clusters privés sans TCP."""
 from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -17,6 +17,7 @@ import psycopg2
 MODEL = Path(__file__).resolve().parents[2] / "model"
 sys.path.insert(0, str(MODEL))
 import install
+from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
 
 SHAPES = {
     "point": "POINT(0 0)", "points": "MULTIPOINT((0 0),(1 1))",
@@ -326,9 +327,12 @@ class Qualification:
                 self.db.commit()
 
     def test_catalogue_et_profils(self):
-        from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
         self.assertEqual(self.rows(MODEL_STRUCTURE, ("gemapi",)), [(MODEL_SIGNATURE, True)])
         technical = ("web_revisions","web_recus","_verrous_traces")
+        self.assertEqual(self.one("""SELECT count(*) FROM information_schema.columns c
+            JOIN information_schema.tables t USING (table_catalog,table_schema,table_name)
+            WHERE c.table_schema='gemapi' AND t.table_type='BASE TABLE' AND c.table_name NOT IN %s""",
+            (technical,)), 437)
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
         self.assertEqual(Counter(kind for _,kind in business), {"r": 46, "v": 4})
@@ -347,6 +351,44 @@ class Qualification:
                 c.execute("""SELECT count(*) FROM pg_proc p WHERE p.pronamespace='gemapi'::regnamespace AND p.prosecdef AND
                              (has_function_privilege(current_user,p.oid,'EXECUTE') OR p.proconfig IS NULL)""")
                 self.assertEqual(c.fetchone(),(0,))
+
+    def test_surfaces_calculees_et_rattachement(self):
+        first = self.ids["ah_id"]
+        second = insert(self.c, "ah", nom="Deuxième ouvrage", categorie="RC")
+        self.assertIsNone(self.one("SELECT categorie FROM ah WHERE id=%s", (first,)))
+        self.assertEqual(self.one("SELECT categorie FROM ah WHERE id=%s", (second,)), "RC")
+        polygon = "SRID=3950;POLYGON((0 0,200 0,200 100,0 100,0 0))"
+        zone = insert(self.c, "ah_stockage", ah_id=first, nom="Première zone", geom=polygon)
+        twin = insert(self.c, "ah_stockage", ah_id=first, nom="Zone superposée", geom=polygon)
+        self.assertEqual(self.rows("SELECT surface_m2,surface_ha,surface_km2 FROM ah_stockage WHERE id=%s",
+                                   (zone,)), [(20000, 2, .02)])
+        total = """SELECT a.id, coalesce(sum(s.surface_m2),0) FROM ah a
+                   LEFT JOIN ah_stockage s ON s.ah_id=a.id WHERE a.id IN (%s,%s) GROUP BY a.id"""
+        self.assertEqual(dict(self.rows(total, (first, second))), {first: 40000, second: 0})
+        with self.rejected("428C9"):
+            self.c.execute("UPDATE ah_stockage SET surface_ha=12 WHERE id=%s", (zone,))
+        self.c.execute("SAVEPOINT before_move")
+        self.c.execute("UPDATE ah_stockage SET ah_id=%s, geom=ST_Scale(geom,2,2) WHERE id=%s",
+                       (second, twin))
+        self.assertEqual(dict(self.rows(total, (first, second))), {first: 20000, second: 80000})
+        self.c.execute("DELETE FROM ah_stockage WHERE id=%s", (zone,))
+        self.assertEqual(dict(self.rows(total, (first, second))), {first: 0, second: 80000})
+        self.c.execute("ROLLBACK TO SAVEPOINT before_move")
+        self.assertEqual(dict(self.rows(total, (first, second))), {first: 40000, second: 0})
+
+    def test_urgence_des_observations(self):
+        fields = {"digue_id": self.ids["digue_id"], "date_observation": "2026-03-01"}
+        fallback = insert(self.c, "observations", **fields)
+        explicit = insert(self.c, "observations", **fields, urgence_id="RefUrgence:3")
+        with self.rejected("23502"):
+            insert(self.c, "observations", **fields, urgence_id=None)
+        with self.rejected("23503"):
+            insert(self.c, "observations", **fields, urgence_id="inconnue")
+        self.c.execute("UPDATE observations SET designation='Suivi' WHERE id=%s OR id=%s",
+                       (fallback, explicit))
+        self.assertEqual(dict(self.rows("SELECT id,urgence_id FROM observations WHERE id=%s OR id=%s",
+                                        (fallback, explicit))),
+                         {fallback: "RefUrgence:99", explicit: "RefUrgence:3"})
 
     def test_schema_attribue_et_coexistence(self):
         other = """SIG O'Brien "% $$"""
@@ -388,7 +430,11 @@ class PostgisPublic(Qualification, unittest.TestCase):
                     source = {r[1] for r in reference.execute(f"PRAGMA table_xinfo({table})")} - {"controle_rattachement"}
                     actual = {name for name, in self.rows("SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass "
                                                        "AND attnum>0 AND NOT attisdropped",(table,))}
-                    self.assertEqual(actual, source | ({"nom"} if table in ("contour_administratif", "bassin_hydrographique") else set()))
+                    additions = {"ah": {"categorie"}, "ah_stockage": {"surface_m2", "surface_ha", "surface_km2"},
+                                 "contour_administratif": {"nom", "surface_km2"},
+                                 "bassin_hydrographique": {"nom", "surface_km2"}}
+                    removals = {"ah_stockage": {"categorie", "surface_ha"}}
+                    self.assertEqual(actual, (source - removals.get(table, set())) | additions.get(table, set()))
                     fks = {(col,parent,dest,action) for _,_,parent,col,dest,_,action,_ in
                            reference.execute(f"PRAGMA foreign_key_list({table})") if col!="controle_rattachement"}
                     actual = self.rows("""
@@ -412,6 +458,13 @@ class PostgisPublic(Qualification, unittest.TestCase):
             self.c.execute(install.install(schema,srid))
             self.c.execute("SELECT DISTINCT srid FROM geometry_columns WHERE f_table_schema=%s",(schema,))
             self.assertEqual(self.c.fetchall(),[(srid,)],srid)
+            self.assertEqual(self.rows(MODEL_STRUCTURE, (schema,)), [(MODEL_SIGNATURE, True)])
+            for name in ("contour_administratif", "bassin_hydrographique"):
+                polygon = f"SRID={srid};MULTIPOLYGON(((0 0,1000 0,1000 1000,0 1000,0 0)))"
+                self.assertEqual(self.one(f"INSERT INTO {schema}.{name}(id,geom) VALUES(1,%s) "
+                                          "RETURNING surface_km2", (polygon,)), 1.0)
+                with self.rejected("428C9"):
+                    self.c.execute(f"UPDATE {schema}.{name} SET surface_km2=2")
 
 
 class PostgisDedie(Qualification, unittest.TestCase):

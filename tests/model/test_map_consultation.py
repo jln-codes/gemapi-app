@@ -472,8 +472,10 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     return next(f["properties"] for f in c.get("/api/desordres?archives=true").json()["features"]
                                 if f["id"] == str(id))
 
-                self.admin.execute("UPDATE observations SET urgence_id=NULL WHERE id=%s", (recent["derniere_observation_id"],))
-                self.assertEqual(layer_properties()["urgence_recente"], "Non renseignée")
+                with self.assertRaises(psycopg.errors.NotNullViolation):
+                    self.admin.execute("UPDATE observations SET urgence_id=NULL WHERE id=%s",
+                                       (recent["derniere_observation_id"],))
+                self.assertEqual(layer_properties()["urgence_recente"], "Indéfini")
                 self.admin.execute("DELETE FROM observations WHERE id=%s", (recent["derniere_observation_id"],))
                 self.assertEqual(layer_properties()["dernier_niveau_urgence_id"], "RefUrgence:3")
                 self.admin.execute("DELETE FROM observations WHERE desordre_id=%s", (id,))

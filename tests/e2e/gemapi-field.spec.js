@@ -90,6 +90,8 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
     .getByRole("button", { name: "Créer · Observations", exact: true })
     .click();
   const form = field.locator("#terrain-local-edition");
+  await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
+  await expect(form.locator("[name=urgence_id] option[value='']")).toHaveCount(0);
   await form.locator("[name=designation]").fill(observationTitle);
   await form.locator("[name=date_observation]").fill("2026-11-17");
   await form.getByLabel("Famille patrimoniale").selectOption("desordre_id");
@@ -624,23 +626,24 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(found.objet.champs.libelle).toBe("Intention multi-onglets");
 });
 
-test("Une intention du dossier 800 reste lisible avec ses champs inconnus et son original local", async ({page}) => {
+for (const version of [800, 901]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
   const photo = fs.readFileSync("demo/photos/photo_1x1.jpg");
-  const fixture = await page.evaluate(async base64 => {
+  const fixture = await page.evaluate(async ({base64, version}) => {
     const code = FieldVault.newCode();
-    const vault = await FieldVault.open(code, FieldOperations.initial({version_modele: 800, srid: 2154}));
+    const vault = await FieldVault.open(code, FieldOperations.initial({version_modele: version, srid: 2154}));
     const original = new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))],
       "original-ancien.jpg", {type: "image/jpeg"});
     const media = {ref: crypto.randomUUID(), nom: original.name, type: original.type};
-    const operation = {op: crypto.randomUUID(), id: crypto.randomUUID(), family: "troncons", action: "update",
-      status: "a_verifier", champs: {ancienne_cote: "12,34", indices_anciens: [3, 5, 8]}, media};
+    const operation = {op: crypto.randomUUID(), id: crypto.randomUUID(), action: "update", status: "a_verifier", media,
+      ...(version === 901 ? {family: "ah_stockage", champs: {categorie: "ZEC", surface_ha: 2}} :
+        {family: "troncons", champs: {ancienne_cote: "12,34", indices_anciens: [3, 5, 8]}})};
     await vault.update(data => { data.operations.push(operation); }, [{id: media.ref, blob: original}]);
     await vault.close();
     return {code, operation};
-  }, photo.toString("base64"));
+  }, {base64: photo.toString("base64"), version});
 
   await dossier(page);
   await unlock(page, fixture.code);

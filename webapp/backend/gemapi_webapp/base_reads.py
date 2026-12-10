@@ -30,7 +30,8 @@ LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libell
           "type_desordre_id": "Type de désordre", "date_observation": "Date d’observation",
           "date_photo": "Date de prise de vue", "valid": "Validé", "quantite": "Quantité", "unite": "Unité",
           "niveau_protection": "Niveau de protection", "systeme_endiguement_id": "Identifiant du système",
-          "origine_mesures": "Origine des mesures", "surface_ha": "Surface (ha)", "longueur_m": "Longueur (m)"}
+          "origine_mesures": "Origine des mesures", "surface_m2": "Surface (m²)",
+          "surface_ha": "Surface (ha)", "surface_km2": "Surface (km²)", "longueur_m": "Longueur (m)"}
 DESIGNATIONS = {k: [column.removesuffix("_id") for column, _ in refs] for k, refs in REFERENCE_FIELDS.items()}
 INITIAL_COLUMNS = {
     "prestations": ["intitule","statut","quantite","unite"],
@@ -105,6 +106,8 @@ def view_sources(root, target):
             sources.update(("types_prestations", "statuts_prestations", "prestataires", "techniciens"))
         if family == "troncons_virtuels":
             sources.add("digues")
+        if family == "ah":
+            sources.add("ah_stockage")
     if {root, target} == {"prestations", "sites_terrestres"}:
         sources.update(("ouvrages_particuliers", "cheminements", "vegetation"))
     return sources
@@ -201,6 +204,8 @@ def relation_condition(db, root, related, base="t", other="r"):
 
 
 def table(db, key):
+    if key == "ah":
+        return db.ah_with_surfaces()
     if key in REFERENCE_FIELDS:
         columns, joins = db.reference_labels(key)
         return f"(SELECT t.*, {', '.join(columns)} FROM {db.source(key)} t {joins})"

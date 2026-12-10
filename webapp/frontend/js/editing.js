@@ -1,4 +1,4 @@
-/* Adaptateur des formulaires 901. La session et les contrôles SQL restent au serveur. */
+/* Adaptateur des formulaires. La session et les contrôles SQL restent au serveur. */
 (() => {
   "use strict";
   let identity, lifetime, owner;
@@ -123,8 +123,8 @@
             ["false", "Non"],
           ]
         : []);
-    const options = [["", "—"], ...choices];
-    if (field.reference && value != null) options.push([value, value]);
+    const options = field.default === undefined ? [["", "—"], ...choices] : [[field.default, field.default_label], ...choices];
+    if (field.reference && value != null && value !== field.default) options.push([value, value]);
     return {
       name: field.name,
       label: field.label,
@@ -179,7 +179,10 @@
         const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start }));
         if (!isCurrent() || seq !== generation) return;
         const selected = [...input.selectedOptions].filter((o) => o.value);
-        if (!start) input.replaceChildren(new Option("—", ""), ...selected);
+        if (!start) {
+          const empty = [...input.options].find(option => option.value === "");
+          input.replaceChildren(...(empty ? [empty, ...selected] : selected));
+        }
         for (const item of result.items) {
           const prior = [...input.options].find((o) => o.value === item.id);
           if (prior) prior.textContent = item.label;

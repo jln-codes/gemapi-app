@@ -1,4 +1,4 @@
-# Contrat des écritures en ligne 901
+# Contrat des écritures en ligne 902
 
 La session web utilise la connexion PostgreSQL du login individuel. Carte propose les créations accessibles dans le menu Créer et l’édition depuis la fiche. Base propose l’édition des attributs et rattachements en deux colonnes depuis l’en-tête de la fiche. Le dessin, le GPS, les médias se traitent dans Carte. Les sections et contrôleurs partagent le transport et les champs autorisés. [Authentification](GEMAPI-AUTH.md)
 

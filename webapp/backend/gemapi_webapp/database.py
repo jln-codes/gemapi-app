@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import os
 from typing import Any
 
-from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE, MODEL_VERSION
 from gemapi.crs import (
     QUALIFIED_BUSINESS_CRS, SCHEMA_SRIDS, BusinessCRS, BusinessCRSError, qualified_business_crs,
 )
@@ -333,7 +333,7 @@ def prepare_model(cursor, schema):
     cursor.execute(MODEL_STRUCTURE, (schema,))
     fingerprint, readable = cursor.fetchone()
     if fingerprint != MODEL_SIGNATURE:
-        raise WebDatabaseSchemaError("Structure du modèle incompatible avec la version 901.")
+        raise WebDatabaseSchemaError(f"Structure du modèle incompatible avec la version {MODEL_VERSION}.")
     if not readable:
         raise WebDatabaseSchemaError("Droit de consultation du modèle incomplet.")
 
@@ -416,6 +416,6 @@ def get_sql_connection() -> Iterator[Any]:
 if __name__ == "__main__":
     try:
         with open_read_connection():
-            print("Modèle version 901 et droits de lecture disponibles.")
+            print(f"Modèle version {MODEL_VERSION} et droits de lecture disponibles.")
     except (WebDatabaseConfigurationError, WebDatabaseError, WebDatabaseSchemaError) as error:
         raise SystemExit(str(error)) from None

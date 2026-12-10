@@ -119,7 +119,7 @@
       view.sync({ mode: id ? "edit" : "create", objectId: id });
       for (const field of inputs) {
         const input = view.controls.get(field.name);
-        const v = state?.champs[field.name];
+        const v = state ? state.champs[field.name] : field.default;
         input.value = v ?? "";
         initial.set(field.name, input.value);
         if (field.reference) {

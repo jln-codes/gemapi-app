@@ -31,7 +31,7 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
 });
 
 test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
-  const data = { identite: {version_modele:901,srid:3947}, forms:{},records:{} };
+  const data = { identite: {version_modele:902,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
   const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
   const result = spatialDetail(section, data);
@@ -45,7 +45,7 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   const target = record("desordres", {digue_id:"t",geometry:shape(0)}, {reperage_metrique:measures});
   const axis = record("digues", {}, {});
   Object.assign(axis.state, {id:"t", revision:"v1"});
-  const data = {identite:{srid:2154,version_modele:901}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
+  const data = {identite:{srid:2154,version_modele:902}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
     records:{"digues/t":axis,"desordres/d":target}};
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
   const api = adapter({update:apply => apply(data)}, () => data);
@@ -62,7 +62,7 @@ test("Un cliché terrain reste figé après le dessin du support et une modifica
   parent.state.id = "d";
   parent.state.revision = "original";
   const data = {
-    identite:{srid:2154,version_modele:901}, forms:{
+    identite:{srid:2154,version_modele:902}, forms:{
       prestations:{droits:{creation:true,edition:true}, champs:[{name:"digue_id",reference:"digues",parent_unique:true}]},
       digues:{droits:{edition:true},champs:[]},
     }, operations:[],records:{"digues/d":parent},

@@ -57,10 +57,10 @@ FAMILIES = {
         "Tronçons virtuels", "libelle", "libelle digue_id debut_m fin_m", "geom",
         path="troncons-virtuels"
     ),
-    "ah": Family("Aménagements hydrauliques", "nom", "nom cours_eau_id", path="amenagements-hydrauliques"),
+    "ah": Family("Aménagements hydrauliques", "nom", "nom categorie cours_eau_id", path="amenagements-hydrauliques"),
     "ah_ouvrage": Family("Ouvrages d’aménagement", "nom", "nom ah_id", "geom"),
     "ah_stockage": Family(
-        "Zones de stockage", "nom", "nom categorie surface_ha ah_id", "geom", path="zones-stockage"
+        "Zones de stockage", "nom", "nom surface_m2 surface_ha surface_km2 ah_id", "geom", path="zones-stockage"
     ),
     "ah_sections": Family(
         "Sections AH", "commentaire", "ah_id commentaire version", "geom_reference"
@@ -147,6 +147,7 @@ REFERENCE_FIELDS = {
 
 # Caractéristiques complémentaires de fiche et de tableau, hors chargement des couches.
 DETAIL_FIELDS = {
+    "ah": "surface_m2 surface_ha surface_km2",
     "parties_physiques": "type_rive_id source_id cote_id position_id",
     "structures_constitutives": "source_id cote_id position_id fonction_id materiau_id",
     "ah_sections": "date_validation valide_par",
@@ -305,6 +306,15 @@ class MapReader:
             return (f"(SELECT v.*, concat(v.debut_m, ' – ', v.fin_m, ' m') AS libelle "
                     f"FROM {self.schema}.troncons_virtuels_carte v)")
         return f"{self.schema}.{FAMILIES[family].view or family}"
+
+    def ah_with_surfaces(self):
+        return f"""(SELECT h.*, a.surface_m2, a.surface_m2 / 10000.0 AS surface_ha,
+            a.surface_m2 / 1000000.0 AS surface_km2
+            FROM {self.source("ah")} h
+            CROSS JOIN LATERAL (
+                SELECT coalesce(sum(s.surface_m2), 0.0) AS surface_m2
+                FROM {self.source("ah_stockage")} s WHERE s.ah_id=h.id
+            ) a)"""
 
     def rows(self, query, args=None):
         with self.db.cursor(row_factory=dict_row) as cur:
@@ -493,8 +503,9 @@ class MapReader:
                 )
             joins += " LEFT JOIN LATERAL (" + " UNION ALL ".join(targets) + ") parent ON true"
             fields += ", to_jsonb(parent) AS parent"
+        source = self.ah_with_surfaces() if family == "ah" else self.source(family)
         rows = self.rows(
-            f"SELECT t.id,{fields},{geo} AS geometry FROM {self.source(family)} t {joins} WHERE t.id=%s",
+            f"SELECT t.id,{fields},{geo} AS geometry FROM {source} t {joins} WHERE t.id=%s",
             (identifier,),
         )
         if not rows:

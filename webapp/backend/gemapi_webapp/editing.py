@@ -1,4 +1,4 @@
-"""Contrats de saisie 901. Seuls les champs énumérés sont accessibles à l'écriture."""
+"""Contrats de saisie. Seuls les champs énumérés sont accessibles à l'écriture."""
 
 import math
 
@@ -15,9 +15,9 @@ FIELDS = {
     "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id source_id geometry",
     "troncons_virtuels": "debut_m fin_m",
     "cours_eau": "nom type_ecoulement direction source geom",
-    "ah": "nom",
+    "ah": "nom categorie",
     "ah_ouvrage": "nom geom",
-    "ah_stockage": "nom categorie surface_ha geom",
+    "ah_stockage": "nom geom",
     "ah_sections": "geom_reference commentaire",
     "sites_terrestres": "nom geom",
     "vegetation": "designation famille_vegetation commentaire date_debut date_fin valid geometry",
@@ -53,6 +53,7 @@ ENUMS = {
         "Indéfini",
     ],
 }
+DEFAULT_URGENCY = "RefUrgence:99"
 
 
 def fields(key):
@@ -104,6 +105,8 @@ def describe(db, key):
                 field["capture_parent"] = True
         if (key, name) in ENUMS:
             field["choices"] = ENUMS[key, name]
+        if (key, name) == ("observations", "urgence_id"):
+            field.update(required=True, default=DEFAULT_URGENCY, default_label="Indéfini")
         result.append(field)
     return result
 
@@ -242,6 +245,8 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
         fail(422, "Champ inconnu ou saisie vide.")
     if capture_parent and (key != "prestations" or "geom" in values):
         fail(422, "Choisissez un dessin propre ou une capture du patrimoine pour cette prestation.")
+    if key == "observations" and "urgence_id" in values and values["urgence_id"] is None:
+        fail(422, "L’urgence est obligatoire. Sélectionnez « Indéfini » si nécessaire.")
     if identifier and creation_id:
         fail(422, "L’identité d’un objet existant est immuable.")
     previous = None

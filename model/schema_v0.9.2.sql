@@ -1,4 +1,4 @@
--- Modèle métier GEMAPI 901, d’après jln-codes/gemapi-qgis e613acd.
+-- Modèle PostgreSQL GEMAPI 902. Provenance et évolutions : model/README.md.
 -- Adaptation PostgreSQL/PostGIS de model/schema.sql, installation via model/install.py.
 
 CREATE TABLE gemapi.prestations_categorie (
@@ -224,6 +224,7 @@ CREATE TABLE gemapi.ah (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     cours_eau_id uuid REFERENCES gemapi.cours_eau(id) ON DELETE RESTRICT,
     nom text NOT NULL,
+    categorie text,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz
@@ -233,9 +234,10 @@ CREATE TABLE gemapi.ah_stockage (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     ah_id uuid NOT NULL REFERENCES gemapi.ah(id) ON DELETE RESTRICT,
     nom text NOT NULL,
-    categorie text,
-    surface_ha numeric,
     geom geometry(Polygon,__STORAGE_SRID__) NOT NULL,
+    surface_m2 double precision GENERATED ALWAYS AS (ST_Area(geom)) STORED,
+    surface_ha double precision GENERATED ALWAYS AS (ST_Area(geom) / 10000.0) STORED,
+    surface_km2 double precision GENERATED ALWAYS AS (ST_Area(geom) / 1000000.0) STORED,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -554,7 +556,7 @@ CREATE TABLE gemapi.observations (
     cheminement_id uuid REFERENCES gemapi.cheminements(id) ON DELETE RESTRICT,
     vegetation_id uuid REFERENCES gemapi.vegetation(id) ON DELETE RESTRICT,
     ouvrage_particulier_id uuid REFERENCES gemapi.ouvrages_particuliers(id) ON DELETE RESTRICT,
-    urgence_id text REFERENCES gemapi.urgences(id) ON DELETE RESTRICT,
+    urgence_id text NOT NULL DEFAULT 'RefUrgence:99' REFERENCES gemapi.urgences(id) ON DELETE RESTRICT,
     designation text,
     date_observation date NOT NULL,
     evolution text,
@@ -646,6 +648,7 @@ CREATE TABLE gemapi.contour_administratif (
     id smallint PRIMARY KEY CHECK (id=1),
     nom text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
+    surface_km2 double precision GENERATED ALWAYS AS (ST_Area(geom) / 1000000.0) STORED,
     CONSTRAINT contour_administratif_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('MULTIPOLYGON'))
@@ -655,6 +658,7 @@ CREATE TABLE gemapi.bassin_hydrographique (
     id smallint PRIMARY KEY CHECK (id=1),
     nom text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
+    surface_km2 double precision GENERATED ALWAYS AS (ST_Area(geom) / 1000000.0) STORED,
     CONSTRAINT bassin_hydrographique_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('MULTIPOLYGON'))
@@ -774,7 +778,7 @@ CREATE INDEX ON gemapi.observations (partie_physique_id) WHERE partie_physique_i
 CREATE INDEX ON gemapi.observations (site_terrestre_id) WHERE site_terrestre_id IS NOT NULL;
 CREATE INDEX ON gemapi.observations (structure_id) WHERE structure_id IS NOT NULL;
 CREATE INDEX ON gemapi.observations (suite_apporter_id) WHERE suite_apporter_id IS NOT NULL;
-CREATE INDEX ON gemapi.observations (urgence_id) WHERE urgence_id IS NOT NULL;
+CREATE INDEX ON gemapi.observations (urgence_id);
 CREATE INDEX ON gemapi.observations (vegetation_id) WHERE vegetation_id IS NOT NULL;
 CREATE INDEX ON gemapi.photos (observation_id) WHERE observation_id IS NOT NULL;
 CREATE INDEX ON gemapi.prestations (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;

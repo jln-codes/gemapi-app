@@ -20,9 +20,9 @@ Le remplacement préserve le fichier opérateur, les données, les volumes, les 
 
 `bash scripts/install-demo.sh --reset-demo` restaure le jeu de référence après confirmation et efface les données et médias ajoutés. [Guide complet](https://github.com/jln-codes/gemapi-app/blob/main/docs/GEMAPI-DEPLOY.md)
 
-## Installer Montagny 901
+## Installer Montagny 902
 
-Utiliser un nouveau kit 901 et une base jetable vide pour la recette. Le constructeur installe directement le catalogue 901. L’installation charge les lots WKB et les cinq JPEG livrés. Vérifier les 105 cours d’eau, 5 digues, 100 prestations et 100 désordres. La génération du nouveau dossier terrain est propre à l’instance. Les dossiers déjà préparés restent accessibles à leur propriétaire pour consulter les intentions et les originaux à rapprocher. [Sources de Montagny](../demo/data/SOURCES.md) · [Dossier terrain](GEMAPI-TERRAIN.md)
+Utiliser un nouveau kit 902 et une base jetable vide pour la recette. Le constructeur installe directement le catalogue 902. L’installation charge les lots WKB et les cinq JPEG livrés. Vérifier les 105 cours d’eau, 5 digues, 100 prestations et 100 désordres. La génération du nouveau dossier terrain est propre à l’instance. Les dossiers déjà préparés restent accessibles à leur propriétaire pour consulter les intentions et les originaux à rapprocher. [Sources de Montagny](../demo/data/SOURCES.md) · [Dossier terrain](GEMAPI-TERRAIN.md)
 
 ## VPS dédié à gemapi.dev
 
@@ -65,7 +65,7 @@ Pour mettre à jour ou revenir à un kit **compatible avec le mode public**, sui
 
 ## Accès QGIS pour le modèle 901
 
-Le téléchargement du kit via Base est temporairement suspendu. La démonstration fonctionne avec le dossier `.gemapi-demo/qgis/` vide. La livraison web est indépendante de la préparation du kit.
+Le téléchargement du kit via Base est temporairement suspendu. Le kit QGIS PostgreSQL historique vise le modèle 901 et sa compatibilité avec 902 n’a pas été qualifiée. La démonstration fonctionne avec le dossier `.gemapi-demo/qgis/` vide. La livraison web est indépendante de la préparation du kit.
 
 Pour un accès direct autorisé avec un kit compatible déjà disponible, le poste QGIS utilise le service libpq indiqué par le manifeste. Depuis la démonstration administrée, `python3 scripts/prepare_qgis_demo.py NOM --profil consultation --port-tunnel PORT_LOCAL` émet un service individuel. Le DBA réserve l’accès PostgreSQL de cette personne à la base de démo sur le transport approuvé, par exemple un tunnel SSH privé. Remettre le fichier de service par un canal privé et le conserver en mode 0600 sur le poste. Les profils disponibles sont `consultation`, `prestations` et `patrimoine`.
 
@@ -91,4 +91,4 @@ Les deux méthodes classent les mêmes cumuls admissibles par quantiles arrondis
 
 ## Installations 800 existantes
 
-Utiliser le kit correspondant à l’installation pour sa maintenance. Le constructeur 901 attend une destination neuve. Conserver ensemble la sauvegarde PostgreSQL, les médias et la configuration de l’installation 800.
+Utiliser le kit correspondant à l’installation pour sa maintenance. Le constructeur 902 attend une destination neuve. Conserver ensemble la sauvegarde PostgreSQL, les médias et la configuration de l’installation 800.

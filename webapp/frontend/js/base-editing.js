@@ -66,7 +66,7 @@
           controls.set(parentSelector.field.name,family);
           addField(parentSelector.field.name,parentSelector.field.label,family,"wide");
         }
-        const value = record?.champs[field.name];
+        const value = record ? record.champs[field.name] : field.default;
         const descriptor = api.descriptor(field,value);
         const input = document.createElement(["select", "textarea"].includes(descriptor.kind) ? descriptor.kind : "input");
         if (input.tagName === "INPUT") {

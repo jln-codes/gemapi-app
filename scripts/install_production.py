@@ -69,7 +69,7 @@ def main():
         db.execute(trusted_path(target.schema))
         digest, _ = db.execute(MODEL_STRUCTURE, (target.schema,)).fetchone()
         if digest != MODEL_SIGNATURE:
-            raise ValueError("Le schéma de production est incompatible avec le modèle 901.")
+            raise ValueError("Le schéma de production est incompatible avec le modèle 902.")
         from gemapi.crs import SCHEMA_SRIDS
         srids = db.execute(SCHEMA_SRIDS, (target.schema,)).fetchall()
         if srids != [(target.srid,)]:

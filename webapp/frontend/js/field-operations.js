@@ -1,17 +1,18 @@
-/* Adaptation au registre 901 du cycle préparation, intention, revendication et confirmation. */
+/* Adaptation au registre du cycle préparation, intention, revendication et confirmation. */
 (() => {
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
+  const MODEL_VERSION = 902;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
-  const compatible = data => data.identite?.version_modele === 901 && Number.isInteger(data.identite.srid);
+  const compatible = data => data.identite?.version_modele === MODEL_VERSION && Number.isInteger(data.identite.srid);
 
   function checkOwner(expected, actual) {
     if (
       !actual ||
-      expected.version_modele !== 901 || actual.version_modele !== 901 ||
+      expected.version_modele !== MODEL_VERSION || actual.version_modele !== MODEL_VERSION ||
       !Number.isInteger(expected.srid) || expected.srid !== actual.srid ||
       ["instance", "generation", "modele", "proprietaire"].some(
         (k) => !expected[k] || expected[k] !== actual[k],

@@ -21,7 +21,7 @@ from test_demo_import import check_database
 @contextmanager
 def private_server():
     bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
-    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-901-") as directory:
+    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-902-") as directory:
         folder = Path(directory)
         data = folder / "data"
         subprocess.run([bindir / "initdb", "-D", data, "-U", "postgres", "-A", "trust",
@@ -44,7 +44,7 @@ def qualify(socket, port, user, reference, output):
     photos = verified_photos(ROOT / "demo/photos")
     proofs = {}
     for schema, extension in (("gemapi", "public"), ("Territoire d'essai", "extensions")):
-        db = "montagny901_" + uuid4().hex[:12]
+        db = "montagny902_" + uuid4().hex[:12]
         subprocess.run(["createdb", "--template=template0", db], env=env, check=True)
         try:
             conn = psycopg2.connect(host=str(socket), port=port, user=user, dbname=db)
@@ -79,7 +79,7 @@ def qualify(socket, port, user, reference, output):
             # Ce nom aléatoire n'est enregistré qu'après un createdb réussi.
             subprocess.run(["dropdb", db], env=env, check=True)
     assert all(value == proofs["gemapi"] for value in proofs.values())
-    result = {"source_comparee": str(reference) if reference else "empreintes du témoin SQLite 901",
+    result = {"source_comparee": str(reference) if reference else "empreintes du témoin SQLite 901 et écarts PostgreSQL 902",
               "tables": len(proofs["gemapi"]), "photos": [p.name for p in photos],
               "comparaisons": proofs, "orphelins": 0}
     if output:

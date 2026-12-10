@@ -40,6 +40,44 @@ class EditingTest(DisposableDemo, unittest.TestCase):
         self.assertEqual(res.headers["cache-control"], "private, no-store")
         return res.json()
 
+    def test_storage_and_observation_fields(self):
+        digue = self.identifier("digues")
+        with self.login("patrimoine") as client:
+            query = client.get("/api/edition/observations/formulaire")
+            self.assertEqual(query.status_code, 200, query.text)
+            urgence = next(f for f in query.json()["champs"] if f["name"] == "urgence_id")
+            self.assertEqual((urgence["required"], urgence["default"], urgence["default_label"]),
+                             (True, "RefUrgence:99", "Indéfini"))
+            values = {"digue_id": digue, "date_observation": "2027-01-01"}
+            self.save(client, "observations", {**values, "urgence_id": None}, expect=422)
+            first = self.save(client, "observations", values)
+            self.assertEqual(first["champs"]["urgence_id"], "RefUrgence:99")
+            second = self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"})
+            edited = self.save(client, "observations", {"designation": "Urgence conservée"}, second)
+            self.assertEqual(edited["champs"]["urgence_id"], "RefUrgence:3")
+            ah = self.save(client, "ah", {"nom": "Surface de qualification", "categorie": "ZEC"})
+            path = "/api/amenagements-hydrauliques/" + ah["id"]
+            detail = client.get(path).json()["champs"]
+            self.assertEqual(detail["categorie"], "ZEC")
+            self.assertEqual([detail["surface_" + unit] for unit in ("m2", "ha", "km2")], [0, 0, 0])
+            storage = self.template(client, "ah_stockage")
+            champs = {**storage["champs"], "ah_id": ah["id"]}
+            self.assertFalse({"categorie", "surface_m2", "surface_ha", "surface_km2"} & champs.keys())
+            self.save(client, "ah_stockage", {**champs, "surface_ha": 1}, expect=422)
+            zone = self.save(client, "ah_stockage", champs)
+            values = client.get(path).json()["champs"]
+            self.assertGreater(values["surface_m2"], 0)
+            self.assertAlmostEqual(values["surface_m2"] / 10000, values["surface_ha"])
+            self.assertAlmostEqual(values["surface_m2"] / 1000000, values["surface_km2"])
+            view = client.post("/api/data/view-query", json={"root": "ah", "selected_ids": [ah["id"]],
+                "fields": [{"table": "ah", "field": name} for name in ("categorie", "surface_ha")]})
+            self.assertEqual(view.status_code, 200, view.text)
+            self.assertEqual(view.json()["rows"][0]["values"], ["ZEC", values["surface_ha"]])
+            deleted = client.delete("/api/edition/ah_stockage/" + zone["id"],
+                                    headers={"If-Match": '"' + zone["revision"] + '"'})
+            self.assertEqual(deleted.status_code, 200, deleted.text)
+            self.assertEqual(client.get(path).json()["champs"]["surface_m2"], 0)
+
     def test_prestation_quantites_historiques_et_precision(self):
         identifier, digue, original = self.admin.execute(
             "SELECT id,digue_id,quantite FROM prestations WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1"

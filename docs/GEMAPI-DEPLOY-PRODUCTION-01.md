@@ -68,7 +68,7 @@ python3 scripts/install_production.py --target /srv/gemapi/cible.toml install
 python3 scripts/install_production.py --target /srv/gemapi/cible.toml check
 ```
 
-L'installation applique le DDL et les permissions 901 dans la même transaction sous le propriétaire prévu. Elle refuse un schéma occupé. La commande `check` vérifie le résultat après une interruption.
+L'installation applique le DDL et les permissions 902 dans la même transaction sous le propriétaire prévu. Elle refuse un schéma occupé. La commande `check` vérifie le résultat après une interruption.
 
 La procédure web fonctionne sans archive QGIS ni surcharge `docker/compose.production.yaml`, réservée au montage du kit. La commande facultative `qgis DOSSIER` est conservée pour un poste SIG disposant de PyQGIS 3.44. Elle assemble le kit après contrôle du modèle, du schéma et du SCR installés. Son manifeste indique le service libpq à configurer, l’instance et les empreintes des fichiers.
 

@@ -1,4 +1,4 @@
-"""Maintenance explicite de la livraison 901. Python standard et psql 16+."""
+"""Maintenance explicite de la livraison 902. Python standard et psql 16+."""
 import argparse
 from pathlib import Path
 import re
@@ -8,8 +8,9 @@ import sys
 MODEL = Path(__file__).resolve().parent
 sys.path.insert(0, str(MODEL.parent))
 from gemapi.crs import qualified_business_crs
+from gemapi.compatibility import MODEL_RELEASE, MODEL_SIGNATURE, MODEL_STRUCTURE
 
-DDL = MODEL / "schema_v0.9.1.sql"
+DDL = MODEL / f"schema_v{MODEL_RELEASE}.sql"
 PROFILES = ("milieux_consultation", "milieux_prestations", "milieux_patrimoine")
 # Lexèmes de la livraison figée. Les corps de fonctions sont parcourus séparément.
 TOKEN = re.compile(r"""--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|(?P<tag>\$(?:[A-Za-z_]\w*)?\$)(?P<body>.*?)(?P=tag)|[A-Za-z_]\w*""", re.S)
@@ -105,14 +106,16 @@ def permissions(schema, roles):
     territory_grants = (MODEL / "territoires_roles.sql").read_text()
     source += territory_grants + (MODEL / "web_sync_roles.sql").read_text()
     reader = identifier(roles[0])
+    structure = MODEL_STRUCTURE.replace("%s", "current_setting('gemapi_install.destination')")
     # Le propriétaire des objets peut appliquer les GRANT sans CREATEROLE.
     return trusted_path(schema) + f"""
 SELECT set_config('gemapi_install.profiles', ARRAY[{','.join(map(literal, roles))}]::text,true);
 DO $guard$
 DECLARE groups text[] := current_setting('gemapi_install.profiles')::text[];
 BEGIN
-  IF to_regclass(format('%I.troncons_virtuels',current_setting('gemapi_install.destination'))) IS NULL THEN
-    RAISE EXCEPTION 'Schéma GEMAPI 901 requis pour appliquer les permissions';
+  IF (SELECT signature FROM ({structure}) AS catalogue(signature, lisible))
+     IS DISTINCT FROM '{MODEL_SIGNATURE}' THEN
+    RAISE EXCEPTION 'Schéma GEMAPI 902 requis pour appliquer les permissions';
   END IF;
   IF (SELECT count(*) FROM pg_roles WHERE rolname=ANY(groups) AND NOT
       (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) <> 3

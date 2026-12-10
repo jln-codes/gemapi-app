@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import psycopg
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from gemapi.compatibility import MODEL_VERSION
 from starlette.concurrency import run_in_threadpool
 
 from . import session_database as database
@@ -93,7 +94,7 @@ class Authentication:
             database.AccessDenied: (403, "Compte non autorisé dans cette instance."),
             NoSession: (401, "Session absente ou expirée."),
             WrongContext: (409, "La session a changé."),
-            database.IncompatibleModel: (503, "Modèle PostgreSQL incompatible. Cette webapp exige le modèle 901."),
+            database.IncompatibleModel: (503, f"Modèle PostgreSQL incompatible. Cette webapp exige le modèle {MODEL_VERSION}."),
             database.DatabaseUnavailable: (503, "Connexion PostgreSQL indisponible ou non conforme."),
         }
 
