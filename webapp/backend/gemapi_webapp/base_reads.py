@@ -1,4 +1,4 @@
-"""Constructeur de Vues 901. Une identité SQL par ligne, même en présence de N:N."""
+"""Constructeur de Vues. Une identité SQL par ligne, même en présence de N:N."""
 
 from collections import defaultdict
 from functools import cache
@@ -6,6 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
+from .heritage import HeritageTarget, descendant_ctes, descendant_predicate, descendant_sources
 from .prestation_quantity import readable_quantity
 
 from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
@@ -54,6 +55,7 @@ EXPORT_LIMIT = 10000
 
 
 class ViewRequest(HeritageScope):
+    patrimoine: HeritageTarget | None = None
     fields: list[DataViewFieldSelection] = Field(min_length=1, max_length=DATA_VIEW_MAX_FIELDS)
     offset: int = Field(default=0, ge=0)
     page_size: int = Field(default=DATA_VIEW_DEFAULT_PAGE_SIZE, ge=1, le=DATA_VIEW_MAX_PAGE_SIZE)
@@ -157,6 +159,9 @@ def catalogue():
         "dependances_selection": {
             root: {parent: sorted(sources) for parent in TREE_FAMILIES
                    if (sources := scope_sources(root, parent))} for root in ROOTS},
+        "dependances_perimetre": {
+            root: {parent: list(sources) for parent in ROOTS
+                   if (sources := descendant_sources(parent, (root,)))} for root in ROOTS},
         "dependances_fiche": {family: detail_sources(family) for family in FAMILIES},
         "dependances_vue": {root: {target: sorted(view_sources(root, target)) for target in ROOTS
                                   if compatible(root, target)} for root in ROOTS},
@@ -170,14 +175,22 @@ def catalogue():
     }
 
 
+def archive_predicate(archive, alias="t"):
+    return {
+        "tous": "TRUE",
+        "actifs": f"{alias}.date_fin IS NULL",
+        "archives": f"{alias}.date_fin IS NOT NULL",
+    }[archive]
+
+
 def summary(db, scope):
     args = {}
     parts = [f"SELECT '{key}' AS famille, count(*) AS effectif FROM {db.schema}.{key} t "
              f"WHERE {scope.predicate(db, key, args)}" for key in ROOTS]
     disorders = scope.predicate(db, "desordres", args)
-    for category, condition in (("actifs", "IS NULL"), ("archives", "IS NOT NULL")):
+    for category in ("actifs", "archives"):
         parts.append(f"SELECT 'desordres_{category}', count(*) FROM {db.schema}.desordres t "
-                     f"WHERE t.date_fin {condition} AND {disorders}")
+                     f"WHERE {archive_predicate(category)} AND {disorders}")
     return {"crs": {"srid": db.crs.srid, "label": f"{db.crs.name} ({db.crs.code})"},
             "effectifs": {r["famille"]: r["effectif"] for r in db.rows(" UNION ALL ".join(parts), args)}}
 
@@ -228,6 +241,10 @@ def view(db, req, *, export=False, spatial=False):
 
     args = {"offset": 0 if export else req.offset, "limit": EXPORT_LIMIT + 1 if export else req.page_size}
     joins, projections, where = [], [], []
+    ctes = []
+    if req.patrimoine:
+        ctes = descendant_ctes(db, req.patrimoine, args, (root,))
+        where.append(descendant_predicate(root))
     linked_labels = {}
     for key, selections in groups.items():
         if key == root:
@@ -252,7 +269,7 @@ def view(db, req, *, export=False, spatial=False):
     if req.archive != "tous":
         if root != "desordres":
             fail(422, "Le filtre d’archivage concerne les désordres.")
-        where.append("t.date_fin IS " + ("NULL" if req.archive == "actifs" else "NOT NULL"))
+        where.append(archive_predicate(req.archive))
     where.append(req.predicate(db, root, args))
     if req.filter_column is not None and req.filter_column >= len(columns):
         fail(422, "Colonne de filtre inconnue.")
@@ -295,7 +312,8 @@ def view(db, req, *, export=False, spatial=False):
     # Les branches facultatives gonflent le coût estimé même sur de petites tables.
     # La compilation JIT d'une projection construite à la demande n'est pas réutilisée.
     db.db.execute("SET LOCAL jit = off")
-    rows = db.rows(f"""WITH results AS MATERIALIZED (SELECT * FROM ({inner}) items WHERE {filtered}),
+    results = f"results AS MATERIALIZED (SELECT * FROM ({inner}) items WHERE {filtered})"
+    rows = db.rows(f"""WITH {', '.join([*ctes, results])},
         page AS (SELECT * FROM results ORDER BY {order}id OFFSET %(offset)s LIMIT %(limit)s)
         SELECT page.*, totals.total FROM (SELECT count(*) AS total FROM results) totals
         LEFT JOIN page ON true ORDER BY {order}id""", args)

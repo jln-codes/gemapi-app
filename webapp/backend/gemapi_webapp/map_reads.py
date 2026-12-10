@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import axis_reference
 from .database import quote_identifier, read_business_crs
+from .heritage import LAND as LAND
+from .heritage import PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, direct_children
 from .prestation_quantity import readable_quantity
 from .territoire import CONTOURS
 
@@ -172,31 +174,6 @@ DETAIL_REFERENCES = {
 LAYERS = {key for key, spec in FAMILIES.items() if spec.geom}
 INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "sites_terrestres")
 
-# Les FK, également contrôlées dans le DDL, sont les seules sources de rattachement.
-AH_SUPPORTS = {"digue_id": "digues", "ah_ouvrage_id": "ah_ouvrage", "ah_section_id": "ah_sections"}
-HYDRAULIC_SUPPORTS = {**AH_SUPPORTS, "ah_stockage_id": "ah_stockage"}
-LAND = {**HYDRAULIC_SUPPORTS, "site_terrestre_id": "sites_terrestres"}
-PATRIMONY_ELEMENTS = ("parties_physiques", "structures_constitutives", "cheminements", "vegetation")
-TREE_EQUIPMENT = ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure")
-TARGETS = {
-    **LAND, "partie_physique_id": "parties_physiques", "structure_id": "structures_constitutives",
-    "cheminement_id": "cheminements", "vegetation_id": "vegetation",
-    "equipement_mesure_id": "equipements_mesure", "ouvrage_hydraulique_id": "ouvrages_hydrauliques",
-    "ouvrage_particulier_id": "ouvrages_particuliers",
-}
-PARENTS = {
-    "digues": {"systeme_endiguement_id": "systemes", "cours_eau_id": "cours_eau"},
-    "ah": {"cours_eau_id": "cours_eau"},
-    "ah_sections": {"ah_id": "ah"}, "ah_stockage": {"ah_id": "ah"}, "ah_ouvrage": {"ah_id": "ah"},
-    "parties_physiques": AH_SUPPORTS, "structures_constitutives": HYDRAULIC_SUPPORTS,
-    "equipements_mesure": HYDRAULIC_SUPPORTS, "ouvrages_hydrauliques": HYDRAULIC_SUPPORTS,
-    "ouvrages_particuliers": LAND, "cheminements": LAND, "vegetation": LAND,
-    "troncons_virtuels": {"digue_id": "digues"},
-    "desordres": TARGETS,
-    "prestations": {**TARGETS, "cours_eau_id": "cours_eau"},
-    "observations": {**TARGETS, "desordre_id": "desordres"},
-    "photos": {"observation_id": "observations"},
-}
 LINKS = [
     ("prestations__ah", "prestation_id", "prestations", "ah_id", "ah"),
     ("prestations__sites_terrestres", "prestation_id", "prestations", "site_terrestre_id", "sites_terrestres"),
@@ -664,16 +641,12 @@ class MapReader:
         }
 
     def children_sql(self, family, identifier_sql):
-        if family == "systemes":
-            return (f"SELECT 'digues' AS famille,id,geom FROM {self.schema}.digues "
-                    f"WHERE systeme_endiguement_id={identifier_sql}")
-        keys = ("ah_stockage", "ah_ouvrage", "ah_sections") if family == "ah" else (
-            *PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "troncons_virtuels"
-        )
-        fk = "ah_id" if family == "ah" else "digue_id"
+        # La collection de géométries conserve son périmètre historique
+        # d'enfants directs, distinct du périmètre de gestion des statistiques.
         return " UNION ALL ".join(
             f"SELECT '{key}' AS famille, child.id, child.{FAMILIES[key].geom} AS geom "
-            f"FROM {self.source(key)} child WHERE child.{fk}={identifier_sql}" for key in keys
+            f"FROM {self.source(key)} child WHERE child.{fk}={identifier_sql}"
+            for key, fk in direct_children(family) if key in TREE_FAMILIES and FAMILIES[key].geom
         )
 
     def descendants(self, family, identifier):
