@@ -1,14 +1,24 @@
 # gemapi-dev — Feuille de route de dérivation
 
+## ARCHITECTURE-WEB-01 — Indépendance architecturale de gemapi-app
+
+gemapi-app est une application web métier centralisée sur PostgreSQL/PostGIS et FastAPI, avec une interface de bureau et une PWA de terrain. gemapi-qgis est un projet indépendant sur SQLite/SpatiaLite et QGIS. La convergence porte sur le contrat métier et les scénarios pertinents. Chaque projet définit ses schémas physiques, ses versions et ses mécanismes techniques.
+
+Pour tout chantier futur, établir l’intérêt de chaque apport de gemapi-qgis pour la webapp en l’absence de QGIS. Distinguer les évolutions du contrat métier et les innovations fonctionnelles, admissibles après analyse, des solutions spécifiques à SQLite, SpatiaLite, QGIS ou QField, exclues de toute transposition automatique. Concevoir les évolutions de gemapi-app à partir de ses besoins propres et privilégier PostgreSQL/PostGIS et FastAPI. [Règles permanentes](../AGENTS.md#règles-prioritaires--indépendance-architecturale-de-gemapi-app)
+
+L’extension QGIS PostgreSQL est un client complémentaire qui s’adapte à gemapi-app. Son rôle futur, éventuellement cartographique et analytique en lecture seule, reste à arbitrer. Les développements spécifiques à QGIS sont suspendus. Toute intégration QField/PostgreSQL exige une décision explicite.
+
+Le téléchargement du kit via Base est suspendu temporairement. La commande et les méthodes GET et HEAD de `/api/qgis/archive` sont désactivées. Le menu Outils reste disponible lorsqu’il propose une commande. Les sources de l’extension, le QGZ, leurs générateurs, les mécanismes de distribution et l’accès SQL direct autorisé sont conservés. La construction, l’actualisation et la qualification du kit relèvent de la filière QGIS et sont indépendantes de la livraison web. Une éventuelle reprise de la distribution exigera un kit dont la compatibilité avec l’instance aura été vérifiée.
+
 ## Convergence vers 901 sur development
 
-Le constructeur et la démonstration installent directement 901. La source métier est la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. Base → Outils contrôle la signature SQL, le SCR, le schéma et les empreintes du projet et de l’extension préparés pour l’instance. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
+Le constructeur et la démonstration installent directement 901. Ce lot a repris les apports métier de la livraison `e613acd1110fc520023fd22af1e779c7a15da9bf` de gemapi-qgis. La priorité est la recette de la webapp, du terrain et de la synchronisation sur PostgreSQL. Le bilan local et les preuves de recette sont dans `audits/GEMAPI-APP-CONVERGENCE-03.md`. [Catalogue PostgreSQL](../model/README.md) · [Données de Montagny](../demo/README.md)
 
 ## Historique des chantiers
 
 **État des chantiers.** INIT-00 à 04 sont clos à `e0240ff`. INIT-05, INIT-06 et QGIS-01 ont intégré la livraison `90bf36947be15f834905f20f73148adc9c45d197`. Le bilan de ces trois chantiers est à `56c1f49`. PUBLICATION-01 est clos à `1d417bd`. La mise en ligne, le déploiement et les chantiers suivants restent soumis à validation.
 
-La webapp desktop/PWA et QGIS partagent le modèle SQL, sa démo et les référentiels. Les parcours peuvent évoluer indépendamment. Chaque instance utilise une seule destination PostgreSQL/PostGIS et un seul schéma configurable au déploiement. La démo permanente sur gemapi.dev et les productions indépendantes partagent le code. L’accueil est un écran de connexion simple. La configuration propre à la démo peut préremplir ses identifiants web de démonstration. Les comptes de production et les secrets PostgreSQL du backend sont exclus. Aucune sélection d’environnement, découverte, administration ou sélection de bases. Le migrateur reste externe. PostgreSQL est l’autorité commune d’authentification et de permissions. L’utilisateur saisit uniquement ses identifiants PostgreSQL individuels, également utilisables dans QGIS. Le serveur fixe hôte, port, base et schéma.
+Chaque instance utilise une seule destination PostgreSQL/PostGIS et un seul schéma configurable au déploiement. La démo permanente sur gemapi.dev et les productions indépendantes partagent le code. L’accueil est un écran de connexion simple. La configuration propre à la démo peut préremplir ses identifiants web de démonstration. Les comptes de production et les secrets PostgreSQL du backend sont exclus. Aucune sélection d’environnement, découverte, administration ou sélection de bases. Le migrateur reste externe. PostgreSQL est l’autorité d’authentification et de permissions de gemapi-app. L’utilisateur saisit uniquement ses identifiants PostgreSQL individuels, également utilisables dans le client QGIS PostgreSQL lorsque l’accès direct est autorisé. Le serveur fixe hôte, port, base et schéma.
 
 La cible 05 accepte un schéma vide attribué dans une base partagée. La qualification couvre deux destinations coexistantes, deux emplacements de PostGIS, le refus d’une destination occupée, les objets tiers, les profils SQL et le démarrage sans DDL. Le port, le serveur, la base, le schéma et les paramètres privés sont indépendants. En 06, reconstruire depuis le clone et comparer les empreintes des données livrées.
 
@@ -19,13 +29,13 @@ Maintenir des réglages de connexion indépendants du modèle métier, de l’au
 | Filière QGIS | Acceptation |
 |---|---|
 | QGIS-01, réalisé | Reprendre le plugin 0.8.6, reconstruire le ZIP, générer le projet de référence et tester sous PyQGIS les couches, relations, widgets, éditions, rapports, exports et droits sur la démo. |
-| QGIS-02, différé | Adapter connexions et schémas dans les couches, widgets, plugin et générateur. Décider avec le SIG de la connexion directe au réel. |
-| QGIS-03, différé | Distribuer le ZIP et le QGZ configuré depuis la webapp pour l’unique environnement de l’instance. Exclure les secrets du backend. |
-| QGIS-04, différé | Qualifier les échanges et l’interopérabilité webapp/QGIS sur le même modèle. |
+| QGIS-02, suspendu | Adapter connexions et schémas dans les couches, widgets, plugin et générateur. Décider avec le SIG de la connexion directe au réel. |
+| QGIS-03, suspendu | Distribuer le ZIP et le QGZ configuré depuis la webapp pour l’unique environnement de l’instance. Exclure les secrets du backend. |
+| QGIS-04, suspendu | Qualifier séparément le client QGIS PostgreSQL avec le modèle de gemapi-app. |
 
 **Évolution différée des rapports.** Chaque installation de production pourra fournir son propre logo institutionnel. Le fichier sera stocké hors du dépôt Git. Le logo fictif fourni sert de valeur par défaut. Les modalités de configuration seront définies dans un chantier ultérieur.
 
-Cette filière peut avancer en parallèle des futurs chantiers métier web après autorisation.
+La reprise de la filière QGIS dépend d’un arbitrage distinct.
 
 | Disponibilité | Chantiers | Résultat attendu |
 |---|---|---|
@@ -100,7 +110,7 @@ Conserver dans `model/` les trois profils Consultation, Prestations et Patrimoin
 
 L’option A validée affecte une connexion SCRAM physique à chaque session, dans un processus HTTP unique. À la clôture d’INIT-06B les 144 opérations métier héritées étaient fermées. Les paramètres initiaux sont 20 sessions, 3 par compte, 2 heures d’inactivité et 12 heures absolues. La recette INIT-06B couvre le socket Unix et le TCP/TLS entre hôtes Docker du même ordinateur. [Étude](../audits/GEMAPI-INIT-06B-AUDIT.md) · [Contrat](GEMAPI-AUTH.md) · [Recette](../audits/GEMAPI-INIT-06B-IMPLEMENTATION.md)
 
-Pour toute évolution du modèle métier ou des permissions communes, analyser l’impact sur le SQL unique, le Mermaid, la documentation, les données de démonstration, la webapp, le plugin QGIS et le générateur QGZ. Adapter et qualifier les composants concernés avant validation. Préserver les périmètres Apache 2.0 du socle web et GPL-2.0-or-later des apports originaux du plugin.
+Pour toute évolution du modèle métier ou des permissions PostgreSQL, analyser les impacts sur le SQL, le diagramme Mermaid, la documentation, les données de démonstration et les parcours web et PWA. Adapter et qualifier les éléments concernés avant validation de l’évolution web. Documenter les incompatibilités identifiées dans le plugin ou le QGZ pour la filière QGIS. Préserver les périmètres Apache 2.0 du socle web et GPL-2.0-or-later des apports originaux du plugin.
 
 ### MODEL-07 — Réintégrer les systèmes d’endiguement
 
@@ -207,7 +217,7 @@ DEMO-HYDRO-06 transpose le jeu QGIS validé de Montagny. Les 105 cours d’eau r
 |---|---|---|
 | **DEMO-02** | 2 systèmes, 3 digues, 7 tronçons, 3 aménagements et 3 sites. Les 100 prestations conservent leurs UUID. Les 100 désordres, les 161 observations et leurs 215 illustrations couvrent les parcours de suivi. | Examiner la carte, les fiches et les rapports de la candidate locale. Le remplacement de la démonstration permanente CC50 attend la validation humaine et la sauvegarde conjointe de la base et des médias. |
 | **Panneau Patrimoine** | L’arbre Carte et Base affiche un cours d’eau s’il porte un repère de digue, une section hydraulique ou une prestation directe. La carte, Vues et les sélecteurs proposent tous les cours d’eau. | Vérifier le premier lien, les liens multiples, le transfert, la suppression du dernier lien et la réouverture de l’arbre après une modification depuis l’autre interface. |
-| **Sélecteurs de cours d’eau** | Étudier le filtrage spatial des cours d’eau proposés dans les formulaires. Relever d’abord les règles, les candidats et le comportement de repli du plugin QGIS. | Faire valider le filtre et qualifier les choix proches, éloignés et dépourvus de géométrie de référence avant activation. |
+| **Sélecteurs de cours d’eau** | Étudier le filtrage spatial des cours d’eau à partir des besoins des formulaires web. Définir les règles métier, les candidats et le comportement de repli utiles à ces parcours. | Faire valider le filtre et qualifier les choix proches, éloignés et dépourvus de géométrie de référence avant activation. |
 
 Le clone contient les GeoPackages, leurs exports SQL et les médias. Les reconstructions indépendantes, le projet QGIS, les essais web et la procédure de bascule sont décrits dans le [bilan local DEMO-02](../audits/GEMAPI-DEMO-02.md). Les services environnementaux, les réponses perdues après commit, la recette physique PWA et GPS, QGIS-02 à QGIS-04, INIT-10 et DEPLOY-01 gardent leurs propres critères de qualification.
 
@@ -250,7 +260,7 @@ La distribution générale est `gemapi-dev` et le backend est distribué sous le
 
 ### GEMAPI-RENAME-02 — Stabilisation de la distribution
 
-Le produit GEMAPI est préparé pour le dépôt `gemapi-app`. L’extension QGIS autonome doit prendre le nom de dépôt `gemapi-qgis`. La distribution Python principale devient `gemapi-app` et s’importe par `gemapi`. Les images de distribution sont `gemapi-app` et `gemapi-basemap`. Le domaine `gemapi.dev`, les identités d’installation et les formats persistants du navigateur sont conservés. [Nomenclature et procédure de mise à jour](GEMAPI-NOMENCLATURE.md)
+Le produit GEMAPI est préparé pour le dépôt `gemapi-app`. Le projet indépendant sur SQLite/SpatiaLite et QGIS porte le nom de dépôt `gemapi-qgis`. La distribution Python principale devient `gemapi-app` et s’importe par `gemapi`. Les images de distribution sont `gemapi-app` et `gemapi-basemap`. Le domaine `gemapi.dev`, les identités d’installation et les formats persistants du navigateur sont conservés. [Nomenclature et procédure de mise à jour](GEMAPI-NOMENCLATURE.md)
 
 ## GHCR-01 — Images de démonstration
 
@@ -263,7 +273,7 @@ Le kit associe une révision, les deux images par digest et l’inventaire des f
 
 ### DEPLOY-PRODUCTION-01 — Comptes individuels et remise des accès
 
-L’installateur de production utilise le modèle commun et la cible préparée par le DBA. Le CLI gère les logins PostgreSQL nominatifs partagés entre la webapp et QGIS. Base distribue le projet et l’extension en un seul ZIP. L’arbitrage réserve un cluster à la démonstration publique. La future ouverture QGIS publique attend sa recette de sécurité et une validation distincte. [Procédure et critères de qualification](GEMAPI-DEPLOY-PRODUCTION-01.md)
+L’installateur de production utilise le modèle PostgreSQL de gemapi-app et la cible préparée par le DBA. Le CLI gère les logins PostgreSQL nominatifs utilisés par la webapp et par les clients SQL directs autorisés. Le téléchargement du kit depuis Base est suspendu par ARCHITECTURE-WEB-01. L’arbitrage réserve un cluster à la démonstration publique. La future ouverture QGIS publique attend sa recette de sécurité et une validation distincte. [Procédure et critères de qualification](GEMAPI-DEPLOY-PRODUCTION-01.md)
 
 ### DEPLOY-PUBLIC-01 — démonstration HTTPS sur VPS dédié
 

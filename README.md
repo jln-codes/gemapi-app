@@ -1,9 +1,13 @@
 # gemapi.app
 
-Socle FastAPI, Leaflet et MapLibre Native pour Carte et Base. La démonstration
-publique est accessible sur https://gemapi.dev. Les fonds publics restent
-accessibles. L’accès aux données, aux médias et aux outils protégés
-reste fermé jusqu’à la qualification de chaque opération métier.
+gemapi-app est une application web métier centralisée qui repose sur
+PostgreSQL/PostGIS et FastAPI. Elle propose une interface web de bureau
+avec Carte et Base, et une PWA de terrain. La cartographie s’appuie sur
+Leaflet et MapLibre Native.
+
+La démonstration publique est accessible sur https://gemapi.dev. Les fonds
+publics restent accessibles. L’ouverture des accès aux données, aux médias
+et aux outils protégés dépend de la qualification de chaque opération métier.
 
 Les commandes d’installation, de diagnostic météo et de capture des formulaires sont regroupées dans le [catalogue des scripts](scripts/README.md).
 
@@ -53,11 +57,15 @@ qualification propres à chaque poste figurent dans son répertoire local `audit
 
 ## Administrer une installation de production
 
-La DSI configure le service et l’accès à une seule destination PostgreSQL/PostGIS. Le DBA installe le modèle commun et gère les comptes et les concessions. [Contrat d’exploitation](docs/GEMAPI-AUTH.md) · [Modèle et permissions](model/README.md)
+La DSI configure le service et l’accès à une seule destination PostgreSQL/PostGIS. Le DBA installe le modèle de gemapi-app et gère les comptes et les concessions. [Contrat d’exploitation](docs/GEMAPI-AUTH.md) · [Modèle et permissions](model/README.md)
 
 ## Modèle, démonstration et QGIS
 
-La branche `development` installe le modèle 901 dans un schéma neuf. La reconstruction locale de Montagny utilise les exports WKB du produit 901 et cinq photographies. La webapp vérifie le catalogue à la connexion. Dans Base → Outils, une session admise peut télécharger le projet et l’extension lorsque le kit de l’instance correspond au couple qualifié. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
+La branche `development` installe le modèle 901 dans un schéma neuf. La reconstruction locale de Montagny utilise les exports WKB du produit 901 et cinq photographies. La webapp vérifie le catalogue à la connexion. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
+
+L’extension QGIS PostgreSQL intégrée est un client complémentaire qui s’adapte au modèle de gemapi-app. Le téléchargement du kit depuis Base est temporairement suspendu. Les connexions PostgreSQL directes autorisées restent possibles.
+
+gemapi-qgis est un projet indépendant qui repose sur SQLite/SpatiaLite et QGIS. Les deux projets partagent un contrat métier, notamment les concepts et règles de rattachement, et font évoluer indépendamment leur architecture, leurs schémas physiques et leurs versions de modèle. gemapi-app conçoit ses fonctionnalités indépendamment de QGIS et de QField. [Règles d’architecture](AGENTS.md#règles-prioritaires--indépendance-architecturale-de-gemapi-app)
 
 ## Licences
 
