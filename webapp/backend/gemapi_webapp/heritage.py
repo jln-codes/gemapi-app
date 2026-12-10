@@ -82,20 +82,24 @@ def descendant_sources(root, families):
 
 def descendant_ctes(db, target, args, families=None):
     """CTE d'identités dédupliquées, sans charger les géométries ni les attributs."""
-    root = target.famille
+    args["heritage_id"] = target.id
+    return descendant_ctes_for_selection(db, target.famille, "id=%(heritage_id)s", families, prefix="heritage")
+
+
+def descendant_ctes_for_selection(db, root, selection, families=None, *, prefix):
+    """Construire plusieurs périmètres indépendants à partir de sélections paramétrées."""
     requested = set(descendant_families(root) if families is None else families)
     needed = descendant_sources(root, requested | {root})
-    args["heritage_id"] = target.id
-    ctes = [f"heritage_{root} AS (SELECT id FROM {db.schema}.{root} WHERE id=%(heritage_id)s)"]
+    ctes = [f"{prefix}_{root} AS (SELECT id FROM {db.schema}.{root} WHERE {selection})"]
     for family in needed[1:]:
         # Des branches séparées permettent d'utiliser les index de chaque FK.
         branches = [
-            f"SELECT child.id FROM heritage_{parent} link "
+            f"SELECT child.id FROM {prefix}_{parent} link "
             f"JOIN {db.schema}.{family} child ON child.{key}=link.id"
             for key, parent in MANAGEMENT_PARENTS[family].items() if parent in needed
         ]
-        ctes.append(f"heritage_{family} AS ({' UNION '.join(branches)})")
-    ctes.extend(f"heritage_{family} AS (SELECT NULL::uuid AS id WHERE false)"
+        ctes.append(f"{prefix}_{family} AS ({' UNION '.join(branches)})")
+    ctes.extend(f"{prefix}_{family} AS (SELECT NULL::uuid AS id WHERE false)"
                 for family in MANAGEMENT_PARENTS if family in requested.difference(needed))
     return ctes
 
@@ -104,23 +108,29 @@ def descendant_predicate(family, alias="t"):
     return f"{alias}.id IN (SELECT id FROM heritage_{family})"
 
 
-def ancestry(db, target):
-    """Résoudre parents directs, ancêtres et racines réels en un aller-retour."""
-    family = target.famille
-    ctes = [f"ancestor_{family} AS (SELECT id FROM {db.schema}.{family} WHERE id=%(heritage_id)s)"]
+def ancestor_ctes(db, family, source, *, prefix="ancestor"):
+    """Remonter les FK de gestion pour un lot de sujets, en conservant chaque identité de départ."""
+    ctes = [f"{prefix}_{family} AS ({source})"]
     reached = {family}
     candidates = {}
     for child, parents in reversed(tuple(MANAGEMENT_PARENTS.items())):
         if child != family and child not in candidates:
             continue
         if child != family:
-            ctes.append(f"ancestor_{child} AS ({' UNION '.join(candidates[child])})")
+            ctes.append(f"{prefix}_{child} AS ({' UNION '.join(candidates[child])})")
             reached.add(child)
         for key, parent in parents.items():
             candidates.setdefault(parent, []).append(
-                f"SELECT child.{key} AS id FROM ancestor_{child} link "
+                f"SELECT link.subject_id,child.{key} AS id FROM {prefix}_{child} link "
                 f"JOIN {db.schema}.{child} child USING (id) WHERE child.{key} IS NOT NULL"
             )
+    return ctes, reached
+
+
+def ancestry(db, target):
+    """Résoudre parents directs, ancêtres et racines réels en un aller-retour."""
+    family = target.famille
+    ctes, reached = ancestor_ctes(db, family, f"SELECT id AS subject_id,id FROM {db.schema}.{family} WHERE id=%(heritage_id)s")
     parts = []
     for key in sorted(reached):
         root = " AND ".join(f"node.{fk} IS NULL" for fk in MANAGEMENT_PARENTS[key]) or "true"

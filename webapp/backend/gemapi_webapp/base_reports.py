@@ -7,6 +7,7 @@ from gemapi.reports.pdf import render_disorder_sheet_pdf
 
 from .map_reads import FAMILIES, PARENTS, fail
 from .map_routes import photo_content
+from .sector_contacts import sector_contacts_ctes
 
 SCOPES = {"systemes": ("systemes-endiguement", "systeme_id"), "digues": ("digues", "digue_id"),
           "parties_physiques": ("parties-physiques", "identifier"), "ah": ("amenagements-hydrauliques", "amenagement_id")}
@@ -29,18 +30,7 @@ def sector_balance(db, identifier):
             SELECT v.*, NOT EXISTS (SELECT FROM {db.schema}.troncons_virtuels next
                 WHERE next.digue_id=v.digue_id AND next.debut_m=v.fin_m) AS terminal
             FROM {db.schema}.troncons_virtuels_carte v WHERE digue_id=%(id)s
-        ), intersections AS MATERIALIZED (
-            SELECT s.id, p.id AS prestation, s.terminal, ST_EndPoint(s.geom) AS fin,
-                   ST_UnaryUnion(ST_Intersection(p.geom,s.geom)) AS geom
-            FROM decoupage s JOIN fiches p ON ST_Intersects(p.geom,s.geom)
-        ), contacts AS (
-            SELECT id, prestation, ST_CollectionExtract(geom,1) AS ponctuels,
-                   ST_Length(geom) AS longueur, terminal,fin FROM intersections
-        ), mesures AS (
-            SELECT id, prestation, ST_NumGeometries(ponctuels)
-                   - CASE WHEN NOT terminal AND ST_Intersects(ponctuels,fin) THEN 1 ELSE 0 END AS points,
-                   longueur FROM contacts
-        ), secteurs AS (
+        ), {sector_contacts_ctes("fiches")}, secteurs AS (
             SELECT s.id,s.debut_m AS debut,s.fin_m AS fin,count(m.prestation) AS count,
                    coalesce(sum(m.points),0) AS points,coalesce(sum(m.longueur),0) AS longueur
             FROM decoupage s LEFT JOIN mesures m ON m.id=s.id AND (m.points>0 OR m.longueur>0)
