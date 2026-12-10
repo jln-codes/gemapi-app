@@ -68,3 +68,8 @@ Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/fo
 Les images et le manifeste reflètent les données visibles par le compte de démonstration. La capture n’enregistre aucun formulaire. Pour un mode indisponible ou une famille sans objet d’exemple, consulter la note correspondante dans l’index.
 
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 902 installe une base neuve.
+
+
+## Qualification des rapports de prestations
+
+Le banc `python tests/model/qualify_prestation_reports.py audits/rapports-01-nouvelle-recette` reconstruit Montagny sous PostgreSQL/PostGIS jetable, produit les fiches et synthèses PDF et mesure une charge de 500 prestations supplémentaires sur sa copie locale. Il demande l’environnement Python de la webapp, PostgreSQL, PostGIS et un dossier de résultats neuf. [Contrats et recette manuelle](../docs/GEMAPI-RAPPORTS-PRESTATIONS.md)

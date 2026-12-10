@@ -35,6 +35,10 @@ jobs:
         run: |
           PYTHONPATH=tests/model python -m unittest test_heritage_scope test_base_statistics
           python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js
+      - name: Qualifier les rapports de prestations et leur accès privé
+        run: |
+          PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf
+          python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
       - name: Qualifier la saisie et la consultation dans les deux projections
