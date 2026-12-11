@@ -36,6 +36,7 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | SURVEILLANCE-01 | Désordres, observations, historique, galeries, catalogues |
 | RAPPORTS-02 | Charte et expérience documentaire communes |
 | IMPORT-01 | Import massif et initialisation du patrimoine |
+| IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
 ENVIRONNEMENT-01 (lot correctif proposé) et les diagnostics techniques indépendants peuvent être réalisés sans attendre la refonte des fiches ; regrouper les petits correctifs lorsque cela évite une mission ou un build inutile. ERGONOMIE-01 précède FICHES-01 ; MEDIAS-01 précède SURVEILLANCE-01 et RAPPORTS-02. La branche photographique peut avancer indépendamment de FICHES/NAVIGATION selon les décisions métier. Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
@@ -205,6 +206,19 @@ Proposer un import par famille, dans l'ordre des dépendances, avec choix ou ré
 Réutiliser le lecteur GDAL/OGR et les contrôles d'import territorial existants lorsque pertinents. Concevoir une prévalidation sans écriture (effectifs, erreurs par ligne, doublons, parents et géométries incompatibles), puis un import transactionnel sous les droits SQL de l'utilisateur, avec contrôle de concurrence et bilan explicite. Préserver la destination/schéma configurés, les contraintes métier, les révisions et invalidations de lecture, la sécurité des fichiers et les limites de ressources. Ne pas réintroduire le migrateur historique ou une administration multibase. La migration institutionnelle, les correspondances ambiguës, les rattachements manquants et les chemins historiques sont traités explicitement hors du scénario de démonstration ; pas de données professionnelles dans ce dépôt public. L'ergonomie exacte, les règles de mise à jour et l'ordre fin des lots restent à arbitrer.
 
 RECETTE-02 : installer un modèle neuf isolé et vérifier la carte, les fiches, la filiation, les statistiques et leurs Vues, rapports (PDF témoins, pagination et fonds réels), exports CSV/GPKG, services externes configurés, GPS et édition géométrique. Qualifier la PWA sur téléphone physique en environnement accessible et sécurisé (origine appropriée, permissions GPS, dossier terrain, photos, hors ligne, reprise, conflits, révision, redémarrage et changement de modèle). Tester comptes/profils, révocation, multiutilisateur et PostgreSQL réellement distant. Ne pas annoncer une validation des usages réels sur la seule base de fixtures.
+
+### IA-02 — Assistant IA : reconnaissance vocale et saisie métier assistée
+
+Chantier de faible priorité, à engager en fin de feuille de route, après stabilisation du modèle, des formulaires et des parcours de prestations et de surveillance. Ne pas retarder une livraison utile de la webapp pour cette évolution. La qualification de base peut intervenir avant IA-02 si ce lot est différé.
+
+Étudier les progrès fonctionnels de l'agent IA de gemapi-qgis à sa révision qualifiée au moment du chantier, puis reprendre les apports pertinents pour gemapi-app :
+- reconnaissance vocale et transcription des consignes métier ;
+- préparation et saisie assistée d'une prestation ;
+- préparation et saisie assistée d'un désordre.
+
+Évaluer les usages sur ordinateur et en PWA de terrain. Ne pas transposer les mécanismes propres à PyQGIS, Qt, SQLite, SpatiaLite ou QField. Réutiliser l'assistant existant, les formulaires et API métier de gemapi-app, le modèle PostgreSQL alors en vigueur et ses contrôles de droits. La consultation IA existante conserve son contrat de lecture seule ; toute nouvelle capacité d'écriture exige une frontière explicite, distincte, contrôlée côté serveur. Prévoir une proposition de saisie modifiable et une confirmation explicite avant écriture ; ne pas inventer de rattachement, de géométrie ou de valeur métier manquante. Respecter les transactions, révisions et reçus idempotents, l'identité PostgreSQL individuelle et les règles de confidentialité. Le fournisseur de transcription, les modalités d'accès au microphone, le traitement des données vocales et le comportement hors connexion restent à étudier et valider.
+
+Critères de clôture à préciser lors du cadrage : transcription exploitable, préparation des deux types de saisie, contrôle des champs et rattachements, confirmation/annulation, respect des permissions et absence d'écriture inattendue ou de doublon. Qualifier les parcours sur le modèle courant, y compris les refus et erreurs de service. Aucun développement IA engagé par cette inscription.
 
 ### Exploitation et méthode
 
