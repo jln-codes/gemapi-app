@@ -1,5 +1,7 @@
 # gemapi-dev — Feuille de route de dérivation
 
+> **Feuille de route active après la recette 902 :** [ROADMAP.md à la racine](../ROADMAP.md). Ce document conserve les contrats et l'historique des chantiers antérieurs ; pour les prochaines missions et les arbitrages métier récents, suivre la feuille de route active.
+
 ## ARCHITECTURE-WEB-01 — Indépendance architecturale de gemapi-app
 
 gemapi-app est une application web métier centralisée sur PostgreSQL/PostGIS et FastAPI, avec une interface de bureau et une PWA de terrain. gemapi-qgis est un projet indépendant sur SQLite/SpatiaLite et QGIS. La convergence porte sur le contrat métier et les scénarios pertinents. Chaque projet définit ses schémas physiques, ses versions et ses mécanismes techniques.
