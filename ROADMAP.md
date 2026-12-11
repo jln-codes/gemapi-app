@@ -1,14 +1,16 @@
 # gemapi-app — Feuille de route active
 
-**État au 11 décembre 2026 — fin de la recette intermédiaire 902.**
+**État au 12 décembre 2026 — suites de la recette intermédiaire 902.**
 
-Ce document est la référence opérationnelle pour reprendre les prochains chantiers sans dépendre de l'historique des conversations. Les décisions validées, propositions et arbitrages encore ouverts sont distingués. Le [document historique](docs/GEMAPI-ROADMAP.md) conserve les contrats et chantiers antérieurs ; les dispositions anciennes incompatibles avec les décisions métier ci-dessous ne constituent plus la cible. Mettre à jour cette feuille de route après chaque livraison et chaque arbitrage significatif.
+Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
+
+**Entretien obligatoire.** Au début et à la fin de chaque mission, relire et actualiser cette feuille de route. Lorsqu'un chantier est terminé, retirer son descriptif devenu inutile. Si un bref rappel est nécessaire aux travaux suivants, conserver uniquement son intitulé, la date de clôture et éventuellement la référence du commit ou du contrat pérenne, pendant **30 jours calendaires maximum après sa clôture**. Supprimer ce rappel plus tôt dès que son contexte n'est plus utile ; à chaque entretien, retirer toute entrée dont la rétention a expiré. Ne jamais reporter artificiellement la date de clôture. Les anomalies, réserves et travaux réellement restants sont des entrées ouvertes autonomes, non soumises à cette purge tant qu'ils ne sont pas résolus ou explicitement abandonnés. Ne conserver ni chantiers annulés ni anciennes orientations remplacées comme entrées actives. Les décisions encore applicables doivent être intégrées aux contrats ou au chantier ouvert concerné, et non prolonger indéfiniment une entrée clôturée. L'historique Git permet de retrouver les versions anciennes, sans créer de seconde feuille de route ni de fichier d'archives des chantiers.
 
 ## 1. Socle de reprise
 
 - Branche de travail : `development`. Dernière livraison applicative de référence : `f00af87b88d915afd95eb08183505d865c0abbfe` (GEMAPI-RAPPORTS-01).
 - Modèle canonique PostgreSQL 0.9.2 (902) : 46 tables métier, territoriales et de référence, 437 colonnes dont 19 géométriques ; objets techniques séparés. Le futur 903 reste à implémenter.
-- CONVERGENCE-03, ARCHITECTURE-WEB-01, STATISTIQUES-01 et RAPPORTS-01 sont livrés. CI de non-régression sur development ; publication GHCR réservée à main. Ne pas confondre qualification automatisée et recette humaine.
+- Socle applicatif 902 livré ; la CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
 - [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 902](model/schema_v0.9.2.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 - Les rapports locaux `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
 
@@ -26,11 +28,6 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| CONVERGENCE-03 | Livré — modèle et socle Web/PWA |
-| ARCHITECTURE-WEB-01 | Livré — indépendance de QGIS |
-| STATISTIQUES-01 | Livré — filiation, statistiques et Vues |
-| RAPPORTS-01 | Livré — rapports de prestations détaillés et synthétiques |
-| RECETTE-01 | Terminée avec réserves, complétée par les observations environnementales ci-dessous |
 | **MODELE-SEMANTIQUE-01** | **Prochaine mission** — modèle PostgreSQL 903 proposé, consommateurs Web/PWA |
 | ERGONOMIE-01 | Conception préalable : Carte, Base, Patrimoine, Vues, Statistiques, Outils |
 | FICHES-01 | Fiches enrichies SE/AH, extension digues/sites à étudier, transfert patrimonial |
@@ -43,13 +40,12 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 ENVIRONNEMENT-01 (lot correctif proposé) et les diagnostics techniques indépendants peuvent être réalisés sans attendre la refonte des fiches ; regrouper les petits correctifs lorsque cela évite une mission ou un build inutile. ERGONOMIE-01 précède FICHES-01 ; MEDIAS-01 précède SURVEILLANCE-01 et RAPPORTS-02. La branche photographique peut avancer indépendamment de FICHES/NAVIGATION selon les décisions métier. Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
 
-## 3. RECETTE-01 — Bilan humain et registre d'anomalies
+## 3. Anomalies ouvertes issues de la recette 902
 
-Recette locale réduite du modèle 902 sur Ubuntu et WSL les 10–11 décembre 2026 ; pas de qualification exhaustive des formulaires qui seront remaniés.
+RECETTE-01 clôturée le 11 décembre 2026 avec réserves. Les observations nécessaires au diagnostic sont conservées ci-dessous en tant que contexte des anomalies ouvertes. Supprimer les observations et entrées résolues selon la règle de rétention ; ne pas conserver un bilan exhaustif. La qualification intégrale relève de RECETTE-02.
 
 | Domaine | Observation |
 |---|---|
-| Installation | Démonstration installée avec cluster PostgreSQL privé sur les deux postes ; images app/basemap et services app/basemap/caddy construits ; redémarrage WSL effectué |
 | Authentification | Fonctionnelle ; sur Ubuntu, ancien état navigateur : logo gemapi.dev et « Serveur inaccessible », mais navigation privée fonctionnelle |
 | Prestations | Rapport généré ; composition compacte et travaillée, métadonnées/carte/deux photos sur une page dans le cas testé |
 | Fonds IGN | Orthophotos conformes ; IGN Épuré vide dans un rapport de prestations, comportement intermittent déjà rencontré avec QGIS ; cartes IGN présentes dans le catalogue de désordres testé |
@@ -58,7 +54,6 @@ Recette locale réduite du modèle 902 sur Ubuntu et WSL les 10–11 décembre 2
 | Progression PDF | Processus historique des désordres très différent du dialogue récent de prestations |
 | Services environnementaux | Infoclimat non configuré/invalide, aucune station et pourtant overlay gris ; Hub'Eau et Météo-France indisponibles ; messages et typographie hétérogènes |
 | PWA | Recette physique non effectuée dans cet environnement local ; pas de validation hors connexion/GPS réel/multiutilisateur distant |
-| Statistiques, Vues et autres fonctions | Qualification automatisée antérieure disponible ; aucun résultat humain exhaustif détaillé n'est consigné ici |
 
 ### Anomalies à conserver et traiter
 
@@ -186,7 +181,16 @@ RAPPORTS-02 : conserver la richesse des deux générations de PDF, mais harmonis
 
 Acquis RAPPORTS-01 à préserver : filtres combinables (OU au sein d'un critère, ET entre critères), comptage avant génération, neuf unités structurantes de sélection, sept familles secondaires prises par filiation, cours d'eau direct uniquement. Synthèse jusqu'à trois regroupements compatibles, chaînes SE→digue→tronçon ou AH→composante ; quantités historiques intégrales, mesure d'intersection distincte, déduplication globale par UUID même si plusieurs groupes, bornes de tronçons et intersection avec géométrie historique sur la même digue. Fonds IGN Épuré, ortho et sans fond ; proportions et commentaires des photos ; absence de référence signalée ; accès PDF protégé et revalidation de session. Ne pas réintroduire les rapports exclus « Visites du patrimoine » ou « Bilan des tronçons virtuels » en tant que documents indépendants.
 
-## 9. IMPORT-01, RECETTE-02 et livraison
+## 9. Autres sujets ouverts à vérifier
+
+Quelques suites antérieurement différées restent à examiner, sans créer de chantier supplémentaire ni présumer qu'elles sont encore nécessaires :
+
+- Nettoyage de l'ancien éditeur SQL interactif retiré de l'interface : vérifier les appels et dépendances des modules résiduels `sql-tool.js`, `interactive_sql.py`, `sql_presets.py` et leurs routes/tests exclusifs. Conserver les protections et capacités de lecture utiles aux Vues, exports et assistant. Ne pas réintroduire l'éditeur SQL.
+- Étudier le logo institutionnel propre à une installation de production, stocké hors Git ; le logo fictif reste le défaut. À intégrer à RAPPORTS-02 ou au chantier de configuration pertinent, après arbitrage.
+- Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
+- Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
+
+## 10. IMPORT-01, RECETTE-02 et livraison
 
 IMPORT-01 : en fin de parcours, import massif et initialisation des patrimoines structurants. Les imports de données réelles, correspondances ambiguës, rattachements manquants et chemins historiques sont traités explicitement hors du scénario de démonstration ; pas de données professionnelles dans ce dépôt public.
 
