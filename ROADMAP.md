@@ -83,11 +83,9 @@ Configuration locale : `INFOCLIMAT_API_KEY`, `AROME_API_KEY`, `ARPEGE_API_KEY` (
 
 Dossier hydro différé : préserver la récupération et l'affichage Hub'Eau sans les bloquer sur le calcul du graphe TOPAGE. Étudier séparément la qualification des connexions amont/aval, son coût, les éventuels paramètres territoriaux et l'actualisation en arrière-plan uniquement quand le réseau de stations change ; aucune réactivation lourde sans étude.
 
-## 4. ERGONOMIE-01 — Arbitrage préalable à FICHES et NAVIGATION
+## 4. ERGONOMIE-01 — En cours avec FICHES-01 et NAVIGATION-01
 
-Question ouverte : le panneau Patrimoine doit-il encore piloter l'ensemble de la webapp ? Distinguer (1) périmètre cartographique coché, (2) objet individuel consulté, (3) filtres métier propres à Vues, Statistiques, rapports et exports. Aujourd'hui `heritage-panel.js` distingue déjà cases d'inclusion/exclusion et clic de consultation ; `disorder-reports.js` attend un seul objet consulté. Le dialogue prestations offre une sélection multicritère indépendante. Cette différence est source de confusion.
-
-Examiner sans développement initial trois options : filtre global sur Carte/Base ; panneau seulement sur Carte ; panneau Carte avec filtre et Base avec rôle de navigateur hiérarchique. L'élégance du panneau existant et la puissance du formulaire multicritère doivent être préservées. Une sélection contextuelle éventuellement préremplie depuis la fiche, mais explicitement affichée/modifiable, est une piste, pas une décision. Évaluer impacts sur Vues/Statistiques, synchronisation interpages, exclusions, navigation, mobile, liens et rapports. Ne pas supprimer le panneau de Base avant arbitrage.
+Décision du 12 décembre 2026. La visibilité des couches et des branches se règle dans Carte. Base conserve un navigateur sans cases hors Vues. Les statistiques et Vues présentent leurs périmètres respectifs. Les rapports restent indépendants. Qualifier les transitions et auditer les échanges interpages sans refonte. Le modèle PostgreSQL 904 reste inchangé.
 
 ## 5. FICHES-01 et NAVIGATION-01
 

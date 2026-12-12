@@ -41,7 +41,7 @@ function busPair() {
   }));
 }
 function selection(id) {
-  return { excluded:{systemes: [`s-${id}`], cours_eau: [`r-${id}`], troncons: [`t-${id}`]} };
+  return { excluded:{systemes: [`s-${id}`], cours_eau: [`r-${id}`], parties_physiques: [`t-${id}`]} };
 }
 function heritage(initial, onRemote = () => {}) {
   let current = initial;
@@ -148,7 +148,7 @@ assert.equal(HeritagePanel.normalizeSelection({excluded:{inconnu:["x"]}}), null)
         header = (FRONTEND_DIRECTORY / "js" / "app-header.js").read_text(
             encoding="utf-8"
         )
-        self.assertIn("Synchroniser les sélections patrimoine", header)
+        self.assertIn("Synchroniser la fiche consultée entre Carte et Base", header)
         self.assertEqual(header.count('id="sync-heritage-selection"'), 1)
         for name, entry_point in (("map.html", "map.js"), ("data.html", "data-view.js")):
             page = (FRONTEND_DIRECTORY / name).read_text(encoding="utf-8")

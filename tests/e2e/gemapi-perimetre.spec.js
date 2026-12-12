@@ -71,7 +71,7 @@ async function checkColumns(page) {
 
 for (const width of [1280, 390]) test.describe(width + " px", () => {
   test.use({viewport:{width,height:800},hasTouch:width===390,reducedMotion:"reduce"});
-  test("périmètre partagé, colonnes fixes et commandes indépendantes",async ({page,context,baseURL}) => {
+  test("périmètre réservé à Carte, colonnes fixes et commandes indépendantes",async ({page,context,baseURL}) => {
     test.setTimeout(240000);
     await servePublicBasemaps(page,context,baseURL);
     await page.goto("/"); await page.getByLabel("Identifiant PostgreSQL").fill("lecteur");
@@ -94,19 +94,19 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(base.locator("#family-statistics dl").first()).toBeVisible({timeout:30000});
     await expand(base);
     await checkColumns(page);
-    await checkColumns(base);
-    // Une case sur Carte, puis sa réintégration sur Base, pour chaque famille.
+    await expect(base.locator("#heritage-tree input[type=checkbox]")).toHaveCount(0);
+    await expect(base.locator("#heritage-tree .tree-statistics").first()).toBeVisible();
+    await expect(page.locator(".navigation-tabs button").first()).toHaveId("toggle-heritage");
+    expect((await page.locator("#toggle-heritage").boundingBox()).y).toBe(
+      (await base.locator("#toggle-heritage").boundingBox()).y);
+    const refresh = [];
+    base.on("request", r => { if (r.url().endsWith("/api/base/statistiques")) refresh.push(r.postDataJSON()); });
     for (const resource of resources) {
       const row = rowFor(page,resource);
-      const id = await row.locator(".tree-name").getAttribute("data-object-id");
-      const local = row.getByRole("checkbox"), remote = rowFor(base,resource,id).getByRole("checkbox");
-      const summary = base.waitForResponse(r => r.url().endsWith("/api/base-summary") &&
-        r.request().method()==="POST" && r.request().postDataJSON().heritage_exclusions[resource]?.includes(id));
+      const local = row.getByRole("checkbox");
       await local.uncheck();
-      await expect(remote).not.toBeChecked();
-      expect((await summary).status()).toBe(200);
-      await remote.check();
-      await expect(local).toBeChecked();
+      await expect(local).not.toBeChecked();
+      await local.check();
     }
     await expect(page.locator("#map-read-detail")).toHaveCount(0);
     // Le filtrage n'active aucune couche que la légende a masquée.
@@ -134,31 +134,35 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(noLocation.locator(".tree-zoom")).toBeDisabled();
     const unlocated = noLocation.getByRole("checkbox");
     await unlocated.uncheck(); await expect(unlocated).not.toBeChecked(); await unlocated.check();
-    await base.locator("#close-heritage").click();
+    expect(refresh).toEqual([]);
     await base.locator("#toggle-views").click();
+    await expect(base.locator("#toggle-heritage")).toBeHidden();
+    await expect(base.locator("#heritage-panel")).toBeHidden();
     const result = base.waitForResponse(r=>r.url().endsWith("/api/data/view-query") &&
       r.request().postDataJSON().root==="sites_terrestres");
     await base.locator("#data-view-root").selectOption("sites_terrestres");
-    expect((await (await result).json()).rows.map(row=>row.id)).not.toContain(id);
+    expect((await (await result).json()).rows.map(row=>row.id)).toContain(id);
     for (const kind of ["csv","gpkg"]) {
       const exported = base.waitForResponse(r=>r.url().endsWith("/export-"+kind));
       await base.locator("#data-view-export-"+kind).click();
       const response = await exported;
       expect(response.status()).toBe(200);
-      expect(response.request().postDataJSON().heritage_exclusions.sites_terrestres).toContain(id);
+      expect(response.request().postDataJSON().heritage_exclusions).toEqual({});
     }
     const remaining = base.locator("#data-view-result-body button[data-entity-id]").first();
     const retainedId = await remaining.getAttribute("data-entity-id");
-    expect(retainedId).not.toBe(id);
+    expect(retainedId).toBeTruthy();
     await remaining.click();
-    const children = base.locator("#data-entity-detail .base-detail__children");
-    await children.getByRole("button", {name:"Carrousel", exact:true}).click();
-    await expect(children.locator(".base-followup__carousel")).toContainText(/Date de (?:la photographie|l’observation)|Aucune photographie\./);
+    await expect(base.locator("#toggle-heritage")).toBeVisible();
+    await expect(base.locator("#heritage-panel")).toBeVisible();
     await base.locator("#data-entity-detail-back").click();
     await expect(remaining).toHaveAttribute("data-entity-id", retainedId);
-    await expect(base.locator(`#data-view-result-body button[data-entity-id="${id}"]`)).toHaveCount(0);
+    await expect(base.locator(`#data-view-result-body button[data-entity-id="${id}"]`)).toHaveCount(1);
+    await base.locator("#show-statistics").click();
+    await expect(base.locator("#heritage-panel")).toBeVisible();
+    await expect(stat).toHaveText(String(siteTotal));
     await page.close();
     await base.reload();
-    await expect(stat).toHaveText(String(siteTotal - 1),{timeout:30000});
+    await expect(stat).toHaveText(String(siteTotal),{timeout:30000});
   });
 });

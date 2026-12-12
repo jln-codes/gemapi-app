@@ -151,7 +151,7 @@ ${technical ? "" : `
         <div class="interface-preferences">
           <label data-capability="inter-interface-preferences">
             <input id="sync-heritage-selection" type="checkbox">
-            Synchroniser les sélections patrimoine
+            Synchroniser la fiche consultée entre Carte et Base et la visibilité entre cartes
           </label>
           <label data-capability="inter-interface-preferences">
             <input id="open-interface-in-new-tab" type="checkbox">
@@ -290,11 +290,11 @@ ${technical ? "" : `
         </div>
       </div>
       <div class="navigation-tabs" role="group" aria-label="Panneaux latéraux">
-        ${interfaceType === "map" ? `<button id="toggle-map-legend" ${technical ? "disabled" : ""} class="heritage-tab" type="button"
-          aria-controls="map-legend" aria-expanded="false" aria-label="Légende" title="Ouvrir la légende">${tabFace("LÉGENDE")}</button>` : ""}
         <button ${technical ? "disabled" : ""} id="toggle-heritage" class="heritage-tab" type="button"
           aria-controls="heritage-panel" aria-expanded="false" aria-label="Ouvrir le patrimoine"
           title="Ouvrir le patrimoine">${tabFace("PATRIMOINE")}</button>
+        ${interfaceType === "map" ? `<button id="toggle-map-legend" ${technical ? "disabled" : ""} class="heritage-tab" type="button"
+          aria-controls="map-legend" aria-expanded="false" aria-label="Légende" title="Ouvrir la légende">${tabFace("LÉGENDE")}</button>` : ""}
       </div>
       <div class="header-actions" role="group" aria-label="Paramètres, compte et état du serveur">
         ${technical && interfaceType === "map" ? `

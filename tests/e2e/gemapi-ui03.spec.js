@@ -16,14 +16,14 @@ async function shot(page, name) {
 async function checkLayout(page, panel, width, height, touch) {
   const tabs = page.locator(".navigation-tabs button");
   const zoom = page.locator(".leaflet-control-zoom");
-  const [legend, heritage, controls] = await Promise.all([tabs.first().boundingBox(), tabs.last().boundingBox(), zoom.boundingBox()]);
+  const [heritage, legend, controls] = await Promise.all([tabs.first().boundingBox(), tabs.last().boundingBox(), zoom.boundingBox()]);
   const box = panel ? await panel.boundingBox() : null;
   expect(legend.x).toBe(0);
   expect(heritage.x).toBe(legend.x);
   expect(legend.width).toBe(heritage.width);
   expect(legend.width).toBeGreaterThanOrEqual(touch ? 44 : 24);
-  expect(heritage.y).toBeGreaterThanOrEqual(legend.y + legend.height);
-  expect(heritage.y + heritage.height).toBeLessThanOrEqual(height);
+  expect(legend.y).toBeGreaterThanOrEqual(heritage.y + heritage.height);
+  expect(legend.y + legend.height).toBeLessThanOrEqual(height);
   const map = await page.locator("#map").boundingBox();
   expect(map.x + map.width - controls.x - controls.width).toBe(controls.y - map.y);
   expect(controls.x).toBeGreaterThanOrEqual(legend.x + legend.width);

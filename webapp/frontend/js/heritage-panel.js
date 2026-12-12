@@ -69,6 +69,7 @@
     getShowUuid = () => false,
     canZoom = () => false,
     onZoom = () => {},
+    navigationOnly = false,
     statisticsAction = () => null,
     onSelection = () => {},
     onScopeChange = () => {},
@@ -116,16 +117,23 @@
     );
     function updateSelectionSummary() {
       if (!selectionSummary) return;
-      const scope = selected ? `${selected.kind} consulté : ${label(selected.item)}. ` : "";
+      if (navigationOnly) {
+        selectionSummary.textContent = selected ? "Fiche · " + label(selected.item)
+          : "Ouvrez une fiche, localisez un objet ou consultez ses statistiques.";
+        return;
+      }
+      const scope = selected ? `Fiche · ${label(selected.item)}. ` : "";
       const count = [...objectKeys].filter(key => !excluded.has(key)).length;
-      selectionSummary.textContent = `${scope}${count} objet(s) dans le périmètre sur ${objectKeys.size}.`;
+      selectionSummary.textContent = `${scope}Carte · ${count} objets inclus sur ${objectKeys.size}.`;
     }
     function updateControls() {
       for (const {input, zoomButton, tronconIds, item, keys} of controls) {
-        const active = keys.reduce((n, key) => n + Number(!excluded.has(key)), 0);
-        input.checked = active === keys.length;
-        input.indeterminate = active > 0 && active < keys.length;
-        input.setAttribute("aria-checked", input.indeterminate ? "mixed" : String(input.checked));
+        if (input) {
+          const active = keys.reduce((n, key) => n + Number(!excluded.has(key)), 0);
+          input.checked = active === keys.length;
+          input.indeterminate = active > 0 && active < keys.length;
+          input.setAttribute("aria-checked", input.indeterminate ? "mixed" : String(input.checked));
+        }
         zoomButton.disabled = item.localisable === false || !canZoom(tronconIds, zoomButton.dataset.resource, zoomButton.dataset.id);
       }
       updateSelectionSummary();
@@ -226,20 +234,24 @@
       objectKeys.add(key);
       const keys = [...new Set([key, ...children.flatMap(child => branchKeys.get(child))])];
       branchKeys.set(node, keys);
-      const visibility = document.createElement("input");
-      visibility.type = "checkbox";
-      visibility.className = "tree-visibility";
-      visibility.title = `Inclure dans le périmètre · ${label(item)}`;
-      visibility.setAttribute("aria-label", visibility.title);
-      visibility.addEventListener("click", (event) => {
-        event.stopPropagation();
-        for (const key of keys) {
-          if (visibility.checked) excluded.delete(key);
-          else excluded.add(key);
-        }
-        updateControls();
-        onScopeChange(getSelection(), {origin:"user"});
-      });
+      let visibility;
+      if (!navigationOnly) {
+        visibility = document.createElement("input");
+        visibility.type = "checkbox";
+        visibility.className = "tree-visibility";
+        visibility.title = `Afficher sur la carte · ${label(item)}`;
+        visibility.setAttribute("aria-label", visibility.title);
+        visibility.addEventListener("click", (event) => {
+          event.stopPropagation();
+          for (const key of keys) {
+            if (visibility.checked) excluded.delete(key);
+            else excluded.add(key);
+          }
+          updateControls();
+          onScopeChange(getSelection(), {origin:"user"});
+        });
+        actions.append(visibility);
+      }
       const zoom = document.createElement("button");
       zoom.type = "button";
       zoom.dataset.resource = resource; zoom.dataset.id = item.id;
@@ -251,7 +263,7 @@
         event.stopPropagation();
         onZoom(kind, item, tronconIds, resource);
       });
-      actions.append(visibility, zoom);
+      actions.append(zoom);
       const openStatistics = statisticsAction(resource, item, label(item));
       if (openStatistics) {
         const statistics = document.createElement("button");
@@ -353,7 +365,7 @@
         selectedButton = findSelectionButton(selected.kind, selected.item.id, selected.parent?.id);
         selectedButton?.classList.add("selected"); selectedButton?.setAttribute("aria-current", "true");
       }
-      loading.textContent = data.systemes.length
+      loading.textContent = navigationOnly ? "" : data.systemes.length
         ? `${data.systemes.length} système(s) chargé(s).`
         : "Aucun système d’endiguement disponible.";
       // Un nouvel enfant hérite du retrait de sa branche lors d'une actualisation.

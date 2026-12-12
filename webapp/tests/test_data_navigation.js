@@ -13,6 +13,7 @@ const pathFor = family => "/api/consultation/"+family+"/";
 const settle = () => new Promise(resolve=>setImmediate(resolve));
 
 class Port extends EventTarget {
+  contains(item) { return item === this; }
   constructor() {
     super();
     this.dataset={}; this.classList={toggle(){},add(){}}; this.attributes=new Map();
@@ -107,10 +108,12 @@ test("l'accueil de la session lit le catalogue et les statistiques, les Vues res
   const p=page();p.session(p.state.context);await settle();p.mode("statistics");
   assert.deepEqual(p.ready,["session-un"],p.element("#status").textContent);
   assert.deepEqual(p.calls,["/api/consultation/catalogue-carte","/api/data/view-catalog","/api/base/statistiques"]);
+  p.navigation.open("heritage");
   p.click("toggle-views");p.mode("views");
   p.navigation.open("heritage");p.mode("views");
-  assert.equal(p.navigation.getState().heritage,true);
+  assert.equal(p.navigation.getState().heritage,false);
   p.click("show-statistics");p.mode("statistics");
+  assert.equal(p.navigation.getState().heritage,true);
 });
 test("une fiche ouverte par son URL canonique revient aux statistiques",async()=>{
   const p=page("?entity="+key+"&id="+id);p.session(p.state.context);await settle();p.mode("detail");

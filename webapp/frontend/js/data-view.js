@@ -18,7 +18,7 @@
   let statisticsDirty = false;
   let statisticsScope = null, statisticsScopeLabel = "", statisticsSources = null;
   const subscriptions = [];
-  let publishScope, account, preferenceKey, central = "statistics", scope, selected, remoteSelection, focusedRow;
+  let account, preferenceKey, central = "statistics", scope, selected, remoteSelection, focusedRow;
   const {request,json} = BaseAccess;
   const followup = BaseFollowup.create({request,json});
   const prefs = {
@@ -117,8 +117,17 @@
         getDisorderId:() => isCurrent() && !detail.getState().creatingChild ? id : null,fetchImpl:request});
     }
   }
+  let reopenNavigator = false;
   function setMode(mode) {
+    if (mode === "views" && central !== "views") {
+      reopenNavigator = navigation.getState().heritage;
+      navigation.close("heritage");
+      heritage.panel.hidden = true;
+    }
+    heritage.toggleButton.hidden = mode === "views";
+    const restorePanel = central === "views" && mode !== "views" && reopenNavigator && account;
     central = mode; main.dataset.centralView = mode;
+    if (restorePanel) navigation.open("heritage");
     statistics.hidden = mode !== "statistics"; detailPanel.hidden = mode !== "detail";
     builder.setOpen(mode === "views");
     if (mode === "statistics" && statisticsDirty) void refreshStatistics();
@@ -154,6 +163,7 @@
       if (focusedRow) workspace.querySelector(`button[data-entity-id="${CSS.escape(focusedRow)}"]`)?.focus(); },
   });
   const heritage = HeritagePanel.createController({
+    navigationOnly:true,
     onDataChange:() => { if (selected) heritage.focusResource(selected.key,selected.id); },
     fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,_ids,key) => locate(key,item.id),
     statisticsAction: (family, item, label) => statisticsRoots.has(family)
@@ -168,11 +178,6 @@
       if (origin !== "restore") return detail.open(s.resource,s.item.id);
       if (!selected) scope = s;
       return true;
-    },
-    onScopeChange:(selection,{origin}) => {
-      builder.setHeritageExclusions(selection.excluded);
-      void refreshStatistics();
-      if (origin !== "remote") publishScope?.(selection);
     },
   });
   async function checkQgisDownload() {
@@ -193,7 +198,7 @@
     }
   }
   const navigation = TopNavigation.createController({entries:{
-    heritage:{panel:heritage.panel,toggleButton:heritage.toggleButton,closeButton:heritage.closeButton,setOpen:heritage.setOpen},
+    heritage:{canOpen:() => central !== "views",panel:heritage.panel,toggleButton:heritage.toggleButton,closeButton:heritage.closeButton,setOpen:heritage.setOpen},
     tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open && qgisDownload) void checkQgisDownload(); }},
   },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);}});
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
@@ -230,7 +235,6 @@
   toolsButton.hidden = !toolsMenu.querySelector('[role="menuitem"]:not([hidden])');
   const preferences = AppHeader.bindPreferences({getAccount:() => account, onUrlChange:syncUrl,
     onSelectionChange(enabled) {
-      publishScope?.(heritage.getSelection());
       if (enabled && account && selected) window.InterPageBus?.publish("base-selection",{famille:selected.key,id:selected.id});
     },
   });
@@ -285,12 +289,9 @@
     statisticsGrid.setAttribute("aria-busy","true");
     statisticsStatus.textContent = "Calcul des statistiques…";
     try {
-      const excluded = heritage.getSelection().excluded;
-      statisticsExclusions.textContent = Object.keys(excluded).length
-        ? "Exclusions du panneau Patrimoine appliquées. Les autres filtres restent propres à Carte et à Vues."
-        : "Les filtres de Carte et de Vues s’appliquent dans leurs interfaces respectives.";
+      statisticsExclusions.textContent = "Les réglages de Carte et les filtres de Vues sont indépendants de ces résultats.";
       const data = await json("/api/base/statistiques", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({heritage_exclusions:excluded, patrimoine:activeScope})});
+        body:JSON.stringify({patrimoine:activeScope})});
       if (identity !== account || generation !== statsGeneration) return;
       statisticsScopeLabel = data.patrimoine?.libelle || statisticsScopeLabel;
       statisticsPerimeter.textContent = statisticsScopeLabel || "Ensemble du territoire";
@@ -299,12 +300,6 @@
         for (const key of ["communes", "contour_administratif", "bassin_hydrographique"])
           statisticsSources.add(key);
       } else statisticsSources.add(activeScope.famille);
-      for (const target of Object.keys(data.effectifs)) {
-        for (const outside of Object.keys(excluded)) {
-          for (const source of statsCatalog.dependances_selection?.[target]?.[outside] || [])
-            statisticsSources.add(source);
-        }
-      }
       renderStatistics(statsCatalog,data,activeScope);
       statisticsStatus.textContent = "";
     } catch(e) {
@@ -348,7 +343,7 @@
     help.close();
   }
   async function start(identity) {
-    reset(); publishScope = null;
+    reset();
     if (!identity) return;
     const resume = interruptedSelection?.context === identity.context ? interruptedSelection : null;
     const resumeStatistics = interruptedStatistics?.context === identity.context ? interruptedStatistics : null;
@@ -368,7 +363,6 @@
     Object.assign(definitions, BaseDetailRegistry.fromCatalog(mapCatalog, catalog));
     privateControls.forEach(c=>c.disabled=false); workspace.hidden=false;
     const bus=window.InterPageBus;
-    publishScope = HeritageSelectionSync.bindScope(bus, identity.context, heritage);
     if (bus) {
       subscriptions.push(bus.subscribe("edition-validee", item => {
         if (account === identity && item?.famille) invalidateFamilies([item.famille]);
@@ -499,7 +493,7 @@
   function invalidateFamilies(families, {detailChanged=true}={}) {
     if (!statsCatalog || !families?.length) return;
     const selection = builder.snapshot();
-    if (BaseDetailRegistry.viewAffected(statsCatalog, selection, heritage.getSelection().excluded, families))
+    if (BaseDetailRegistry.viewAffected(statsCatalog, selection, {}, families))
       void builder.refresh(); // Le constructeur marque aussi sa vue masquée pour la prochaine ouverture.
     if (families.some(key => statisticsSources?.has(key) ??
         (statsCatalog.roots.some(root => root.id === key) ||
