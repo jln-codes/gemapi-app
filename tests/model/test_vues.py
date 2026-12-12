@@ -1,9 +1,13 @@
 """Contrat des Vues, catalogue fermé et vérification sur PostgreSQL jetable."""
+import csv
+import io
+import sqlite3
+import tempfile
+import time
 import unittest
+from pathlib import Path
 
 from gemapi_webapp.base_reads import catalogue, compatible, aggregation, axes, compatible_axes
-
-
 from test_base_consultation import payload
 from test_map_consultation import DisposableDemo
 
@@ -73,6 +77,19 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(values([year])[:4],[4,5,"8 m",20])
             self.assertEqual(values([year,dict(year,field="unite",value="kg")])[:4],[0,5,None,None])
 
+    def test_zero_et_inconnues(self):
+        self.admin.execute("""UPDATE prestations SET quantite=CASE WHEN unite='m' THEN 0 END
+                              WHERE digue_id=%s""",(self.digues[0],))
+        with self.login("lecture") as client:
+            q = payload("digues", ("prestations","quantite"),selected_ids=self.digues)
+            response = client.post("/api/data/view-query",json=q)
+            self.assertEqual(response.status_code,200)
+            rows = {r["id"]:r["values"][0] for r in response.json()["rows"]}
+            self.assertEqual(rows,{self.digues[0]:"Non renseigné kg · 0 m",self.digues[1]:None})
+            for invalid in ({"axes":["annee"]}, {"filters":[{"table":"digues","field":"geom","value":"1"}]},
+                            {"filters":[{"table":"digues","field":"designation","value":"A"}]*9}):
+                self.assertEqual(client.post("/api/data/view-query",json=q|invalid).status_code,422)
+
     def test_groupes(self):
         with self.login("patrimoine") as client:
             def query(q, status=200):
@@ -105,3 +122,67 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
                                  filters=[{"table":"digues","field":"designation","value":"Homonyme"}]))
             self.assertEqual(sorted(r["values"] for r in same["rows"]),
                              [["Homonyme","Non renseigné",1],["Homonyme","Non renseigné",5]])
+
+    def test_exports(self):
+        query = payload("prestations", ("prestations","quantite"), ("prestations","longueur_m"),
+                        axes=["annee"],sort=0,descending=True,
+                        patrimoine={"famille":"digues","id":self.digues[0]},
+                        filters=[{"table":"prestations","field":"unite","value":"m"}])
+        with self.login("prestation") as client:
+            response = client.post("/api/data/export-csv",json=query)
+            self.assertEqual(response.status_code,200)
+            lines = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig")),delimiter=";"))
+            self.assertEqual(lines[1:],[["2026","4","8 m","20.0"]])
+            response = client.post("/api/data/export-gpkg",json=query)
+            self.assertEqual(response.status_code,200)
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "groupe.gpkg"
+                path.write_bytes(response.content)
+                with sqlite3.connect(path) as db:
+                    self.assertEqual(db.execute("SELECT table_name,data_type FROM gpkg_contents").fetchall(),
+                                     [("vue_resultats","attributes")])
+                    self.assertEqual(db.execute("SELECT * FROM vue_resultats").fetchone()[2:],
+                                     ("prestations","group",*lines[1]))
+
+    def test_suivi(self):
+        direct = self.admin.execute("""INSERT INTO observations(digue_id,date_observation)
+                                      VALUES (%s,CURRENT_DATE) RETURNING id""",(self.digues[0],)).fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM observations WHERE id=%s",(direct,))
+        indirect = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation)
+            SELECT id,CURRENT_DATE FROM desordres WHERE digue_id=%s LIMIT 1 RETURNING id""",(self.digues[0],)).fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM observations WHERE id=%s",(indirect,))
+        for column, identifier in (("observation_id",direct),("observation_id",indirect),
+                                   ("prestation_id",self.admin.execute("SELECT id FROM prestations WHERE digue_id=%s LIMIT 1",
+                                                                      (self.digues[0],)).fetchone()[0])):
+            photo = self.admin.execute(f"INSERT INTO photos({column}) VALUES (%s) RETURNING id",(identifier,)).fetchone()[0]
+            self.addCleanup(self.admin.execute,"DELETE FROM photos WHERE id=%s",(photo,))
+        with self.login("lecture") as client:
+            q = payload("digues", ("observations","origine_suivi"), ("photos","origine_suivi"),
+                        ("photos","effectif"), selected_ids=self.digues[:1])
+            row = client.post("/api/data/view-query",json=q).json()["rows"][0]
+            self.assertEqual(row["values"],["Désordre (1) · Patrimoine (1)","Observation (2) · Prestation (1)",3])
+            q["filters"] = [{"table":"observations","field":"origine_suivi","value":"Patrimoine"}]
+            row = client.post("/api/data/view-query",json=q).json()["rows"][0]
+            self.assertEqual(row["values"],["Patrimoine (1)","Observation (1) · Prestation (1)",2])
+
+    def test_volume(self):
+        with self.login("lecture") as client:
+            def measure(n):
+                query = payload("prestations", ("prestations","quantite"), ("prestations","longueur_m"),
+                                ("photos","effectif"),axes=["systemes","digues","type_prestation"])
+                times = []
+                for _ in range(3):
+                    start = time.perf_counter()
+                    response = client.post("/api/data/view-query",json=query)
+                    self.assertEqual(response.status_code,200,response.text[:300])
+                    self.assertEqual(sum(r["values"][3] for r in response.json()["rows"]),n)
+                    times.append(round(1000*(time.perf_counter()-start),1))
+                print("Vues",n,"prestations, trois axes et photos, ms",times)
+            measure(108)
+            self.admin.execute("""INSERT INTO prestations(digue_id,designation,type_prestation_id,prestataire_id,
+                statut_id,date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le,quantite,unite)
+                SELECT p.digue_id,'Volume '||n,type_prestation_id,prestataire_id,statut_id,date_debut,date_fin,
+                       geom,technicien_id,origine_mesures,capture_le,quantite,unite
+                FROM (SELECT * FROM prestations WHERE digue_id=%s LIMIT 1)p CROSS JOIN generate_series(1,2000)n""",
+                (self.digues[0],))
+            measure(2108)

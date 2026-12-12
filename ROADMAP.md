@@ -27,7 +27,6 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| VUES-01 | Constructeur relationnel et regroupements : définir le grain des résultats et les agrégations |
 | SURVEILLANCE-01 | Désordres, observations, historique, galeries, catalogues |
 | RAPPORTS-02 | Charte et expérience documentaire communes |
 | IMPORT-01 | Import massif et initialisation du patrimoine |
@@ -80,11 +79,7 @@ Configuration locale : `INFOCLIMAT_API_KEY`, `AROME_API_KEY`, `ARPEGE_API_KEY` (
 
 Dossier hydro différé : préserver la récupération et l'affichage Hub'Eau sans les bloquer sur le calcul du graphe TOPAGE. Étudier séparément la qualification des connexions amont/aval, son coût, les éventuels paramètres territoriaux et l'actualisation en arrière-plan uniquement quand le réseau de stations change ; aucune réactivation lourde sans étude.
 
-## 4. VUES-01 — Construction relationnelle et regroupements
-
-En cours sur PostgreSQL 904. Un seul constructeur avec une famille principale, des branches de gestion indépendantes, des cellules de synthèse métier et zéro à trois axes univoques. Les filtres descendants préservent les objets principaux. Observations et photographies restent accessibles par relations et compteurs. Vérifier les exports et les performances avant clôture.
-
-## 5. SURVEILLANCE-01 et RAPPORTS-02
+## 4. SURVEILLANCE-01 et RAPPORTS-02
 
 SURVEILLANCE : examiner les fonctionnalités historiques de SIRS-Suite déjà présentes (fiches, historique, dernière observation, galeries et liens vers le patrimoine) avant de développer. Revoir la sélection des catalogues de désordres avec le moteur générique de filiation et une sélection explicite indépendante de la visibilité cartographique, couvrir les patrimoines susceptibles de porter des désordres directement ou indirectement, dédupliquer les UUID. Ne pas confondre catalogue et fiche individuelle. Respecter chronologie, urgence (défaut Indéfini) et données de suivi.
 
@@ -92,7 +87,9 @@ RAPPORTS-02 : conserver la richesse des deux générations de PDF, mais harmonis
 
 Acquis RAPPORTS-01 à préserver : filtres combinables (OU au sein d'un critère, ET entre critères), comptage avant génération, neuf unités structurantes de sélection, sept familles secondaires prises par filiation, cours d'eau direct uniquement. Synthèse jusqu'à trois regroupements compatibles, chaînes SE→digue→tronçon ou AH→composante ; quantités historiques intégrales, mesure d'intersection distincte, déduplication globale par UUID même si plusieurs groupes, bornes de tronçons et intersection avec géométrie historique sur la même digue. Fonds IGN Épuré, ortho et sans fond ; proportions et commentaires des photos ; absence de référence signalée ; accès PDF protégé et revalidation de session. Ne pas réintroduire les rapports exclus « Visites du patrimoine » ou « Bilan des tronçons virtuels » en tant que documents indépendants.
 
-## 6. Autres sujets ouverts à vérifier
+## 5. Autres sujets ouverts à vérifier
+
+- Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](docs/GEMAPI-READ-CONTRACTS-PROPOSAL.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
 
 Quelques suites antérieurement différées restent à examiner, sans créer de chantier supplémentaire ni présumer qu'elles sont encore nécessaires :
 
@@ -103,7 +100,7 @@ Quelques suites antérieurement différées restent à examiner, sans créer de 
 - Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
 
-## 7. IMPORT-01, RECETTE-02 et livraison
+## 6. IMPORT-01, RECETTE-02 et livraison
 
 ### IMPORT-01 — Importation SIG et initialisation du patrimoine
 
