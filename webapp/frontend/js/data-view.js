@@ -18,7 +18,7 @@
   let statisticsDirty = false;
   let statisticsScope = null, statisticsScopeLabel = "", statisticsSources = null;
   const subscriptions = [];
-  let account, preferenceKey, central = "statistics", scope, selected, remoteSelection, focusedRow;
+  let account, preferenceKey, central = "statistics", selected, remoteSelection, focusedRow;
   const {request,json} = BaseAccess;
   const followup = BaseFollowup.create({request,json});
   const prefs = {
@@ -146,12 +146,16 @@
       });
       block.append(load);
     }
-    if (key === "desordres") {
-      const block = view.slot("reports","Documents"), button = view.button("Fiche PDF",() => {});
-      const status = view.node("p","base-detail__editor-status"); status.setAttribute("role","status");
-      block.append(button,status);
-      DisorderReports.createDisorderPdfController({button,status,
-        getDisorderId:() => isCurrent() && !detail.getState().creatingChild ? id : null,fetchImpl:request});
+    if (!["cours_eau", "troncons_virtuels", "observations", "photos"].includes(key)) {
+      const block = view.slot("reports","Documents");
+      const button = view.button(key === "desordres" ? "Fiche PDF" : "Éditer un rapport", () => {
+        if (isCurrent() && !detail.getState().creatingChild) {
+          const family = key === "prestations" ? "prestations" : "desordres";
+          const target = {key:["desordres","prestations"].includes(key) ? "objet" : key, id, label:item.title};
+          prestationReports.open(family,target,button);
+        }
+      });
+      block.append(button);
     }
   }
   let reopenNavigator = false;
@@ -189,7 +193,6 @@
     onReady:({entityClass:key,entityId:id}) => {
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
       selected = {key,id};
-      scope = {resource:key,item:{id}};
       heritage.focusResource(key,id);
       syncUrl();
       const received = remoteSelection?.famille === key && remoteSelection.id === id;
@@ -213,7 +216,6 @@
       } : null,
     onSelection:async (s,{origin}) => {
       if (origin !== "restore") return detail.open(s.resource,s.item.id);
-      if (!selected) scope = s;
       return true;
     },
   });
@@ -239,9 +241,6 @@
     tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open && qgisDownload) void checkQgisDownload(); }},
   },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);}});
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
-  DisorderReports.createCatalogueController({button:$('[data-tool-action=disorder-catalogue]'),status,
-    getScope:() => detail.getState().creatingChild ? null : selected ? {resource:selected.key,item:selected} : scope,
-    getContext:() => account?.context,fetchImpl:request,onInvoke:() => navigation.close("tools")});
   const prestationReports = window.PrestationReports?.mount({dialog:$("#prestation-report"),
     button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
     closeMenu:() => navigation.close("tools"),returnFocus:toolsButton});
@@ -357,7 +356,7 @@
     for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     clearTimeout(communeTimer); communeList.replaceChildren();
-    account=null; preferenceKey=null; BaseAccess.reset(null); selected=scope=remoteSelection=null;
+    account=null; preferenceKey=null; BaseAccess.reset(null); selected=remoteSelection=null;
     setStatisticsScope(null);
     statisticsStatus.textContent = ""; statisticsExclusions.textContent = "";
     statisticsGrid.setAttribute("aria-busy","false");

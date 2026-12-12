@@ -276,10 +276,50 @@
     return { run, get pending() { return pending; } };
   }
 
+  async function generateDisorderReport({filters, request, status, isCurrent}) {
+    const root = "/api/base/rapports-desordres";
+    if (!isCurrent()) return;
+    const post = payload => ({method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(payload)});
+    async function checked(path, options) {
+      const response = await request(root + path, options);
+      if (!response.ok) throw await responseError(response, "Rapport indisponible.");
+      return response;
+    }
+    try {
+      requireOnline(defaultIsOffline);
+      setStatus(status,"Comptage des désordres…");
+      const selection = {filtres:filters};
+      const count = await (await checked("/compter", post(selection))).json();
+      if (!isCurrent()) return;
+      if (!count.effectif) {
+        setStatus(status,"Aucun désordre dans ce périmètre.");
+        return;
+      }
+      const job = await (await checked("/taches", post({
+        ...selection, type:"fiches", fond:"epure", revision:count.revision,
+      }))).json();
+      const path = "/taches/" + encodeURIComponent(job.id);
+      let state = job;
+      while (isCurrent() && ["attente","encours"].includes(state.etat)) {
+        setStatus(status,state.etape);
+        await new Promise(resolve => setTimeout(resolve,600));
+        if (isCurrent()) state = await (await checked(path)).json();
+      }
+      if (!isCurrent()) return;
+      if (state.etat !== "termine") throw new Error(state.message || state.etape);
+      await downloadResponse(await checked(path + "/pdf"), {isCurrent, fallback:"fiches-desordres.pdf"});
+      if (isCurrent()) setStatus(status,"Le PDF a été téléchargé.");
+    } catch (error) {
+      if (isCurrent()) setStatus(status,reportErrorMessage(error),true);
+    }
+  }
+
   return {
     CATALOGUE_RESOURCES,
     NO_SELECTION_MESSAGE,
     OFFLINE_MESSAGE,
+    generateDisorderReport,
     catalogueEndpoint,
     catalogueSummary,
     createCatalogueController,

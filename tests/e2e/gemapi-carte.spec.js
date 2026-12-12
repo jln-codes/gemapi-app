@@ -180,7 +180,8 @@ test("filtre communal, tronçons virtuels, aménagements et archives depuis les 
   await expect(page.locator(".map-read-relation").first()).toBeVisible();
   await page.locator("#map-read-detail [data-role=close]").click();
   await page.locator("#toggle-tools-menu").click();
-  const catalogue = page.waitForResponse(r => r.url().includes("/amenagements-hydrauliques/") && r.url().endsWith("/desordres/catalogue"));
+  const catalogue = page.waitForResponse(r => r.url().endsWith("/rapports-desordres/compter") &&
+    Boolean(r.request().postDataJSON().filtres.ah?.length));
   await page.locator('[data-tool-action="disorder-catalogue"]').click();
   expect((await catalogue).status()).toBe(200);
   if (!await form.isVisible()) await page.locator("#toggle-map-search").click();

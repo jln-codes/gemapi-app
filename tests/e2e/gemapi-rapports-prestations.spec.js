@@ -26,10 +26,9 @@ async function login(page, user = "lecteur") {
 
 async function openReport(page) {
   await openMenu(page);
-  await expect(page.getByRole("menuitem", {name:"Catalogue des désordres…"})).toBeVisible();
   await expect(page.locator("[data-tool-action=qgis-download]")).toHaveCount(0);
-  await page.getByRole("menuitem", {name:"Éditer un rapport de prestations"}).click();
-  const dialog = page.getByRole("dialog", {name:"Éditer un rapport de prestations"});
+  await page.getByRole("menuitem", {name:"Éditer un rapport"}).click();
+  const dialog = page.getByRole("dialog", {name:"Éditer un rapport"});
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -61,6 +60,33 @@ async function downloadPdf(page, dialog, info, filename, revision) {
   await download.saveAs(info.outputPath(filename));
   return {octets:body.length, generation_ms:ready, total_ms:Date.now() - started};
 }
+
+test("désordres dans le dialogue commun, état initial et rapports détaillés ou groupés", async ({page,context,baseURL}, info) => {
+  await context.route("**/*",route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  try {
+    await login(page);
+    const dialog = await openReport(page);
+    await dialog.locator("[data-report-family]").selectOption("desordres");
+    await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
+    const groups = dialog.locator("[data-report-groups]");
+    await expect(groups).toBeHidden();
+    await expect(dialog.getByText("Inclure les photographies des observations")).toBeVisible();
+    await expect(criterion(dialog,"urgence").getByText("Jamais observé")).toBeVisible();
+    await expect(criterion(dialog,"urgence").getByText("Indéfini",{exact:true})).toBeVisible();
+    await dialog.locator("[data-report-type]").selectOption("synthese");
+    await expect(groups).toBeVisible();
+    await expect(dialog.getByText("Inclure les photographies des observations")).toBeHidden();
+    await groups.locator("select").nth(0).selectOption("urgence");
+    await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
+    await dialog.locator("[data-report-background]").selectOption("sans");
+    await generate(dialog).click();
+    const download = page.waitForEvent("download");
+    await dialog.getByRole("button",{name:"Télécharger le PDF"}).click();
+    await (await download).saveAs(info.outputPath("registre-desordres.pdf"));
+  } finally {
+    await closeTestSession({context,baseURL});
+  }
+});
 
 test("les deux PDF sont générés depuis Outils avec le périmètre compté", async ({page, context, baseURL}, info) => {
   await context.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());

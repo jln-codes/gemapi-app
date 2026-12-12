@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const api = "/api/base/rapports-prestations";
+  const endpoint = family => `/api/base/rapports-${family}`;
   const businessCriteria = [
     ["annee", "Années"], ["commune", "Communes"],
     ["technicien", "Techniciens"], ["prestataire", "Prestataires"],
@@ -14,7 +14,7 @@
     ["ah_ouvrage", "Ouvrages constitutifs AH"], ["ah_sections", "Sections AH"],
     ["ah_stockage", "Stockages AH"], ["sites_terrestres", "Sites terrestres"],
   ];
-  const criteria = [...businessCriteria, ...heritageCriteria];
+  const prestationCriteria = [...businessCriteria, ...heritageCriteria];
   const structural = new Set(heritageCriteria.map(([key]) => key));
   const chains = [
     ["systemes", "digues", "troncons_virtuels"],
@@ -26,7 +26,12 @@
   const groupingError = "Choisissez des niveaux distincts et compatibles dans l’ordre du patrimoine.";
   const pageSize = 60;
 
-  function validGroups(groups) {
+  function validGroups(run, groups) {
+    if (run.family === "desordres") {
+      const heritage = groups.filter(group => group in run.ancestry);
+      return new Set(groups).size === groups.length &&
+        heritage.every((group, i) => !i || run.ancestry[group].includes(heritage[i - 1]));
+    }
     if (new Set(groups).size !== groups.length) return false;
     const heritage = groups.filter(group => structural.has(group));
     return heritage.length < 2 || chains.some(chain =>
@@ -39,6 +44,10 @@
     const settings = control("settings");
     const filters = control("filters");
     const type = control("type");
+    const family = control("family");
+    const photoOption = control("photos");
+    const photos = photoOption.querySelector("input");
+    const filterHelp = control("filter-help");
     const background = control("background");
     const grouping = control("groups");
     const levels = [...dialog.querySelectorAll("[data-report-group]")];
@@ -52,20 +61,16 @@
     const retry = control("retry");
     let editor = null;
 
-    for (const select of levels) {
-      select.add(new Option("Aucun regroupement", ""));
-      const business = document.createElement("optgroup");
-      const heritage = document.createElement("optgroup");
-      business.label = "Critères métier";
-      heritage.label = "Patrimoine structurant";
-      for (const [key, label] of criteria) {
-        if (key !== "achevement") (structural.has(key) ? heritage : business).append(new Option(label, key));
+    function setAxes(run, axes) {
+      for (const select of levels) {
+        select.replaceChildren(new Option("Aucun regroupement", ""));
+        for (const [key,label] of axes) select.add(new Option(label,key));
       }
-      select.append(business, heritage);
+      configureGroups(run);
     }
 
     const current = run => editor === run && dialog.open && getContext() === run.context;
-    const jobPath = id => `${api}/taches/${encodeURIComponent(id)}`;
+    const jobPath = (run,id) => `${run.api}/taches/${encodeURIComponent(id)}`;
 
     function notify(run, text = "", error = false, onRetry = null) {
       if (!current(run)) return;
@@ -76,6 +81,8 @@
 
     function update(run) {
       const active = isActive(run.job);
+      family.disabled = run.starting || active;
+      photoOption.hidden = run.family !== "desordres" || type.value !== "fiches";
       settings.disabled = !run.options || run.starting || active;
       generate.disabled = !run.count?.effectif || run.starting || active || run.downloading;
       cancel.hidden = !active;
@@ -91,11 +98,12 @@
       }
       if (run.count) {
         const n = run.count.effectif;
-        countLabel.textContent = `${format.format(n)} prestation${n > 1 ? "s" : ""} sélectionnée${n > 1 ? "s" : ""}`;
+        const noun = run.family === "desordres" ? "désordre sélectionné" : "prestation sélectionnée";
+        countLabel.textContent = `${format.format(n)} ${n > 1 ? noun.replace(" ", "s ") + "s" : noun}`;
       } else {
         countLabel.textContent = run.counting ? "Comptage en cours…" : "";
       }
-      selection.textContent = criteria.flatMap(([key, title]) => {
+      selection.textContent = run.criteria.flatMap(([key, title]) => {
         const n = run.selected.get(key).size;
         return n ? [`${title} (${format.format(n)})`] : [];
       }).join(" · ");
@@ -123,13 +131,13 @@
       return type.value === "synthese" ? levels.map(level => level.value).filter(Boolean) : [];
     }
 
-    function configureGroups() {
+    function configureGroups(run) {
       levels.forEach((select, position) => {
         select.disabled = position > 0 && !levels[position - 1].value;
         for (const option of select.options) {
           if (!option.value) continue;
           const proposed = levels.map((level, index) => index === position ? option.value : level.value);
-          option.disabled = !validGroups(proposed.filter(Boolean));
+          option.disabled = !validGroups(run, proposed.filter(Boolean));
         }
       });
     }
@@ -139,6 +147,7 @@
       for (const [key, selected] of run.selected) {
         if (selected.size) filtres[key] = [...selected];
       }
+      if (run.family === "desordres") filtres.etat = [...run.selected.get("etat")];
       return {filtres, regroupements:selectedGroups()};
     }
 
@@ -182,7 +191,7 @@
           picked.textContent = selected.size ? `(${format.format(selected.size)})` : "";
           if (key === "troncons_virtuels" && (!compatible || !normalize(option.label).includes(query)))
             displayChoices(run, picker, true);
-          if (key === "systemes" || key === "digues")
+          if (run.pickers.has("troncons_virtuels") && (key === "systemes" || key === "digues"))
             displayChoices(run, run.pickers.get("troncons_virtuels"));
           scheduleCount(run);
         });
@@ -250,11 +259,20 @@
     async function loadOptions(run) {
       notify(run, "Chargement des critères…");
       try {
-        const {options} = await json(api + "/options", {signal:run.abort.signal});
+        const {options, axes, ascendance} = await json(run.api + "/options", {signal:run.abort.signal});
         if (!current(run)) return;
-        run.options = Object.fromEntries(criteria.map(([key]) => [key, (options[key] || []).map(option =>
+        const context = run.target;
+        if (context?.key === "objet") options.objet = [{id:context.id, label:context.label}];
+        run.criteria = run.family === "prestations" ? [...prestationCriteria] : Object.entries(axes);
+        if (options.objet) run.criteria.unshift(["objet", "Objet présélectionné"]);
+        run.ancestry = ascendance || {};
+        run.selected = new Map(run.criteria.map(([key]) => [key, new Set()]));
+        if (run.family === "desordres" && context?.key !== "objet") run.selected.get("etat").add("actif");
+        if (context && run.selected.has(context.key)) run.selected.get(context.key).add(context.id);
+        setAxes(run, run.family === "prestations" ? prestationCriteria.filter(([key]) => key !== "achevement") : Object.entries(axes));
+        run.options = Object.fromEntries(run.criteria.map(([key]) => [key, (options[key] || []).map(option =>
           ({...option, id: key === "annee" ? Number(option.id) : String(option.id)}))]));
-        filters.replaceChildren(...criteria.map(([key, title]) => makePicker(run, key, title)));
+        filters.replaceChildren(...run.criteria.map(([key, title]) => makePicker(run, key, title)));
         scheduleCount(run, {immediate:true});
       } catch (error) {
         if (error.name !== "AbortError")
@@ -264,10 +282,10 @@
 
     async function count(run, signal, notice) {
       try {
-        const result = await json(api + "/compter", post(payload(run), signal));
+        const result = await json(run.api + "/compter", post(payload(run), signal));
         if (!current(run) || signal.aborted) return;
         run.count = result;
-        notify(run, notice || (result.effectif ? "" : "Aucune prestation ne correspond aux filtres."));
+        notify(run, notice || (result.effectif ? "" : "Aucun résultat pour ces critères."));
       } catch (error) {
         if (error.name !== "AbortError")
           notify(run, DisorderReports.reportErrorMessage(error), true, () => scheduleCount(run, {immediate:true}));
@@ -289,7 +307,7 @@
       run.countAbort?.abort();
       run.count = null;
       discardResult(run);
-      const valid = validGroups(selectedGroups());
+      const valid = validGroups(run, selectedGroups());
       run.counting = valid;
       notify(run, valid ? notice : groupingError, !valid);
       update(run);
@@ -318,7 +336,7 @@
           if (!current(run) || !isActive(run.job) || run.cancelling) return;
           const id = run.job.id;
           try {
-            const job = await json(jobPath(id), {signal:run.abort.signal});
+            const job = await json(jobPath(run,id), {signal:run.abort.signal});
             if (!current(run) || run.job.id !== id || !isActive(run.job)) return;
             if (!run.cancelling) reportJob(run, job);
           } catch (error) {
@@ -338,8 +356,8 @@
       }
     }
 
-    function abandon(id, context) {
-      if (context === getContext()) void read(jobPath(id), {method:"DELETE"}).catch(() => {});
+    function abandon(run,id) {
+      if (run.context === getContext()) void read(jobPath(run,id), {method:"DELETE"}).catch(() => {});
     }
 
     async function generateReport(run) {
@@ -349,11 +367,12 @@
       update(run);
       notify(run, "Préparation des données…");
       try {
-        const job = await json(api + "/taches", post({
+        const job = await json(run.api + "/taches", post({
           ...payload(run), type:type.value, fond:background.value, revision:run.count.revision,
+          ...(run.family === "desordres" && {photos:photos.checked}),
         }));
         if (!current(run)) {
-          if (isActive(job)) abandon(job.id, run.context);
+          if (isActive(job)) abandon(run,job.id);
           return;
         }
         reportJob(run, job);
@@ -379,7 +398,7 @@
       update(run);
       notify(run, "Annulation en cours…");
       try {
-        const job = await json(jobPath(run.job.id), {method:"DELETE", signal:run.abort.signal});
+        const job = await json(jobPath(run,run.job.id), {method:"DELETE", signal:run.abort.signal});
         if (current(run)) reportJob(run, job);
       } catch (error) {
         if (current(run) && error.status === 404) run.job = null;
@@ -399,7 +418,7 @@
       update(run);
       const job = run.job;
       try {
-        const response = await read(jobPath(job.id) + "/pdf", {
+        const response = await read(jobPath(run,job.id) + "/pdf", {
           signal:run.abort.signal, headers:{Accept:"application/pdf"},
         });
         await DisorderReports.downloadResponse(response, {
@@ -428,34 +447,54 @@
       editor = null;
       clearTimeout(run.timer);
       run.abort.abort();
-      if (isActive(run.job)) abandon(run.job.id, run.context);
+      if (isActive(run.job)) abandon(run,run.job.id);
       dialog.close();
       filters.replaceChildren();
-      if (restoreFocus && getContext() === run.context) returnFocus.focus();
+      if (restoreFocus && getContext() === run.context) (run.trigger?.isConnected ? run.trigger : returnFocus).focus();
     }
 
-    function open() {
-      const context = getContext();
-      if (!context || editor) return;
-      closeMenu();
-      editor = {
-        context, abort:new AbortController(), count:null, options:null,
-        selected:new Map(criteria.map(([key]) => [key, new Set()])), pickers:new Map(),
-      };
-      type.value = "fiches";
-      background.value = "epure";
-      grouping.hidden = true;
-      levels.forEach(level => { level.value = ""; });
-      configureGroups();
-      dialog.showModal();
+    function init(familyKey, context, target, trigger) {
+      editor = {context, family:familyKey, api:endpoint(familyKey), target, trigger, abort:new AbortController(),
+        count:null, options:null, criteria:[], ancestry:{}, selected:new Map(), pickers:new Map()};
+      family.value = familyKey;
+      grouping.hidden = type.value !== "synthese";
+      filterHelp.textContent = familyKey === "desordres"
+        ? "Les choix d’un même critère s’ajoutent. Les critères différents se croisent. Sans état coché, tous les désordres sont retenus."
+        : "Les choix d’un même critère s’ajoutent. Les critères différents se croisent. Seul le statut « Terminé » indique une prestation achevée.";
+      setAxes(editor, []);
       update(editor);
       void loadOptions(editor);
     }
 
+    function open(familyKey = "prestations", target = null, trigger = returnFocus) {
+      const context = getContext();
+      if (!context || editor) return;
+      closeMenu();
+      type.value = "fiches";
+      background.value = "epure";
+      photos.checked = true;
+      dialog.showModal();
+      init(familyKey, context, target, trigger);
+    }
+
+    family.addEventListener("change", () => {
+      const run = editor;
+      if (!run) return;
+      clearTimeout(run.timer);
+      run.abort.abort();
+      filters.replaceChildren();
+      init(family.value, run.context, null, run.trigger);
+    });
+    photos.addEventListener("change", () => {
+      discardResult(editor);
+      notify(editor);
+      update(editor);
+    });
     control("close").addEventListener("click", () => dismiss(true));
     dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(true); });
     control("clear").addEventListener("click", () => {
       for (const set of editor.selected.values()) set.clear();
+      editor.selected.get("etat")?.add("actif");
       for (const picker of editor.pickers.values()) {
         if (picker.search) picker.search.value = "";
         picker.limit = pageSize;
@@ -466,7 +505,7 @@
     grouping.addEventListener("change", () => {
       const missing = levels.findIndex(level => !level.value);
       if (missing >= 0) levels.slice(missing + 1).forEach(level => { level.value = ""; });
-      configureGroups();
+      configureGroups(editor);
       scheduleCount(editor);
     });
     type.addEventListener("change", () => {
@@ -482,8 +521,8 @@
     generate.addEventListener("click", () => void generateReport(editor));
     cancel.addEventListener("click", () => void cancelReport(editor));
     download.addEventListener("click", () => void downloadReport(editor));
-    button.addEventListener("click", open);
-    return {reset:dismiss};
+    button.addEventListener("click", () => open());
+    return {open, reset:dismiss};
   }
 
   window.PrestationReports = {mount};

@@ -268,6 +268,20 @@
     searchPicker.ontoggle = () => {
       if (searchPicker.open && !searchPicker.hidden) perform(searchCommunePage());
     };
+    const reportScopes = new Set(["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
+      "sites_terrestres","parties_physiques","structures_constitutives","equipements_mesure",
+      "ouvrages_hydrauliques","ouvrages_particuliers","cheminements","vegetation"]);
+    async function disorderReport(action, filters) {
+      const context = identity?.context;
+      if (!context || action.disabled) return;
+      action.disabled = true;
+      try {
+        await DisorderReports.generateDisorderReport({filters, request:BaseAccess.request, status,
+          isCurrent:() => identity?.context === context});
+      } finally {
+        if (identity?.context === context) action.disabled = false;
+      }
+    }
     // Conserver le menu Outils et ses points d’entrée historiques.
     const toolsMenu = $(".tools-menu");
     const toolsToggle = toolsMenu.querySelector("#toggle-tools-menu");
@@ -276,9 +290,15 @@
       if (action.dataset.toolAction === "territoire-administratif") action.onclick = () => { openTools(false); openTerritory(); };
       else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show();};}
       else if (action.dataset.toolAction === "disorder-catalogue") {
-        DisorderReports.createCatalogueController({button:action,status,fetchImpl:BaseAccess.request,
-          getScope:() => selectedObject,
-          getContext:() => identity?.context,onInvoke:() => openTools(false)});
+        action.onclick = () => {
+          openTools(false);
+          const resource = selectedObject?.resource;
+          if (!reportScopes.has(resource)) {
+            DisorderReports.setStatus(status,"Consultez un objet du patrimoine pour choisir son périmètre.",true);
+            return;
+          }
+          void disorderReport(action,{[resource]:[selectedObject.item.id],etat:[]});
+        };
       }
       else action.remove();
     }
@@ -912,6 +932,10 @@
           void loadLayer(key);
           if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
         })));
+      if (key === "desordres") {
+        const report = button("Fiche PDF", () => void disorderReport(report,{objet:[id],etat:[]}));
+        view.extensions.append(report);
+      }
       if (key === "photos") {
         gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
       }

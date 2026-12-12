@@ -220,7 +220,7 @@ dialog.interface-settings::backdrop { background: rgb(13 20 16 / 35%); }
 #pwa-settings-message:empty { display: none; }
 
 dialog.prestation-report {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   margin: auto;
   max-width: calc(100vw - 2rem);
   width: 68rem;
@@ -230,6 +230,16 @@ dialog.prestation-report {
 .prestation-report [hidden] { display: none; }
 
 .prestation-report::backdrop { background: rgb(13 20 16 / 35%); }
+
+.prestation-report-family {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font-weight: 650;
+  padding: .15rem .3rem;
+}
+
+.prestation-report-family select { min-width: 10rem; }
 
 .prestation-report-settings {
   border: 0;

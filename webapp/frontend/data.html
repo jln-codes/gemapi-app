@@ -250,14 +250,17 @@
     </div>
     <dialog id="prestation-report" class="app-modal-dialog prestation-report" aria-labelledby="prestation-report-title">
       <header class="app-modal-header">
-        <h2 id="prestation-report-title">Éditer un rapport de prestations</h2>
+        <h2 id="prestation-report-title">Éditer un rapport</h2>
         <button type="button" class="app-modal-close" data-report-close aria-label="Fermer l’éditeur" autofocus>×</button>
       </header>
+      <label class="prestation-report-family">Famille
+        <select data-report-family><option value="prestations">Prestations</option><option value="desordres">Désordres</option></select>
+      </label>
       <fieldset class="prestation-report-settings" data-report-settings aria-label="Configuration du rapport" disabled>
         <div class="prestation-report-configuration">
           <label>Type de rapport
             <select data-report-type>
-              <option value="fiches">Fiches de prestations</option>
+              <option value="fiches">Rapport détaillé</option>
               <option value="synthese">Rapport synthétique</option>
             </select>
           </label>
@@ -269,6 +272,7 @@
             </select>
           </label>
         </div>
+        <label data-report-photos hidden><input type="checkbox" checked> Inclure les photographies des observations</label>
         <fieldset class="prestation-report-groups" data-report-groups hidden>
           <legend>Regroupements</legend>
           <div class="prestation-report-configuration">
@@ -281,7 +285,7 @@
           <h3>Présélection</h3>
           <button type="button" data-report-clear>Réinitialiser les filtres</button>
         </div>
-        <p class="prestation-report-note">Plusieurs valeurs d’un même critère s’ajoutent. Les critères différents se croisent. Seul le statut « Terminé » indique une prestation achevée.</p>
+        <p class="prestation-report-note" data-report-filter-help></p>
         <div class="prestation-report-filters" data-report-filters></div>
       </fieldset>
       <footer class="prestation-report-footer">

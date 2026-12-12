@@ -69,8 +69,15 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await expect(page.locator('[data-field="localisation"]')).toHaveText("Géométrie propre");
   await expect(page.locator("#data-entity-detail-map")).toBeVisible();
   await expect(page.getByRole("button",{name:"Parties physiques · Tron-02",exact:true})).toBeVisible();
-  const pdf=page.waitForEvent("download"); await page.getByRole("button",{name:"Fiche PDF"}).click();
+  await page.getByRole("button",{name:"Fiche PDF"}).click();
+  const report = page.getByRole("dialog",{name:"Éditer un rapport"});
+  await expect(report.locator("[data-report-count]")).toHaveText("1 désordre sélectionné");
+  await report.locator("[data-report-background]").selectOption("sans");
+  await report.getByRole("button",{name:"Générer le PDF"}).click();
+  const pdf=page.waitForEvent("download");
+  await report.getByRole("button",{name:"Télécharger le PDF"}).click();
   expect((await pdf).suggestedFilename()).toMatch(/\.pdf$/);
+  await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
   await page.locator("#data-entity-detail-back").click(); await expect(rows).toHaveCount(expected.archives);
   await root.selectOption("prestations"); await expect(rows).toHaveCount(100);
   await page.locator("#data-view-table").selectOption("vegetation");
@@ -119,10 +126,11 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await expect(tree.locator(".heritage-branch")).toHaveCount(4,{timeout:20000});
   await tree.locator(".tree-name[data-object-resource=systemes]").first().click();
   await expect(page.locator("#data-entity-detail")).toContainText("Enfant direct");
-  await page.locator("#toggle-tools-menu").click();
-  const meta=page.waitForResponse(res=>res.url().endsWith("/desordres/catalogue"));
-  await page.locator('[data-tool-action=disorder-catalogue]').click(); expect((await meta).status()).toBe(200);
-  await expect(page.locator("#heritage-panel")).toBeHidden();
+  await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
+  const contextReport = page.getByRole("dialog",{name:"Éditer un rapport"});
+  await expect(contextReport.locator("[data-report-family]")).toHaveValue("desordres");
+  await expect(contextReport.locator("[data-report-selection]")).toContainText("Systèmes d’endiguement (1)");
+  await contextReport.getByRole("button",{name:"Fermer l’éditeur"}).click();
   await page.locator("#toggle-views").click();
   for (const [key,n] of [["observations",expected.observations],["photos",expected.photos]]) {
     const loaded = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root === key);
