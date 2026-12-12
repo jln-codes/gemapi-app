@@ -43,7 +43,7 @@ def _parts(geometry):
 
 
 def _vertices(parts):
-    for kind, coords in parts:
+    for kind, coords, *_ in parts:
         if kind == "Point":
             yield coords
         elif kind == "LineString":
@@ -108,20 +108,28 @@ class ReportBasemap:
             try:
                 payload = self.provider.image_for_extent(*extent)
                 if payload:
-                    attribution = self.provider.attribution
-                    return ImageReader(BytesIO(payload)), " · ".join(filter(None, (label, attribution)))
+                    with Image.open(BytesIO(payload)) as raster:
+                        rgb = raster.convert("RGB")
+                        if any(low != high for low, high in rgb.getextrema()):
+                            attribution = self.provider.attribution
+                            return ImageReader(rgb), " · ".join(filter(None, (label, attribution)))
             except (BasemapUnavailable, OSError, ValueError):
                 self.provider = None
         return None, f"{label} indisponible — carte sans fond"
 
 
-def map_geometry(rows: Iterable[dict], sector_id: str | None = None):
+def map_geometry(rows: Iterable[dict], sector_id: str | None = None, *, symbol=None):
     """Conserve l’emprise historique et les tracés de situation du contexte."""
     geometry = []
     context = []
     seen = set()
     for row in rows:
-        geometry.extend(_parts(row.get("geom")))
+        parts = _parts(row.get("geom"))
+        if symbol:
+            palette = symbol(row)
+            geometry.extend((kind, coords, palette) for kind, coords in parts)
+        else:
+            geometry.extend(parts)
         if sector_id:
             for sector in row.get("secteurs", ()):
                 if str(sector["id"]) == str(sector_id) and sector["id"] not in seen:
@@ -138,14 +146,15 @@ def map_geometry(rows: Iterable[dict], sector_id: str | None = None):
 
 
 def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False):
-    for kind, coords in parts:
-        canvas.setStrokeColor(CONTEXT if context else PINK)
+    for kind, coords, *symbols in parts:
+        stroke, fill = symbols[0] if symbols else (PINK, colors.HexColor("#DC80A7"))
+        canvas.setStrokeColor(CONTEXT if context else stroke)
         canvas.setLineWidth(0.9 if context else 2.0)
         if kind == "Point":
             x, y = coords[:2]
-            canvas.setFillColor(CONTEXT if context else PINK)
+            canvas.setFillColor(CONTEXT if context else fill)
             canvas.circle((x - xmin) * scale_x, (y - ymin) * scale_y, 2.1 if context else 4.2,
-                          stroke=0, fill=1)
+                          stroke=int(bool(symbols)), fill=1)
             continue
         path = canvas.beginPath()
         for points in ([coords] if kind == "LineString" else coords):
@@ -158,7 +167,7 @@ def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False)
             if kind == "Polygon":
                 path.close()
         if kind == "Polygon" and not context:
-            canvas.setFillColor(colors.HexColor("#DC80A7"))
+            canvas.setFillColor(fill)
         canvas.drawPath(path, fill=int(kind == "Polygon" and not context), stroke=1, fillMode=0)
 
 
@@ -249,7 +258,8 @@ class PrestationMap(Flowable):
 class ReportPhoto(Flowable):
     """Conserve le ratio et dégrade un média absent sans exposer son chemin."""
 
-    def __init__(self, width, height, storage_key, loader, on_render, *, bold_font="Helvetica-Bold"):
+    def __init__(self, width, height, storage_key, loader, on_render, *, bold_font="Helvetica-Bold",
+                 absent_label="Aucune photographie associée"):
         super().__init__()
         self.width = width
         self.height = height
@@ -257,6 +267,7 @@ class ReportPhoto(Flowable):
         self.loader = loader
         self.on_render = on_render
         self.bold_font = bold_font
+        self.absent_label = absent_label
 
     def _image(self):
         if not self.storage_key or not self.loader:
@@ -291,5 +302,5 @@ class ReportPhoto(Flowable):
         canvas.rect(0, 0, self.width, self.height, stroke=0, fill=1)
         canvas.setFillColor(CAPTION)
         canvas.setFont(self.bold_font, 8)
-        text = "Photographie indisponible" if self.storage_key else "Aucune photographie associée"
+        text = "Photographie indisponible" if self.storage_key else self.absent_label
         canvas.drawCentredString(self.width / 2, self.height / 2, text)

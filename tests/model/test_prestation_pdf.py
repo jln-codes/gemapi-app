@@ -96,6 +96,20 @@ class PrestationPdfTest(TestCase):
         with self.assertRaisesRegex(RuntimeError, "annulation témoin"):
             render_report(data, kind="fiches", progress=stop)
 
+    def test_fond_uniforme_annonce_indisponible(self):
+        buffer = BytesIO()
+        Image.new("RGB",(256,256),"white").save(buffer,format="PNG")
+        with patch.dict("os.environ",{"BASEMAP_RASTER_URL":"http://renderer.invalid"}), patch(
+            "gemapi.reports.prestation_assets.RasterXyzBasemap"
+        ) as factory:
+            factory.return_value.image_for_extent.return_value = buffer.getvalue()
+            provider = ReportBasemap("epure")
+            try:
+                self.assertEqual(provider.image_for_extent((1,2,3,4)),
+                                 (None,"IGN Plan Épuré indisponible — carte sans fond"))
+            finally:
+                provider.close()
+
     def test_multiparties_et_repli_du_fond_par_generation(self):
         rows = [{"geom": {"type": "MultiPoint", "coordinates": [[1, 2], [3, 4]]}}]
         shapes, context = map_geometry(rows)

@@ -270,7 +270,9 @@ def assemble_mosaic(
                     raise BasemapUnavailable(
                         f"Tuile {label} de taille inattendue : {tile.size}"
                     )
-                converted = tile.convert("RGB")
+                rgba = tile.convert("RGBA")
+                converted = Image.new("RGB", tile.size, "white")
+                converted.paste(rgba, mask=rgba.getchannel("A"))
         except BasemapUnavailable:
             raise
         except Exception as error:
