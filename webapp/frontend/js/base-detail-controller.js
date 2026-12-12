@@ -211,6 +211,12 @@
     root.addEventListener?.("beforeunload", event => { if (hasDraft()) { event.preventDefault(); event.returnValue = ""; } });
     root.addEventListener?.("gemapi-dev:context-closed", () => { if (!panel.hidden) close({ force: true }); });
     return { open, close, back, navigate, startEditing, createRelated, reloadCurrent, invalidate, isAffectedBy, markStale, hasDraft, getState,
+      historySnapshot: () => ({current:snapshot(), stack:[...stack], source}),
+      resume({current, stack:previous, source:origin}) {
+        if (!current || !definitions[current.resource]) return false;
+        stack.splice(0, stack.length, ...previous.filter(item => definitions[item.resource]));
+        return open(current.resource, current.id, origin, [], {restore:current});
+      },
       getSource: () => source, getView: () => view };
   }
   return { createController };

@@ -671,16 +671,23 @@
     map.on("moveend",() => { refresh(); syncUrl(); });
     $(".view-switcher").addEventListener("click",event => {
       if (!identity || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      const newTab = preferences.newTab.checked;
-      const target = new URL("/base",location.origin);
-      if (selectedObject && preferences.sync.checked) {
-        target.searchParams.set("entity",selectedObject.resource);
-        target.searchParams.set("id",selectedObject.item.id);
-      }
       event.preventDefault();
-      if (newTab) window.open(target.href,"gemapi-base")?.focus();
-      else location.assign(target.href);
+      openBase(preferences.sync.checked ? selectedObject : null);
     });
+    function openBase(selection) {
+      const target = new URL("/base",location.origin);
+      if (selection) {
+        target.searchParams.set("entity",selection.resource);
+        target.searchParams.set("id",selection.item.id);
+      }
+      if (preferences.newTab.checked) window.open(target.href,"gemapi-base")?.focus();
+      else {
+        const {lat,lng} = map.getCenter();
+        history.replaceState({...history.state,mapReturn:{context:identity.context,
+          key:active?.famille,id:active?.id,center:[lat,lng],zoom:map.getZoom()}}, "");
+        location.assign(target.href);
+      }
+    }
     function fit(box) {
       if (!box) return false;
       map.invalidateSize({pan:false,animate:false});
@@ -908,6 +915,7 @@
       if (key === "photos") {
         gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
       }
+      view.extensions.append(button("Voir dans Base", () => openBase({resource:key,item:{id}})));
       const objectLink = row => button(catalogue.get(row.famille).titre+" · "+row.libelle,
         () => perform(inspect(row.famille,row.id)));
       if (data.parent) {
@@ -921,12 +929,17 @@
       view.extensions.append(heading);
       async function relations(offset) {
         const page = await read("/api/consultation/"+key+"/"+id+"/relations?offset="+offset,signal);
+        if (!offset && page.chemin?.length)
+          view.extensions.prepend(HeritagePanel.breadcrumb(page.chemin,data.libelle,
+            family => catalogue.get(family).titre, (family,id) => perform(inspect(family,id))));
         const items = page.items.filter(row => row.famille !== data.parent?.famille || row.id !== data.parent?.id);
         if (!items.length && !offset && page.suite === null)
           heading.textContent = data.parent ? "Aucun autre objet lié" : "Aucun objet lié";
         for (const row of items) {
           const line = document.createElement("div"); line.className = "map-read-relation";
-          line.append(objectLink(row));
+          const role = document.createElement("small");
+          role.textContent = row.liens.join(" · ");
+          line.append(role,objectLink(row));
           if (!data.geometry && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite")))
             line.append(button("Localiser le rattachement",() => perform(zoom(row.famille,row.id))));
           if (row.famille === "photos") {
@@ -1074,6 +1087,13 @@
       try {
         if (await formEditor.resume()) return;
         if (initialFrameDone || signal.aborted || cameraRevision) return;
+        const back = history.state?.mapReturn;
+        if (back) history.replaceState({...history.state,mapReturn:null},"");
+        if (back?.context === account.context) {
+          map.setView(back.center,back.zoom,{animate:false});
+          if (catalogue.has(back.key)) await inspect(back.key,back.id,{announce:false});
+          return;
+        }
         if (incomingTarget) {
           const family = incomingTarget.entityClass, id = incomingTarget.id;
           try {

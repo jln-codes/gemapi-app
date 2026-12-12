@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import axis_reference
 from .database import quote_identifier, read_business_crs
 from .heritage import LAND as LAND
+from .heritage import DESCRIPTIVE_PARENTS, MANAGEMENT_PARENTS, ancestor_ctes
 from .heritage import PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, direct_children
 from .prestation_quantity import readable_quantity
 from .territoire import CONTOURS
@@ -524,6 +525,23 @@ class MapReader:
             **({"parent": parent} if family in PATRIMONY_ELEMENTS else {}),
         }
 
+    def management_path(self, family, identifier):
+        """Une lecture groupée des ancêtres de gestion, dans l'ordre du graphe."""
+        if not MANAGEMENT_PARENTS.get(family):
+            return []
+        ctes, reached = ancestor_ctes(
+            self, family, f"SELECT id AS subject_id,id FROM {self.schema}.{family} WHERE id=%(id)s"
+        )
+        branches = [
+            f"SELECT {rank} AS rang,'{key}' AS famille,t.id,{display_name(key, 't')} AS libelle "
+            f"FROM ancestor_{key} a JOIN {self.source(key)} t USING(id)"
+            for rank, key in enumerate(MANAGEMENT_PARENTS) if key in reached and key != family
+        ]
+        return self.rows(
+            f"WITH {', '.join(ctes)} SELECT famille,id,libelle FROM ({' UNION ALL '.join(branches)}) path ORDER BY rang",
+            {"id": identifier},
+        )
+
     def relations(self, family, identifier, offset, limit):
         parts = []
 
@@ -535,10 +553,15 @@ class MapReader:
 
         for child, parents in PARENTS.items():
             for fk, parent in parents.items():
+                role = None
+                if fk in DESCRIPTIVE_PARENTS.get(child, {}):
+                    role = "Référence hydrographique"
+                elif child == "troncons_virtuels":
+                    role = "Découpage analytique"
                 if family == parent:
-                    add(child, "", f"t.{fk}=%(id)s", "Enfant direct")
+                    add(child, "", f"t.{fk}=%(id)s", role or "Enfant direct")
                 if family == child:
-                    add(parent, f"JOIN {self.schema}.{child} link ON link.{fk}=t.id", "link.id=%(id)s", "Parent direct")
+                    add(parent, f"JOIN {self.schema}.{child} link ON link.{fk}=t.id", "link.id=%(id)s", role or "Parent direct")
         for table, left, a, right, b in LINKS:
             for current, target, key, other in ((a, b, left, right), (b, a, right, left)):
                 if current == family:
@@ -560,7 +583,8 @@ class MapReader:
             + ") links GROUP BY famille,id,libelle,ordre ORDER BY famille,ordre,id OFFSET %(offset)s LIMIT %(limit)s",
             {"id": identifier, "offset": offset, "limit": limit + 1},
         )
-        return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None}
+        return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None,
+                **({"chemin": self.management_path(family, identifier)} if offset == 0 else {})}
 
     def search(self, families, q, communes, archives, offset, limit):
         parts = []

@@ -100,3 +100,61 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
     [original]:old.champs[original],[target]:null,commentaire:old.champs.commentaire,
   }),{key,changed,old,original,target});
 });
+
+test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépendante", async ({page,context,baseURL},info) => {
+  await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  await base(page,"lecteur");
+  await page.locator("#open-interface-settings").click();
+  await page.locator("#open-interface-in-new-tab").uncheck();
+  await page.locator("#sync-heritage-selection").uncheck();
+  await page.keyboard.press("Escape");
+  await page.locator("#toggle-heritage").click();
+  await familyRow(page,"systemes").click();
+  const child = page.locator(".base-relation button").filter({hasText:/^Digues ·/}).first();
+  await child.click();
+  const trail = page.getByRole("navigation",{name:"Fil d’Ariane patrimonial"});
+  const current = trail.locator("[aria-current]");
+  await expect(current).toBeVisible();
+  const name = await current.textContent();
+  await expect(page.locator("#transfer-object")).toHaveCount(0);
+  await page.screenshot({path:info.outputPath("chemin-digue.png")});
+  await trail.getByRole("button").click();
+  await expect(child).toBeVisible();
+  await page.locator("#data-entity-detail-back").click();
+  await expect(current).toHaveText(name);
+  await page.locator("#data-entity-detail-map").click();
+  await expect(page.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
+  await page.getByRole("button",{name:"Voir dans Base"}).click();
+  await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
+  await page.goBack();
+  await expect(page.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
+  await page.goBack();
+  await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
+  await page.locator("#data-entity-detail-back").click();
+  await expect(child).toBeVisible();
+  await child.click();
+  await expect(current).toHaveText(name);
+  await page.locator("#view-object").click();
+  await expect(page.locator("#data-view-perimeter-label")).toHaveText(name);
+  await expect(page.locator("#data-view-result-status")).toContainText("sur 1");
+  await page.locator("#data-view-perimeter-clear").click();
+  await expect(page.locator("#data-view-result-status")).toContainText("sur 5");
+});
+
+test("Deux onglets synchronisent la consultation dans les deux sens", async ({page,context,baseURL}) => {
+  await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  await base(page,"lecteur");
+  const map = await context.newPage();
+  await map.goto("/carte");
+  await expect(map.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
+  await page.locator("#toggle-heritage").click();
+  const system = familyRow(page,"systemes");
+  const id = await system.getAttribute("data-object-id");
+  await system.click();
+  await expect(map.locator("#map-read-detail")).toContainText(id,{timeout:15000});
+  await map.locator(".map-read-relation button").filter({hasText:/^Digues ·/}).first().click();
+  const name = map.locator(".heritage-path [aria-current]");
+  await expect(name).toBeVisible();
+  await expect(page.locator(".heritage-path [aria-current]")).toHaveText(await name.textContent());
+  await map.close();
+});

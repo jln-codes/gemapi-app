@@ -37,6 +37,7 @@ async function chooseScope(page, family, {index=0, expandSystem=false}={}) {
   expect(response.status()).toBe(200);
   const payload = await response.json();
   await expect(page.locator("#statistics-perimeter")).toHaveText(payload.patrimoine.libelle);
+  await expect(page.locator("#statistics-partial")).toBeVisible();
   return {id,payload};
 }
 
@@ -45,6 +46,7 @@ async function returnGlobal(page) {
     !response.request().postDataJSON()?.patrimoine);
   await page.locator("#statistics-global").click();
   expect((await received).status()).toBe(200);
+  await expect(page.locator("#statistics-partial")).toBeHidden();
   await expect(metric(page,"contour_administratif")).toBeVisible();
 }
 

@@ -6,6 +6,10 @@ Cliquez sur un effectif pour ouvrir les lignes correspondantes dans Vues. Le pé
 
 Cliquez sur une désignation pour ouvrir la fiche. Retour retrouve la ligne du tableau. La commande Carte ouvre la localisation de l’objet ou de ses descendants. Pour un objet sans géométrie, les liens de rattachement donnent accès à ses parents.
 
+Le fil d’Ariane de la fiche donne accès aux parents de gestion. Dans Base, ouvrez un enfant puis utilisez **Retour** pour retrouver la fiche précédente. Une référence hydrographique sur une digue ou un AH reste descriptive. Les tronçons virtuels indiquent un découpage analytique de la digue.
+
+**Ouvrir dans Vues** affiche l’objet patrimonial et son périmètre. Changez de famille pour explorer ses descendants. Les actions **Voir sur Carte** et **Voir dans Base** fonctionnent aussi lorsque la synchronisation des fiches est désactivée. Dans le même onglet, utilisez le retour du navigateur pour retrouver votre écran précédent.
+
 Dans **Suivi**, **Observations** présente les observations avec leurs photos. **Carrousel** permet de parcourir les photos de l’objet par date. Le bouton **Fiche** ouvre les caractéristiques d’une photo. Les droits d’édition permettent de la modifier depuis sa fiche individuelle. Les statuts **Validé** et **Validée** figurent dans **Informations techniques**.
 
 Les dates de consultation apparaissent au format jour/mois/année. Les heures affichées suivent le fuseau horaire du navigateur. Les exports structurés conservent les valeurs d’origine.
@@ -18,7 +22,7 @@ Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation d
 
 Pour déplacer une partie physique, une structure constitutive, un ouvrage hydraulique ou particulier, un équipement de mesure, un cheminement ou de la végétation, ouvrez sa fiche. Choisissez **Transférer**, vérifiez le parent actuel et choisissez une famille puis un objet. Seul **Confirmer le transfert** enregistre le changement. En cas de conflit, relisez la fiche avant de recommencer.
 
-La case reste disponible pour un objet sans géométrie. Cliquez sur la désignation pour consulter la fiche, ou sur le bouton de cadrage pour localiser un objet disposant d’une emprise.
+Dans Carte, la case reste disponible pour un objet sans géométrie. Cliquez sur la désignation pour consulter la fiche, ou sur le bouton de cadrage pour localiser un objet disposant d’une emprise.
 
 Dans Vues, les exports reprennent les filtres, le tri et les colonnes. Cochez des lignes pour limiter l’export à ces objets. Le GeoPackage conserve les lignes sans géométrie dans la table vue_resultats.
 

@@ -54,6 +54,17 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
         self.assertEqual(direct_children("troncons_virtuels"), ())
 
         reader = MapReader(SimpleNamespace(connection=db, schema=SCHEMA))
+        path = reader.relations("photos", photo, 0, 1)["chemin"]
+        self.assertEqual([(node["famille"], node["id"]) for node in path], [
+            ("ah", root), ("ah_stockage", zone), ("equipements_mesure", equipment),
+            ("desordres", active), ("observations", observation),
+        ])
+        self.assertTrue(all(node["libelle"] for node in path))
+        self.assertNotIn("chemin", reader.relations("photos", photo, 1, 1))
+        links = reader.relations("ah", root, 0, 500)
+        self.assertEqual(links["chemin"], [])
+        self.assertEqual(next(row["liens"] for row in links["items"] if row["id"] == river),
+                         ["Référence hydrographique"])
         ancestry_result = ancestry(reader, HeritageTarget(famille="photos", id=photo))
         self.assertEqual(ancestry_result["parents"], [{"famille": "observations", "id": observation}])
         self.assertEqual(ancestry_result["racines"], [{"famille": "ah", "id": root}])

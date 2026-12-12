@@ -86,7 +86,10 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
       tree.systemes[0].digues[0].equipements_mesure.push({id:sample, libelle:"Capteur sans emprise", localisable:false});
       await route.fulfill({response, json:tree});
     });
+    await page.locator("#toggle-map-legend").click();
+    await expect(page.locator("#map-legend")).toBeVisible();
     await expand(page);
+    await expect(page.locator("#map-legend")).toBeHidden();
     const base = await context.newPage();
     // Base bascule vers Carte sous 700 px. Qualifier aussi sa largeur desktop minimale.
     if (width === 390) await base.setViewportSize({width:700,height:800});
@@ -120,7 +123,6 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:30000});
     const polygons = page.locator('#map path[fill="#b2df8a"]');
     await expect(polygons.first()).toBeAttached();
-    const before = await polygons.count();
     const stat = base.locator(".base-summary-item").filter({has:base.getByText("Sites terrestres",{exact:true})}).locator("dd");
     const siteTotal = Number(await stat.textContent());
     const filtered = page.waitForResponse(r=>r.url().includes("/api/consultation/couches/sites_terrestres?") &&

@@ -38,6 +38,24 @@
   const families = new Set(["systemes", "digues", "parties_physiques", "structures_constitutives", "troncons_virtuels", "ah", "ah_stockage",
     "ah_ouvrage", "ah_sections", "cours_eau", "sites_terrestres", "vegetation", "cheminements",
     ...equipment.map(([key]) => key)]);
+  function breadcrumb(path, current, title, navigate) {
+    const nav = document.createElement("nav");
+    nav.className = "heritage-path";
+    nav.setAttribute("aria-label", "Fil d’Ariane patrimonial");
+    for (const row of path) {
+      const link = document.createElement("button");
+      link.type = "button";
+      link.textContent = row.libelle;
+      link.title = title(row.famille) + " · " + row.libelle;
+      link.onclick = () => navigate(row.famille, row.id);
+      nav.append(link);
+    }
+    const here = document.createElement("span");
+    here.setAttribute("aria-current","page");
+    here.textContent = current;
+    nav.append(here);
+    return nav;
+  }
   function normalizeSelection(selection) {
     const groups = selection?.excluded;
     if (!groups || typeof groups !== "object" || Array.isArray(groups)) return null;
@@ -342,7 +360,7 @@
           { showKindIcon: true, resource: "ah" }));
       }
       for (const [key,title,kind,children] of [
-        ["cours_eau","Hydrographie","Cours d’eau",[["digues","Digue","digues"],["ah","Aménagement hydraulique","ah"]]],
+        ["cours_eau","Hydrographie","Cours d’eau",navigationOnly ? [] : [["digues","Digue","digues"],["ah","Aménagement hydraulique","ah"]]],
         ["sites_terrestres","Sites terrestres","Site terrestre",[]]
       ]) {
         if (!data[key]) continue;
@@ -553,6 +571,8 @@
   }
 
   return {
+    breadcrumb,
+    isPatrimony:key => families.has(key),
     createController,
     descendantTronconIds,
     normalizeSelection,

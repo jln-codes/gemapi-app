@@ -36,7 +36,11 @@
     const url = objectUrl(key,id);
     if ($("#open-interface-in-new-tab").checked) window.open(url,"gemapi-carte")?.focus();
     else {
-      history.replaceState({...history.state,baseReturn:{context:account.context,key:selected?.key,id:selected?.id,row:focusedRow,view:builder.snapshot()}}, "");
+      history.replaceState({...history.state,baseReturn:{
+        context:account.context, detail:detail.historySnapshot(), row:focusedRow,
+        source:central === "detail" ? detail.getSource() : central, view:builder.snapshot(),
+        statisticsScope, panel:navigation.getState().heritage,
+      }}, "");
       location.assign(url);
     }
     return true;
@@ -45,6 +49,15 @@
     fieldLabel:BaseDetailView.fieldLabel, validationLabel:EntityFormView.validationLabel, isDate:DisplayDate.isField});
   function extensions(view,item,navigate,isCurrent,createRelated) {
     const {resource:key,id} = item;
+    if (item.links.chemin?.length)
+      view.primary.prepend(HeritagePanel.breadcrumb(item.links.chemin,item.title,
+        family => definitions[family].label, navigate));
+    if (HeritagePanel.isPatrimony(key)) {
+      view.primary.append(view.button("Ouvrir dans Vues", () =>
+        showCounter(key,"tous",{famille:key,id},{
+          valid:() => isCurrent() && !detail.getState().editing, label:item.title, error:view.error,
+        }), "view-object"));
+    }
     if (HeritageTransfer.available(GemapiEditing,key)) {
       const transfer = view.button("Transférer", () => {
         if (detail.getState().editing) return;
@@ -397,10 +410,17 @@
     } else if(draft && definitions[draft.key] && GemapiEditing.capabilities.get(draft.key)?.edition) {
       await detail.open(draft.key,draft.id);
       if(account===identity) await detail.startEditing();
-    } else if (back?.context===identity.context && definitions[back.key]) {
+    } else if (back?.context === identity.context) {
       history.replaceState({...history.state,baseReturn:null},"");
-      setMode("views"); await builder.restore(back.view);
-      focusedRow=back.row; await detail.open(back.key,back.id,"views");
+      if (back.statisticsScope) setStatisticsScope(back.statisticsScope);
+      if (back.panel) navigation.open("heritage");
+      if (back.source === "views") {
+        setMode("views");
+        await builder.restore(back.view);
+        if (identity !== account) return;
+        focusedRow = back.row;
+      }
+      if (back.detail?.current) await detail.resume(back.detail);
     } else if (link && definitions[link.entityClass]) await detail.open(link.entityClass,link.id);
     else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
     else if (selectionSync.checked) bus?.publish("request-selection",null);
