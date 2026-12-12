@@ -1,4 +1,4 @@
-"""Présélection et mesures sur une installation PostgreSQL/PostGIS 903 jetable."""
+"""Présélection et mesures sur une installation PostgreSQL/PostGIS 904 jetable."""
 
 from contextlib import contextmanager
 import json
@@ -102,6 +102,27 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
             by_case = {(row["id"], (parent["famille"], parent["id"]))
                        for row in rows for parent in row["parents"]}
             self.assertEqual(by_case, {(key, parent) for key, path in paths.items() for parent in path})
+
+    def test_ordre_photos_et_revision_du_rapport(self):
+        parent, = self.admin.execute("""
+            SELECT id FROM prestations p WHERE NOT EXISTS
+            (SELECT FROM photos ph WHERE ph.prestation_id = p.id) ORDER BY id LIMIT 1
+        """).fetchone()
+        rows = self.admin.execute("""
+            INSERT INTO photos(prestation_id,ordre,commentaire)
+            SELECT %s,n,txt FROM (VALUES (3,'Dernière'),(1,'A'),(1,'B'),(1,'C')) AS v(n,txt)
+            RETURNING ordre,id,commentaire
+        """,(parent,)).fetchall()
+        self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE id=ANY(%s::uuid[])", ([r[1] for r in rows],))
+        first = self.report()
+        photo_list = next(r["photos"] for r in first["rows"] if r["id"] == str(parent))
+        self.assertEqual(photo_list,[{"storage_key":None,"commentaire":r[2]} for r in sorted(rows)[:2]])
+        self.admin.execute("UPDATE photos SET ordre=4 WHERE id=%s", (min(rows)[1],))
+        changed = self.report()
+        self.assertNotEqual(first["revision"],changed["revision"])
+        self.assertEqual(first["effectif"],changed["effectif"])
+        self.assertEqual([p["commentaire"] for r in changed["rows"] if r["id"] == str(parent)
+                          for p in r["photos"]],[r[2] for r in sorted(rows)[1:3]])
 
     def test_filtres_axes_revision_et_droits_effectifs(self):
         with self.reader() as db:

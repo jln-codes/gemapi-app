@@ -125,7 +125,7 @@ FAMILIES = {
     "photos": Family(
         "Photographies",
         "designation",
-        "designation date_photo commentaire photographe",
+        "designation date_photo commentaire photographe ordre prestation_id observation_id",
         path="photos",
         parameter="photo_id",
     ),
@@ -186,6 +186,8 @@ def display_name(family, alias):
     personal = f"nullif(btrim({alias}.{field}), '')"
     if family == "ah_sections":
         fallback = f"concat('Section ',left({alias}.id::text,8))"
+    elif family == "photos":
+        fallback = f"concat('Photographie ',{alias}.ordre)"
     elif family == "troncons_virtuels":
         fallback = f"concat({alias}.debut_m,' – ',{alias}.fin_m,' m')"
     else:
@@ -329,7 +331,7 @@ class MapReader:
         return "'calculée'" if family == "troncons_virtuels" else "'propre'"
 
     def observation_location(self, family):
-        """La cible unique de l’observation fournit sa géométrie réelle, y compris pour sa photo."""
+        """Le support de l’observation ou la capture de prestation fournit la géométrie indirecte."""
         observation = "t" if family == "observations" else "observation"
         parts = []
         for fk, key in PARENTS["observations"].items():
@@ -338,11 +340,10 @@ class MapReader:
                 f"SELECT '{key}' AS famille, obj.id,obj.{column} AS geom FROM {self.source(key)} obj "
                 f"WHERE obj.id={observation}.{fk}"
             )
-        joins = (
-            ""
-            if family == "observations"
-            else f"JOIN {self.schema}.observations observation ON observation.id=t.observation_id "
-        )
+        joins = ""
+        if family == "photos":
+            joins = f"LEFT JOIN {self.schema}.observations observation ON observation.id=t.observation_id "
+            parts.append(f"SELECT 'prestations', p.id, p.geom FROM {self.schema}.prestations p WHERE p.id=t.prestation_id")
         return joins + " LEFT JOIN LATERAL (" + " UNION ALL ".join(parts) + ") cible ON true"
 
     def territorial_match(self, family, *, include_parent=False):
@@ -469,15 +470,8 @@ class MapReader:
             labels.extend(["t.modifie_par", "t.date_modification"])
             if family != "prestations":
                 labels.append("t.cree_le")
-        if family == "prestations":
-            labels.extend(
-                [
-                    "(t.photo_1 IS NOT NULL AND t.photo_1 <> '') AS photo_1_presente",
-                    "(t.photo_2 IS NOT NULL AND t.photo_2 <> '') AS photo_2_presente",
-                    "t.photo_1_commentaire",
-                    "t.photo_2_commentaire",
-                ]
-            )
+        if family == "photos":
+            labels.append("t.storage_key IS NOT NULL AS reference_fichier")
         if labels:
             fields += ", " + ", ".join(labels)
         geo = f"ST_AsGeoJSON(ST_Transform(t.{spec.geom},4326),15)::json" if spec.geom else "NULL"
@@ -511,6 +505,9 @@ class MapReader:
         geometry = row.pop("geometry")
         parent = row.pop("parent", None)
         localisable = geometry is not None or row.pop("descendants_localisables", False)
+        from . import photo_records
+
+        photos = {"photos": photo_records.children(self, family, identifier)} if family in photo_records.PARENT_COLUMNS else {}
         positions = row.pop("reperage_metrique", None)
         origin = geometry_origin(family, row.get("origine_mesures"), geometry is not None)
         return {
@@ -518,6 +515,7 @@ class MapReader:
             "id": row.pop("id"),
             "libelle": row.pop("libelle"),
             "champs": row,
+            **photos,
             "geometry": geometry,
             "localisable": localisable,
             "origine": origin,
@@ -530,8 +528,9 @@ class MapReader:
         parts = []
 
         def add(target, join, predicate, nature):
+            order = "t.ordre" if target == "photos" else "NULL::integer"
             parts.append(
-                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
+                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, {order} AS ordre, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
             )
 
         for child, parents in PARENTS.items():
@@ -558,7 +557,7 @@ class MapReader:
         rows = self.rows(
             "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens FROM ("
             + " UNION ALL ".join(parts)
-            + ") links GROUP BY famille,id,libelle ORDER BY famille,id OFFSET %(offset)s LIMIT %(limit)s",
+            + ") links GROUP BY famille,id,libelle,ordre ORDER BY famille,ordre,id OFFSET %(offset)s LIMIT %(limit)s",
             {"id": identifier, "offset": offset, "limit": limit + 1},
         )
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None}
@@ -567,7 +566,6 @@ class MapReader:
         parts = []
         args = {"q": q, "limit": limit + 1, "offset": offset}
         for family in families:
-            spec = FAMILIES[family]
             where, params = self.filters(family, None, communes, archives, include_parent=True)
             args.update(params)
             terms = [f"strpos(lower({display_name(family, 't')}),lower(%(q)s))>0", "t.id::text=%(q)s"]

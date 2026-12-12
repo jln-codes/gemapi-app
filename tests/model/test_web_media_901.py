@@ -1,4 +1,4 @@
-"""Photos 901 par HTTP, PostgreSQL SCRAM et volume local privé jetables."""
+"""Photos 904 par HTTP, PostgreSQL SCRAM et volume local privé jetables."""
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -26,7 +26,7 @@ def headers(revision, content, mime="image/png"):
             "X-Content-Sha256": sha256(content).hexdigest()}
 
 
-class WebMedia901(DisposableDemo, unittest.TestCase):
+class WebMedia904(DisposableDemo, unittest.TestCase):
     def test_visit_original_preview_pdf_concurrent_replace_and_detach(self):
         disorder, observation = self.admin.execute(
             "SELECT desordre_id,id FROM observations WHERE desordre_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
@@ -51,13 +51,16 @@ class WebMedia901(DisposableDemo, unittest.TestCase):
                 with Image.open(BytesIO(response.content)) as image:
                     self.assertEqual((image.format, image.size), ("JPEG",size))
 
-            # Une seconde connexion SQL agit entre le lien filesystem durable et l'UPDATE.
+            # Interruption après publication, sous verrou SQL. Aucun écrasement au rejeu.
             publish_file = os.link
             def change_after_publish(source, destination):
                 publish_file(source, destination)
-                self.admin.execute("UPDATE photos SET commentaire='Édité au bureau' WHERE id=%s", (uid,))
+                raise OSError("Interruption simulée après publication")
             with patch("gemapi_webapp.edit_media.os.link", side_effect=change_after_publish):
-                conflict = writer.put(update, headers=headers(first.json()["revision"], blue), content=blue)
+                interrupted = writer.put(update, headers=headers(first.json()["revision"], blue), content=blue)
+            self.assertEqual(interrupted.status_code, 503, interrupted.text)
+            self.admin.execute("UPDATE photos SET commentaire='Édité au bureau' WHERE id=%s", (uid,))
+            conflict = writer.put(update, headers=headers(first.json()["revision"], blue), content=blue)
             self.assertEqual(conflict.status_code, 409, conflict.text)
             self.assertEqual(reader.get(read).content, red)
             root = Path(volume)
@@ -83,22 +86,40 @@ class WebMedia901(DisposableDemo, unittest.TestCase):
             self.assertIsNone(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (uid,)).fetchone()[0])
 
     def test_quota_bytes_and_prestation_variants(self):
-        pid, original = self.admin.execute("SELECT id,photo_2 FROM prestations ORDER BY id LIMIT 1").fetchone()
-        self.addCleanup(self.admin.execute, "UPDATE prestations SET photo_2=%s WHERE id=%s", (original, pid))
+        pid, original = self.admin.execute("SELECT id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
+        self.addCleanup(self.admin.execute, "UPDATE photos SET storage_key=%s WHERE id=%s", (original, pid))
         with (tempfile.TemporaryDirectory() as volume, patch.dict(os.environ, {"MEDIA_ROOT": volume}),
               self.login("prestation") as client):
-            revision = client.get("/api/edition/prestations/formulaire", params={"id": str(pid)}).json()["objet"]["revision"]
+            revision = client.get("/api/edition/photos/formulaire", params={"id": str(pid)}).json()["objet"]["revision"]
             content = image_bytes((33,91,55))
-            route = f"/api/edition/prestations/{pid}/medias/photo_2"
+            route = f"/api/edition/photos/{pid}/medias/original"
             rejected = client.put(route, headers=headers(revision,content), content=b"z"*(16*1024*1024+1))
             self.assertEqual(rejected.status_code, 413)
             self.assertFalse(any(f.is_file() for f in Path(volume).rglob("*")))
             ok = client.put(route, headers=headers(revision,content), content=content)
             self.assertEqual(ok.status_code, 200, ok.text)
-            location = f"/api/consultation/prestations/{pid}/photos/2"
+            location = f"/api/photos/{pid}/content"
             self.assertEqual(client.get(location).content, content)
             for variant, maximum in (("preview", 960), ("thumbnail", 256)):
                 response = client.get(location, params={"variant": variant})
                 self.assertEqual(response.status_code, 200)
                 with Image.open(BytesIO(response.content)) as image:
                     self.assertEqual((image.format, max(image.size)), ("JPEG", maximum))
+
+    def test_collision_sur_un_nom_occupe_preserve_les_deux_contenus(self):
+        uid, previous = self.admin.execute(
+            "SELECT id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY id LIMIT 1"
+        ).fetchone()
+        with (tempfile.TemporaryDirectory() as volume, patch.dict(os.environ, {"MEDIA_ROOT": volume}),
+              self.login("prestation") as client):
+            revision = client.get("/api/edition/photos/formulaire", params={"id":str(uid)}).json()["objet"]["revision"]
+            content = image_bytes((122, 33, 180))
+            folder = Path(volume) / "photos"
+            folder.mkdir()
+            occupied = folder / f"{uid}-original-{sha256(content).hexdigest()}.png"
+            occupied.write_bytes(b"fichier a rapprocher")
+            answer = client.put(f"/api/edition/photos/{uid}/medias/original",
+                                headers=headers(revision,content),content=content)
+            self.assertEqual(answer.status_code,409,answer.text)
+            self.assertEqual(occupied.read_bytes(),b"fichier a rapprocher")
+            self.assertEqual(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (uid,)).fetchone()[0], previous)

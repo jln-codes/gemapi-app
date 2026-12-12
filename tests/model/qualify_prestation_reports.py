@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 from resource import RUSAGE_SELF, getrusage
-import shutil
 import sys
 import tempfile
 from time import perf_counter
@@ -20,7 +19,7 @@ from gemapi.reports.prestation_pdf import render_report
 from gemapi_webapp import prestation_reports_data as data, session_database
 from gemapi_webapp.map_reads import MapReader
 from gemapi_webapp.prestation_reports_routes import report_photo
-from test_map_consultation import DisposableDemo, ROOT
+from test_map_consultation import DisposableDemo, ROOT, install_photos
 
 REPORT = "/api/base/rapports-prestations"
 
@@ -67,16 +66,24 @@ def seed_gallery(db):
         SELECT 'Site fictif des photographies',geom FROM sites_terrestres ORDER BY id LIMIT 1
         RETURNING id""").fetchone()[0]
     originals = sorted(p.name for p in (ROOT / "demo/photos").glob("*.jpg"))
-    for number, name in enumerate(originals, 1):
-        db.execute("""INSERT INTO prestations(site_terrestre_id,geom,origine_mesures,capture_le,date_debut,date_fin,
-               designation,description,photo_1,photo_1_commentaire,photo_2,photo_2_commentaire,
-               type_prestation_id,prestataire_id,technicien_id,statut_id)
+    for number, total in enumerate((0, 1, 2, 3, 4, 2)):
+        pid = db.execute("""INSERT INTO prestations(site_terrestre_id,geom,origine_mesures,capture_le,date_debut,date_fin,
+               designation,description,type_prestation_id,prestataire_id,technicien_id,statut_id)
            SELECT %s,ST_PointOnSurface(geom),'Prestation',CURRENT_TIMESTAMP,'2026-03-15','2026-03-15',
-               %s, %s, %s, %s, 'photos/absente-test-pdf-recette.jpg', 'Référence absente volontairement.',
-               type_prestation_id,prestataire_id,technicien_id,statut_id FROM prestations ORDER BY id LIMIT 1""",
-            (site,f"Proportion photographique {number}",
-             ("Description longue de qualification des retours et sauts de page. " * 90 if number == 1 else ""),
-             "photos/" + name, f"Original au format {name.removeprefix('photo_').removesuffix('.jpg')}"))
+               %s, %s,type_prestation_id,prestataire_id,technicien_id,statut_id FROM prestations ORDER BY id LIMIT 1 RETURNING id""",
+            (site,f"Qualification {number} · {total} photographies",
+             "Description longue de qualification des retours et sauts de page. " * 90 if number == 1 else "")).fetchone()[0]
+        if not total:
+            continue
+        name = originals[number-1]
+        location = "photos/recette-" + name
+        (Path(os.environ["MEDIA_ROOT"]) / location).write_bytes((ROOT / "demo/photos" / name).read_bytes())
+        db.execute("""INSERT INTO photos(prestation_id,ordre,storage_key,commentaire)
+                      VALUES (%s,1,%s,%s)""", (pid,location,f"Original au format {name[6:-4]}"))
+        for order in range(2, total + 1):
+            db.execute("INSERT INTO photos(prestation_id,ordre,storage_key,commentaire) VALUES (%s,%s,%s,%s)",
+                       (pid,order, f"photos/absente-{pid}.jpg" if order == 2 else None,
+                        "Référence absente volontairement." if order == 2 else "Hors des deux premières photos"))
     return str(site)
 
 
@@ -137,6 +144,10 @@ def produce(output, fixture):
                 doc = PdfReader(io.BytesIO(pdf))
                 text = "\n".join(page.extract_text() for page in doc.pages)
                 (output / (name + ".txt")).write_text(text, encoding="utf-8")
+                if name == "fiches-photographies":
+                    assert "Hors des deux premières photos" not in text
+                    assert text.count("Original au format") == 5
+                    assert text.count("Référence absente volontairement.") == 4
                 metrics[name] = dict(effectif=count["effectif"], options_ms=options_ms,
                     comptage_http_ms=count_ms, preparation_ms=prepare_ms, rendu_ms=render_ms,
                     pages=len(doc.pages), octets=len(pdf), rss_max_kio=getrusage(RUSAGE_SELF).ru_maxrss,
@@ -160,7 +171,7 @@ def main():
     try:
         Fixture.setUpClass()
         with tempfile.TemporaryDirectory(prefix="gemapi-rapports-media-") as directory:
-            shutil.copytree(ROOT / "demo/photos", Path(directory) / "photos")
+            install_photos(ROOT / "demo/photos", Path(directory) / "photos", seed=True)
             with patch.dict(os.environ, MEDIA_ROOT=directory, MEDIA_BACKEND="filesystem"):
                 produce(output, Fixture())
     finally:

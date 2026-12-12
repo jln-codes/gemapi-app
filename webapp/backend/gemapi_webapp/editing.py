@@ -5,6 +5,7 @@ import math
 from psycopg.types.json import Jsonb
 
 from .base_reads import label
+from . import photo_records
 from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, display_name, fail
 from .prestation_quantity import writable_quantity
 
@@ -25,10 +26,10 @@ FIELDS = {
     "ouvrages_particuliers": "designation cote_id position_id type_id commentaire date_debut date_fin valid geometry",
     "equipements_mesure": "designation type_id commentaire date_debut date_fin cote_id position_id source_id dimension_horizontale dimension_verticale valid geometry",
     "ouvrages_hydrauliques": "designation cote_id position_id type_id commentaire date_debut date_fin longueur largeur_max hauteur annee_construction valid geometry",
-    "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id photo_1_commentaire photo_2_commentaire geom",
+    "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id geom",
     "desordres": "designation commentaire type_desordre_id categorie_desordre_id lieu_dit cote_id position_id source_id date_debut date_fin valid geometry",
     "observations": "designation date_observation observateur urgence_id evolution suite suite_apporter_id nombre_desordres valid",
-    "photos": "designation date_photo photographe commentaire valid",
+    "photos": photo_records.PHOTO_FIELDS,
 }
 GEOMETRY = {"geom", "geometry", "geom_reference"}
 POINTS = ("Point", "MultiPoint")
@@ -67,7 +68,13 @@ def capabilities(db):
     """,
         (db.schema, list(FIELDS)),
     )
-    return {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
+    result = {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
+    parents = photo_records.parent_permissions(db)
+    photos = result["photos"]
+    photos.update(parents=parents["INSERT"], parents_par_operation=parents)
+    for key, op in (("creation", "INSERT"), ("edition", "UPDATE"), ("suppression", "DELETE")):
+        photos[key] = bool(parents[op])
+    return result
 
 
 def describe(db, key):
@@ -88,12 +95,14 @@ def describe(db, key):
     for name in names:
         field = by_name[name]
         field["label"] = FAMILIES[field["reference"]].title if field["reference"] in FAMILIES else label(name)
-        if key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "desordres", "observations", "prestations") and name in PARENTS[key]:
+        if key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "desordres", "observations", "prestations", "photos") and name in PARENTS[key]:
             field["parent_unique"] = True
         if name in GEOMETRY:
             field["types"] = ALLOWED_SHAPES[key]
             if key == "prestations":
                 field["capture_parent"] = True
+        if (key, name) == ("photos", "ordre"):
+            field.update(required=True, default=1, min=1)
         if name in LOCATION_DEFAULTS:
             field.update(required=True, default=LOCATION_DEFAULTS[name], default_label="Indéfini")
         if (key, name) == ("observations", "urgence_id"):
@@ -141,6 +150,8 @@ def snapshot(db, key, identifier, lock=False):
         f"ST_AsGeoJSON(ST_Transform(t.{n},4326),15)::json AS {n}" if n in GEOMETRY else "t." + n
         for n in names
     ]
+    if key == "photos":
+        projection.append("t.storage_key IS NOT NULL AS reference_fichier")
     if key == "prestations":
         projection.extend(("t.origine_mesures", "t.capture_le"))
     metadata = ("NULL::text AS modifie_par, NULL::timestamptz AS date_modification"
@@ -155,6 +166,10 @@ def snapshot(db, key, identifier, lock=False):
         fail(404, "Objet introuvable.")
     state = row[0]
     extra = {}
+    if key in photo_records.PARENT_COLUMNS:
+        extra["photos"] = photo_records.children(db, key, identifier)
+    if key == "photos":
+        extra["reference_fichier"] = state.pop("reference_fichier")
     if key == "digues":
         # Même ordre de verrouillage pour le contrôle puis la réinsertion des UUID.
         extra["decoupage"] = db.rows(f"""

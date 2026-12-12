@@ -191,15 +191,6 @@ def register_map_routes(app, auth):
             fail(404, "Photographie indisponible.")
         return photo_content(rows[0]["storage_key"], "thumbnail" if miniature else variant)
 
-    @app.get("/api/consultation/prestations/{id}/photos/{numero}")
-    def carte_photo_prestation(id: UUID, numero: int = Path(ge=1, le=2),
-                               variant: Literal["original", "preview", "thumbnail"] = "original", db=read):
-        field = {1: "photo_1", 2: "photo_2"}[numero]
-        rows = db.rows(f"SELECT {field} AS storage_key FROM {db.schema}.prestations WHERE id=%s", (id,))
-        if not rows or not rows[0]["storage_key"]:
-            fail(404, "Photographie indisponible.")
-        return photo_content(rows[0]["storage_key"], variant)
-
     def detail(key):
         param = FAMILIES[key].parameter
 

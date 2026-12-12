@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import hashlib
+import json
 import select
 import unittest
 from time import perf_counter, sleep
@@ -10,7 +11,7 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
-from test_map_consultation import DisposableDemo, SCHEMA
+from test_map_consultation import DisposableDemo, ROOT, SCHEMA
 
 
 class Synchronisation901(DisposableDemo, unittest.TestCase):
@@ -72,7 +73,8 @@ class Synchronisation901(DisposableDemo, unittest.TestCase):
             writer.execute(sql.SQL("SET search_path=pg_catalog,extensions,{}").format(schema))
             listener.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel)))
             before = dict(listener.execute(vector))
-            self.assertEqual(len(before), 46)
+            business_tables = json.loads((ROOT / "tests/fixtures/montagny-904.json").read_text())
+            self.assertEqual(set(before), set(business_tables))
             writer.execute("BEGIN")
             writer.execute(update, ("Test rollback", ids))
             self.assertEqual(dict(listener.execute(vector)), before)

@@ -18,7 +18,7 @@ Les routes privées sont sous `/api/base/rapports-prestations`. Les POST et DELE
 
 Le moteur collecte les données dans une transaction cohérente en lecture seule et la libère avant les cartes et la composition ReportLab. Le travail de rendu se poursuit dans deux threads bornés au sein du processus HTTP. Chaque contexte possède au plus une génération active et un document conservé. Le registre conserve au plus six entrées. Le rendu peut s’interrompre à ses points de contrôle, avec un budget de 240 secondes. Le PDF final est limité à 32 Mio. Une sélection admet jusqu’à 300 fiches détaillées ou 750 prestations en synthèse, dans la limite de 4 500 contributions et d’un million de sommets historiques. Réduire la sélection si une limite est atteinte. Le résultat reste en mémoire pendant cinq minutes et disparaît à l’expiration du contexte. La remise du fichier revalide les autorisations et la révision. Si une donnée pertinente a changé depuis la génération, recommencer le comptage.
 
-Les cartes des fiches et des groupes terminaux projettent les géométries historiques vers EPSG:3857 pour le dessin. Les longueurs et aires restent celles calculées dans le SCR métrique de stockage. **IGN Plan Épuré** utilise le renderer interne et **IGN Orthophotographies** le fond raster configuré par le code. **Sans fond** produit les emprises et le contexte disponible. Une indisponibilité du fond est signalée dans le PDF et conserve une carte vectorielle. Les photographies gardent leur ratio et sont lues via la variante privée d’aperçu du magasin filesystem. Le rapport distingue une absence de référence d’une photographie référencée indisponible.
+Les cartes des fiches et des groupes terminaux projettent les géométries historiques vers EPSG:3857 pour le dessin. Les longueurs et aires restent celles calculées dans le SCR métrique de stockage. **IGN Plan Épuré** utilise le renderer interne et **IGN Orthophotographies** le fond raster configuré par le code. **Sans fond** produit les emprises et le contexte disponible. Une indisponibilité du fond est signalée dans le PDF et conserve une carte vectorielle. Les deux emplacements utilisent les deux premières fiches de chaque prestation, triées par ordre puis UUID. Une fiche avec un seul commentaire conserve son rang. Les photographies gardent leur ratio et sont lues via la variante privée d’aperçu du magasin filesystem. Le rapport distingue une absence de référence d’une photographie référencée indisponible.
 
 L’implémentation réutilise le catalogue PostgreSQL de filiation, le calcul PostGIS des contacts et les aides cartographiques de `gemapi/reports/`, la consultation privée des médias, ReportLab et Pillow. Le dialogue et la mise en page s’appuient sur les exemples publiés de gemapi-qgis 0.9.9. Le rendu et les sélections ont été écrits pour le socle Apache 2.0 de gemapi-app. [Référence fonctionnelle et graphique](https://github.com/jln-codes/gemapi-qgis/blob/f759a38/docs/GEMAPI-RAPPORTS-01A.md)
 
@@ -44,7 +44,7 @@ docker compose ps
 docker compose logs --tail=80 app basemap
 ```
 
-Sur une installation jetable existante du modèle 903, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
+Sur une installation jetable existante du modèle 904, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
 
 ```bash
 docker compose build app basemap

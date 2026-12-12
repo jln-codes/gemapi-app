@@ -60,12 +60,12 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                     finally:
                         self.admin.execute("DELETE FROM photos WHERE id=%s", (photo,))
                         self.admin.execute("DELETE FROM observations WHERE id=%s", (obs,))
-            self.assertEqual(c.get(f"/api/base/suivi/prestations/{uuid4()}?photographies=true").status_code,404)
+            self.assertEqual(c.get(f"/api/base/suivi/prestations/{uuid4()}?photographies=true").json()["items"], [])
 
     def test_photo_variants_keep_the_original_and_bound_the_preview(self):
         from PIL import Image
         with self.login("lecture") as client:
-            photo = self.admin.execute("SELECT id FROM photos WHERE storage_key IS NOT NULL ORDER BY id LIMIT 1").fetchone()[0]
+            photo = self.admin.execute("SELECT id FROM photos WHERE observation_id IS NOT NULL AND storage_key IS NOT NULL ORDER BY id LIMIT 1").fetchone()[0]
             path = f"/api/photos/{photo}/content"
             def dimensions(query):
                 response = client.get(path + query)
@@ -203,7 +203,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(csvrows[1:], [[r["id"],*r["values"]] for r in wanted])
             photo_query = payload("photos", ("photos", "designation"))
             for root, definition, count, spatial in [
-                    ("prestations", req, len(wanted), True), ("photos", photo_query, 5, True),
+                    ("prestations", req, len(wanted), True), ("photos", photo_query, 110, True),
                     ("systemes", payload("systemes", ("systemes","designation")), 4, False)]:
                 res = c.post("/api/data/export-gpkg",json=definition)
                 self.assertEqual(res.status_code,200)

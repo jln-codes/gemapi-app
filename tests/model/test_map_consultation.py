@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -29,6 +30,9 @@ from gemapi_webapp.map_reads import MapReader
 from gemapi_webapp.protected_routes import PROTECTED_ROUTES
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from demo_runtime import install_photos
+
 SCHEMA = "Carte d'essai"
 GROUPS = ["milieux_consultation", "milieux_prestations", "milieux_patrimoine"]
 ORIGIN = "http://127.0.0.1:8080"
@@ -98,6 +102,10 @@ class DisposableDemo:
         cls.admin.execute(
             sql.SQL("SET search_path = pg_catalog, extensions, {}").format(sql.Identifier(SCHEMA))
         )
+        media = folder / "media"
+        media.mkdir()
+        install_photos(ROOT / "demo/photos", media / "photos", seed=True)
+        cls.media = media
         config = patch.dict(
             os.environ,
             env
@@ -105,7 +113,7 @@ class DisposableDemo:
                 "DATABASE_URL": f"host={folder} dbname=demo_carte user=postgres",
                 "DATABASE_SCHEMA": SCHEMA,
                 "AUTH_ORIGIN": ORIGIN, "AUTH_DEPLOYMENT": "demo",
-                "MEDIA_ROOT": str(ROOT / "demo"),
+                "MEDIA_ROOT": str(media),
                 "MEDIA_BACKEND": "filesystem",
                 "FIELD_INSTANCE_ID": str(uuid4()), "FIELD_DATA_EPOCH": str(uuid4()),
             },
@@ -306,7 +314,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual([row["id"] for row in selection["items"]], [requested[0], requested[2]])
             self.assertEqual(selection["missing_ids"], [missing])
             self.assertEqual(self.admin.execute("SELECT count(*) FROM desordres WHERE geometry IS NULL").fetchone()[0], 0)
-            photo_id, observation = self.admin.execute("SELECT id, observation_id FROM photos ORDER BY id LIMIT 1").fetchone()
+            photo_id, observation = self.admin.execute("SELECT id, observation_id FROM photos WHERE observation_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
             self.assertEqual(c.get(f"/api/photos/{photo_id}/content").content[:2], b"\xff\xd8")
             absent = self.admin.execute("INSERT INTO photos(observation_id, storage_key) VALUES (%s,'photos/temoin-absent.jpg') RETURNING id", (observation,)).fetchone()[0]
             self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE id=%s", (absent,))
@@ -435,13 +443,16 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(obj["geometry"] is not None, located)
             code = self.admin.execute("SELECT insee FROM communes ORDER BY insee LIMIT 1").fetchone()[0]
             self.assertEqual(c.get("/api/consultation/recherche", params={"commune": code}).status_code, 200)
-            pid = self.admin.execute(
-                "SELECT id FROM prestations WHERE photo_1='photos/photo_4x3.jpg' LIMIT 1"
-            ).fetchone()[0]
-            self.assertTrue(c.get("/api/prestations/" + str(pid)).json()["champs"]["photo_1_presente"])
-            image = c.get(f"/api/consultation/prestations/{pid}/photos/1")
-            self.assertEqual(image.content[:2], b"\xff\xd8")
-            self.assertEqual(c.get(f"/api/consultation/prestations/{pid}/photos/3").status_code, 422)
+            photo, pid, key = next((photo, parent, key) for photo, parent, key in self.admin.execute(
+                "SELECT id,prestation_id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY ordre,id")
+                if (self.media / key).is_file())
+            record = c.get("/api/prestations/" + str(pid)).json()
+            self.assertTrue(next(p["reference_fichier"] for p in record["photos"] if p["id"] == str(photo)))
+            own = c.get(f"/api/photos/{photo}")
+            self.assertEqual(own.status_code, 200, own.text)
+            self.assertEqual(own.json()["geometry"], record["geometry"])
+            self.assertEqual(c.get(f"/api/photos/{photo}/content").content, (self.media / key).read_bytes())
+            self.assertEqual(c.get(f"/api/consultation/prestations/{pid}/photos/1").status_code, 404)
 
     def test_recent_urgency_and_archives(self):
         id = uuid4()

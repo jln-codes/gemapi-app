@@ -62,20 +62,10 @@ def statistics(db, scope):
                            f"(SELECT jsonb_build_object('nom', nom, 'surface_km2', surface_km2) "
                            f"FROM {db.schema}.{table})), '{{}}'::jsonb")
 
-    references = []
     if "photos" in predicates:
-        references.append(f"SELECT t.storage_key AS chemin FROM {db.schema}.photos t "
-                          f"WHERE {predicates['photos']}")
-    if "prestations" in predicates:
-        references.append(f"SELECT p.chemin FROM {db.schema}.prestations t "
-                          f"CROSS JOIN LATERAL (VALUES (t.photo_1),(t.photo_2)) p(chemin) "
-                          f"WHERE {predicates['prestations']}")
-    if references:
-        queries.append("SELECT 'famille', '{}'::jsonb, "
-                       "jsonb_build_object('references_photographiques', count(*), "
-                       "'chemins_photographiques_distincts', count(DISTINCT chemin)) "
-                       "FROM (" + " UNION ALL ".join(references) + ") photos "
-                       "WHERE nullif(btrim(chemin),'') IS NOT NULL")
+        queries.append(f"SELECT 'famille', '{{}}'::jsonb, jsonb_build_object('references_photographiques', count(*), "
+                       f"'chemins_photographiques_distincts', count(DISTINCT t.storage_key)) FROM {db.schema}.photos t "
+                       f"WHERE {predicates['photos']} AND nullif(btrim(t.storage_key),'') IS NOT NULL")
 
     query = ("WITH " + ", ".join(ctes) + " " if ctes else "") + " UNION ALL ".join(queries)
     result = {

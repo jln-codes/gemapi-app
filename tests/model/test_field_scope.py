@@ -167,7 +167,9 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(update.status_code, 200, update.text)
             self.assertEqual(update.json()["auteur"], "prestation")
             headers["If-Match"] = '"' + update.json()["revision"] + '"'
-            route = f"/api/edition/prestations/{identifier}/medias/photo_1"
+            photo = self.admin.execute("INSERT INTO photos(prestation_id) VALUES (%s) RETURNING id", (identifier,)).fetchone()[0]
+            self.assertEqual(packet["formulaires"]["photos"]["droits"]["parents"], ["prestations"])
+            route = f"/api/edition/photos/{photo}/medias/original"
             wrong = operator.put(route, headers={**headers, "X-Gemapi-Terrain": "autre-dossier"}, content=b"")
             self.assertEqual(wrong.status_code, 409)
             self.admin.execute("REVOKE milieux_prestations FROM prestation")

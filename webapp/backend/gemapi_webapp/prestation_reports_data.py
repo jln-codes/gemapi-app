@@ -55,7 +55,7 @@ REFERENCES = {
 # Toute modification d’une relation utilisée pour sélectionner, grouper ou
 # restituer les données invalide l’instantané, même si son effectif est stable.
 REPORT_TABLES = frozenset({
-    "prestations", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
+    "prestations", "photos", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
     *(table for table, _, _ in REFERENCES.values()),
 })
 
@@ -281,10 +281,8 @@ def _rows(db, identifiers, query):
             ST_AsGeoJSON(ST_Transform(a.geom,3857))::jsonb AS support_geom,
             coalesce(a.parents,'[]'::jsonb) AS parents,coalesce(lieux.communes,'[]'::jsonb) AS communes,
             {contacts},
-            jsonb_build_array(
-                jsonb_build_object('storage_key',p.photo_1,'commentaire',p.photo_1_commentaire),
-                jsonb_build_object('storage_key',p.photo_2,'commentaire',p.photo_2_commentaire)
-            ) AS photos
+            ARRAY(SELECT jsonb_build_object('storage_key', ph.storage_key, 'commentaire', ph.commentaire)
+                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY ph.ordre,ph.id LIMIT 2) AS photos
         FROM selected z JOIN {schema}.prestations p USING (id)
         JOIN {schema}.cotes cote ON cote.id=p.cote_id
         JOIN {schema}.positions pos ON pos.id=p.position_id

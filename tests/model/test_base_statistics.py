@@ -61,8 +61,6 @@ class BaseStatisticsTest(DisposableDemo, unittest.TestCase):
             (surfaces, references) = self.admin.execute("""
                 SELECT (SELECT sum(ST_Area(geom)) FROM ah_stockage),
                     (SELECT count(*) FROM photos WHERE nullif(btrim(storage_key),'') IS NOT NULL)
-                    + (SELECT count(*) FROM prestations WHERE nullif(btrim(photo_1),'') IS NOT NULL)
-                    + (SELECT count(*) FROM prestations WHERE nullif(btrim(photo_2),'') IS NOT NULL)
                 """).fetchone()
             self.assertAlmostEqual(global_stats["mesures"]["stockages_ha"], surfaces / 10000)
             self.assertEqual(global_stats["mesures"]["references_photographiques"], references)

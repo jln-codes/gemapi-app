@@ -31,7 +31,7 @@ MANAGEMENT_PARENTS = {
     "desordres": TARGETS,
     "prestations": {**TARGETS, "cours_eau_id": "cours_eau"},
     "observations": {**TARGETS, "desordre_id": "desordres"},
-    "photos": {"observation_id": "observations"},
+    "photos": {"observation_id": "observations", "prestation_id": "prestations"},
 }
 DESCRIPTIVE_PARENTS = {"digues": {"cours_eau_id": "cours_eau"}, "ah": {"cours_eau_id": "cours_eau"}}
 # Catalogue des relations de consultation existantes, qui inclut les références

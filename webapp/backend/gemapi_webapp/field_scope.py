@@ -10,7 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from gemapi.compatibility import MODEL_VERSION
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from . import editing
+from . import editing, photo_records
 from .database import MODEL_SIGNATURE, MODEL_STRUCTURE, quote_identifier
 from .map_reads import FAMILIES, fail
 
@@ -135,14 +135,18 @@ def with_receipt(db, request, family, identifier, body, save):
         if scope is not None:
             fail(428, "Identifiant d’opération terrain requis.")
         return save()
-    if scope is None or identifier is None:
-        fail(422, "Un dossier terrain et un UUID métier sont requis pour ce reçu.")
+    if identifier is None:
+        fail(422, "Un UUID métier est requis pour ce reçu.")
+    if scope is None:
+        if family != "photos":
+            fail(422, "Un dossier terrain est requis pour ce reçu.")
+        scope = identity(db)["proprietaire"]
     try:
         operation = UUID(value)
     except ValueError:
         fail(422, "Identifiant d’opération invalide.")
-    # check_replay() a validé le dossier dans cette transaction. Le rôle,
-    # la base, le schéma, la génération, le modèle et le SCR entrent dans sa clé.
+    # La clé provient de l’identité calculée dans cette transaction, vérifiée
+    # par check_replay() pour le terrain ou établie ici pour le bureau.
     intent = [request.method, family, str(identifier), request.headers.get("if-match"), body]
     digest = hashlib.sha256(json.dumps(intent, sort_keys=True, separators=(",", ":"),
                                       allow_nan=False).encode()).hexdigest()
@@ -154,6 +158,9 @@ def with_receipt(db, request, family, identifier, body, save):
     if receipt:
         if receipt[0] != digest:
             fail(409, "Cet identifiant d’opération a déjà confirmé une autre intention.")
+        if family == "photos":
+            privilege = {"PUT": "UPDATE", "POST": "INSERT", "DELETE": "DELETE"}[request.method]
+            photo_records.require_access(db, identifier, "UPDATE" if body.get("media") else privilege, confirmed=receipt[1])
         return receipt[1]
     result = jsonable_encoder(save())
     db.db.execute(f"INSERT INTO {db.schema}.web_recus (dossier,operation,intention,resultat) "

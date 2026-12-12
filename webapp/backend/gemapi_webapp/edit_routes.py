@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .territorial_routes import register_territorial_routes
 from .edit_media import register_media_routes
-from . import axis_reference, editing, field_scope
+from . import axis_reference, editing, field_scope, photo_records
 from .map_reads import FAMILIES, MapReader, fail
 from .protected_routes import PROTECTED_ROUTES
 
@@ -98,7 +98,7 @@ def register_edit_routes(app, auth):
     def write_sql(request, operation):
         # 40001 garantit que la transaction entière a été annulée. Reprendre
         # aussi l'admission, les preuves du dossier et le contrôle de révision.
-        # Les routes qui publient des octets médias utilisent access() directement.
+        # Les octets de média ont déjà été reçus et leur publication est répétable.
         for attempt in range(3):
             try:
                 with access(request, retry_serialization=attempt < 2) as db:
@@ -107,7 +107,7 @@ def register_edit_routes(app, auth):
                 continue
 
     register_territorial_routes(app, access, origin)
-    register_media_routes(app, access, origin)
+    register_media_routes(app, access, write_sql, origin)
 
     @app.get("/api/terrain/identite")
     def edition_terrain_identite(request: Request):
@@ -161,6 +161,9 @@ def register_edit_routes(app, auth):
             allowed = editing.capabilities(db)[key]
             if not allowed["edition" if identifier else "creation"]:
                 fail(403, "Droits insuffisants sur cette famille.")
+            if key == "photos" and identifier:
+                photo_records.require_access(db, identifier, "UPDATE")
+
             def apply():
                 if request.headers.get("X-Gemapi-Terrain") is not None:
                     field_scope.check_references(db, key, body)
@@ -227,13 +230,27 @@ def register_edit_routes(app, auth):
             if not editing.capabilities(db)[family]["suppression"]:
                 fail(403, "Suppression non autorisée.")
 
+            if family == "photos":
+                photo_records.require_access(db, identifier, "DELETE")
+
             def apply():
-                editing.require_revision(request.headers.get("if-match"), editing.snapshot(db, family, identifier, True))
-                media = {"prestations": "photo_1,photo_2", "photos": "storage_key"}.get(family)
-                if media and any(db.rows(f"SELECT {media} FROM {db.schema}.{family} WHERE id=%s", (identifier,))[0].values()):
-                    fail(409, "Détachez les médias avant de supprimer cette fiche.")
+                revision = request.headers.get("if-match")
+                if family == "photos":
+                    # Le DELETE révisé prend son propre verrou. Un droit UPDATE sur
+                    # le parent photographique n’est pas requis pour cette opération.
+                    state = editing.snapshot(db, family, identifier)
+                    editing.require_revision(revision, state)
+                    deleted = db.db.execute(f"""DELETE FROM {db.schema}.photos p WHERE p.id=%s
+                        AND encode(sha256(record_send(p) || xidsend(p.xmin)),'hex')=%s RETURNING p.id""",
+                        (identifier, state["revision"])).fetchone()
+                    if not deleted:
+                        fail(409, "La photographie a changé depuis sa lecture.")
+                    return {"id": identifier, "supprime": True, "revision": state["revision"],
+                            "champs": {fk: state["champs"][fk] for fk in photo_records.PARENT_COLUMNS.values()}}
+                state = editing.snapshot(db, family, identifier, True)
+                editing.require_revision(revision, state)
                 db.db.execute(f"DELETE FROM {db.schema}.{family} WHERE id=%s", (identifier,))
-                return {"id": identifier, "supprime": True}
+                return {"id": identifier, "supprime": True, "revision": state["revision"]}
 
             return field_scope.with_receipt(db, request, family, identifier, {"suppression": True}, apply)
 

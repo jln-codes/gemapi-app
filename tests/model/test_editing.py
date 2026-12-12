@@ -360,7 +360,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             )
             self.assertEqual(resp.status_code, 409, resp.text)
 
-    def test_originals_interruption_revocation_and_two_prestation_slots(self):
+    def test_originals_interruption_revocation_and_multiple_prestation_photos(self):
         import hashlib
         import io
         import tempfile
@@ -407,9 +407,6 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(len(list((Path(media) / "photos").iterdir())), 1)
                 filename = next((Path(media) / "photos").iterdir())
                 self.assertRegex(filename.name, edit_media.MANAGED)
-                self.assertEqual(
-                    c.delete(path("photos") + "/" + obj, headers=headers(result.json())).status_code, 409
-                )
                 detached = c.delete(url, headers=headers(result.json()))
                 self.assertEqual(detached.status_code, 200)
                 self.assertEqual(c.get(f"/api/photos/{obj}/content").status_code, 404)
@@ -425,26 +422,60 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     c.delete(path("photos") + "/" + obj, headers=headers(detached.json())).status_code, 200
                 )
             with self.login("prestation") as c:
-                self.assertEqual(c.put(url, headers=headers(detached.json()), content=data).status_code, 403)
                 p = self.save(c, "prestations", self.template(c, "prestations")["champs"])
-                for n in (1, 2):
-                    result = c.put(
-                        f"/api/edition/prestations/{p['id']}/medias/photo_{n}",
-                        headers=headers(p),
-                        content=data,
-                    )
+                photos = []
+                for order in (2, 1, 2):
+                    state = self.save(c, "photos", {"prestation_id": p["id"], "ordre": order})
+                    url = f"/api/edition/photos/{state['id']}/medias/original"
+                    mutation = {**headers(state), "Operation-Id": str(uuid4())}
+                    result = c.put(url, headers=mutation, content=data)
                     self.assertEqual(result.status_code, 200, result.text)
-                    p = result.json()
-                    key = self.admin.execute(
-                        f"SELECT photo_{n} FROM prestations WHERE id=%s", (p["id"],)
-                    ).fetchone()[0]
-                    self.assertEqual((Path(media) / key).read_bytes(), data)
-                    self.assertEqual(
-                        c.get(f"/api/consultation/prestations/{p['id']}/photos/{n}").content, data
-                    )
-                self.assertEqual(
-                    c.delete(path("prestations") + "/" + p["id"], headers=headers(p)).status_code, 409
-                )
+                    confirmed = result.json()
+                    self.assertEqual(c.put(url, headers=mutation, content=data).json(), confirmed)
+                    photos.append((order, confirmed["id"], confirmed))
+                detail = self.template(c, "prestations", p["id"])
+                self.assertEqual(detail["revision"], p["revision"])
+                expected = [item[1] for item in sorted(photos)]
+                self.assertEqual([photo["id"] for photo in detail["photos"]], expected)
+                self.assertTrue(all(photo["reference_fichier"] for photo in detail["photos"]))
+                links = c.get(f"/api/consultation/prestations/{p['id']}/relations").json()["items"]
+                self.assertEqual([item["id"] for item in links if item["famille"] == "photos"], expected)
+                page = c.get(f"/api/base/suivi/prestations/{p['id']}?photographies=true").json()
+                self.assertEqual([item["id"] for item in page["items"]], expected)
+                self.assertEqual(c.delete(path("prestations") + "/" + p["id"], headers=headers(p)).status_code,409)
+                for _, ident, state in photos:
+                    deletion = {**headers(state), "Operation-Id": str(uuid4())}
+                    url = f"/api/edition/photos/{ident}"
+                    deleted = c.delete(url, headers=deletion)
+                    self.assertEqual(deleted.status_code,200,deleted.text)
+                    self.assertEqual(deleted.json()["revision"],state["revision"])
+                    self.assertEqual(c.delete(url, headers=deletion).json(),deleted.json())
+                    self.assertEqual(len(list((Path(media) / "photos").glob(ident + "-*"))),1)
+
+    def test_recu_suppression_photo_apres_revocation_partielle(self):
+        with self.login("patrimoine") as editor:
+            identifier = str(uuid4())
+            record = self.save(editor, "photos", {"observation_id": self.identifier("observations"),
+                                                  "commentaire": "Photo de suivi sans original"}, creation_id=identifier)
+            headers = {"If-Match": '"' + record["revision"] + '"', "Operation-Id": str(uuid4())}
+            url = f"/api/edition/photos/{identifier}"
+            self.admin.execute("REVOKE UPDATE ON observations FROM milieux_patrimoine")
+            try:
+                first = editor.delete(url, headers=headers)
+            finally:
+                self.admin.execute("GRANT UPDATE ON observations TO milieux_patrimoine")
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(editor.delete(url, headers=headers).json(), first.json())
+            self.admin.execute("GRANT milieux_prestations TO patrimoine")
+            self.admin.execute("REVOKE milieux_patrimoine FROM patrimoine")
+            try:
+                caps = editor.get("/api/edition/capacites").json()["photos"]
+                self.assertEqual(caps["parents_par_operation"]["DELETE"], ["prestations"])
+                self.assertEqual(editor.delete(url, headers=headers).status_code, 403)
+            finally:
+                self.admin.execute("GRANT milieux_patrimoine TO patrimoine")
+                self.admin.execute("REVOKE milieux_prestations FROM patrimoine")
+            self.assertEqual(editor.delete(url, headers=headers).json(), first.json())
 
     def test_capture_historique_recapture_et_changement_de_cible(self):
         with self.login("prestation") as client:

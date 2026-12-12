@@ -10,13 +10,7 @@ from .edit_media import MANAGED
 
 
 def inventory(connection, schema, directory):
-    query = sql.SQL(
-        """
-        SELECT storage_key FROM {0}.photos WHERE storage_key IS NOT NULL
-        UNION SELECT photo_1 FROM {0}.prestations WHERE photo_1 IS NOT NULL
-        UNION SELECT photo_2 FROM {0}.prestations WHERE photo_2 IS NOT NULL
-    """
-    ).format(sql.Identifier(schema))
+    query = sql.SQL("SELECT storage_key FROM {}.photos WHERE storage_key IS NOT NULL").format(sql.Identifier(schema))
     with connection.transaction():
         connection.execute("SET TRANSACTION READ ONLY")
         references = {

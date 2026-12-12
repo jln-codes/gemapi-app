@@ -105,7 +105,8 @@ def sheets(db, items):
             FROM {db.schema}.observations o WHERE o.desordre_id=d.id) obs ON true
         LEFT JOIN LATERAL (SELECT ph.storage_key FROM {db.schema}.photos ph JOIN {db.schema}.observations o
             ON ph.observation_id=o.id WHERE o.desordre_id=d.id AND ph.storage_key IS NOT NULL
-            ORDER BY ph.date_photo DESC NULLS LAST,ph.id LIMIT 1) photo ON true
+            ORDER BY max(ph.date_photo) OVER (PARTITION BY o.id) DESC NULLS LAST,
+                o.date_observation DESC NULLS LAST,o.id,ph.ordre,ph.id LIMIT 1) photo ON true
         WHERE d.id=ANY(%s) ORDER BY d.designation,d.id""", (ids,))
     if len(rows) != len(ids):
         fail(404, "Désordre introuvable.")

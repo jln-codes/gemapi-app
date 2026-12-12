@@ -67,29 +67,32 @@ def register_base_routes(app, read, verify_origin):
     def base_followup(famille: str, id: UUID, request: Request, offset: int = Query(0, ge=0),
                       photographies: bool = False):
         with read(request) as db:
-            if photographies:
-                parent = "id" if famille == "observations" else OBSERVATION_PARENTS.get(famille)
-                if not parent:
-                    fail(404, "Cette famille ne porte pas d’observations directes.")
-                order = ("date_photo DESC NULLS LAST, id DESC" if famille == "observations"
-                         else "coalesce(date_photo,date_observation) DESC, id")
-                notes = "p.photographe, p.commentaire," if famille == "observations" else ""
+            if photographies or famille in ("observations", "prestations"):
+                direct_parent = {"observations": "observation_id", "prestations": "prestation_id"}.get(famille)
+                if direct_parent:
+                    predicate = f"p.{direct_parent}=%s"
+                    order = "ordre,id"
+                else:
+                    parent = OBSERVATION_PARENTS.get(famille)
+                    if not parent:
+                        fail(404, "Cette famille ne porte pas de photographies directes ou de suivi.")
+                    predicate = f"o.{parent}=%s"
+                    order = "coalesce(date_photo,date_observation) DESC,ordre,id"
                 rows = db.rows(f"""WITH photos AS (
-                    SELECT p.id, p.designation, p.date_photo, {notes} o.id AS observation_id,
-                        o.date_observation, o.designation AS observation, p.storage_key IS NOT NULL AS media
-                    FROM {db.schema}.observations o JOIN {db.schema}.photos p ON p.observation_id=o.id
-                    WHERE o.{parent}=%s)
-                    SELECT total, page.* FROM (SELECT count(*) AS total FROM photos) n
-                    LEFT JOIN (SELECT * FROM photos ORDER BY {order}
-                               LIMIT 20 OFFSET %s) page ON true
+                    SELECT p.id,p.designation,p.ordre,p.date_photo,p.photographe,p.commentaire,p.prestation_id,
+                        p.observation_id,o.date_observation,o.designation AS observation,p.storage_key IS NOT NULL AS media
+                    FROM {db.schema}.photos p LEFT JOIN {db.schema}.observations o ON o.id=p.observation_id
+                    WHERE {predicate})
+                    SELECT total,page.* FROM (SELECT count(*) AS total FROM photos) n
+                    LEFT JOIN (SELECT * FROM photos ORDER BY {order} LIMIT 20 OFFSET %s) page ON true
                     ORDER BY {order}""", (id, offset))
                 total = rows[0]["total"]
-                return {"items": [{k: v for k, v in row.items() if k != "total"} for row in rows if row["id"]],
-                        "total": total}
-            if famille == "observations":
-                sql = f"""SELECT id, designation, date_photo, photographe, commentaire,
-                    storage_key IS NOT NULL AS media FROM {db.schema}.photos WHERE observation_id=%s
-                    ORDER BY date_photo DESC NULLS LAST, id DESC"""
+                page = {"items": [{k: v for k, v in row.items() if k != "total"} for row in rows if row["id"]]}
+                if photographies:
+                    page["total"] = total
+                else:
+                    page["suite"] = offset + 20 if offset + 20 < total else None
+                return page
             else:
                 parent = OBSERVATION_PARENTS.get(famille)
                 if not parent:
