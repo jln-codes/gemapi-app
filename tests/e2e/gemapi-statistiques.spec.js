@@ -124,7 +124,10 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await page.screenshot({path:info.outputPath("statistiques-ah-ecran-etroit.png")});
     await returnGlobal(page);
     await page.getByRole("button",{name:"Outils",exact:true}).click();
-    await expect(page.getByRole("menuitem",{name:"Catalogue des désordres…"})).toBeVisible();
+    await page.getByRole("menuitem",{name:"Éditer un rapport",exact:true}).click();
+    const report = page.getByRole("dialog",{name:"Éditer un rapport"});
+    await expect(report.locator("[data-report-family]")).toHaveValue("prestations");
+    await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
     await expect(page.locator("[data-tool-action=qgis-download]")).toHaveCount(0);
     for (const method of ["GET","HEAD"])
       expect((await page.request.fetch("/api/qgis/archive",{method})).status()).toBe(404);

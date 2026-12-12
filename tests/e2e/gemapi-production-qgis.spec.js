@@ -16,7 +16,7 @@ test("Base conserve son catalogue et le téléchargement QGIS est suspendu", asy
   const headers = {"X-Gemapi-Context":me.context};
   try {
     await page.getByRole("button", {name:"Outils", exact:true}).click();
-    await expect(page.getByRole("menuitem", {name:"Catalogue des désordres…"})).toBeVisible();
+    await expect(page.getByRole("menuitem", {name:"Éditer un rapport",exact:true})).toBeVisible();
     await expect(page.locator("[data-tool-action=qgis-download]")).toHaveCount(0);
     for (const method of ["GET","HEAD"]) {
       const response = await page.request.fetch("/api/qgis/archive", {method,headers});

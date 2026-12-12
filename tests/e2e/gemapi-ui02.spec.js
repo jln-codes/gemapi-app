@@ -135,18 +135,19 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   await page.goto("/?retour=base");await credentials(page,"gestion");
   const tools=page.locator("#toggle-tools-menu"), prefs=page.locator("#open-interface-settings");
   await expect(tools).toBeEnabled({timeout:30000});
-  const invoke=async()=>{
-    await tools.click();
-    await page.locator('[data-tool-action="disorder-catalogue"]').click();
-  };
-  await invoke();await expect(page.locator("#status")).toContainText("Sélectionnez");
+  const report=page.getByRole("dialog",{name:"Éditer un rapport"});
+  const closeReport=()=>report.getByRole("button",{name:"Fermer l’éditeur"}).click();
+  await tools.click();
+  await page.getByRole("menuitem",{name:"Éditer un rapport",exact:true}).click();
+  await expect(report.locator("[data-report-family]")).toHaveValue("prestations");
+  await closeReport();
   await prefs.click();
   const sync=page.locator("#sync-heritage-selection"), newTab=page.locator("#open-interface-in-new-tab");
   await sync.uncheck();await newTab.uncheck();await page.locator("#url-content-mode").selectOption("object");
   await page.keyboard.press("Escape");await page.reload();await expect(tools).toBeEnabled({timeout:30000});
   await prefs.click();await expect(sync).not.toBeChecked();await expect(newTab).not.toBeChecked();
   await expect(page.locator("#url-content-mode")).toHaveValue("object");await sync.check();await page.keyboard.press("Escape");
-  for(const [resource,route] of [["systemes","systemes-endiguement"],["digues","digues"],["parties_physiques","parties-physiques"],["ah","amenagements-hydrauliques"]]){
+  for(const resource of ["systemes","digues","parties_physiques","ah"]){
     await page.locator("#toggle-heritage").click();
     const tree=page.locator("#heritage-tree");
     const target=tree.locator('[data-object-resource="'+resource+'"]').first();
@@ -158,10 +159,14 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
     });
     const id=await target.getAttribute("data-object-id");await target.click();
     await expect.poll(()=>new URL(page.url()).searchParams.get("id")).toBe(id);
-    const got=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/'+route+'/'+id+'/desordres/catalogue');
-    await invoke();const response=await got;expect(response.status()).toBe(200);
-    const count=(await response.json()).entry_count;
-    await expect(page.locator("#status")).toContainText(count?"Catalogue téléchargé":"Aucun désordre",{timeout:90000});
+    const got=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/base/rapports-desordres/compter"
+      && r.request().postDataJSON().filtres[resource]?.includes(id));
+    await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
+    const response=await got;
+    expect(response.status()).toBe(200);
+    const count=(await response.json()).effectif;
+    await expect(report.locator("[data-report-count]")).toHaveText(new RegExp(`^${count} désordre`));
+    await closeReport();
   }
   const navigation = page.waitForRequest(request => request.isNavigationRequest() && new URL(request.url()).pathname === "/carte", {timeout:30000});
   await page.getByRole("link",{name:"Carte",exact:true}).click();
