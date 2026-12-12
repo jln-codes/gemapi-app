@@ -4,7 +4,7 @@ from typing import Literal
 
 from .base_reads import ROOTS, archive_predicate
 from .heritage import HeritageTarget, descendant_ctes, descendant_families, descendant_predicate
-from .map_reads import FAMILIES, HeritageScope, fail
+from .map_reads import HeritageScope, display_name, fail
 from .territoire import CONTOURS
 
 CONTEXT_FAMILIES = ("systemes", "digues", "ah", "sites_terrestres")
@@ -38,6 +38,7 @@ def statistics(db, scope):
     measurements = {
         "cours_eau": ("cours_eau_km", "coalesce(sum(ST_Length(t.geom)),0) / 1000.0"),
         "digues": ("digues_km", "coalesce(sum(ST_Length(t.geom)),0) / 1000.0"),
+        "ah_sections": ("sections_m", "coalesce(sum(t.longueur_m),0)"),
         "ah_stockage": ("stockages_m2", "coalesce(sum(t.surface_m2),0)"),
     }
     for family in families:
@@ -52,9 +53,9 @@ def statistics(db, scope):
 
     if target:
         family = target.famille
-        label = FAMILIES[family].label
+        label = display_name(family, "t")
         queries.append(f"SELECT 'patrimoine', jsonb_build_object('famille', '{family}', 'id', t.id, "
-                       f"'libelle', t.{label}), '{{}}'::jsonb FROM {db.schema}.{family} t "
+                       f"'libelle', {label}), '{{}}'::jsonb FROM {db.schema}.{family} t "
                        f"WHERE {descendant_predicate(family)}")
     else:
         for table in CONTOURS.values():

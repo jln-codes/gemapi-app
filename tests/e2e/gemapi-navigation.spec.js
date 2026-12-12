@@ -1,0 +1,102 @@
+const {test, expect} = require("@playwright/test");
+const {enterSession} = require("./fixtures/session-login");
+const {closeTestSession} = require("./fixtures/close-test-session");
+
+test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Démonstration PostgreSQL jetable requise.");
+test.use({trace:"off",serviceWorkers:"block"});
+test.afterEach(closeTestSession);
+test.describe.configure({timeout:200000});
+
+async function base(page, user) {
+  await page.goto("/?retour=base");
+  await enterSession(page,user);
+  await expect(page.locator("#family-statistics dl").first()).toBeVisible({timeout:45000});
+}
+const familyRow = (page, family) => page.locator(
+  '#heritage-tree .tree-name[data-object-resource="' + family + '"]').first();
+
+test("Fiches structurantes et périmètre des compteurs", async ({page},info) => {
+  await base(page,"lecteur");
+  await page.locator("#toggle-heritage").click();
+  await expect(page.locator("#heritage-tree .tree-name").first()).toBeVisible();
+  const metrics = page.locator(".heritage-metrics");
+  for (const key of ["systemes","digues","sites_terrestres","ah"]) {
+    if (key === "digues") await familyRow(page,"systemes").locator("..").locator(".tree-toggle").click();
+    const row = familyRow(page,key);
+    const id = await row.getAttribute("data-object-id");
+    const result = page.waitForResponse(r=>r.url().endsWith("/api/base/statistiques") &&
+      r.request().postDataJSON().patrimoine?.id === id);
+    await row.click();
+    const data = await (await result).json();
+    await expect(metrics.locator('[data-metric="prestations"] strong')).toHaveText(String(data.effectifs.prestations));
+    await expect(metrics.locator('[data-metric="desordres_actifs"] strong')).toHaveText(String(data.effectifs.desordres_actifs));
+    if (key === "ah") await expect(metrics.locator('[data-metric="ah_sections"] strong')).toHaveText(String(data.effectifs.ah_sections));
+    await page.screenshot({path:info.outputPath(key+".png")});
+    await page.locator("#data-entity-detail-back").click();
+  }
+  await familyRow(page,"systemes").click();
+  const button = metrics.locator('[data-metric="prestations"]');
+  await expect(button).toBeVisible();
+  await expect(button).toBeEnabled();
+  const expected = Number(await button.locator("strong").textContent());
+  const view = page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") &&
+    r.request().postDataJSON().root === "prestations");
+  await button.click();
+  const response = await view;
+  expect(response.request().postDataJSON().patrimoine.famille).toBe("systemes");
+  expect((await response.json()).total).toBe(expected);
+  await expect(page.locator("#data-view-perimeter")).toBeVisible();
+  await expect(page.locator("#toggle-heritage")).toBeHidden();
+  await page.locator("#data-view-perimeter-clear").click();
+  await expect(page.locator("#data-view-perimeter")).toBeHidden();
+  await expect(page.locator("#data-view-result-status")).toContainText("sur 100");
+});
+
+test("Transfert explicite, annulation et refus de révision périmée", async ({page},info) => {
+  await base(page,"gestion");
+  const key = "parties_physiques";
+  const old = await page.evaluate(async key => {
+    const {items} = await GemapiEditing.send("/api/consultation/recherche?famille="+key+"&q=&limite=1");
+    return (await GemapiEditing.loadForm(key,items[0].id)).objet;
+  },key);
+  await page.goto("/base?entity="+key+"&id="+old.id);
+  const dialog = page.locator(".heritage-transfer");
+  const parents = ["digue_id","ah_ouvrage_id","ah_section_id"];
+  const original = parents.find(name => old.champs[name]);
+  const target = parents.find(name => name !== original);
+  const read = () => page.evaluate(async ({key,id}) => (await GemapiEditing.loadForm(key,id)).objet,{key,id:old.id});
+  async function prepare() {
+    await page.locator("#transfer-object").click();
+    await expect(dialog.locator("[data-current]")).not.toBeEmpty();
+    await expect(dialog.locator("[name=family]")).toHaveValue(original);
+    await dialog.locator("[name=family]").selectOption(target);
+    const select = dialog.locator("select[name="+target+"]");
+    await select.focus();
+    await expect(select.locator("option").nth(1)).toBeAttached();
+    await select.selectOption({index:1});
+    await expect(dialog.locator("[data-proposal]")).toContainText(await select.locator("option:checked").textContent());
+    return select.inputValue();
+  }
+  await prepare();
+  await dialog.locator("[data-cancel]").click();
+  expect((await read()).revision).toBe(old.revision);
+  await prepare();
+  await page.evaluate(({key,old}) => GemapiEditing.mutation(key,old,{commentaire:"Édition concurrente"}),{key,old});
+  await dialog.locator("[data-confirm]").click();
+  await expect(dialog.getByRole("status")).toContainText("Transfert refusé");
+  await dialog.locator("[data-cancel]").click();
+  const id = await prepare();
+  await page.screenshot({path:info.outputPath("transfert.png")});
+  const update = page.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/"+old.id));
+  await dialog.locator("[data-confirm]").click();
+  const response = await update;
+  expect(response.status()).toBe(200);
+  expect(response.request().postDataJSON().champs).toEqual(Object.fromEntries(parents.map(k=>[k,k===target?id:null])));
+  const changed = await response.json();
+  expect(changed.champs.geometry).toEqual(old.champs.geometry);
+  expect(changed.champs.commentaire).toBe("Édition concurrente");
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(({key,changed,old,original,target})=>GemapiEditing.mutation(key,changed,{
+    [original]:old.champs[original],[target]:null,commentaire:old.champs.commentaire,
+  }),{key,changed,old,original,target});
+});

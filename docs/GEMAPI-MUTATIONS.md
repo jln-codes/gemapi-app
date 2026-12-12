@@ -22,6 +22,12 @@ Les noms de famille dans les descripteurs sont les clés françaises du registre
 
 L’absence de révision donne 428. Un conflit, une référence périmée ou une identité déjà occupée donnent 409. PostgreSQL refuse les écritures interdites (403) et les contraintes invalides (422). Une erreur annule toute la transaction. Après une interruption de transport, conserver la saisie et vérifier l’UUID de l’objet. Une intention terrain avec un `Operation-Id` peut retrouver sa réponse confirmée sous la même identité et les droits courants. Les reçus photographiques couvrent la modification SQL et identifient les octets transmis par empreinte. Un fichier publié avant un échec SQL reste à rapprocher.
 
+## Transfert patrimonial
+
+Pour les sept familles secondaires, la capacité `transfert` reprend le droit SQL de modification. Carte et Base proposent l’action depuis la fiche existante. Les formulaires ordinaires réservent les sélecteurs de ces parents à la création. Le dialogue de transfert relit la fiche et sa révision, résout la désignation du parent courant par sa FK et demande confirmation du nouveau parent. Le PUT existant transmet uniquement les FK de gestion, dont une seule renseignée. Un verrou et `If-Match` protègent l’unique UPDATE. Les données de suivi et les captures des prestations restent intactes.
+
+Dans le dossier terrain compatible, le même dialogue utilise les références préparées et crée une intention avec révision de la cible. La nouvelle filiation devient effective sur le serveur à la confirmation du replay. Une émission incertaine exige un rapprochement.
+
 ## Formulaires de terrain
 
 Les descripteurs des composants, désordres, observations et prestations identifient les supports admis avec `parent_unique`. Le sélecteur propose la famille puis l’objet. La mutation porte ensemble la nouvelle référence et la mise à null de l’ancienne. La création depuis une fiche conserve son rattachement contextuel. Hors ligne, la liste des objets provient du dossier préparé. Les quatre racines sont les systèmes, les AH, les sites terrestres et les cours d’eau. Les autres fiches ont un parent unique, y compris les équipements et ouvrages particuliers. Le lien hydrographique descriptif des digues et AH reste indépendant de cette filiation. Les tronçons virtuels servent au découpage analytique.

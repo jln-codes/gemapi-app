@@ -41,6 +41,7 @@
       const grid = document.createElement("div");
       grid.className = "base-editor-fields";
       const fields = spec.champs.filter(f => !f.types &&
+        !(record && f.parent_unique && HeritageTransfer.available(api,key)) &&
         !Object.hasOwn(fixed,f.name) && !(parent && key === "photos" && f.parent_unique) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
       const controls = new Map(), initial = new Map();
       const status = document.createElement("p");

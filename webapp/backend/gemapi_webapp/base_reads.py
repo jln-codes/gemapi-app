@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
-from .heritage import HeritageTarget, descendant_ctes, descendant_predicate, descendant_sources
+from .heritage import HeritageTarget, descendant_ctes, descendant_predicate, descendant_sources, descendant_families
 from .prestation_quantity import readable_quantity
 
 from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
@@ -145,6 +145,8 @@ def detail_sources(family):
         sources.update(("observations", "photos", "urgences"))
     if family in ("observations", "photos"):
         sources.update(PARENTS["observations"].values())
+    if family in ("systemes", "digues", "ah", "sites_terrestres"):
+        sources.update(descendant_families(family))
     if family in ("systemes", "digues", "ah"):
         sources.update(child for child in FAMILIES if any(lineage(child, family)))
     return sorted(sources)

@@ -111,6 +111,42 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     template[name] = self.identifier(parent)
                 self.save(client, family, template, expect=422)
 
+    def test_transfert_sept_familles_sous_revision(self):
+        families = {"parties_physiques", "structures_constitutives", "cheminements", "vegetation",
+                    "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure"}
+        with self.login("patrimoine") as client:
+            rights = client.get("/api/edition/capacites").json()
+            self.assertEqual({key for key, row in rights.items() if row.get("transfert")}, families)
+            for family in sorted(families):
+                with self.subTest(family=family):
+                    state = self.template(client, family)
+                    parents = {key: state["champs"][key] for key in PARENTS[family]}
+                    original = next(key for key, value in parents.items() if value)
+                    other = next(key for key in parents if key != original)
+                    proposal = dict.fromkeys(parents)
+                    proposal[other] = self.identifier(PARENTS[family][other])
+
+                    def fingerprint():
+                        return self.admin.execute(sql.SQL("""
+                            SELECT to_jsonb(t) - %s::text[], ST_AsEWKB(geometry)
+                            FROM {} t WHERE id=%s
+                        """).format(sql.Identifier(family)), (list(parents) + [
+                            "version", "date_modification", "modifie_par"], state["id"])).fetchone()
+
+                    before = fingerprint()
+                    self.save(client, family, dict.fromkeys(parents), state, expect=422)
+                    moved = self.save(client, family, proposal, state)
+                    self.assertEqual(moved["id"], state["id"])
+                    self.assertEqual({key: moved["champs"][key] for key in parents}, proposal)
+                    self.assertEqual(fingerprint(), before)
+                    self.save(client, family, parents, state, expect=409)
+                    self.save(client, family, parents, moved)
+                    self.assertEqual(fingerprint(), before)
+        for profile in ("lecture", "prestation"):
+            with self.login(profile) as client:
+                self.assertFalse(any(row.get("transfert") for row in client.get("/api/edition/capacites").json().values()))
+                self.save(client, family, proposal, state, expect=403)
+
     def test_designation_section_vide_et_longueur_generee(self):
         with self.login("patrimoine") as client:
             source = self.template(client, "ah_sections")["champs"]

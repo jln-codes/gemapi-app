@@ -898,6 +898,13 @@
         view.extensions.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
       if (GemapiEditing.canEdit(key, data.champs))
         view.extensions.prepend(button("Modifier",()=>perform(formEditor.open(key,id))));
+      if (HeritageTransfer.available(GemapiEditing,key))
+        view.extensions.prepend(button("Transférer", () => HeritageTransfer.open(GemapiEditing,key,id,data.libelle,() => {
+          window.InterPageBus?.publish("edition-validee",{famille:key,id});
+          perform(heritage.invalidate());
+          void loadLayer(key);
+          if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
+        })));
       if (key === "photos") {
         gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
       }

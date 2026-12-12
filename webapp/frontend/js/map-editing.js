@@ -39,7 +39,7 @@
       const columns = spec.champs;
       const geom = columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
-      const inputs = columns.filter(f => !f.types);
+      const inputs = columns.filter(f => !f.types && !(state && f.parent_unique && HeritageTransfer.available(api,key)));
       const fields = { identification: [], characteristics: [], attachments: [] };
       const initial = new Map(),
         files = {};

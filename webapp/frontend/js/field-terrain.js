@@ -256,6 +256,10 @@
       const title = document.createElement("h3");
       title.textContent = ops.label(record);
       records.append(title);
+      const local = ops.adapter(active, () => data);
+      if (ops.compatible(data) && HeritageTransfer.available(local,record.family))
+        button(records, "Transférer", () => HeritageTransfer.open(local,record.family,record.state.id,
+          title.textContent, run(render)));
       const list = document.createElement("dl");
       records.append(list);
       const technical = document.createElement("details");

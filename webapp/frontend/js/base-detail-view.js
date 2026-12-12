@@ -27,6 +27,7 @@
   function format(spec, result) {
     if (result.state !== "value") return states[result.state] || "Non renseigné";
     let value = result.value;
+    if (spec.measure) return Number(value).toLocaleString("fr-FR", {maximumFractionDigits: 3});
     if (spec.format === "boolean") value = value ? "Oui" : "Non";
     else if (spec.format === "date" || DisplayDate.isField(spec.key)) value = DisplayDate.format(value);
     else if (spec.format === "number" && /^[+-]?\d+(\.\d+)?$/.test(String(value))) {

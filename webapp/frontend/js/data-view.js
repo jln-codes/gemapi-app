@@ -45,7 +45,19 @@
     fieldLabel:BaseDetailView.fieldLabel, validationLabel:EntityFormView.validationLabel, isDate:DisplayDate.isField});
   function extensions(view,item,navigate,isCurrent,createRelated) {
     const {resource:key,id} = item;
-    EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
+    if (HeritageTransfer.available(GemapiEditing,key)) {
+      const transfer = view.button("Transférer", () => {
+        if (detail.getState().editing) return;
+        HeritageTransfer.open(GemapiEditing,key,id,item.title,() => {
+          invalidateFamilies([key]);
+          window.InterPageBus?.publish("edition-validee",{famille:key,id});
+        });
+      }, "transfer-object");
+      view.primary.append(transfer);
+    }
+    if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
+    if (item.payload.geometry || !["systemes","ah"].includes(key))
+      EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     function append(page) {
@@ -271,7 +283,8 @@
   function setStatisticsScope(value, label = "") {
     ++statsGeneration;
     statisticsScope = value; statisticsScopeLabel = label; statisticsSources = null;
-    statisticsPerimeter.textContent = label || "Ensemble du territoire";
+    $("#statistics-partial").hidden = !value;
+    statisticsPerimeter.textContent = value ? label || "Patrimoine sélectionné" : "Ensemble du territoire";
     statisticsGlobal.hidden = !value;
     statisticsGrid.replaceChildren();
     void refreshStatistics();
@@ -290,11 +303,10 @@
     statisticsStatus.textContent = "Calcul des statistiques…";
     try {
       statisticsExclusions.textContent = "Les réglages de Carte et les filtres de Vues sont indépendants de ces résultats.";
-      const data = await json("/api/base/statistiques", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({patrimoine:activeScope})});
+      const data = await readStatistics(activeScope);
       if (identity !== account || generation !== statsGeneration) return;
       statisticsScopeLabel = data.patrimoine?.libelle || statisticsScopeLabel;
-      statisticsPerimeter.textContent = statisticsScopeLabel || "Ensemble du territoire";
+      statisticsPerimeter.textContent = activeScope ? statisticsScopeLabel || "Patrimoine sélectionné" : "Ensemble du territoire";
       statisticsSources = new Set(Object.keys(data.effectifs));
       if (!activeScope) {
         for (const key of ["communes", "contour_administratif", "bassin_hydrographique"])
@@ -398,16 +410,64 @@
     statsCatalog=catalog;await refreshStatistics();
     if (identity===account) window.GemapiChanges?.ready(identity.context);
   }
-  async function showCounter(root, archive, activeScope) {
+  function readStatistics(patrimoine) {
+    return json("/api/base/statistiques", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({patrimoine})});
+  }
+  async function showSummary(view,item,isCurrent) {
+    const target = {famille:item.resource, id:item.id};
+    const block = view.slot("summary","Synthèse du patrimoine",{parent:view.primary});
+    const note = view.node("p","field-help","Calcul de la synthèse…");
+    block.append(note);
+    const valid = () => isCurrent() && !detail.getState().editing;
+    try {
+      const {effectifs, mesures, patrimoine} = await readStatistics(target);
+      if (!isCurrent()) return;
+      const metrics = view.node("div","heritage-metrics");
+      const names = {desordres_actifs:"Désordres actifs",desordres_archives:"Désordres archivés"};
+      for (const key of ["digues","ah_sections","ah_ouvrage","ah_stockage","prestations",
+                         "desordres_actifs","desordres_archives","observations","photos"]) {
+        if (effectifs[key] == null || key === item.resource) continue;
+        const archive = names[key] ? key.slice("desordres_".length) : "tous";
+        const root = names[key] ? "desordres" : key;
+        const text = names[key] || definitions[root].label;
+        const action = view.button(text, () => showCounter(root, archive, target, {
+          valid, label:patrimoine.libelle, error:view.error,
+        }));
+        action.dataset.metric = key;
+        action.disabled = !effectifs[key];
+        action.append(view.node("strong","",statisticNumber.format(effectifs[key])));
+        metrics.append(action);
+      }
+      note.remove();
+      block.append(metrics);
+      const dimensions = [];
+      for (const [key,label,unit] of [["digues_km","Digues","km"],["sections_m","Sections","m"]]) {
+        if (mesures[key] != null) dimensions.push(label + " · " + statisticNumber.format(mesures[key]) + " " + unit);
+      }
+      if (dimensions.length) block.append(view.node("p","heritage-measures",dimensions.join("   /   ")));
+      block.append(view.button("Statistiques de ce patrimoine", () => {
+        if (!valid() || !detail.close()) return;
+        setStatisticsScope(target,patrimoine.libelle);
+        openMode("statistics");
+        statisticsPerimeter.focus();
+      }));
+    } catch (error) {
+      if (isCurrent()) note.textContent = "Synthèse indisponible. " + error.message;
+    }
+  }
+  async function showCounter(root, archive, activeScope, fromDetail) {
     const identity = account;
-    const isCurrent = () => identity === account && activeScope === statisticsScope && central === "statistics";
+    const isCurrent = () => identity === account && (fromDetail ? fromDetail.valid() :
+      activeScope === statisticsScope && central === "statistics");
     const prepared = await builder.prepareStatisticsView({root, archive, patrimoine:activeScope,
-      patrimoineLabel:statisticsScopeLabel}, isCurrent);
+      patrimoineLabel:fromDetail?.label || statisticsScopeLabel}, isCurrent);
     if (!isCurrent()) return;
     if (!prepared) {
-      statisticsStatus.textContent = "Cette vue est indisponible.";
+      (fromDetail?.error || statisticsStatus).textContent = "Cette vue est indisponible.";
       return;
     }
+    if (fromDetail && !detail.close()) return;
     setMode("views");
     $("#data-view-result-title").focus();
   }
@@ -469,6 +529,8 @@
         metric("cours_eau_km","Linéaire des cours d’eau enregistrés",statisticNumber.format(measurements.cours_eau_km) + " km");
       if (families.includes("digues") && measurements.digues_km != null)
         metric("digues_km","Linéaire des tracés de digue",statisticNumber.format(measurements.digues_km) + " km");
+      if (families.includes("ah_sections") && measurements.sections_m != null)
+        metric("sections_m","Longueur des sections",statisticNumber.format(measurements.sections_m) + " m");
       if (families.includes("ah_stockage") && measurements.stockages_ha != null)
         metric("stockages_ha","Surface totale des stockages",statisticNumber.format(measurements.stockages_ha) + " ha",
           [`${statisticNumber.format(measurements.stockages_m2)} m²`,

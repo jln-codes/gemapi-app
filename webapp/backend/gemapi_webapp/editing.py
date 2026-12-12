@@ -69,6 +69,8 @@ def capabilities(db):
         (db.schema, list(FIELDS)),
     )
     result = {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
+    for key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT):
+        result[key]["transfert"] = result[key]["edition"]
     parents = photo_records.parent_permissions(db)
     photos = result["photos"]
     photos.update(parents=parents["INSERT"], parents_par_operation=parents)

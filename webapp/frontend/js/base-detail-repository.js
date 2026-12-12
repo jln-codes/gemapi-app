@@ -20,6 +20,9 @@
       if (data.famille !== key || String(data.id) !== String(id)) throw new Error("Identité de fiche incohérente.");
       const links = await request(`/api/consultation/${key}/${id}/relations`);
       const values = {...data.champs, id, localisation:key === "prestations" && data.origine === "rattachement" ? "Géométrie capturée du rattachement" : geo[data.origine]};
+      const structural = key === "ah" || key === "systemes";
+      if (structural && !data.geometry)
+        values.localisation = data.localisable ? "Par les composantes" : "Aucune composante localisable";
       const fields = [];
       const captions = {cree_le:"Créé le",date_modification:"Dernière modification",modifie_par:"Modifié par",
         localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence récente",origine_mesures:"Origine des mesures"};
@@ -34,7 +37,7 @@
         const section = validation || ["version","cree_le","modifie_par","date_modification","id"].includes(name) ? "technical"
           : name === "localisation" ? "geometry" : ["designation","nom","libelle"].includes(name)
           ? "identification" : "characteristics";
-        fields.push({key:name,section,label:validation || fieldLabel(name,captions[name] || def.labels?.[name]),
+        fields.push({key:name,section,measure:key === "ah" && name.startsWith("surface_"),label:validation || fieldLabel(name,captions[name] || def.labels?.[name]),
           format:validation || typeof value === "boolean" ? "boolean" : isDate(name) ? "date" :
             typeof value === "number" ? "number" : "text", reference:name.endsWith("_id")});
       }
