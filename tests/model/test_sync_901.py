@@ -73,7 +73,7 @@ class Synchronisation901(DisposableDemo, unittest.TestCase):
             writer.execute(sql.SQL("SET search_path=pg_catalog,extensions,{}").format(schema))
             listener.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel)))
             before = dict(listener.execute(vector))
-            business_tables = json.loads((ROOT / "tests/fixtures/montagny-904.json").read_text())
+            business_tables = json.loads((ROOT / "tests/fixtures/montagny-905.json").read_text())
             self.assertEqual(set(before), set(business_tables))
             writer.execute("BEGIN")
             writer.execute(update, ("Test rollback", ids))

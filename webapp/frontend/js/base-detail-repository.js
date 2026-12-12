@@ -24,7 +24,7 @@
       if (structural && !data.geometry)
         values.localisation = data.localisable ? "Par les composantes" : "Aucune composante localisable";
       const fields = [];
-      const captions = {cree_le:"Créé le",date_modification:"Dernière modification",modifie_par:"Modifié par",
+      const captions = {cree_le:"Créé le",cree_par:"Créé par",date_modification:"Dernière modification",modifie_par:"Modifié par",
         localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence actuelle",origine_mesures:"Origine des mesures"};
       for (const [name,value] of Object.entries(values)) {
         const validation = validationLabel(name,key);
@@ -34,7 +34,7 @@
             (name === "derniere_observation_id" && def.observationParent) ||
             (name.endsWith("_id") && links.items.some(link => link.id === value)) ||
             (name.endsWith("_id") && values[name.slice(0,-3)] != null)) continue;
-        const section = validation || ["version","cree_le","modifie_par","date_modification","id"].includes(name) ? "technical"
+        const section = validation || ["version","cree_le","cree_par","modifie_par","date_modification","id"].includes(name) ? "technical"
           : name === "localisation" ? "geometry" : ["designation","nom","libelle"].includes(name)
           ? "identification" : "characteristics";
         fields.push({key:name,section,measure:key === "ah" && name.startsWith("surface_"),label:validation || fieldLabel(name,captions[name] || def.labels?.[name]),

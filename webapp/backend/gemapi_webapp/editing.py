@@ -28,7 +28,7 @@ FIELDS = {
     "ouvrages_hydrauliques": "designation cote_id position_id type_id commentaire date_debut date_fin longueur largeur_max hauteur annee_construction valid geometry",
     "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id geom",
     "desordres": "designation commentaire type_desordre_id categorie_desordre_id lieu_dit cote_id position_id source_id date_debut date_fin valid geometry",
-    "observations": "designation date_observation observateur urgence_id evolution suite suite_apporter_id nombre_desordres valid",
+    "observations": "designation date_observation urgence_id evolution suite suite_apporter_id nombre_desordres valid",
     "photos": photo_records.PHOTO_FIELDS,
 }
 GEOMETRY = {"geom", "geometry", "geom_reference"}
@@ -156,8 +156,7 @@ def snapshot(db, key, identifier, lock=False):
         projection.append("t.storage_key IS NOT NULL AS reference_fichier")
     if key == "prestations":
         projection.extend(("t.origine_mesures", "t.capture_le"))
-    metadata = ("NULL::text AS modifie_par, NULL::timestamptz AS date_modification"
-                if key == "troncons_virtuels" else "t.modifie_par, t.date_modification")
+    metadata = "t.modifie_par, t.date_modification"
     row = db.rows(
         f"""SELECT {','.join(projection)}, t.id, {metadata},
         encode(sha256(pg_catalog.record_send(t) || pg_catalog.xidsend(t.xmin)),'hex') AS revision

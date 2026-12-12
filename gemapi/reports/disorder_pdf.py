@@ -94,7 +94,7 @@ def _photo_blocks(photos, loader, checkpoint):
             fields = [
                 photo["designation"],
                 _date(photo["date_photo"]) if photo["date_photo"] else "",
-                photo["photographe"],photo["commentaire"],
+                photo["commentaire"],
             ]
             if any(fields):
                 yield _paragraph(f"Photo {number} · " + " · ".join(filter(None,fields)), BODY)
@@ -104,7 +104,7 @@ def _photo_blocks(photos, loader, checkpoint):
 def _observation(row, photo_loader, checkpoint, *, latest=False):
     heading = "Dernière observation" if latest else "Observation"
     yield _paragraph(f"{heading} · {_date(row['date_observation'])}", SECTION)
-    yield _paragraph(" · ".join(filter(None,(row["designation"],row["observateur"],
+    yield _paragraph(" · ".join(filter(None,(row["designation"],
                                              "Urgence · " + (row["urgence"] or "Non renseignée")))))
     for title,key in (("Évolution","evolution"),("Suite","suite"),("Suite à apporter","suite_apporter"),
                       ("Nombre de désordres","nombre_desordres")):

@@ -11,9 +11,9 @@ from psycopg2 import sql
 
 from test_demo_topologie import ROOT, territories
 
-ORACLE = ROOT / "tests/fixtures/montagny-904.json"
+ORACLE = ROOT / "tests/fixtures/montagny-905.json"
 SOURCE_HASH = "ef70da81ab670124fa30d461ba7ff4b2dbc719fdd026d2e99b283013b8fdd686"
-TECHNICAL = {"_verrous_traces", "web_revisions", "web_recus"}
+TECHNICAL = {"_verrous_traces", "web_revisions", "web_recus", "web_imports"}
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 
 
@@ -76,7 +76,7 @@ def check_database(cursor, schema, reference=None):
     actual = {}
     if reference:
         evidence, source_rows = sqlite_reference(reference)
-        assert evidence == oracle, "Les empreintes diffèrent de la référence SQLite figée"
+        assert evidence == json.loads((ORACLE.parent / "montagny-904.json").read_text()), "Les empreintes diffèrent de la référence SQLite figée"
     cursor.execute("SELECT relname FROM pg_class WHERE relnamespace=%s::regnamespace AND relkind='r'",
                    (sql.Identifier(schema).as_string(cursor),))
     names = {row[0] for row in cursor} - TECHNICAL
@@ -99,14 +99,12 @@ def check_database(cursor, schema, reference=None):
             fields.append(field)
         cursor.execute(sql.SQL("SELECT {} FROM {} ORDER BY id").format(sql.SQL(",").join(fields), table))
         rows = normalized(cursor.fetchall(), columns)
-        if reference and rows != source_rows[name]:
-            keys = columns.index("id")
-            source = {r[keys]: r for r in source_rows[name]}
-            target = {r[keys]: r for r in rows}
-            assert target.keys() == source.keys(), f"Identités divergentes dans {name}"
-            for uid, row in source.items():
-                changed = [key for key, x, y in zip(columns, row, target[uid], strict=True) if x != y]
-                assert not changed, f"Divergence {name}.{uid} : {', '.join(changed)}"
+        if reference:
+            source_columns = evidence[name]["columns"]
+            common = sorted(set(columns) & set(source_columns))
+            def project(entries, names):
+                return [tuple(row[names.index(field)] for field in common) for row in entries]
+            assert project(rows, columns) == project(source_rows[name], source_columns), name
         actual[name] = fingerprint(rows)
         assert (len(rows), actual[name]) == (expected["count"], expected["sha256"]), name
 

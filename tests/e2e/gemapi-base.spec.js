@@ -486,7 +486,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await preview.getByRole("button",{name:"Fermer"}).click();
     await pane.getByRole("button",{name:"Modifier",exact:true}).click();
     const editor = left.locator(".base-detail-editor");
-    await expect(editor.locator('[name="photographe"]')).toBeVisible();
+    await expect(editor.locator('[name="photographe"]')).toHaveCount(0);
     await checkPhoto(individual,ratio);
     await capture(page,`fiche-photo-${orientation}-edition`);
     await editor.getByRole("button",{name:"Annuler"}).click();
@@ -574,9 +574,9 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await expect(figure.getByRole("button",{name:"Modifier la photographie"})).toHaveCount(0);
   await figure.getByRole("button",{name:"Ouvrir la fiche photographique"}).click();
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
-  await editor.locator('[name="photographe"]').fill("Photographe de qualification");
+  await editor.locator('[name="commentaire"]').fill("Commentaire de qualification");
   await editor.getByRole("button",{name:"Enregistrer"}).click();
-  await expect(pane.locator('[data-field="photographe"]')).toHaveText("Photographe de qualification");
+  await expect(pane.locator('[data-field="commentaire"]')).toHaveText("Commentaire de qualification");
   await pane.getByRole("button",{name:"Retour",exact:true}).click();
   await expect(pane.locator("figure")).toHaveCount(1);
   await pane.getByRole("button",{name:"Retour",exact:true}).click();

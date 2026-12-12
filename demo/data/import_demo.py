@@ -14,13 +14,13 @@ from install import execute, identifier, install, literal, render
 SQL = DIRECTORY.parent / "sql"
 # Chaque lot est figé avant tout traitement de restauration propriétaire.
 FILES = {
-    "03_communes.sql": "972e39a416a9e3fec70d0c504e5ee35120c9a2e6473afb0f123411c8bcd71858",
-    "06_contour_administratif.sql": "8bfc140ba588fb11f86edfebfa51147243e23f52801256c673c3ae4988d378db",
-    "07_bassin_hydrographique.sql": "35240f5328abae8485fcd93e7ade9ad6f354d173cfd2a569209af74515996923",
-    "11_cours_eau.sql": "17c0143c0d4394a90ddaf4d774a56cc93c281fefa21e8b4d5f21b0df1d609e64",
-    "14_patrimoine.sql": "cd16ba7cb6b4a6cd4035da2c4ec117e5cdceb1caf59f4cb5df9b67cf48704eea",
-    "15_prestations.sql": "b1d5a6032cbda2549d4a16366b735918fb4e3b92b6dfde9337fbaf4c62b5c46b",
-    "16_suivi.sql": "2dddfe2263477092ed9931b6eb192ed74bf58eff9f83ed3fbcc769dc61db58e3",
+    "03_communes.sql": "d9368c3a099a9364a91c5731adf6094549f249dcdda20f9102098cd81bcbe74f",
+    "06_contour_administratif.sql": "c8f67d457b9a1f74012987d2434ca68343b63762232883d708c9bcaf7c74827e",
+    "07_bassin_hydrographique.sql": "087dfcc3bbddf18f9cccf0fb5893870f93f723da16f6aceeea07e6c05f8d7986",
+    "11_cours_eau.sql": "ef70c9f22a2078f2413ca7f8194e8e42f67bcf20bc7538aca204fd082aba6729",
+    "14_patrimoine.sql": "2188dbf19ce00ef9826a33e59c737296265af298035642a3f823176b794670b3",
+    "15_prestations.sql": "180e04b731097d863823dd1d89afec714cba6766182139e4a79262dc32149b03",
+    "16_suivi.sql": "55c1d7ff797c13aa346adbb961202b5e8146942a4fd275dc079315909778d6a7",
 }
 
 
@@ -105,7 +105,7 @@ END $restauration$;
     # Ces deux référentiels sont installés avec la signature du propriétaire.
     # Les treize lignes du produit SQLite ont des métadonnées d'édition NULL.
     initial_references = [
-        f"UPDATE {identifier(schema)}.{name} SET modifie_par=NULL, date_modification=NULL;"
+        f"UPDATE {identifier(schema)}.{name} SET cree_le=NULL, cree_par=NULL, modifie_par=NULL, date_modification=NULL;"
         for name in ("types_prestations", "statuts_prestations")
     ]
     return "\n".join([triggers(False), *initial_references, *statements,

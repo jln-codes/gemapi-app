@@ -50,3 +50,19 @@ CREATE TABLE gemapi.web_recus (
 ALTER TABLE gemapi.web_recus ENABLE ROW LEVEL SECURITY;
 CREATE POLICY recus_personnels ON gemapi.web_recus
     USING (auteur=session_user::regrole::oid) WITH CHECK (auteur=session_user::regrole::oid);
+
+-- Reçu et provenance de l'import SIG, dans la transaction des données.
+CREATE TABLE gemapi.web_imports (
+    auteur oid NOT NULL DEFAULT (session_user::regrole::oid),
+    importe_par text NOT NULL DEFAULT session_user,
+    importe_le timestamptz NOT NULL DEFAULT transaction_timestamp(),
+    operation uuid NOT NULL,
+    intention text NOT NULL CHECK (length(intention)=64),
+    source jsonb NOT NULL,
+    famille text NOT NULL,
+    resultat jsonb NOT NULL,
+    PRIMARY KEY (auteur, operation)
+);
+ALTER TABLE gemapi.web_imports ENABLE ROW LEVEL SECURITY;
+CREATE POLICY imports_personnels ON gemapi.web_imports
+    USING (auteur=session_user::regrole::oid) WITH CHECK (auteur=session_user::regrole::oid);

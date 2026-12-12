@@ -77,7 +77,7 @@
       if (current) {
         summary.append(view.node("p", null, "Urgence actuelle · " + (current.urgence || "Non renseignée")));
         const date = DisplayDate.format(current.date_observation);
-        summary.append(view.button([date, current.designation || "Observation", current.observateur]
+        summary.append(view.button([date, current.designation || "Observation"]
           .filter(Boolean).join(" · "), () => navigate("observations", current.id)));
       } else {
         summary.append(view.node("p", null, "Jamais observé"));

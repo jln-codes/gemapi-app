@@ -183,7 +183,7 @@ def _history(db, rows, photos):
     schema = db.schema
     ids = [row["id"] for row in rows]
     observations = db.rows(f"""SELECT o.id::text,o.desordre_id::text,o.designation,
-        o.date_observation,o.observateur,o.evolution,o.suite,o.nombre_desordres,u.libelle AS urgence,
+        o.date_observation,o.evolution,o.suite,o.nombre_desordres,u.libelle AS urgence,
         s.libelle AS suite_apporter FROM {schema}.observations o
         LEFT JOIN {schema}.urgences u ON u.id=o.urgence_id
         LEFT JOIN {schema}.suites_apporter s ON s.id=o.suite_apporter_id
@@ -200,7 +200,7 @@ def _history(db, rows, photos):
     if not photos or not observations:
         return
     by_observation = {o["id"]: o for o in observations}
-    images = db.rows(f"""SELECT observation_id::text,designation,storage_key,ordre,commentaire,date_photo,photographe
+    images = db.rows(f"""SELECT observation_id::text,designation,storage_key,ordre,commentaire,date_photo
         FROM {schema}.photos WHERE observation_id=ANY(%s::uuid[]) ORDER BY observation_id,ordre,id
         LIMIT {MAX_PHOTOS+1}""", (list(by_observation),))
     if len(images) > MAX_PHOTOS:

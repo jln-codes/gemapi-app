@@ -1,4 +1,4 @@
-# Profils PostgreSQL GEMAPI 904
+# Profils PostgreSQL GEMAPI 905
 
 Chaque utilisateur possède un compte individuel LOGIN. Les groupes NOLOGIN se transmettent leurs droits dans l’ordre Consultation, Prestations, Patrimoine. Le DBA prépare ces appartenances, le droit CONNECT et l’USAGE du schéma PostGIS. Le propriétaire applique les droits du schéma applicatif en utilisant les noms configurés. PostgreSQL exerce le même contrôle pour une connexion web et une connexion QGIS.
 

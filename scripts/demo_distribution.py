@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 MANIFEST = "gemapi-distribution.json"
-MODEL = "0.9.4"
+MODEL = "0.9.5"
 MODEL_SQL = (
     f"model/schema_v{MODEL}.sql", "model/roles.sql", "model/references.sql",
     "model/web_sync.sql", "model/web_sync_roles.sql",

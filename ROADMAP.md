@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 12 décembre 2026 — socle PostgreSQL 904.**
+**État au 12 décembre 2026 — socle PostgreSQL 905.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -8,9 +8,9 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 
 ## 1. Socle de reprise
 
-- La branche `development` installe le modèle PostgreSQL 0.9.4 (904) sur schéma neuf. Le catalogue contient 45 tables, 439 colonnes, 118 clés étrangères et quatre vues métier.
+- La branche `development` installe le modèle PostgreSQL 0.9.5 (905) sur schéma neuf. Le catalogue contient 45 tables, 475 colonnes, 118 clés étrangères et quatre vues métier.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 904](model/schema_v0.9.4.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 904](model/schema_v0.9.5.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 - Les rapports locaux `audits/GEMAPI-MODELE-SEMANTIQUE-01.md`, `audits/GEMAPI-MEDIAS-01.md`, `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
 
 ### Règles d'architecture non négociables

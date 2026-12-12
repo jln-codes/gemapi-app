@@ -554,11 +554,11 @@ class Qualification:
 
     def test_catalogue_et_profils(self):
         self.assertEqual(self.rows(MODEL_STRUCTURE, ("gemapi",)), [(MODEL_SIGNATURE, True)])
-        technical = ("web_revisions","web_recus","_verrous_traces")
+        technical = ("web_revisions","web_recus","web_imports","_verrous_traces")
         self.assertEqual(self.one("""SELECT count(*) FROM information_schema.columns c
             JOIN information_schema.tables t USING (table_catalog,table_schema,table_name)
             WHERE c.table_schema='gemapi' AND t.table_type='BASE TABLE' AND c.table_name NOT IN %s""",
-            (technical,)), 439)
+            (technical,)), 475)
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
         self.assertEqual(Counter(kind for _,kind in business), {"r": 45, "v": 4})

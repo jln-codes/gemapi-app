@@ -1,4 +1,4 @@
--- Modèle PostgreSQL GEMAPI 904. Provenance et évolutions : model/README.md.
+-- Modèle PostgreSQL GEMAPI 905. Provenance et évolutions : model/README.md.
 -- Catalogue PostgreSQL/PostGIS de la webapp, installation via model/install.py.
 
 CREATE TABLE gemapi.prestations_categorie (
@@ -16,6 +16,8 @@ CREATE TABLE gemapi.types_prestations (
     actif boolean NOT NULL DEFAULT true,
     modifie_par text,
     date_modification timestamptz,
+    cree_le timestamptz,
+    cree_par text,
     UNIQUE (code)
 );
 
@@ -25,6 +27,8 @@ CREATE TABLE gemapi.statuts_prestations (
     libelle text NOT NULL,
     modifie_par text,
     date_modification timestamptz,
+    cree_le timestamptz,
+    cree_par text,
     UNIQUE (libelle),
     UNIQUE (code)
 );
@@ -167,9 +171,10 @@ CREATE TABLE gemapi.techniciens (
     prenom text,
     login text,
     actif boolean NOT NULL DEFAULT true,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     UNIQUE (login)
 );
 
@@ -178,9 +183,10 @@ CREATE TABLE gemapi.communes (
     insee text NOT NULL,
     nom text NOT NULL,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     UNIQUE (insee),
     CONSTRAINT communes_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
@@ -191,9 +197,10 @@ CREATE TABLE gemapi.prestataires (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     nom text NOT NULL,
     actif boolean NOT NULL DEFAULT true,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
-    date_modification timestamptz
+    date_modification timestamptz,
+    cree_par text
 );
 
 CREATE TABLE gemapi.cours_eau (
@@ -205,9 +212,10 @@ CREATE TABLE gemapi.cours_eau (
     valide boolean NOT NULL GENERATED ALWAYS AS (direction IS TRUE AND ST_NumGeometries(geom)=1) STORED,
     source text NOT NULL,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     CONSTRAINT cours_eau_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('MULTILINESTRING'))
@@ -218,9 +226,10 @@ CREATE TABLE gemapi.ah (
     cours_eau_id uuid REFERENCES gemapi.cours_eau(id) ON DELETE RESTRICT,
     designation text NOT NULL,
     categorie text,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
-    date_modification timestamptz
+    date_modification timestamptz,
+    cree_par text
 );
 
 CREATE TABLE gemapi.ah_stockage (
@@ -231,9 +240,10 @@ CREATE TABLE gemapi.ah_stockage (
     surface_m2 double precision GENERATED ALWAYS AS (ST_Area(geom)) STORED,
     surface_ha double precision GENERATED ALWAYS AS (ST_Area(geom) / 10000.0) STORED,
     surface_km2 double precision GENERATED ALWAYS AS (ST_Area(geom) / 1000000.0) STORED,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     CONSTRAINT ah_stockage_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('POLYGON'))
@@ -244,9 +254,10 @@ CREATE TABLE gemapi.ah_ouvrage (
     ah_id uuid NOT NULL REFERENCES gemapi.ah(id) ON DELETE RESTRICT,
     designation text,
     geom geometry(LineString,__STORAGE_SRID__) NOT NULL,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     CONSTRAINT ah_ouvrage_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('LINESTRING'))
@@ -256,9 +267,10 @@ CREATE TABLE gemapi.sites_terrestres (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     designation text NOT NULL,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     CONSTRAINT sites_terrestres_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('MULTIPOLYGON'))
@@ -273,9 +285,10 @@ CREATE TABLE gemapi.systemes (
     niveau_protection text,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
-    date_modification timestamptz
+    date_modification timestamptz,
+    cree_par text
 );
 
 CREATE TABLE gemapi.digues (
@@ -285,11 +298,12 @@ CREATE TABLE gemapi.digues (
     designation text NOT NULL CHECK (trim(designation) <> ''),
     identifiant_externe text,
     commentaire text,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     geom geometry(LineString,__STORAGE_SRID__) NOT NULL,
     source_trace text,
+    cree_par text,
     CONSTRAINT digues_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('LINESTRING') AND ST_Length(geom) > 0)
@@ -305,9 +319,10 @@ CREATE TABLE gemapi.ah_sections (
     valide_par text NOT NULL,
     date_validation timestamptz NOT NULL,
     commentaire text,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
+    cree_par text,
     CONSTRAINT ah_sections_geometry_901 CHECK (
         NOT ST_IsEmpty(geom_reference) AND ST_IsValid(geom_reference)
         AND GeometryType(geom_reference) IN ('LINESTRING') AND ST_Length(geom_reference) > 0)
@@ -326,11 +341,12 @@ CREATE TABLE gemapi.parties_physiques (
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     source_id text REFERENCES gemapi.sources_information(id) ON DELETE RESTRICT,
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     ah_ouvrage_id uuid REFERENCES gemapi.ah_ouvrage(id) ON DELETE RESTRICT,
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT parties_physiques_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -354,10 +370,11 @@ CREATE TABLE gemapi.cheminements (
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT cheminements_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('LINESTRING','MULTILINESTRING')),
@@ -382,10 +399,11 @@ CREATE TABLE gemapi.vegetation (
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT vegetation_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -406,7 +424,7 @@ CREATE TABLE gemapi.ouvrages_particuliers (
     type_id text REFERENCES gemapi.types_ouvrage_particulier(id) ON DELETE RESTRICT,
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
@@ -414,6 +432,7 @@ CREATE TABLE gemapi.ouvrages_particuliers (
     ah_stockage_id uuid REFERENCES gemapi.ah_stockage(id) ON DELETE RESTRICT,
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
     site_terrestre_id uuid REFERENCES gemapi.sites_terrestres(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT ouvrages_particuliers_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -436,13 +455,14 @@ CREATE TABLE gemapi.equipements_mesure (
     geometry geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     valid boolean,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
     ah_ouvrage_id uuid REFERENCES gemapi.ah_ouvrage(id) ON DELETE RESTRICT,
     ah_stockage_id uuid REFERENCES gemapi.ah_stockage(id) ON DELETE RESTRICT,
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT equipements_mesure_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT')),
@@ -467,11 +487,12 @@ CREATE TABLE gemapi.ouvrages_hydrauliques (
     annee_construction integer,
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT ouvrages_hydrauliques_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -492,7 +513,7 @@ CREATE TABLE gemapi.structures_constitutives (
     source_id text REFERENCES gemapi.sources_information(id) ON DELETE RESTRICT,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     type_structure_id text NOT NULL REFERENCES gemapi.types_structure(id) ON DELETE RESTRICT,
@@ -501,6 +522,7 @@ CREATE TABLE gemapi.structures_constitutives (
     ah_ouvrage_id uuid REFERENCES gemapi.ah_ouvrage(id) ON DELETE RESTRICT,
     ah_stockage_id uuid REFERENCES gemapi.ah_stockage(id) ON DELETE RESTRICT,
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT structures_constitutives_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -532,12 +554,13 @@ CREATE TABLE gemapi.desordres (
     geometry geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     valid boolean,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     cheminement_id uuid REFERENCES gemapi.cheminements(id) ON DELETE RESTRICT,
     vegetation_id uuid REFERENCES gemapi.vegetation(id) ON DELETE RESTRICT,
     modifie_par text,
     date_modification timestamptz,
     structure_id uuid REFERENCES gemapi.structures_constitutives(id) ON DELETE RESTRICT,
+    cree_par text,
     CONSTRAINT desordres_geometry_901 CHECK (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -563,16 +586,16 @@ CREATE TABLE gemapi.observations (
     nombre_desordres integer,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     ah_ouvrage_id uuid REFERENCES gemapi.ah_ouvrage(id) ON DELETE RESTRICT,
     ah_stockage_id uuid REFERENCES gemapi.ah_stockage(id) ON DELETE RESTRICT,
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
     site_terrestre_id uuid REFERENCES gemapi.sites_terrestres(id) ON DELETE RESTRICT,
-    observateur text,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
     structure_id uuid REFERENCES gemapi.structures_constitutives(id) ON DELETE RESTRICT,
+    cree_par text,
     CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id, partie_physique_id, structure_id, ouvrage_particulier_id, ouvrage_hydraulique_id, equipement_mesure_id, cheminement_id, vegetation_id, site_terrestre_id, desordre_id) = 1)
 );
 
@@ -600,7 +623,7 @@ CREATE TABLE gemapi.prestations (
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     rive_id text NOT NULL DEFAULT 'RefRive:99' REFERENCES gemapi.rives(id) ON DELETE RESTRICT,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
     nombre_points integer GENERATED ALWAYS AS (CASE WHEN ST_Dimension(geom)=0 THEN ST_NPoints(geom) END) STORED,
@@ -616,6 +639,7 @@ CREATE TABLE gemapi.prestations (
     ouvrage_hydraulique_id uuid REFERENCES gemapi.ouvrages_hydrauliques(id) ON DELETE RESTRICT,
     equipement_mesure_id uuid REFERENCES gemapi.equipements_mesure(id) ON DELETE RESTRICT,
     capture_le timestamptz NOT NULL,
+    cree_par text,
     CONSTRAINT prestations_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
@@ -634,10 +658,10 @@ CREATE TABLE gemapi.photos (
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     storage_key text CHECK (storage_key IS NULL OR storage_key ~ '[^[:space:]]'),
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    cree_le timestamptz,
     modifie_par text,
     date_modification timestamptz,
-    photographe text,
+    cree_par text,
     UNIQUE (storage_key),
     CHECK (num_nonnulls(observation_id, prestation_id) = 1)
 );
@@ -647,6 +671,10 @@ CREATE TABLE gemapi.contour_administratif (
     nom text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     surface_km2 double precision GENERATED ALWAYS AS (ST_Area(geom) / 1000000.0) STORED,
+    cree_le timestamptz,
+    cree_par text,
+    date_modification timestamptz,
+    modifie_par text,
     CONSTRAINT contour_administratif_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('MULTIPOLYGON'))
@@ -657,6 +685,10 @@ CREATE TABLE gemapi.bassin_hydrographique (
     nom text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     surface_km2 double precision GENERATED ALWAYS AS (ST_Area(geom) / 1000000.0) STORED,
+    cree_le timestamptz,
+    cree_par text,
+    date_modification timestamptz,
+    modifie_par text,
     CONSTRAINT bassin_hydrographique_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
         AND GeometryType(geom) IN ('MULTIPOLYGON'))
@@ -668,6 +700,10 @@ CREATE TABLE gemapi.troncons_virtuels (
     digue_id uuid NOT NULL REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
     debut_m double precision NOT NULL,
     fin_m double precision NOT NULL,
+    cree_le timestamptz,
+    cree_par text,
+    date_modification timestamptz,
+    modifie_par text,
     UNIQUE (digue_id,debut_m),
     CHECK (0 <= debut_m AND debut_m < fin_m AND fin_m < 'Infinity'::double precision)
 );
@@ -835,6 +871,8 @@ SELECT
     p.surface_m2,
     p.surface_ha,
     p.modifie_par,
+    p.cree_par,
+    p.cree_le,
     p.cote_id,
     p.position_id,
     p.rive_id,
@@ -921,14 +959,14 @@ CREATE FUNCTION gemapi.stamp_modification() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
     IF TG_OP='UPDATE' THEN
-        IF TG_ARGV[0]='metier' THEN
-            IF NEW.cree_le IS DISTINCT FROM OLD.cree_le THEN
-                RAISE EXCEPTION 'Date de création immuable' USING ERRCODE='23514';
-            END IF;
+        IF NEW.cree_le IS DISTINCT FROM OLD.cree_le OR NEW.cree_par IS DISTINCT FROM OLD.cree_par THEN
+            RAISE EXCEPTION 'Attribution de création immuable' USING ERRCODE='23514';
         END IF;
         NEW.date_modification := greatest(clock_timestamp(), OLD.date_modification + interval '1 microsecond');
     ELSE
-        NEW.date_modification := clock_timestamp();
+        NEW.cree_le := clock_timestamp();
+        NEW.cree_par := session_user;
+        NEW.date_modification := NEW.cree_le;
     END IF;
     NEW.modifie_par := session_user;
     RETURN NEW;
@@ -1094,68 +1132,75 @@ FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.statuts_prestations
 FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.techniciens
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.communes
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.prestataires
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.cours_eau
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.ah
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.ah_stockage
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.ah_ouvrage
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.sites_terrestres
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.systemes
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.systemes
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.digues
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.ah_sections
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.ah_sections
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.parties_physiques
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.parties_physiques
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.cheminements
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.cheminements
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.vegetation
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.vegetation
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.ouvrages_particuliers
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.ouvrages_particuliers
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.equipements_mesure
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.equipements_mesure
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.ouvrages_hydrauliques
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.structures_constitutives
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.structures_constitutives
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.desordres
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.desordres
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.observations
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.observations
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.photos
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
 CREATE TRIGGER tr_version BEFORE INSERT OR UPDATE ON gemapi.photos
 FOR EACH ROW EXECUTE FUNCTION gemapi.avancer_version_ressource();
 CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.prestations
-FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification('metier');
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
+
+CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.troncons_virtuels
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
+CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.contour_administratif
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();
+CREATE TRIGGER tr_stamp BEFORE INSERT OR UPDATE ON gemapi.bassin_hydrographique
+FOR EACH ROW EXECUTE FUNCTION gemapi.stamp_modification();

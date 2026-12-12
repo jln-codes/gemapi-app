@@ -94,13 +94,13 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
         from gemapi_webapp.map_reads import MapReader
         from test_map_consultation import SCHEMA
         self.admin.execute("CREATE SCHEMA voisin; CREATE TABLE voisin.prive(nom text)")
-        self.admin.execute("UPDATE observations SET observateur='TemoinPriveAlpha', designation='TemoinPriveBeta'")
+        self.admin.execute("UPDATE observations SET designation='TemoinPriveBeta'")
         one = str(self.admin.execute("SELECT id FROM observations LIMIT 1").fetchone()[0])
         self.admin.execute("UPDATE techniciens SET prenom='TemoinPriveTechnicien'")
         person_id = str(self.admin.execute("SELECT id FROM techniciens ORDER BY id LIMIT 1").fetchone()[0])
         schema_tables = {r[0] for r in self.admin.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname=%s", (SCHEMA,))}
-        self.assertTrue(schema_tables - {"techniciens", "_verrous_traces", "web_revisions", "web_recus"} <= TABLES)
+        self.assertTrue(schema_tables - {"techniciens", "_verrous_traces", "web_revisions", "web_recus", "web_imports"} <= TABLES)
         def capture(messages, **options):
             outbound = json.dumps(messages,ensure_ascii=False)
             for marker in ("TemoinPrive",one,person_id,SCHEMA,"voisin.prive"):

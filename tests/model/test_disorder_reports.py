@@ -33,8 +33,8 @@ class DisorderReportsTest(DisposableDemo, unittest.TestCase):
         old, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id,evolution)
             VALUES (%s,'2025-01-01','RefUrgence:4','Témoin urgence historique') RETURNING id""", (self.ids[1],)).fetchone()
         self.obs.append(old)
-        new, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,evolution,suite,observateur)
-            VALUES (%s,'2026-01-01',%s,'Surveillance','Témoin suivi') RETURNING id""",
+        new, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,evolution,suite)
+            VALUES (%s,'2026-01-01',%s,'Surveillance') RETURNING id""",
             (self.ids[1], "Commentaire intégral. " * 480 + " FIN-TEMOIN-CHRONOLOGIE")).fetchone()
         self.obs.append(new)
         defined, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id)

@@ -37,7 +37,7 @@ DESIGNATIONS = {k: [column.removesuffix("_id") for column, _ in refs] for k, ref
 INITIAL_COLUMNS = {
     "prestations": ["designation","statut","quantite","unite"],
     "desordres": ["designation","categorie_desordre","date_debut","date_fin"],
-    "observations": ["designation","date_observation","observateur","urgence"],
+    "observations": ["designation","date_observation","urgence"],
     "parties_physiques": ["designation","type_partie","cote","valid"],
     "structures_constitutives": ["designation","type_structure","date_debut","valid"],
     "cheminements": ["designation","type_cheminement","date_debut","valid"],
@@ -103,7 +103,7 @@ def compatible(a, b):
 
 DATES = {"prestations": "date_debut", "desordres": "date_debut",
          "photos": "date_photo", "observations": "date_observation"}
-DISTRIBUTIONS = set("classement categorie famille_vegetation valid valide observateur photographe "
+DISTRIBUTIONS = set("classement categorie famille_vegetation valid valide "
                     "evolution type_ecoulement origine_mesures type_geometrie unite origine_suivi annee".split())
 MEASURES = {"longueur_m", "surface_m2", "surface_ha", "surface_km2", "nombre_points"}
 LABELS.update(annee="Année", origine_suivi="Rattachement", effectif="Effectif", quantite="Quantité déclarée",

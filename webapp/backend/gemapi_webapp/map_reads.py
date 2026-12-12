@@ -120,14 +120,14 @@ FAMILIES = {
     "observations": Family(
         "Observations",
         "designation",
-        "designation date_observation observateur urgence_id evolution suite valid",
+        "designation date_observation urgence_id evolution suite valid",
         path="observations",
         parameter="observation_id",
     ),
     "photos": Family(
         "Photographies",
         "designation",
-        "designation date_photo commentaire photographe ordre prestation_id observation_id",
+        "designation date_photo commentaire ordre prestation_id observation_id",
         path="photos",
         parameter="photo_id",
     ),
@@ -466,14 +466,12 @@ class MapReader:
         if family == "prestations":
             joins += f" JOIN {self.schema}.prestations_fiches pf ON pf.id=t.id"
             labels.extend(["pf.type_prestation", "pf.prestataire", "pf.technicien"])
-        if family != "troncons_virtuels":
-            labels.extend(["t.modifie_par", "t.date_modification"])
-            if family != "prestations":
-                labels.append("t.cree_le")
+        if family in MANAGEMENT_PARENTS or family in {"communes", "contour_administratif", "bassin_hydrographique"}:
+            labels.extend(["t.cree_par", "t.cree_le", "t.modifie_par", "t.date_modification"])
         if family == "desordres":
             labels.append("""CASE WHEN obs.id IS NOT NULL THEN jsonb_build_object(
                 'id',obs.id,'date_observation',obs.date_observation,'designation',obs.designation,
-                'observateur',obs.observateur,'urgence',u.libelle) END AS derniere_observation""")
+                'urgence',u.libelle) END AS derniere_observation""")
         if family == "photos":
             labels.append("t.storage_key IS NOT NULL AS reference_fichier")
         if labels:

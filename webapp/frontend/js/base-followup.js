@@ -213,7 +213,7 @@
               caption.append(taken);
             }
             if (local) {
-              const notes = [photo.photographe, photo.commentaire].filter(Boolean).join(" · ");
+              const notes = photo.commentaire;
               if (notes) caption.append(view.node("span", null, notes));
             } else {
               caption.append(view.node("span", null, photo.observation || "Observation du " + date(photo.date_observation)));
@@ -272,7 +272,7 @@
           summary.append(view.node("time", null, date(row.date_observation)),
             view.node("strong", null, row.designation || "Observation"));
           summary.querySelector("time").dateTime = row.date_observation;
-          const badges = [row.observateur, row.urgence].filter(Boolean).join(" · ");
+          const badges = row.urgence;
           if (badges) summary.append(view.node("small", null, badges));
           const body = view.node("div", "base-followup__observation-body");
           const details = view.node("div", "base-followup__observation-meta");

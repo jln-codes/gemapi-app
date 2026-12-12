@@ -336,7 +336,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
         with TestClient(create_app(),base_url=ORIGIN) as anonymous:
             self.assertEqual(anonymous.get("/api/base-summary").status_code,401)
         with self.login("lecture") as c:
-            req = payload("observations",("observations","observateur"))
+            req = payload("observations",("observations","designation"))
             for key in ("schema","table","sql"):
                 self.assertEqual(c.post("/api/data/view-query",json={**req,key:"autre"}).status_code,422)
             self.assertEqual(c.post("/api/data/view-query",json=payload("photos",("photos","storage_key"))).status_code,422)

@@ -80,7 +80,7 @@ def register_base_routes(app, read, verify_origin):
                     predicate = f"o.{parent}=%s"
                     order = "coalesce(date_photo,date_observation) DESC,ordre,id"
                 rows = db.rows(f"""WITH photos AS (
-                    SELECT p.id,p.designation,p.ordre,p.date_photo,p.photographe,p.commentaire,p.prestation_id,
+                    SELECT p.id,p.designation,p.ordre,p.date_photo,p.commentaire,p.prestation_id,
                         p.observation_id,o.date_observation,o.designation AS observation,p.storage_key IS NOT NULL AS media
                     FROM {db.schema}.photos p LEFT JOIN {db.schema}.observations o ON o.id=p.observation_id
                     WHERE {predicate})
@@ -98,7 +98,7 @@ def register_base_routes(app, read, verify_origin):
                 parent = OBSERVATION_PARENTS.get(famille)
                 if not parent:
                     fail(404, "Cette famille ne porte pas d’observations directes.")
-                sql = f"""SELECT o.id, o.designation, o.date_observation, o.observateur, o.evolution,
+                sql = f"""SELECT o.id, o.designation, o.date_observation, o.evolution,
                     o.suite, o.nombre_desordres, o.valid, u.libelle AS urgence, s.libelle AS suite_apporter
                     FROM {db.schema}.observations o
                     LEFT JOIN {db.schema}.urgences u ON u.id=o.urgence_id

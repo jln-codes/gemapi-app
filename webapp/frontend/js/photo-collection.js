@@ -4,7 +4,7 @@
   const metadata = [
     ["ordre", "Ordre", "number"], ["designation", "Désignation", "text"],
     ["commentaire", "Commentaire", "textarea"], ["date_photo", "Date de prise de vue", "date"],
-    ["photographe", "Photographe", "text"], ["valid", "Validée", "checkbox"],
+    ["valid", "Validée", "checkbox"],
   ];
   function create(api, host, family, parent, held, changed) {
     const rights = api.capabilities.get("photos");

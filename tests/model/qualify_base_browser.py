@@ -42,11 +42,11 @@ def prepare_base_fiches_fixture():
         VALUES ('00000000-0000-4000-8000-000000000810','Désordre de qualification',
                 DATE '2024-01-01', DATE '2024-12-31', TRUE, 'Commentaire de qualification',(SELECT id FROM digues ORDER BY id LIMIT 1),
                 (SELECT ST_StartPoint(geom) FROM digues ORDER BY id LIMIT 1));
-        INSERT INTO observations(id,desordre_id,date_observation,designation,observateur,evolution,suite,valid)
+        INSERT INTO observations(id,desordre_id,date_observation,designation,evolution,suite,valid)
         VALUES ('00000000-0000-4000-8000-000000000811','00000000-0000-4000-8000-000000000810',
-                DATE '2024-12-21','Suivi récent','Équipe terrain','Évolution renseignée','Contrôle',TRUE),
+                DATE '2024-12-21','Suivi récent','Évolution renseignée','Contrôle',TRUE),
                ('00000000-0000-4000-8000-000000000812','00000000-0000-4000-8000-000000000810',
-                DATE '2024-12-20','Suivi précédent','Équipe terrain',NULL,NULL,FALSE);
+                DATE '2024-12-20','Suivi précédent',NULL,NULL,FALSE);
         INSERT INTO observations(desordre_id,date_observation,designation)
         SELECT '00000000-0000-4000-8000-000000000810',DATE '2024-11-30'-n,'Historique '||n
         FROM generate_series(1,22) n;

@@ -3,7 +3,7 @@
 from .map_reads import display_name, fail
 
 PARENT_COLUMNS = {"prestations": "prestation_id", "observations": "observation_id"}
-PHOTO_FIELDS = "designation date_photo photographe commentaire valid ordre"
+PHOTO_FIELDS = "designation date_photo commentaire valid ordre"
 
 
 def children(db, family, identifier):

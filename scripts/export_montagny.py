@@ -41,7 +41,7 @@ def table_sql(db, name):
     columns = []
     expressions = []
     for _, column, kind, _, _, _, generated in db.execute(f"PRAGMA table_xinfo({name})"):
-        if column in SQLITE_FIELDS or (generated and column != "geometry") or (name == "prestations" and column in METRICS):
+        if column in SQLITE_FIELDS | {"observateur","photographe"} or (generated and column != "geometry") or (name == "prestations" and column in METRICS):
             continue
         columns.append(column)
         if kind == "BLOB":
@@ -97,7 +97,7 @@ def reference(path, digest, version):
 def export(source, output, verify):
     with reference(source, REFERENCE, 908) as db:
         for stem, tables in BATCHES.items():
-            lines = ["-- Montagny PostgreSQL 904, gemapi-qgis c1615ae. Provenance et licences : demo/data/SOURCES.md.",
+            lines = ["-- Montagny PostgreSQL 905, gemapi-qgis c1615ae. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]
             for table in tables:
                 lines.extend(table_sql(db, table))
