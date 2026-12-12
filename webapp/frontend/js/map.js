@@ -910,10 +910,6 @@ async function loadFrontendConfig() {
   }
   showUuid = Boolean(config.show_uuid);
   document.body.classList.toggle("show-uuid", showUuid);
-  return config;
-}
-
-async function loadBasemap(tilejsonUrl) {
   try {
     offlineBasemapUi = window.OfflineBasemapUi.create({
       map, basemapApi: window.Basemap, getTerritory: () => territoireAdministratifGeoJSON.features[0] || null,
@@ -938,7 +934,7 @@ async function loadBasemap(tilejsonUrl) {
   });
   offlineBasemapUi?.attachSelector(basemapSelector);
   offlineBasemapUi?.start();
-  await basemapSelector.start(tilejsonUrl);
+  await basemapSelector.start(config.basemap_tilejson_url);
 }
 
 function inputText(value) {
@@ -6956,8 +6952,8 @@ window.addEventListener("gemapi-dev:context-closed", () => {
 });
 
 async function loadMapData() {
-  const config = await loadFrontendConfig();
   try {
+    await loadFrontendConfig();
     const [troncons, desordres, territoire] = await Promise.all([
       fetchGeoJSON("/api/troncons"),
       fetchGeoJSON("/api/desordres"),
@@ -7024,7 +7020,6 @@ async function loadMapData() {
     restoreInitialMapViewport();
     revealMapAfterInitialViewport();
   }
-  await loadBasemap(config.basemap_tilejson_url);
 }
 
 function mapFeatureIdentifier(feature) {

@@ -2,6 +2,11 @@ const {test, expect} = require("@playwright/test");
 
 test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, context, baseURL, request}) => {
   test.skip(!process.env.GEMAPI_TEST_DISTRIBUTION, "Démonstration jetable du parcours de distribution requise.");
+  const initialTiles = [];
+  page.on("request", item => {
+    const path = new URL(item.url()).pathname;
+    if (path.startsWith("/basemap/") && path.includes("/tiles/")) initialTiles.push(path);
+  });
   await page.goto("/");
   await expect(page.getByLabel("Identifiant PostgreSQL")).toHaveValue("gemapi_demo_montagny_web");
   await page.getByRole("button", {name: "Se connecter"}).click();
@@ -16,6 +21,7 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
   await expect.poll(() => page.locator("img.leaflet-tile-loaded").evaluateAll(
     tiles => tiles.filter(tile => tile.naturalWidth > 0 && tile.src.includes("/basemap/")).length
   ), {timeout: 90000}).toBeGreaterThan(0);
+  expect(initialTiles.some(path => /\/6\/\d+\/\d+\./.test(path))).toBe(false);
   if (baseURL === "https://gemapi.dev") {
     const session = (await context.cookies()).find(c => c.name === "__Host-gemapi_session");
     expect(Boolean(session && session.secure && session.httpOnly && session.sameSite === "Strict"

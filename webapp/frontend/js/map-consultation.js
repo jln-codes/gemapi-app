@@ -81,7 +81,7 @@
     addEventListener("resize", measureTabs);
   }
 
-  function attach(map, incomingPosition) {
+  function attach(map, incomingPosition, onFrameReady = () => {}) {
     let incomingTarget;
     try { incomingTarget = EntityNavigation.fromSearch(location.search); } catch { /* Lien incomplet. */ }
     let initialFrameDone = false, cameraRevision = 0;
@@ -1104,7 +1104,12 @@
       } else if (!formEditor.isOpen() && active)
         perform(inspect(active.famille, active.id, {announce:false}));
     });
-    addEventListener("gemapi:session",event => perform(start(event.detail)));
+    addEventListener("gemapi:session", event => {
+      const account = event.detail;
+      perform(start(account).finally(() => {
+        if (account && identity === account) onFrameReady();
+      }));
+    });
   }
   window.MapConsultation = {attach};
 })();

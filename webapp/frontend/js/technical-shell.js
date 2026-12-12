@@ -19,11 +19,16 @@
   map.setView(center, incomingPosition?.zoom ?? 6, {animate:false});
   map.attributionControl.setPrefix(false);
   LeafletLayerOrder.install(map);
-  const selector = BasemapSelector.create({
-    map, L, basemapApi: Basemap, embedded: true,
-    container: document.querySelector("#basemap-selector"),
-  });
-  void selector.start();
+  let basemapStarted = false;
+  function startBasemap() {
+    if (basemapStarted) return;
+    basemapStarted = true;
+    const selector = BasemapSelector.create({
+      map, L, basemapApi: Basemap, embedded: true,
+      container: document.querySelector("#basemap-selector"),
+    });
+    void selector.start();
+  }
 
   const locate = document.querySelector("#locate-map");
   const status = document.querySelector("#user-position-status");
@@ -137,5 +142,6 @@
   });
   applyPositionSettings();
   window.EnvironmentMap.attach(map);
-  window.MapConsultation?.attach(map, incomingPosition);
+  window.MapConsultation?.attach(map, incomingPosition, startBasemap);
+  if (!window.MapConsultation || incomingPosition || !navigator.onLine) startBasemap();
 })();
