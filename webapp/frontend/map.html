@@ -38,6 +38,10 @@
             <input id="search-commune-query" type="search" maxlength="128" autocomplete="off">
           </label>
           <div id="search-commune-choices" class="territoire-choices"></div>
+          <button id="search-commune-apply" type="button">Appliquer le filtre à la carte</button>
+          <button id="search-commune-clear" type="button">Effacer le filtre</button>
+          <button id="search-commune-locate" type="button">Afficher et localiser les communes</button>
+          <button id="search-commune-hide" type="button" hidden>Masquer les communes</button>
           <button id="search-commune-next" type="button" hidden>Communes suivantes</button>
         </details>
         <label><input type="checkbox" name="archives"> Inclure les désordres archivés</label>
@@ -64,6 +68,7 @@
                 </div>
                 <div data-terr-layer="bassin">
                   <label><input type="checkbox" data-terr-visible checked><i class="line territoire-bassin" aria-hidden="true"></i>Bassin versant</label>
+                  <button type="button" data-terr-locate="bassin">Localiser le bassin</button>
                   <label class="legend-territory-opacity">Opacité de l’intérieur du bassin
                     <input type="range" data-terr-opacity min="0" max="100" value="0">
                     <output>0 %</output>
@@ -71,6 +76,7 @@
                 </div>
                 <div data-terr-layer="administratif">
                   <label><input type="checkbox" data-terr-visible checked><i class="line territoire-administratif" aria-hidden="true"></i>Contour administratif</label>
+                  <button type="button" data-terr-locate="administratif">Localiser le contour</button>
                   <label class="legend-territory-opacity">Opacité de l’intérieur administratif
                     <input type="range" data-terr-opacity min="0" max="100" value="0">
                     <output>0 %</output>
@@ -386,52 +392,35 @@
         </figure>
         <button id="next-photo" class="lightbox-navigation next" type="button" aria-label="Photo suivante">›</button>
       </div>
-      <div
-        id="territoire-modal"
-        class="territoire-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="territoire-modal-title"
-        hidden
-      >
-        <form id="territoire-form" class="territoire-dialog">
-          <div class="editor-title">
-            <div>
-              <strong id="territoire-modal-title">Territoire</strong>
-            </div>
-            <button id="close-territoire-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
+      <dialog id="sig-import" class="app-modal-dialog prestation-report" aria-labelledby="sig-title">
+        <header class="app-modal-header">
+          <h2 id="sig-title">Importer des données</h2>
+          <button type="button" class="app-modal-close" data-sig-close aria-label="Fermer">×</button>
+        </header>
+        <section class="prestation-report-settings">
+          <div class="prestation-report-configuration">
+            <label>Fichier SIG (25 Mio maximum)<input data-sig-file type="file" accept=".gpkg,.zip"></label>
+            <label>Couche source<select data-sig-layer></select></label>
+            <label>Famille cible<select data-sig-family></select></label>
           </div>
-          <label>Ensemble géographique
-            <select id="territoire-ensemble">
-              <option value="communes">Communes</option>
-              <option value="administratif">Territoire administratif</option>
-              <option value="bassin">Bassin hydrographique</option>
-            </select>
-          </label>
-          <p id="territoire-bilan" role="status"></p>
-          <button id="territoire-localiser" type="button" disabled>Afficher et localiser</button>
-          <button id="territoire-masquer" type="button" hidden>Masquer le contour</button>
-          <fieldset id="territoire-import" hidden>
-            <legend>Importer ou remplacer</legend>
-            <label>GeoPackage ou Shapefile ZIP (25 Mio maximum)<input id="territoire-fichier" type="file" accept=".gpkg,.zip"></label>
-            <label>Couche (si le fichier en contient plusieurs)<input id="territoire-couche" type="text"></label>
-            <button id="territoire-remplacer" type="button" disabled>Importer…</button>
-          </fieldset>
-          <section id="territoire-filtre">
-          <label>Rechercher une commune (nom ou INSEE)
-            <input id="territoire-query" type="search" maxlength="128" autocomplete="off">
-          </label>
-          <p id="territoire-current-state" role="status"></p>
-          <div id="territoire-choices" class="territoire-choices"></div>
-          <button id="territoire-next" type="button" hidden>Communes suivantes</button>
-          <div class="editor-actions">
-            <button id="clear-territoire" type="button" class="secondary">Tout désélectionner</button>
-            <button id="cancel-territoire-modal" type="button" class="secondary">Annuler</button>
-            <button id="submit-territoire" type="submit">Appliquer</button>
+          <p data-sig-couchestate></p>
+          <button type="button" data-sig-inspect>Charger le fichier</button>
+          <div data-sig-zip hidden>
+            <p>Shapefile ZIP pour un remplacement territorial.</p>
+            <label>Couche du fichier ZIP <input type="text" data-sig-zip-layer maxlength="128"></label>
           </div>
-          </section>
-        </form>
-      </div>
+          <table class="data-grid-table"><tbody data-sig-mapping></tbody></table>
+          <ul data-sig-preview aria-label="Aperçu et erreurs"></ul>
+        </section>
+        <footer class="prestation-report-footer">
+          <p data-sig-status role="status"></p>
+          <div class="app-modal-actions">
+            <button type="button" data-sig-recover hidden>Retrouver le dernier reçu</button>
+            <button type="button" data-sig-validate>Prévalider</button>
+            <button type="button" data-sig-confirm disabled>Confirmer l’import</button>
+          </div>
+        </footer>
+      </dialog>
       <div
         id="map-print-modal"
         class="territoire-modal"
@@ -661,6 +650,7 @@
     <script src="/static/js/base-access.js"></script>
     <script src="/static/js/disorder-reports.js"></script>
     <script src="/static/js/entity-navigation.js"></script>
+    <script src="/static/js/sig-import.js"></script>
     <script src="/static/js/map-consultation.js"></script>
     <script src="/static/js/rain-surface.js"></script>
     <script src="/static/js/rain-map.js"></script>

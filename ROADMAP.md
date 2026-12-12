@@ -10,7 +10,7 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 
 - La branche `development` installe le modèle PostgreSQL 0.9.5 (905) sur schéma neuf. Le catalogue contient 45 tables, 475 colonnes, 118 clés étrangères et quatre vues métier.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 904](model/schema_v0.9.5.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 905](model/schema_v0.9.5.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 - Les rapports locaux `audits/GEMAPI-MODELE-SEMANTIQUE-01.md`, `audits/GEMAPI-MEDIAS-01.md`, `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
 
 ### Règles d'architecture non négociables
@@ -27,7 +27,6 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| IMPORT-01 | Import massif et initialisation du patrimoine |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
@@ -87,19 +86,9 @@ Quelques suites antérieurement différées restent à examiner, sans créer de 
 - Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
 
-## 5. IMPORT-01, RECETTE-02 et livraison
+## 5. RECETTE-02 et livraison
 
-### IMPORT-01 — Importation SIG et initialisation du patrimoine
-
-Orientation proposée lors de la recette du 11 décembre 2026, à arbitrer dans IMPORT-01 : remplacer la modale Territoire (Carte → Outils) par un outil exclusivement consacré à l'import des données. La recherche (loupe du bandeau) prend en charge la recherche et la localisation des objets ; la légende gère la visibilité et l'opacité des contours ; la loupe possède déjà un filtre communal. Vérifier la parité fonctionnelle du filtre communal avant de retirer son doublon de la modale Territoire. Ne pas supprimer l'accès aux fonctions utiles ni anticiper une réorganisation non validée.
-
-Étendre progressivement l'import existant des communes, contour administratif et bassin hydrographique aux cours d'eau, systèmes d'endiguement, digues, tronçons virtuels, AH, sections/ouvrages/stockages AH et sites terrestres. Étudier ensuite les sept familles secondaires (parties physiques, structures, ouvrages particuliers/hydrauliques, équipements de mesure, cheminements, végétation). Les prestations, observations, désordres et médias ne font pas partie du premier périmètre.
-
-Format privilégié : GeoPackage (GPKG), sans dépendance QGIS. Sélection explicite de la table cible, inventaire et choix de la couche source, correspondance configurable entre colonnes source et champs métier cibles, prévisualisation, validation préalable puis confirmation. Proposer les correspondances évidentes sans les appliquer silencieusement ; distinguer champs obligatoires, facultatifs, référentiels, FK patrimoniales, identifiants, valeurs par défaut et champs calculés ou techniques non éditables. Vérifier types, valeurs, géométries, SCR et reprojection vers le SCR de l'instance. Les SE et AH sont des objets sans géométrie propre dans PostgreSQL ; ne pas leur en ajouter pour faciliter l'import. Les tronçons virtuels sont définis par leur digue et leurs bornes métriques, et non par une géométrie indépendante ; la reprise éventuelle de lignes source exige une règle de projection/contrôle explicite à valider.
-
-Proposer un import par famille, dans l'ordre des dépendances, avec choix ou résolution explicite du parent (UUID ou clé métier non ambiguë, ou parent commun si approprié). Ne pas inventer de rattachement spatial ou textuel, ne pas autoriser les descendants autonomes. Distinguer création de nouveaux objets, mise à jour par identité stable et remplacement ; les modes de mise à jour/remplacement du patrimoine restent à arbitrer. Ne jamais effacer les objets existants, leurs descendants ou leur historique implicitement. Conserver les modalités territoriales existantes, notamment le rapprochement des communes par INSEE et les protections du remplacement, tant que leur évolution n'est pas validée.
-
-Réutiliser le lecteur GDAL/OGR et les contrôles d'import territorial existants lorsque pertinents. Concevoir une prévalidation sans écriture (effectifs, erreurs par ligne, doublons, parents et géométries incompatibles), puis un import transactionnel sous les droits SQL de l'utilisateur, avec contrôle de concurrence et bilan explicite. Préserver la destination/schéma configurés, les contraintes métier, les révisions et invalidations de lecture, la sécurité des fichiers et les limites de ressources. Ne pas réintroduire le migrateur historique ou une administration multibase. La migration institutionnelle, les correspondances ambiguës, les rattachements manquants et les chemins historiques sont traités explicitement hors du scénario de démonstration ; pas de données professionnelles dans ce dépôt public. L'ergonomie exacte, les règles de mise à jour et l'ordre fin des lots restent à arbitrer.
+Les modes de mise à jour ou de remplacement du patrimoine par import et la conversion de lignes source en bornes de tronçons virtuels restent soumis à arbitrage. Les reprises historiques institutionnelles relèvent d’une opération administrative externe. RECETTE-02 doit également éprouver l’import de création sur un volume représentatif de l’instance cible.
 
 RECETTE-02 inclut la [réinstallation manuelle de la démonstration Docker isolée](demo/README.md#recette-humaine-de-linstallateur-sur-un-poste-distinct) et la vérification des albums de prestations et d’observations. Sur un modèle neuf isolé, vérifier la carte, le retour vers Base, les fiches, la filiation, les transferts, l’indépendance des périmètres, les statistiques et leurs Vues, rapports (PDF témoins, pagination et fonds réels), exports CSV/GPKG, services externes configurés, GPS et édition géométrique. Qualifier la PWA sur téléphone physique en environnement accessible et sécurisé (origine appropriée, permissions GPS, dossier terrain, photos, hors ligne, reprise, conflits, révision, redémarrage et changement de modèle). Tester comptes/profils, révocation, multiutilisateur et PostgreSQL réellement distant. Ne pas annoncer une validation des usages réels sur la seule base de fixtures.
 

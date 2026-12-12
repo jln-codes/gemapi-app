@@ -28,8 +28,8 @@
         if (res.ok) return buffered;
         const error = await buffered.clone().json().catch(() => ({}));
         check();
-        const staleReport = error.detail?.code === "revision_obsolete";
-        if (res.status === 401 || (res.status === 409 && !staleReport) || (res.status === 403 && error.detail === "Compte non autorisé dans cette instance.")) {
+        const businessConflict = error.detail?.code === "revision_obsolete";
+        if (res.status === 401 || (res.status === 409 && !businessConflict) || (res.status === 403 && error.detail === "Compte non autorisé dans cette instance.")) {
           dispatchEvent(new Event("gemapi:access-lost")); check();
         }
         if (res.status !== 503 || delay === 700 || !String(error.detail).startsWith("Capacité de connexion")) return buffered;

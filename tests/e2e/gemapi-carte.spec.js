@@ -121,38 +121,39 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   await expect(page.locator("#heritage-tree .tree-row")).toHaveCount(0);
 });
 
-test("filtre communal, tronçons virtuels, aménagements et archives depuis les outils hérités", async ({page}) => {
+test("filtre communal, tronçons virtuels, aménagements et archives depuis Carte", async ({page}) => {
   await login(page,"gestion");
-  await page.locator("#toggle-tools-menu").click();
+  const form = page.locator("#map-search");
+  await page.getByRole("button",{name:"Rechercher sur la carte"}).click();
   const communesLoaded = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === "/api/territoire-administratif" && url.searchParams.has("offset");
   });
-  await page.locator('[data-tool-action="territoire-administratif"]').click();
+  await form.locator("#search-communes summary").click();
   const communes = await communesLoaded;
   expect(communes.status()).toBe(200);
   expect((await communes.json()).length).toBe(64);
-  const choices = page.locator("#territoire-choices input");
+  const choices = form.locator("#search-commune-choices input");
   await expect(choices.first()).toBeVisible();
   const code = await choices.first().inputValue();
   const lookup = page.waitForResponse(r => {
     const url = new URL(r.url());
     return url.pathname === "/api/territoire-administratif" && url.searchParams.get("q") === code;
   });
-  await page.locator("#territoire-query").fill(code);
+  await form.locator("#search-commune-query").fill(code);
   expect((await lookup).status()).toBe(200);
   await expect(choices).toHaveCount(1);
   await choices.first().check();
   const filtered = page.waitForRequest(r => r.method() === "GET" && r.url().includes("bbox=") && r.url().includes("commune="+code));
-  await page.locator("#submit-territoire").click();
+  await form.locator("#search-commune-apply").click();
   await filtered;
-  const form = page.locator("#map-search");
-  await page.getByRole("button",{name:"Rechercher sur la carte"}).click();
-  await form.locator("#search-communes summary").click();
-  await expect(page.locator("#territoire-modal")).toBeHidden();
+  await expect(page.locator("#sig-import")).toBeHidden();
   await expect(form.locator('input[type=file]')).toHaveCount(0);
   const local = form.locator("#search-commune-choices input");
-  await local.first().check(); await local.nth(1).check();
+  await form.locator("#search-commune-query").fill("");
+  await expect(local).toHaveCount(64);
+  const second = (await local.first().inputValue()) === code ? local.nth(1) : local.first();
+  await second.check();
   await form.locator("#search-commune-query").fill(code);
   await expect(local).toHaveCount(1); await expect(local.first()).toBeChecked();
   const request = page.waitForRequest(r => new URL(r.url()).pathname === "/api/consultation/recherche");
@@ -165,7 +166,7 @@ test("filtre communal, tronçons virtuels, aménagements et archives depuis les 
   await form.locator("#search-communes summary").click();
   await form.locator("#search-commune-query").fill("");
   await expect(local).toHaveCount(64);
-  for (const choice of await local.all()) if (await choice.isChecked()) await choice.uncheck();
+  await form.locator("#search-commune-clear").click();
   await form.locator("#search-communes summary").click();
   await form.locator("[name=family]").selectOption("troncons_virtuels");
   await form.getByRole("button",{name:"Rechercher",exact:true}).click();

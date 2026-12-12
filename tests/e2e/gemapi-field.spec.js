@@ -626,7 +626,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(found.objet.champs.designation).toBe("Intention multi-onglets");
 });
 
-for (const version of [800, 901, 902, 903]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
+for (const version of [800, 901, 902, 903, 904]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
@@ -639,6 +639,7 @@ for (const version of [800, 901, 902, 903]) test(`Une intention du dossier ${ver
     const media = {ref: crypto.randomUUID(), nom: original.name, type: original.type};
     const operation = {op: crypto.randomUUID(), id: crypto.randomUUID(), action: "update", status: "a_verifier", media,
       ...(version === 901 ? {family: "ah_stockage", champs: {categorie: "ZEC", surface_ha: 2}} :
+        version === 904 ? {family: "photos", champs: {photographe:"Photographe fictif conservé", ordre:2}} :
         {family: "troncons", champs: {ancienne_cote: "12,34", indices_anciens: [3, 5, 8]}})};
     await vault.update(data => { data.operations.push(operation); }, [{id: media.ref, blob: original}]);
     await vault.close();

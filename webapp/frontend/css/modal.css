@@ -366,3 +366,8 @@ dialog.prestation-report {
 .prestation-report-actions { align-items: center; flex-wrap: wrap; }
 .prestation-report button:focus-visible,
 .prestation-report-picker-choices:focus-visible { outline: 2px solid #2e6958; outline-offset: 2px; }
+
+#sig-import { grid-template-rows: auto minmax(0, 1fr) auto; }
+#sig-import [data-sig-mapping] small { display: block; font-weight: normal; }
+#sig-import [data-sig-preview] { overflow-wrap: anywhere; }
+#sig-import [data-sig-mapping] :is(select, input[type="text"]) { max-width: 20rem; }

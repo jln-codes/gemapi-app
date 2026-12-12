@@ -107,6 +107,13 @@ def main():
                         ImageOps.fit(picture, size).save(media / "photos" / f"recette-{suffix}.jpg")
             env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
                      GEMAPI_TEST_PASSWORD=Fixture.password)
+            if any(name.endswith("gemapi-import-sig.spec.js") for name in sys.argv[1:]):
+                from osgeo import ogr
+                from test_import_sig import gpkg, LINE
+                witness = Path(folder) / "import.gpkg"
+                gpkg(witness, [("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium"},None)]),
+                               ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium"},LINE)])])
+                env["GEMAPI_TEST_SIG"] = str(witness)
             if os.getenv("GEMAPI_TEST_QUANTITES"):
                 env["GEMAPI_TEST_QUANTITE_ID"] = str(Fixture.admin.execute(
                     "UPDATE prestations SET quantite='NaN' WHERE id=(SELECT id FROM prestations "

@@ -46,13 +46,6 @@ async function connect(page, destination = "/") {
   await expect(page.locator("#toggle-map-search")).toBeEnabled({timeout:45000});
 }
 
-async function territory(page, ensemble) {
-  await page.locator("#toggle-tools-menu").click();
-  await page.getByRole("menuitem",{name:"Territoire…",exact:true}).click();
-  await page.locator("#territoire-ensemble").selectOption(ensemble);
-  await expect(page.locator("#territoire-localiser")).toBeEnabled();
-}
-
 async function openTerritoryLegend(page) {
   await page.getByRole("button",{name:"Légende",exact:true}).click();
   await expect(page.locator("#map-legend")).toBeVisible();
@@ -115,13 +108,9 @@ test("priorité administrative, masque multipartie et focus hors des contours", 
   });
   expect(coverage).toEqual([false,false,true,true]);
   await capture(page,"masque-ilots-et-trou");
-  await page.getByRole("button",{name:"Légende",exact:true}).click();
-  await territory(page,"administratif");
-  await page.locator("#territoire-localiser").click();
-  await expect(page.locator("#territoire-modal")).toBeHidden();
+  await page.locator('[data-terr-locate="administratif"]').click();
   await expect(page.locator(".territoire-trait-administratif")).toBeAttached();
-  await territory(page, "bassin");
-  await page.locator("#territoire-localiser").click();
+  await page.locator('[data-terr-locate="bassin"]').click();
   await expect.poll(async () => (await center(page))[1]).toBeCloseTo(4.7, 1);
   await expect.poll(() => page.evaluate(() => Boolean(window.qualificationMap.options.maxBounds))).toBe(false);
   await capture(page,"bassin-hors-contour");
@@ -286,7 +275,7 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
     const control = legend.locator(`[data-terr-layer="${key}"]`);
     await expect(control.locator("[data-terr-visible]")).toBeChecked();
     await expect(control.locator("[data-terr-opacity]")).toHaveValue(String(opacity));
-    await expect(page.locator(selector)).toHaveAttribute("fill-opacity",String(opacity / 100));
+    await expect(page.locator(selector)).toHaveAttribute("fill-opacity",String(opacity / 100),{timeout:30000});
   }
   expect(geometryReads).toBe(2);
   await expect(page.locator("#map .leaflet-overlay-pane path").first()).toBeAttached({timeout:45000});
@@ -437,7 +426,8 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
     }
     await expect(page.locator(selector)).toHaveAttribute("fill-opacity",String(savedOpacities[key] / 100));
   }
-  await expect(page.locator("[data-map-layer]")).toHaveCount(16);
+  await expect(page.locator("[data-map-layer]")).toHaveCount(17);
+  await expect(page.locator('[data-map-layer="communes"]')).toBeAttached();
   await capture(page,"legende-pwa-390");
   await page.setViewportSize({width:844,height:390});
   await expect(legend.locator("summary")).toBeVisible();
@@ -498,7 +488,7 @@ test("contour absent et trois fonds IGN sous le masque",async({page,context,base
   await legend.getByRole("checkbox",{name:"Bassin versant",exact:true}).check();
   for (contours of [["administratif"],[]]) {
     await page.reload();
-    await expect(page.locator(".territoire-masque")).toBeAttached();
+    await expect(page.locator(".territoire-masque")).toBeAttached({timeout:30000});
     const pixel = (await territoryPixels(page,point)).centre;
     expect(pixel).toEqual(contours.length ? [0,80,160] : [255,255,255]);
   }

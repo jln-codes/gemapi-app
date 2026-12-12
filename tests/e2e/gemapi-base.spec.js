@@ -142,7 +142,14 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
     await expect(page.locator("#data-view-result-body tr").nth(result.rows.length-1)).toBeAttached();
   }
   const commune = page.locator("#view-filters [name=commune]");
+  const foundCommune = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/territoire-administratif" && url.searchParams.get("q") === "Beauv";
+  });
   await commune.fill("Beauv");
+  const communeResponse = await foundCommune;
+  expect(communeResponse.status()).toBe(200);
+  expect(await communeResponse.json()).toEqual(expect.arrayContaining([expect.objectContaining({insee:"69179"})]));
   await expect(page.locator('#view-communes option[value="69179"]')).toBeAttached();
   await commune.fill("69179");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();

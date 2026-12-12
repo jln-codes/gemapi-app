@@ -22,6 +22,8 @@ Les noms de famille dans les descripteurs sont les clés françaises du registre
 
 L’absence de révision donne 428. Un conflit, une référence périmée ou une identité déjà occupée donnent 409. PostgreSQL refuse les écritures interdites (403) et les contraintes invalides (422). Une erreur annule toute la transaction. Après une interruption de transport, conserver la saisie et vérifier l’UUID de l’objet. Une intention terrain avec un `Operation-Id` peut retrouver sa réponse confirmée sous la même identité et les droits courants. Les reçus photographiques couvrent la modification SQL et identifient les octets transmis par empreinte. Un fichier publié avant un échec SQL reste à rapprocher.
 
+L’import SIG utilise la même session individuelle, avec une préparation bornée, une confirmation transactionnelle et un reçu propre au lot. [Contrat d’import SIG](GEMAPI-IMPORT-SIG.md) · [Traçabilité](GEMAPI-TRACABILITE.md)
+
 ## Transfert patrimonial
 
 Pour les sept familles secondaires, la capacité `transfert` reprend le droit SQL de modification. Carte et Base proposent l’action depuis la fiche existante. Les formulaires ordinaires réservent les sélecteurs de ces parents à la création. Le dialogue de transfert relit la fiche et sa révision, résout la désignation du parent courant par sa FK et demande confirmation du nouveau parent. Le PUT existant transmet uniquement les FK de gestion, dont une seule renseignée. Un verrou et `If-Match` protègent l’unique UPDATE. Les données de suivi et les captures des prestations restent intactes.

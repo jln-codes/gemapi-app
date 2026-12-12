@@ -1,0 +1,27 @@
+# Import SIG et initialisation du patrimoine
+
+Dans **Carte → Outils → Importer des données**, charger un GeoPackage, choisir une seule couche ou table et une famille cible, puis vérifier les correspondances. La prévalidation affiche les effectifs, un aperçu des valeurs converties et les diagnostics. La confirmation enregistre l’ensemble du lot. La loupe gère la recherche, la localisation et le filtre communal. Le filtre communal modifie les couches de Carte après **Appliquer le filtre à la carte**. La légende pilote la visibilité, l’opacité et la localisation des contours.
+
+| Étape | Familles ciblées |
+|---|---|
+| 1 | Communes, contour administratif, bassin hydrographique |
+| 2 | Cours d’eau, systèmes d’endiguement, aménagements hydrauliques, sites terrestres |
+| 3 | Digues, ouvrages, sections et stockages AH |
+| 4 | Tronçons virtuels |
+| 5 | Parties physiques, structures constitutives, équipements de mesure, ouvrages particuliers, ouvrages hydrauliques, cheminements, végétation |
+
+Chaque lot patrimonial crée de nouvelles identités. Le champ facultatif **UUID source** exige un choix explicite. Sans UUID renseigné, le serveur en génère un à la prévalidation. Un UUID déjà présent bloque le lot. Des désignations identiques peuvent correspondre à des objets différents. Les communes suivent leur rapprochement par code INSEE. Pour un contour, la confirmation remplace la géométrie de l’unique fiche et conserve son nom lorsqu’il ne fait pas partie des correspondances. Un retrait de commune potentiellement référencée exige l’examen du DBA. Le Shapefile ZIP reste accepté pour les trois ensembles territoriaux, avec les attributs `insee` et `nom` pour les communes.
+
+Les champs éditables et leurs références proviennent des descripteurs du modèle 905. Les noms de colonnes identiques produisent des suggestions visibles. Une colonne source ou une constante peut fournir une valeur. Une correspondance omise laisse PostgreSQL appliquer son défaut. Une valeur vide mappée est traitée comme NULL. Une référence se résout par identifiant exact ou, sur choix explicite, par un libellé exact et unique. Une constante permet un parent commun. Les contraintes du modèle imposent une filiation exclusive et vérifient les types de parents. Les dates techniques, auteurs, révisions et mesures calculées restent sous contrôle serveur. Les prestations, désordres, observations et photographies sont exclus.
+
+Les systèmes d’endiguement, AH et tronçons virtuels se chargent depuis des tables attributaires. Les tronçons exigent une digue et les bornes métriques `debut_m` et `fin_m`, avec contrôle de longueur et de chevauchement. Les autres familles attendent une couche spatiale XY, valide et non vide. Le SCR source doit être identifiable et concorder avec son code EPSG. Le moteur reprojette vers le SCR de l’instance. Les géométries restent en WKB jusqu’à PostGIS. Le lecteur promeut un polygone ou une ligne en géométrie multiple si la cible l’exige. Il conserve les géométries multiples et rejette les formes incompatibles. Les réseaux de grilles PROJ sont désactivés.
+
+## Préparation et confirmation
+
+La lecture limite le fichier à 25 Mio, le catalogue GeoPackage à 64 couches et chaque couche GeoPackage à 128 champs, 20 000 lignes et un million de sommets. Le ZIP territorial applique ses limites d’archive et accepte jusqu’à 20 000 entités. Le serveur lit uniquement les couches physiques admises par le catalogue GeoPackage ou l’unique Shapefile extrait. Le journal conserve le nom simple et l’empreinte du fichier. Les répertoires temporaires privés sont supprimés après lecture. La préparation en mémoire accepte quatre contextes actifs et expire après quinze minutes. Un nouveau fichier ou une nouvelle prévalidation remplace la préparation précédente du contexte.
+
+La prévalidation ne modifie aucune table métier. Elle relit et compare les compteurs des familles cibles et référencées. Le bilan renvoie au plus 100 diagnostics et huit lignes d’aperçu. Toute ligne en erreur empêche la confirmation. Le serveur attache l’opération à la source, aux correspondances et à la session individuelle. Il vérifie l’admission, les droits et les révisions courantes, verrouille la cible, insère les lignes ensemble puis applique les contraintes en transaction. Une modification concurrente impose une nouvelle lecture. Une erreur annule le lot et son reçu. Les déclencheurs habituels produisent les invalidations après validation.
+
+En cas de réponse interrompue, **Retrouver le dernier reçu** consulte l’opération avant une nouvelle tentative. Confirmer l’opération déjà enregistrée retourne son même résultat. Le reçu est conservé dans `web_imports`, sous le même rôle PostgreSQL et la même génération, avec le résultat et les identités importées. L’entrée est transactionnelle et séparée des reçus PWA. La provenance inclut l’empreinte SHA-256, la couche et le SCR cible. L’import ordinaire attribue les créations au compte connecté. La reprise historique reste une intervention d’administration. [Traçabilité](GEMAPI-TRACABILITE.md)
+
+Les routes `/api/import-sig/cibles`, `/api/import-sig/source`, `/api/import-sig/source/{id}/prevalider` et `/api/import-sig/operations/{id}` utilisent le contexte individuel de la webapp. Les routes POST exigent la protection CSRF. La confirmation se fait sur `/api/import-sig/operations/{id}/confirmer`. Les noms de familles et de colonnes sont contrôlés par le catalogue serveur, les données restent des paramètres SQL.
