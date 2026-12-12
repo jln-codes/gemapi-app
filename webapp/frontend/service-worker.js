@@ -141,6 +141,7 @@ function versionedShellUrl(pathname) {
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
+    const existed = (await caches.keys()).includes(SHELL_CACHE);
     try {
       const cache = await caches.open(SHELL_CACHE);
       // Laisser des connexions disponibles pour l'authentification et la fiche déjà ouverte.
@@ -150,7 +151,7 @@ self.addEventListener("install", (event) => {
         await cache.addAll(batch);
       }
     } catch (error) {
-      await caches.delete(SHELL_CACHE);
+      if (!existed) await caches.delete(SHELL_CACHE);
       throw error;
     }
   })());
@@ -174,18 +175,12 @@ self.addEventListener("message", (event) => {
   }
 });
 
-async function cachedShellDocument(request, pathname) {
+async function cachedShellResource(pathname) {
   const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(versionedShellUrl(SHELL_DOCUMENTS.get(pathname)));
+  const versioned = versionedShellUrl(pathname);
+  const cached = await cache.match(versioned);
   if (cached) return cached;
-  return timedNetworkFetch(request);
-}
-
-async function cachedShellResource(request, pathname) {
-  const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(versionedShellUrl(pathname));
-  if (cached) return cached;
-  return timedNetworkFetch(request);
+  return timedNetworkFetch(new Request(new URL(versioned, self.location.origin), { cache: "no-cache" }));
 }
 
 async function timedNetworkFetch(request) {
@@ -270,16 +265,17 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(localBasemapResponse(event, url));
     return;
   }
+  if (url.searchParams.has("v") && url.searchParams.get("v") !== buildId) return;
 
   if (request.mode === "navigate") {
     event.respondWith(
       SHELL_DOCUMENTS.has(url.pathname)
-        ? cachedShellDocument(request, url.pathname)
+        ? cachedShellResource(SHELL_DOCUMENTS.get(url.pathname))
         : networkFirstNavigation(request),
     );
     return;
   }
   if (SHELL_PATHS.has(url.pathname)) {
-    event.respondWith(cachedShellResource(request, url.pathname));
+    event.respondWith(cachedShellResource(url.pathname));
   }
 });

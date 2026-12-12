@@ -277,6 +277,8 @@ const cacheKey = (request) => {
 };
 const originFetch = async (request) => {
   if (!online) throw new Error("offline");
+  const requestedVersion = new URL(cacheKey(request), "https://gemapi.test").searchParams.get("v");
+  if (requestedVersion && requestedVersion !== originGeneration) return { generation:"unavailable" };
   return { generation: originGeneration, path: cacheKey(request) };
 };
 const cachesApi = {
@@ -352,6 +354,8 @@ function createWorker(buildId) {
     v1.fetch("/static/js/data-view.js"),
   ]);
   online = false;
+  let duplicateFailed = false;
+  try { await createWorker("v1").install(); } catch (_) { duplicateFailed = true; }
   const offline = await Promise.all([
     v1.fetch("/carte", "navigate"), v1.fetch("/static/js/map.js"),
   ]);
@@ -370,7 +374,7 @@ function createWorker(buildId) {
   process.stdout.write(JSON.stringify({
     beforeAcceptance: beforeAcceptance.map((response) => response.generation),
     offline: offline.map((response) => response.generation),
-    missingOldAsset: missingOldAsset.generation,
+    missingOldAsset: missingOldAsset.generation, duplicateFailed,
     afterAcceptance: afterAcceptance.map((response) => response.generation),
     cacheNames: await cachesApi.keys(),
     v2CacheKeys: [...stores.get("gemapi-shell-v2").keys()],
@@ -382,7 +386,8 @@ function createWorker(buildId) {
 
         self.assertEqual(result["beforeAcceptance"], ["v1"] * 5)
         self.assertEqual(result["offline"], ["v1", "v1"])
-        self.assertEqual(result["missingOldAsset"], "v2")
+        self.assertEqual(result["missingOldAsset"], "unavailable")
+        self.assertTrue(result["duplicateFailed"])
         self.assertEqual(result["afterAcceptance"], ["v2"] * 5)
         self.assertEqual(result["cacheNames"], ["gemapi-shell-v2"])
         self.assertTrue(result["v2CacheKeys"])
