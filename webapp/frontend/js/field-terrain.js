@@ -147,9 +147,12 @@
       records.replaceChildren();
       intentions.replaceChildren();
       for (const row of Object.values(data.records)) {
+        if (row.removed) continue;
         const line = document.createElement("div");
         button(line, ops.label(row), () => currentModel ? view(row) : viewArchive(row, Object.values(row.medias || {})));
-        if (currentModel && data.forms[row.family]?.droits.edition)
+        const rights = data.forms[row.family]?.droits;
+        if (currentModel && rights?.edition && (row.family !== "photos" ||
+            api.allowedPhoto(rights, row.state.champs.prestation_id ? "prestations" : "observations", "UPDATE")))
           button(line, "Modifier", () => form(row.family, row.state.id));
         records.append(line);
       }
@@ -274,7 +277,13 @@
         (validation ? technicalFields : list).append(dt, dd);
       }
       if (technicalFields.childElementCount) records.append(technical);
+      const album = ["prestations", "observations"].includes(record.family);
+      if (album) for (const photo of ops.children(data, record.family, record.state.id)) {
+        const child = data.records["photos/" + photo.id];
+        button(records, "Photo " + photo.champs.ordre + " · " + ops.label(child), () => view(child));
+      }
       for (const link of record.links?.items || []) {
+        if (album && link.famille === "photos") continue;
         const row = document.createElement("p");
         row.textContent = link.liens.join(", ") + " · " + link.libelle;
         records.append(row);
@@ -452,16 +461,12 @@
         throw new Error("Ouvrez Carte en ligne pour terminer la préparation du shell PWA.");
       const pack = await api.send("/api/terrain/preparation/" + selected.famille + "/" + selected.id);
       if (active !== vault || seq !== generation) return;
-      const assets = [],
-        medias = {},
-        absents = [];
-      if (selected.famille === "photos" || selected.famille === "prestations") {
-        const slots = selected.famille === "photos" ? ["original"] : ["photo_1", "photo_2"];
-        for (const slot of slots) {
-          const url =
-            slot === "original"
-              ? "/api/photos/" + selected.id + "/content"
-              : "/api/consultation/prestations/" + selected.id + "/photos/" + slot.at(-1);
+      const assets = [], medias = new Map(), absents = [];
+      if (["photos","observations","prestations"].includes(selected.famille)) {
+        const photos = selected.famille === "photos" ? [pack.objet] : pack.objet.photos;
+        for (const photo of photos) {
+          if (photo.reference_fichier === false) continue;
+          const url = "/api/photos/" + photo.id + "/content";
           const context = api.context(),
             res = await fetch(url, {
               cache: "no-store",
@@ -469,7 +474,7 @@
               headers: { "X-Gemapi-Context": context },
             });
           if (res.status === 404) {
-            absents.push(slot);
+            absents.push(photo.id);
             continue;
           }
           if (!res.ok || context !== api.context())
@@ -477,10 +482,11 @@
           const blob = await res.blob(),
             ref = crypto.randomUUID();
           assets.push({ id: ref, blob });
-          medias[slot] = { slot, ref, type: blob.type, nom: slot };
+          medias.set(photo.id, { slot:"original", ref, type: blob.type, nom: photo.id });
         }
         const current = await api.loadForm(selected.famille, selected.id);
-        if (current.objet.revision !== pack.objet.revision)
+        const signature = object => JSON.stringify(object.photos?.map(p => [p.id, p.revision]));
+        if (current.objet.revision !== pack.objet.revision || signature(current.objet) !== signature(pack.objet))
           throw new Error(
             "La fiche a changé pendant la préparation des photographies. Préparez-la à nouveau.",
           );
@@ -488,7 +494,11 @@
       if (active !== vault || seq !== generation) return;
       await active.update((d) => {
         ops.install(d, pack);
-        Object.assign(d.records[selected.famille + "/" + selected.id], { medias, absents });
+        const saved = d.records[selected.famille + "/" + selected.id];
+        saved.medias = {};
+        saved.absents = absents;
+        for (const id of absents) d.records["photos/" + id].absents = ["original"];
+        for (const [id, file] of medias) d.records["photos/" + id].medias.original = file;
       }, assets);
       await render();
       text("Fiche et choix de formulaire préparés.");

@@ -3,7 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
-  const MODEL_VERSION = 903;
+  const MODEL_VERSION = 904;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
@@ -34,6 +34,21 @@
         }
       data.forms[family] = form;
     }
+    if (pack.objet.photos) {
+      for (const old of children(data, pack.famille, pack.objet.id)) {
+        const child = entity("photos", old.id);
+        if (data.operations.some(o => o.entity === child && o.status !== "confirmee") || data.drafts[child])
+          throw new Error("Une photographie comporte une saisie locale.");
+        // Une fiche détachée ailleurs reste consultable hors ligne, hors de l’album actualisé.
+        data.records[child].detached = true;
+      }
+    }
+    for (const photo of pack.objet.photos || []) {
+      const child = entity("photos", photo.id);
+      if (data.operations.some(o => o.entity === child && o.status !== "confirmee") || data.drafts[child])
+        throw new Error("Une photographie comporte une saisie locale.");
+      data.records[child] = {family:"photos", state:photo, medias:{}};
+    }
     data.records[key] = {
       family: pack.famille,
       state: pack.objet,
@@ -61,7 +76,7 @@
     if (own || !["observations", "photos"].includes(record.family)) return result;
     // Les cibles localisables du dossier sont déjà décrites par le formulaire préparé.
     const reference = data.forms[record.family]?.champs.find(field => fields[field.name] && (
-      record.family === "photos" ? field.name === "observation_id" :
+      record.family === "photos" ? ["observation_id", "prestation_id"].includes(field.name) :
       field.parent_unique || EntityNavigation.ENTITY_CLASSES.includes(field.reference)
     ));
     const target = reference && data.records[entity(reference.reference, fields[reference.name])];
@@ -86,24 +101,30 @@
       record.state.id
     );
   }
-  function intent(data, family, old, fields, extra, media) {
+  function children(data, family, id) {
+    const link = family === "prestations" ? "prestation_id" : "observation_id";
+    return Object.values(data.records)
+      .filter(r => r.family === "photos" && !r.removed && !r.detached && r.state.champs[link] === id)
+      .map(r => r.state).sort((a,b) => a.champs.ordre - b.champs.ordre || a.id.localeCompare(b.id));
+  }
+  function intent(data, family, old, fields, extra, media, remove = false) {
     if (!compatible(data))
       throw new Error("Ce dossier antérieur reste consultable. Conservez ses saisies pour rapprochement.");
     const rights = data.forms[family]?.droits;
-    if (!rights?.[old ? "edition" : "creation"])
+    if (!rights?.[remove ? "suppression" : old ? "edition" : "creation"])
       throw new Error("Cette opération ne figure pas dans la préparation.");
     const id = old?.id || extra.creation_id,
       key = entity(family, id),
       prior = data.records[key];
-    if ((old && old.revision !== prior?.state.revision) || (!old && prior))
+    if (prior?.removed || (old && old.revision !== prior?.state.revision) || (!old && prior))
       throw new Error("La fiche locale a changé.");
     const op = {
       op: crypto.randomUUID(),
       entity: key,
       family,
       id,
-      recu: !media,
-      action: media ? "media" : old ? "update" : "create",
+      recu: true,
+      action: remove ? "delete" : media ? "media" : old ? "update" : "create",
       base: old?.revision || null,
       champs: fields,
       extra,
@@ -173,7 +194,14 @@
         data.forms[family].champs.some(f => (f.parent_unique || f.name === "observation_id") &&
           f.name in fields && old?.champs[f.name] !== fields[f.name]))
       record.detail = {...record.detail, geometry:null, spatialNotice:"Localisation à préparer pour le nouveau rattachement."};
-    if (media) record.medias[media.slot] = media;
+    if (remove) record.removed = true;
+    if (family === "photos" && ("prestation_id" in fields || "observation_id" in fields)) record.detached = false;
+    if (media) {
+      record.medias[media.slot] = media;
+      record.absents = [];
+      state.reference_fichier = true;
+    }
+    delete state.photos; // Recalculé depuis les fiches du dossier au prochain affichage.
     data.records[key] = record;
     data.operations.push(op);
     return state;
@@ -191,7 +219,7 @@
         target = form?.champs.find((f) => f.name === field)?.reference;
       const choices = new Map((form?.options[field] || []).map((o) => [o.id, o.label]));
       for (const record of Object.values(data.records))
-        if (target && record.family === target) choices.set(record.state.id, label(record));
+        if (!record.removed && target && record.family === target) choices.set(record.state.id, label(record));
       const id = u.searchParams.get("id"),
         q = (u.searchParams.get("q") || "").toLocaleLowerCase(),
         start = Number(u.searchParams.get("offset") || 0);
@@ -202,6 +230,11 @@
         items: rows.slice(start, start + 50).map(([id, label]) => ({ id, label })),
         suite: rows.length > start + 50 ? start + 50 : null,
       };
+    }
+    function original(file, slot = "original") {
+      if (!file.size || file.size > 16 * 1024 * 1024 || !["image/jpeg", "image/webp", "image/png"].includes(file.type))
+        throw new Error("Original JPEG, PNG ou WebP de 16 Mio au plus attendu.");
+      return { ref: crypto.randomUUID(), nom: file.name, type: file.type, slot };
     }
     return {
       ...api,
@@ -221,14 +254,40 @@
           form = data.forms[key],
           record = data.records[entity(key, id)];
         if (!form || (id && !record)) throw new Error("Cette fiche ne fait pas partie du dossier préparé.");
+        if (record && ["observations", "prestations"].includes(key))
+          record.state.photos = children(data, key, id);
         const champs = form.champs;
         return { champs, objet: record?.state, srid: data.identite.srid };
       },
       mutation: (key, old, changes, extra) => vault.update((d) => intent(d, key, old, changes, extra)),
+      // Le parent, ses intentions filles et les octets sont chiffrés puis écrits ensemble.
+      saveBundle(family, old, changes, extra, photos) {
+        const assets = [];
+        return vault.update(d => {
+          const state = !old || Object.keys(changes).length || extra.capture_parent
+            ? intent(d, family, old, changes, extra) : old;
+          if (d.records[entity(family, state.id)]?.state.revision !== state.revision)
+            throw new Error("La fiche locale a changé.");
+          for (const {row, fields, remove} of photos) {
+            let child = row.original;
+            if (remove) {
+              intent(d, "photos", child, {}, {}, null, true);
+              continue;
+            }
+            if (Object.keys(fields).length) {
+              child = intent(d, "photos", child, fields, child ? {} : {creation_id:row.id});
+            }
+            if (row.file) {
+              const media = original(row.file);
+              assets.push({id:media.ref, blob:row.file});
+              intent(d, "photos", child, {}, {}, media);
+            }
+          }
+          return state;
+        }, assets);
+      },
       async upload(key, state, slot, file) {
-        if (file.size > 16 * 1024 * 1024 || !["image/jpeg", "image/webp", "image/png"].includes(file.type))
-          throw new Error("Original JPEG, PNG ou WebP de 16 Mio au plus attendu.");
-        const meta = { ref: crypto.randomUUID(), nom: file.name, type: file.type, slot };
+        const meta = original(file, slot);
         return vault.update((d) => intent(d, key, state, {}, {}, meta), [{ id: meta.ref, blob: file }]);
       },
     };
@@ -278,17 +337,21 @@
           });
           if (!claim) continue;
           const { op, revision } = claim,
-            headers = { "X-Gemapi-Terrain": expected.proprietaire };
+            headers = { "X-Gemapi-Terrain": expected.proprietaire, "Operation-Id":op.op };
           if (revision) headers["If-Match"] = '"' + revision + '"';
           try {
             const rights = capabilities[op.family];
-            if (!rights?.[op.action === "create" ? "creation" : "edition"])
+            if (!rights?.[op.action === "delete" ? "suppression" : op.action === "create" ? "creation" : "edition"])
               throw Object.assign(
                 new Error("Les droits actuels du compte ne permettent pas cette écriture."),
                 { status: 403 },
               );
             let response;
-            if (op.media) {
+            if (op.action === "delete") {
+              same();
+              response = await api.send("/api/edition/" + op.entity, {method:"DELETE", headers});
+              if (!response.supprime) throw new Error("Retrait non confirmé.");
+            } else if (op.media) {
               const file = await vault.file(op.media);
               headers["X-Content-Sha256"] = Array.from(
                 new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
@@ -302,7 +365,6 @@
                 headers,
               });
             } else {
-              headers["Operation-Id"] = op.op;
               same();
               response = await api.send(rights.path + (op.action === "create" ? "" : "/" + op.id), {
                 method: op.action === "create" ? "POST" : "PUT",
@@ -318,7 +380,10 @@
               current.status = "confirmee";
               current.receipt = { id: response.id, revision: response.revision };
               const record = d.records[op.entity];
-              if (record.state.revision === localRevision(op.op)) record.state = response;
+              if (record.state.revision === localRevision(op.op)) {
+                if (op.action === "delete") delete d.records[op.entity];
+                else record.state = response;
+              }
             });
           } catch (error) {
             const definite = [400, 401, 403, 404, 409, 413, 415, 422, 428].includes(error.status);
@@ -335,5 +400,5 @@
       { wait: true },
     );
   }
-  window.FieldOperations = { compatible, initial, checkOwner, install, spatialDetail, label, adapter, synchronize };
+  window.FieldOperations = { compatible, initial, checkOwner, install, children, spatialDetail, label, adapter, synchronize };
 })();

@@ -43,7 +43,7 @@
       const fields = { identification: [], characteristics: [], attachments: [] };
       const initial = new Map(),
         files = {};
-      const parent = api.parentSelector(inputs, key);
+      const parent = api.parentSelector(inputs, key, api.capabilities.get(key), !!state);
       for (const field of inputs) {
         const section = field.reference
           ? "attachments"
@@ -53,18 +53,14 @@
         const definition = api.descriptor(field, state?.champs[field.name]);
         if (field.parent_unique) {
           if (!fields[section].includes(parent.field)) fields[section].push(parent.field);
-          definition.label = "Objet patrimonial";
+          definition.label = key === "photos" ? "Fiche de rattachement" : "Objet patrimonial";
         }
         fields[section].push(definition);
       }
-      for (const slot of key === "photos"
-        ? ["original"]
-        : key === "prestations"
-          ? ["photo_1", "photo_2"]
-          : []) {
+      for (const slot of key === "photos" ? ["original"] : []) {
         fields.characteristics.push({
           name: slot,
-          label: slot === "original" ? "Photographie" : "Photographie " + slot.at(-1),
+          label: "Photographie",
           kind: "file",
           accept: "image/jpeg,image/png,image/webp",
           capture: "environment",
@@ -141,6 +137,7 @@
         label.append(copy, "Capturer la géométrie actuelle de l’objet de rattachement");
         view.extensions.append(label);
       }
+      const gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed);
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
           const detach = api.button(
@@ -153,10 +150,7 @@
               if (!confirm("Détacher ce média en conservant son fichier ?")) return;
               editor.pending = true;
               try {
-                state = await api.send("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
-                  method: "DELETE",
-                  headers: { "If-Match": '"' + state.revision + '"' },
-                });
+                state = await api.removePhoto(state, {fileOnly:true});
                 if (live()) view.setStatus("Média détaché.");
               } catch (e) {
                 if (live()) view.setStatus(e.message, true);
@@ -174,7 +168,8 @@
                 return;
               editor.pending = true;
               try {
-                await api.send("/api/edition/" + key + "/" + state.id, {
+                if (key === "photos") await api.removePhoto(state);
+                else await api.send("/api/edition/" + key + "/" + state.id, {
                   method: "DELETE",
                   headers: { "If-Match": '"' + state.revision + '"' },
                 });
@@ -222,6 +217,7 @@
           creationId,
           state,
           values,
+          gallery: gallery?.snapshot(uploads),
           uploads,
           initial: new Map(initial),
           captureParent,
@@ -246,6 +242,7 @@
           }
         }
         for (const [slot, file] of Object.entries(held.uploads)) {
+          if (!view.controls.has(slot)) continue;
           const transfer = new DataTransfer();
           transfer.items.add(file);
           view.controls.get(slot).files = transfer.files;
@@ -296,9 +293,14 @@
           }
           if (geom?.required && !state && !captureParent && !changes[geom.name])
             throw new Error("Renseignez la géométrie obligatoire.");
+          const photos = gallery?.changes(state?.id || creationId);
           editor.pending = true;
           view.sync({ pending: true });
-          if (!state || Object.keys(changes).length || extras.capture_parent) {
+          gallery?.busy(true);
+          if (api.local && gallery) {
+            state = await api.saveBundle(key, state, changes, extras, photos);
+            if (!live()) return;
+          } else if (!state || Object.keys(changes).length || extras.capture_parent) {
             state = await api.mutation(key, state, changes, extras);
             if (!live()) return;
             for (const f of inputs) initial.set(f.name, view.controls.get(f.name).value);
@@ -313,6 +315,8 @@
             if (!live()) return;
             input.value = "";
           }
+          if (!api.local) await gallery?.save(photos, live);
+          if (!live()) return;
           editor.pending = editor.dirty = false;
           const saved = state.id;
           discard(true);
@@ -320,6 +324,7 @@
         } catch (e) {
           if (!live()) return;
           const uncertain = editor.pending && EntityFormSession.failureState(e).uncertain;
+          gallery?.busy(false);
           editor.uncertain = uncertain;
           editor.pending = false;
           view.sync({ pending: false, conflict: e.status === 409, uncertain });
@@ -328,7 +333,7 @@
               ? "Résultat non confirmé. Conservez la saisie et vérifiez la fiche " +
                   (state?.id || creationId) +
                   " avant toute nouvelle tentative."
-              : e.message,
+              : (gallery?.committed ? "Certaines écritures sont confirmées. " : "") + e.message,
             true,
           );
         }

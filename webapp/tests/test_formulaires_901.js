@@ -44,8 +44,8 @@ test("changer de famille de support efface uniquement le précédent rattachemen
   const fields = ["digue_id","partie_physique_id"].map(name => ({name,label:name,parent_unique:true}));
   const selector = api.parentSelector(fields,"prestations");
   assert.equal(selector.field.required,true);
-  for (const family of ["equipements_mesure","ouvrages_particuliers"])
-    assert.equal(api.parentSelector(fields,family).field.required,false);
+  for (const family of ["equipements_mesure","ouvrages_particuliers","photos"])
+    assert.equal(api.parentSelector(fields,family).field.required,true);
   assert.equal(api.parentSelector([{name:"cours_eau_id"}],"ah"),null);
   const controls = new Map(), callbacks = {};
   const family = {value:"", addEventListener:(name,fn) => {callbacks[name] = fn;}};

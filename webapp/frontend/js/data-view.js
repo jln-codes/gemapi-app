@@ -51,7 +51,7 @@
     function append(page) {
       for (const row of page.items) {
         if ((item.definition.observationParent && row.famille === "observations" && row.liens.includes("Enfant direct")) ||
-            (key === "observations" && row.famille === "photos")) continue;
+            (["observations","prestations"].includes(key) && row.famille === "photos")) continue;
         const child = row.liens.includes("Enfant direct");
         const block = view.slot(row.liens.join("-"),row.liens.join(" · "),{parent:child ? view.children : view.extensions});
         const entry = view.node("div","base-relation");
@@ -133,7 +133,7 @@
   }
   const detail = BaseDetailController.createController({
     definitions, createEditor:BaseEditing.create,
-    canEditResource:key=>Boolean(GemapiEditing.capabilities.get(key)?.edition),
+    canEditResource:(key,fields)=>GemapiEditing.canEdit(key, fields),
     onMutationConfirmed:item=>{
       invalidateFamilies([item.famille], {detailChanged:false});
       window.InterPageBus?.publish("edition-validee",item);

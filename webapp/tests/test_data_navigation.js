@@ -67,7 +67,7 @@ function page(search="", {hasCatalogue=true}={}) {
       return {id,famille,champs:{version:1},libelle:"Objet",origine:"propre"};
     }},
     GemapiChanges:{beforeRead(){},ready:context=>ready.push(context)},
-    GemapiEditing:{permissions:async()=>{},capabilities:new Map(),owner(){},recover(){return null;}},
+    GemapiEditing:{permissions:async()=>{},canEdit:()=>false,capabilities:new Map(),owner(){},recover(){return null;}},
     BaseEditing:{create:()=>({close:()=>state.canLeave, hasDraft:()=>false,getState:()=>({}),isBlocked:()=>false})},
     BaseFollowup:{create:()=>({clear(){},open(){}})},
     DataGeoPackage:{createController:()=>({}),createCsvController:()=>({})},

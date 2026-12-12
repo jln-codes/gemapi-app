@@ -41,7 +41,7 @@
       const grid = document.createElement("div");
       grid.className = "base-editor-fields";
       const fields = spec.champs.filter(f => !f.types &&
-        !Object.hasOwn(fixed,f.name) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
+        !Object.hasOwn(fixed,f.name) && !(parent && key === "photos" && f.parent_unique) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
       const controls = new Map(), initial = new Map();
       const status = document.createElement("p");
       status.className = "base-detail__editor-status";
@@ -57,7 +57,7 @@
         group.append(caption,input);
         grid.append(group);
       }
-      const parentSelector = api.parentSelector(fields, key);
+      const parentSelector = api.parentSelector(fields, key, api.capabilities.get(key), !!record);
       for (const field of fields) {
         if (field.parent_unique && !controls.has(parentSelector.field.name)) {
           const family = document.createElement("select");
@@ -78,7 +78,7 @@
         input.value = value ?? "";
         initial.set(field.name,input.value);
         controls.set(field.name,input);
-        const label = field.parent_unique ? "Objet patrimonial" : BaseDetailView.fieldLabel(field.name,field.label);
+        const label = field.parent_unique ? (key === "photos" ? "Fiche de rattachement" : "Objet patrimonial") : BaseDetailView.fieldLabel(field.name,field.label);
         const kind = field.type === "bool" ? "boolean" : descriptor.kind;
         addField(field.name,label,input,BaseDetailView.fieldSize(field.name,kind,field.reference || field.choices));
         if (field.reference) api.attachOptions(input,`/api/edition/${key}/options/${field.name}`,
@@ -103,10 +103,13 @@
       if (id) actions.append(api.compareLink(key, id));
       actions.append(cancel,save);
       form.prepend(heading,grid);
+      const gallery = PhotoCollection.create(api, form, key, record, held, () => {current.dirty = true;});
       form.append(status,actions);
       host.replaceChildren(form);
       current.hold = () => {
+        const uploads = {};
         if (current.dirty || current.pending) api.preserve(owner,"base",{
+          gallery:gallery?.snapshot(uploads), uploads,
           key,id,creationId,parent,contextLabel,fixed,original:record,committed:current.committed,
           uncertain:current.pending || current.uncertain, file:fileInput?.files[0],
           values:[...controls].map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
@@ -140,14 +143,16 @@
         const changes = api.changedFields(fields, controls, initial, !record);
         if (!record) Object.assign(changes, fixed);
         const file = fileInput?.files[0];
-        if (record && !Object.keys(changes).length && !file) {
-          close(true);
-          await onReturn({saved:current.committed});
-          return;
-        }
-        current.pending = save.disabled = cancel.disabled = true;
-        onStateChange();
         try {
+          const photos = gallery?.changes(record?.id || creationId);
+          if (record && !Object.keys(changes).length && !file && !photos?.length) {
+            close(true);
+            await onReturn({saved:current.committed});
+            return;
+          }
+          current.pending = save.disabled = cancel.disabled = true;
+          gallery?.busy(true);
+          onStateChange();
           if (!record || Object.keys(changes).length) {
             const extra = record ? {} : {creation_id:creationId};
             record = await api.mutation(key,record,changes,extra);
@@ -160,16 +165,20 @@
             if (!isCurrent()) return;
             current.committed = true;
           }
+          await gallery?.save(photos, isCurrent);
+          if (!isCurrent()) return;
           close(true);
           onMutationConfirmed?.({famille:key,id:record.id,parent});
           await onReturn({saved:true});
         } catch (error) {
           if (!isCurrent()) return;
+          gallery?.busy(false);
+          if (gallery?.committed) current.committed = true;
           current.pending = false;
           current.uncertain = EntityFormSession.failureState(error).uncertain;
           save.disabled = Boolean(error.status === 409 || current.uncertain);
           cancel.disabled = false;
-          status.textContent = current.committed ? `Fiche enregistrée. ${error.message}` : error.message;
+          status.textContent = current.committed ? `Certaines écritures sont confirmées. ${error.message}` : error.message;
           onStateChange();
         }
       };

@@ -1,6 +1,6 @@
-# Contrat des écritures en ligne 903
+# Contrat des écritures en ligne 904
 
-La session web utilise la connexion PostgreSQL du login individuel. Carte propose les créations accessibles dans le menu Créer et l’édition depuis la fiche. Base propose l’édition des attributs et rattachements en deux colonnes depuis l’en-tête de la fiche. Le dessin, le GPS, les médias se traitent dans Carte. Les sections et contrôleurs partagent le transport et les champs autorisés. [Authentification](GEMAPI-AUTH.md)
+La session web utilise la connexion PostgreSQL du login individuel. Carte propose les créations accessibles dans le menu Créer et l’édition depuis la fiche. Base propose l’édition des attributs et rattachements en deux colonnes depuis l’en-tête de la fiche. Carte prend en charge le dessin et le GPS. Les deux interfaces gèrent les photographies. Les sections et contrôleurs partagent le transport et les champs autorisés. [Authentification](GEMAPI-AUTH.md)
 
 ## Transport et concurrence
 
@@ -15,12 +15,12 @@ Une requête d’écriture porte le cookie HttpOnly de session, l’origine auto
 | GET `/api/edition/brouillons/proprietaire` | Empreinte opaque pour la reprise dans le même onglet après identification. Elle dépend du rôle PostgreSQL, de la base, du schéma et des processus en cours. |
 | POST collection | JSON `champs`, `creation_id` UUID facultatif et compléments propres à la famille. La Carte attribue l’UUID avant l’envoi. Réponse 201. |
 | PUT fiche | Changements partiels, objet et révision d’origine par `If-Match: "empreinte"`. Réponse 200 avec la nouvelle révision. |
-| DELETE `/api/edition/{famille}/{id}` | Vérifie la permission DELETE et la révision. Une FK encore référencée ou une fiche portant encore un média empêche la suppression. |
-| PUT ou DELETE `/api/edition/{famille}/{id}/medias/{slot}` | Ajoute, remplace ou détache un original dans une colonne autorisée. La fiche photo accepte `original`. La prestation accepte `photo_1` et `photo_2`. |
+| DELETE `/api/edition/{famille}/{id}` | Vérifie la permission DELETE et la révision. La présence de fiches photo interdit la suppression de leur parent. Retirer une fiche photo conserve son original sur le serveur. |
+| PUT ou DELETE `/api/edition/photos/{id}/medias/original` | Ajoute, remplace ou détache le fichier d’une fiche photo avec sa propre révision. |
 
 Les noms de famille dans les descripteurs sont les clés françaises du registre `editing.FIELDS`. Les capacités indiquent le chemin de collection à utiliser pour chaque famille. Chaque opération relit l’admission et les concessions effectives. Le corps JSON est limité à 4 Mio. Les champs calculés, l’auteur, la révision et les chemins du stockage sont exclus de la saisie. L’objet est verrouillé en écriture avant comparaison de l’empreinte SHA-256 de la ligne SQL et de son identifiant de transaction PostgreSQL. Le changement de parent d’un désordre actualise sa ligne et sa version dans la même écriture.
 
-L’absence de révision donne 428. Un conflit, une référence périmée ou une identité déjà occupée donnent 409. PostgreSQL refuse les écritures interdites (403) et les contraintes invalides (422). Une erreur annule toute la transaction. Après une interruption de transport, conserver la saisie et vérifier l’UUID de l’objet. Une intention terrain avec un `Operation-Id` peut retrouver sa réponse confirmée sous la même identité et les droits courants. Les opérations de publication photographique conservent leur rapprochement propre.
+L’absence de révision donne 428. Un conflit, une référence périmée ou une identité déjà occupée donnent 409. PostgreSQL refuse les écritures interdites (403) et les contraintes invalides (422). Une erreur annule toute la transaction. Après une interruption de transport, conserver la saisie et vérifier l’UUID de l’objet. Une intention terrain avec un `Operation-Id` peut retrouver sa réponse confirmée sous la même identité et les droits courants. Les reçus photographiques couvrent la modification SQL et identifient les octets transmis par empreinte. Un fichier publié avant un échec SQL reste à rapprocher.
 
 ## Formulaires de terrain
 
@@ -36,7 +36,15 @@ Dans les réponses JSON, la quantité déclarée est un nombre lorsque le naviga
 
 Le transport géométrique utilise les coordonnées WGS84 longitude/latitude. PostGIS transforme dans le SCR installé. Le champ `types` de chaque descripteur géométrique énumère les types simples et multiples permis par la famille. Un attribut modifié seul conserve les octets de la géométrie. La dernière date de suivi et l’urgence proviennent de l’observation. Une date de fin archive le désordre.
 
-## Originaux photographiques
+## Fiches photographiques et originaux
+
+Une prestation ou une observation porte zéro à plusieurs fiches dans `photos`. Chaque fiche possède sa révision, un ordre strictement positif et une seule clé parent. Les égalités sont départagées par UUID croissant. Le commentaire peut exister sans original. Un chemin renseigné est unique. Les désordres consultent les photographies de leurs observations.
+
+Les capacités `photos.parents_par_operation` proviennent des mêmes permissions SQL que les politiques de ligne. Consultation peut lire. Prestations peut intervenir sur les photos de prestations. Patrimoine peut aussi intervenir sur celles des observations. La révision du parent reste indépendante des révisions de ses photos.
+
+Dans les formulaires Carte et Base, enregistrer valide d’abord le parent si nécessaire, puis chaque fiche modifiée et son original. Chaque requête confirmée est durable. En cas d’interruption, les étapes déjà confirmées restent acquises. Vérifier la dernière fiche concernée avant d’abandonner la saisie. Les écritures photo en ligne utilisent un UUID d’opération et une seconde tentative identique en cas de perte de réponse dans la session. Le [dossier terrain](GEMAPI-TERRAIN.md) garde ses intentions durablement.
+
+La consultation de l’original, de l’aperçu ou de la miniature utilise `GET /api/photos/{id}/content` et les variantes `preview` et `thumbnail`. Les fichiers restent privés sur le volume médias.
 
 Le navigateur transmet le contenu binaire, son type MIME et son empreinte SHA-256. Le stockage accepte un original JPEG, PNG ou WebP de 16 Mio au plus et vérifie son contenu décodé. La publication du fichier complet précède l’écriture SQL. L’attachement vérifie à nouveau la session, les permissions et la révision. La clé relative est compatible avec le modèle commun et le stockage serveur. Une interruption ou un détachement peut laisser un original complet à rapprocher. Les données de la fiche sans média restent lisibles.
 

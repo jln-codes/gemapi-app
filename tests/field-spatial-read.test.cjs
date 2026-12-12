@@ -31,7 +31,7 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
 });
 
 test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
-  const data = { identite: {version_modele:903,srid:3947}, forms:{},records:{} };
+  const data = { identite: {version_modele:904,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
   const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
   const result = spatialDetail(section, data);
@@ -45,7 +45,7 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   const target = record("desordres", {digue_id:"t",geometry:shape(0)}, {reperage_metrique:measures});
   const axis = record("digues", {}, {});
   Object.assign(axis.state, {id:"t", revision:"v1"});
-  const data = {identite:{srid:2154,version_modele:903}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
+  const data = {identite:{srid:2154,version_modele:904}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
     records:{"digues/t":axis,"desordres/d":target}};
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
   const api = adapter({update:apply => apply(data)}, () => data);
@@ -62,7 +62,7 @@ test("Un cliché terrain reste figé après le dessin du support et une modifica
   parent.state.id = "d";
   parent.state.revision = "original";
   const data = {
-    identite:{srid:2154,version_modele:903}, forms:{
+    identite:{srid:2154,version_modele:904}, forms:{
       prestations:{droits:{creation:true,edition:true}, champs:[{name:"digue_id",reference:"digues",parent_unique:true}]},
       digues:{droits:{edition:true},champs:[]},
     }, operations:[],records:{"digues/d":parent},
@@ -87,4 +87,54 @@ test("Le déverrouillage d'un ancien dossier conserve les fiches et refuse une n
   assert.throws(() => api.mutation("troncons",old.state,{designation:"Nouveau"},{}),/antérieur/);
   assert.equal(data.operations.length,0);
   assert.equal(data.records["troncons/t"].state.champs.designation,"Fiche ancienne");
+});
+
+test("Album terrain : intentions, liens, originaux, tri et retrait en une écriture du coffre", async () => {
+  const data = {identite:{version_modele:904,srid:2154}, records:{}, operations:[], forms:{
+    prestations:{droits:{creation:true,edition:true}, champs:[]},
+    photos:{droits:{creation:true, edition:true, suppression:true},
+      champs:[{name:"prestation_id",reference:"prestations",parent_unique:true}]},
+  }};
+  const commits = [];
+  const vault = {
+    read:async () => structuredClone(data),
+    update(change, assets) {
+      const copy = structuredClone(data);
+      const result = change(copy);
+      commits.push(assets);
+      Object.assign(data, copy);
+      return result;
+    },
+  };
+  const editor = adapter(vault, () => data);
+  const file = {size:200, name:"essai.jpg", type:"image/jpeg"};
+  const entries = ["b","a","c"].map((id,i) => ({
+    row:{id, file:i < 2 ? file : undefined},
+    fields:{prestation_id:"p", ordre:i === 2 ? 1 : 2, commentaire:"Texte " + id},
+  }));
+  const state = await editor.saveBundle("prestations",null,{geom:shape(4)},{creation_id:"p"},entries);
+  assert.equal(commits.length,1);
+  assert.equal(commits[0].length,2);
+  assert.notEqual(commits[0][0].id,commits[0][1].id);
+  assert.equal(data.operations.length,6);
+  for (const op of data.operations.slice(1)) {
+    assert.equal(op.recu,true);
+    if (op.media) assert.equal(op.deps.length,1);
+    else assert.equal(op.references.prestation_id.p,state.revision);
+  }
+  const album = async () => (await editor.loadForm("prestations","p")).objet.photos;
+  const photos = await album();
+  assert.equal(photos.map(p=>p.id).join(""),"cab");
+  assert.deepEqual(spatialDetail(data.records["photos/b"], data).geometry,shape(4));
+  const drop = {row:{original:photos[1]}, remove:true};
+  assert.throws(() => editor.saveBundle("prestations",state,{designation:"Tentative"},{},[
+    drop, {row:{original:photos[0],file:{...file,size:0}}, fields:{}},
+  ]), /Original/);
+  assert.equal(commits.length,1);
+  assert.equal((await album()).length,3);
+  await editor.saveBundle("prestations",state,{}, {},[drop]);
+  assert.equal((await album()).length,2);
+  assert.equal(data.operations.at(-1).action,"delete");
+  assert.equal(data.operations.at(-1).base,photos[1].revision);
+  assert.equal(data.records["photos/a"].medias.original.ref,commits[0][1].id);
 });

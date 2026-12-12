@@ -113,6 +113,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
     .getByRole("button", { name: /Créer · Photo/ })
     .click();
   await form.locator("[name=designation]").fill(photoTitle);
+  await form.locator("[name=famille_patrimoniale]").selectOption("observation_id");
   const observation = form.locator("[name=observation_id]");
   await form.locator('[name=observation_id] + input[type=search]').fill(observationTitle);
   await observation.selectOption({ label: observationTitle });
@@ -415,8 +416,7 @@ test("Original photographique conservé après coupure de transfert et synchroni
         async send(url, options) {
           const answer = await api.send(url, options);
           if (options?.method === "PUT") {
-            count++;
-            throw new Error("Reçu du transfert perdu.");
+            if (++count === 1) throw new Error("Reçu du transfert perdu.");
           }
           return answer;
         },
@@ -457,7 +457,7 @@ test("Original photographique conservé après coupure de transfert et synchroni
     },
     { parent, base64 },
   );
-  expect(check).toEqual({ count: 1, status: "a_verifier", same: true, privateCached: false });
+  expect(check).toEqual({ count: 2, status: "confirmee", same: true, privateCached: false });
 });
 
 test("Fermeture du processus Chromium et récupération après un quota IndexedDB simulé", async ({
@@ -626,7 +626,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(found.objet.champs.designation).toBe("Intention multi-onglets");
 });
 
-for (const version of [800, 901, 902]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
+for (const version of [800, 901, 902, 903]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
@@ -679,4 +679,74 @@ for (const version of [800, 901, 902]) test(`Une intention du dossier ${version}
   expect(result.calls).toBe(0);
   expect(result.message).toMatch(/rapprochement/);
   expect(result.operations).toEqual([fixture.operation]);
+});
+
+test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et perte du reçu", async ({page,context}) => {
+  test.setTimeout(180000);
+  await login(page,"prestataire");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  const setup = await page.evaluate(async () => {
+    const api = GemapiEditing;
+    const source = (await api.send("/api/prestations")).features[0].id;
+    const {objet} = await api.loadForm("prestations", source);
+    const copy = await api.mutation("prestations", null, {...objet.champs, designation:"Dossier photos"}, {creation_id:crypto.randomUUID()});
+    const pack = await api.send("/api/terrain/preparation/prestations/" + copy.id);
+    const code = FieldVault.newCode();
+    const vault = await FieldVault.open(code, FieldOperations.initial(pack.identite));
+    await vault.update(data => FieldOperations.install(data, pack));
+    await vault.close();
+    return {code,id:copy.id};
+  });
+  const image = fs.readFileSync("demo/photos/photo_1x1.jpg").toString("base64");
+  await context.setOffline(true);
+  const pending = await page.evaluate(async ({code,id,image}) => {
+    const vault = await FieldVault.open(code);
+    const data = await vault.read();
+    const editor = FieldOperations.adapter(vault, () => data);
+    const file = new File([Uint8Array.from(atob(image), c => c.charCodeAt(0))], "photo.jpg", {type:"image/jpeg"});
+    const old = (await editor.loadForm("prestations",id)).objet;
+    await editor.saveBundle("prestations",old,{description:"Dossier modifié"},{},[2,1].map(ordre => ({
+      row:{id:crypto.randomUUID(),file},fields:{prestation_id:id,ordre,designation:"Vue " + ordre},
+    })));
+    const next = await vault.read();
+    const entries = (await editor.loadForm("prestations",id)).objet.photos;
+    await vault.close();
+    return {count:next.operations.length, captions:entries.map(x=>x.champs.designation),
+      refs:next.operations.filter(o=>o.media).map(o=>o.media.ref)};
+  }, {...setup,image});
+  expect(pending.count).toBe(5);
+  expect(pending.captions).toEqual(["Vue 1","Vue 2"]);
+  expect(new Set(pending.refs).size).toBe(2);
+  await context.setOffline(false);
+  await page.waitForFunction(() => Boolean(window.GemapiEditing?.context()), null, {timeout:45000});
+  const result = await page.evaluate(async ({code,id}) => {
+    const vault = await FieldVault.open(code);
+    const api = GemapiEditing, ops = FieldOperations;
+    await ops.synchronize(vault);
+    const before = await vault.read();
+    const editor = ops.adapter(vault, () => before);
+    const parent = (await editor.loadForm("prestations",id)).objet;
+    await editor.saveBundle("prestations",parent,{}, {},[
+      {row:{original:parent.photos[0]},remove:true},
+      {row:{original:parent.photos[1]},fields:{ordre:1,commentaire:"Sur site"}},
+    ]);
+    const cut = {...api, async send(url,options) {
+      const response = await api.send(url,options);
+      if (options?.method === "DELETE") throw new Error("Perte de la confirmation du retrait");
+      return response;
+    }};
+    let lost = false;
+    try { await ops.synchronize(vault,cut); } catch { lost = true; }
+    await ops.synchronize(vault);
+    const after = await vault.read();
+    const photos = (await api.loadForm("prestations",id)).objet.photos;
+    const retained = await vault.file(after.operations.find(o=>o.media).media);
+    await vault.close();
+    return {lost, statuses:after.operations.map(o=>o.status), retained:retained.size,
+      photos:photos.map(row=>[row.champs.ordre,row.champs.commentaire,row.reference_fichier])};
+  },setup);
+  expect(result.lost).toBe(true);
+  expect(result.statuses).toEqual(Array(7).fill("confirmee"));
+  expect(result.photos).toEqual([[1,"Sur site",true]]);
+  expect(result.retained).toBe(fs.statSync("demo/photos/photo_1x1.jpg").size);
 });

@@ -876,7 +876,7 @@
         calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
       const fields = {};
       for (const name of Object.keys(values)) {
-        if (/^photo_[12]_presente$/.test(name) || (name.endsWith("_id") && name.slice(0,-3) in values)) continue;
+        if ((name.endsWith("_id") && name.slice(0,-3) in values)) continue;
         const validation = EntityFormView.validationLabel(name,key);
         const section = validation ? "technical" : name === "geometry" ? "geometry" : ["identite","nom","designation","libelle"].includes(name)
           ? "identification" : name.endsWith("_id") ? "classification" : "characteristics";
@@ -896,18 +896,10 @@
       map.invalidateSize(); paintSelection(); if (announce) publishSelection();
       if (data.localisable)
         view.extensions.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
-      if (GemapiEditing.capabilities.get(key)?.edition)
+      if (GemapiEditing.canEdit(key, data.champs))
         view.extensions.prepend(button("Modifier",()=>perform(formEditor.open(key,id))));
       if (key === "photos") {
         gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
-      }
-      if (key === "prestations") {
-        for (const slot of [1,2]) {
-          if (!data.champs["photo_"+slot+"_presente"]) continue;
-          const title = data.champs["photo_"+slot+"_commentaire"] || "Photographie "+slot;
-          const index = gallery.push({libelle:title,media:"/api/consultation/prestations/"+id+"/photos/"+slot})-1;
-          view.extensions.append(button("Voir la photographie "+slot,() => void showPhoto(index)));
-        }
       }
       const objectLink = row => button(catalogue.get(row.famille).titre+" · "+row.libelle,
         () => perform(inspect(row.famille,row.id)));
@@ -1112,7 +1104,8 @@
       perform(heritage.invalidate());
       const form = host.querySelector("#terrain-edition");
       if (form) {
-        if (touched.has(form.dataset.family)) status.textContent =
+        if (touched.has(form.dataset.family) || (touched.has("photos") &&
+            ["prestations","observations"].includes(form.dataset.family))) status.textContent =
           "Des données de cette famille ont changé. Votre saisie est conservée.";
       } else if (!formEditor.isOpen() && active)
         perform(inspect(active.famille, active.id, {announce:false}));

@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 12 décembre 2026 — suites de la recette intermédiaire 902.**
+**État au 12 décembre 2026 — socle PostgreSQL 904.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -8,10 +8,10 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 
 ## 1. Socle de reprise
 
-- La branche `development` installe le modèle PostgreSQL 0.9.3 (903) sur schéma neuf. Le catalogue contient 45 tables, 441 colonnes, 117 clés étrangères et quatre vues métier.
+- La branche `development` installe le modèle PostgreSQL 0.9.4 (904) sur schéma neuf. Le catalogue contient 45 tables, 439 colonnes, 118 clés étrangères et quatre vues métier.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 903](model/schema_v0.9.3.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
-- Les rapports locaux `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 904](model/schema_v0.9.4.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- Les rapports locaux `audits/GEMAPI-MODELE-SEMANTIQUE-01.md`, `audits/GEMAPI-MEDIAS-01.md`, `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
 
 ### Règles d'architecture non négociables
 
@@ -31,14 +31,13 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | FICHES-01 | Fiches enrichies SE/AH, extension digues/sites à étudier, transfert patrimonial |
 | NAVIGATION-01 | Fil d'Ariane, parcours parents/descendants, transitions Carte/Base |
 | VUES-01 | Constructeur relationnel et regroupements : définir le grain des résultats et les agrégations ; cadrage après le modèle et ERGONOMIE-01 |
-| MEDIAS-01 | En cours — modèle PostgreSQL 904, photos ordonnées et fichiers indépendants |
 | SURVEILLANCE-01 | Désordres, observations, historique, galeries, catalogues |
 | RAPPORTS-02 | Charte et expérience documentaire communes |
 | IMPORT-01 | Import massif et initialisation du patrimoine |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
-ENVIRONNEMENT-01 (lot correctif proposé) et les diagnostics techniques indépendants peuvent être réalisés sans attendre la refonte des fiches ; regrouper les petits correctifs lorsque cela évite une mission ou un build inutile. ERGONOMIE-01 précède FICHES-01 ; MEDIAS-01 précède SURVEILLANCE-01 et RAPPORTS-02. La branche photographique peut avancer indépendamment de FICHES/NAVIGATION selon les décisions métier. Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
+ENVIRONNEMENT-01 (lot correctif proposé) et les diagnostics techniques indépendants peuvent être réalisés sans attendre la refonte des fiches ; regrouper les petits correctifs lorsque cela évite une mission ou un build inutile. ERGONOMIE-01 précède FICHES-01. SURVEILLANCE-01 et RAPPORTS-02 pourront utiliser les [fiches photographiques ordonnées](docs/GEMAPI-MUTATIONS.md#fiches-photographiques-et-originaux). Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
 
 ## 3. Anomalies ouvertes issues de la recette 902
 
@@ -84,13 +83,13 @@ Configuration locale : `INFOCLIMAT_API_KEY`, `AROME_API_KEY`, `ARPEGE_API_KEY` (
 
 Dossier hydro différé : préserver la récupération et l'affichage Hub'Eau sans les bloquer sur le calcul du graphe TOPAGE. Étudier séparément la qualification des connexions amont/aval, son coût, les éventuels paramètres territoriaux et l'actualisation en arrière-plan uniquement quand le réseau de stations change ; aucune réactivation lourde sans étude.
 
-## 5. ERGONOMIE-01 — Arbitrage préalable à FICHES et NAVIGATION
+## 4. ERGONOMIE-01 — Arbitrage préalable à FICHES et NAVIGATION
 
 Question ouverte : le panneau Patrimoine doit-il encore piloter l'ensemble de la webapp ? Distinguer (1) périmètre cartographique coché, (2) objet individuel consulté, (3) filtres métier propres à Vues, Statistiques, rapports et exports. Aujourd'hui `heritage-panel.js` distingue déjà cases d'inclusion/exclusion et clic de consultation ; `disorder-reports.js` attend un seul objet consulté. Le dialogue prestations offre une sélection multicritère indépendante. Cette différence est source de confusion.
 
 Examiner sans développement initial trois options : filtre global sur Carte/Base ; panneau seulement sur Carte ; panneau Carte avec filtre et Base avec rôle de navigateur hiérarchique. L'élégance du panneau existant et la puissance du formulaire multicritère doivent être préservées. Une sélection contextuelle éventuellement préremplie depuis la fiche, mais explicitement affichée/modifiable, est une piste, pas une décision. Évaluer impacts sur Vues/Statistiques, synchronisation interpages, exclusions, navigation, mobile, liens et rapports. Ne pas supprimer le panneau de Base avant arbitrage.
 
-## 6. FICHES-01 et NAVIGATION-01
+## 5. FICHES-01 et NAVIGATION-01
 
 FICHES : enrichir en priorité SE et AH dans les fiches existantes ; listes des composantes structurantes, caractéristiques et synthèses contextuelles issues du même moteur de filiation/statistiques que les Vues. Étudier extension aux digues/sites terrestres. Éviter les écrans et compteurs redondants. Le clic sur un compteur doit conserver exactement son périmètre.
 
@@ -102,25 +101,21 @@ NAVIGATION : fil d'Ariane, liens vers parents/descendants, circulation entre fic
 
 Chantier majeur identifié lors de la recette 902, distinct des statistiques déjà livrées. Le constructeur actuel est hérité de digues-app ; dans le backend actif `base_reads.py`, une famille de départ fixe le grain (une ligne par UUID de cette famille), les relations compatibles sont projetées par sous-requêtes latérales et les valeurs multiples concaténées. Cette logique ne constitue pas un véritable constructeur de regroupements. Le sélecteur « Famille racine » doit trouver sa fonction métier dans la cible : distinguer racine patrimoniale (quatre familles dans le modèle cible), famille de départ d'une vue (potentiellement toute famille métier), grain des lignes, parcours relationnel et axes de regroupement. Ne pas conclure de la seule présence du sélecteur que toutes ces possibilités sont déjà réalisées.
 
-Prévoir une phase de conception et d'arbitrage avant développement, après stabilisation du modèle 903 et les choix d'ERGONOMIE-01. Examiner les usages concrets : liste détaillée d'objets, affichage de leurs parents, détail de descendants, tableau de synthèse par patrimoine, regroupements par attributs métier. Définir les cardinalités, les chemins autorisés et leur signification, les cas ambigus, les filtres, les lignes sans correspondance et les règles de conservation/déduplication des identités. Distinguer une liste de valeurs liées, une jointure qui change le grain et une agrégation ; ne pas choisir automatiquement l'un de ces modes. Par exemple, plusieurs prestations et plusieurs désordres liés à une même digue ne doivent pas produire un produit cartésien ni gonfler les comptes et quantités. Distinguer filiation, références descriptives au cours d'eau et appartenances analytiques aux tronçons virtuels ; aucune relation inventée par proximité spatiale. Ne pas figer la politique de regroupement, les agrégats disponibles ou leur ergonomie avant validation métier.
+Prévoir une phase de conception et d'arbitrage avant développement, après stabilisation du modèle 904 et les choix d'ERGONOMIE-01. Examiner les usages concrets : liste détaillée d'objets, affichage de leurs parents, détail de descendants, tableau de synthèse par patrimoine, regroupements par attributs métier. Définir les cardinalités, les chemins autorisés et leur signification, les cas ambigus, les filtres, les lignes sans correspondance et les règles de conservation/déduplication des identités. Distinguer une liste de valeurs liées, une jointure qui change le grain et une agrégation ; ne pas choisir automatiquement l'un de ces modes. Par exemple, plusieurs prestations et plusieurs désordres liés à une même digue ne doivent pas produire un produit cartésien ni gonfler les comptes et quantités. Distinguer filiation, références descriptives au cours d'eau et appartenances analytiques aux tronçons virtuels ; aucune relation inventée par proximité spatiale. Ne pas figer la politique de regroupement, les agrégats disponibles ou leur ergonomie avant validation métier.
 
 Capitaliser sur la filiation PostgreSQL, les statistiques et les regroupements des rapports de prestations déjà qualifiés, sans transposer automatiquement leurs règles spécifiques aux Vues. Préserver les tableaux simples, les compteurs contextuels et leurs périmètres, la navigation vers les fiches et les objets géographiques. Définir la sémantique des effectifs, des tris, filtres, pages, sélections et exports CSV/GPKG pour chaque grain ; ne pas imposer de géométrie à une ligne de synthèse non spatiale. Les agrégats devront respecter unités et mesures historiques ; aucune addition d'unités incompatibles ni double comptage. SQL produit côté serveur à partir d'un catalogue fermé, droits PostgreSQL individuels, paramétrage, bornes de complexité et performances qualifiées ; pas de réintroduction de l'éditeur SQL libre.
 
-Cadrage recommandé avec Astra (effort élevé), puis lots d'implémentation et qualification selon la complexité. Critères de clôture à arrêter au cadrage : scénarios sur les cardinalités et branches multiples de Montagny, absence de doublons et de totaux artificiels, concordance de la vue, des compteurs pertinents et des exports, non-régression des consultations existantes et contrôle des accès. Position indicative après FICHES/NAVIGATION ; coordination avec MEDIAS-01 si les relations photographiques concernent le périmètre. Aucun changement de code ni de contrat de regroupement autorisé par cette inscription.
+Cadrage recommandé avec Astra (effort élevé), puis lots d'implémentation et qualification selon la complexité. Critères de clôture à arrêter au cadrage : scénarios sur les cardinalités et branches multiples de Montagny, absence de doublons et de totaux artificiels, concordance de la vue, des compteurs pertinents et des exports, non-régression des consultations existantes et contrôle des accès. Position indicative après FICHES/NAVIGATION en tenant compte des cardinalités photographiques si elles concernent le périmètre. Aucun changement de code ni de contrat de regroupement autorisé par cette inscription.
 
-## 7. MEDIAS-01 — Photographies de prestations et d’observations
-
-Après le modèle sémantique, passer à 904. Appliquer le contrat métier des handovers 907 et 908 de `c1615ae`. Chaque photographie a un UUID, un parent unique, un ordre positif et une référence de fichier unique ou NULL. Le retrait conserve le fichier. Les deux premières fiches triées par ordre et UUID alimentent les rapports existants. Préserver les brouillons, les permissions et la synchronisation, vérifier les 110 photographies de Montagny et matérialiser les 90 originaux disponibles depuis les cinq sources.
-
-## 8. SURVEILLANCE-01 et RAPPORTS-02
+## 6. SURVEILLANCE-01 et RAPPORTS-02
 
 SURVEILLANCE : examiner les fonctionnalités historiques de SIRS-Suite déjà présentes (fiches, historique, dernière observation, galeries et liens vers le patrimoine) avant de développer. Revoir la sélection des catalogues de désordres avec le moteur générique de filiation et les choix d'ERGONOMIE-01, couvrir les patrimoines susceptibles de porter des désordres directement ou indirectement, dédupliquer les UUID. Ne pas confondre catalogue et fiche individuelle. Respecter chronologie, urgence (défaut Indéfini) et données de suivi.
 
-RAPPORTS-02 : conserver la richesse des deux générations de PDF, mais harmoniser l'identité visuelle et le processus de génération. Référence humaine : composition des prestations (métadonnées, carte équilibrée, jusqu'à deux photos sur une page dans les cas adaptés), palette des désordres plus proche du thème gemapi.app. Réduire la carte excessive du catalogue des désordres, étudier place des photos et de l'historique ; une page synthétique suivie de pages chronologiques est une piste à valider, pas un format imposé. Charte commune : cartouche, couleurs, typographies, marges, bandeaux, tableaux, légendes, pieds de page. Corriger le défaut du cartouche sans modifier les sources validées arbitrairement. Uniformiser progression/annulation/erreurs/téléchargement, signaler un fond indisponible. Préserver la sélection multicritère des prestations, ne pas refaire les documents avant MEDIAS-01 et SURVEILLANCE-01.
+RAPPORTS-02 : conserver la richesse des deux générations de PDF, mais harmoniser l'identité visuelle et le processus de génération. Référence humaine : composition des prestations (métadonnées, carte équilibrée, jusqu'à deux photos sur une page dans les cas adaptés), palette des désordres plus proche du thème gemapi.app. Réduire la carte excessive du catalogue des désordres, étudier place des photos et de l'historique ; une page synthétique suivie de pages chronologiques est une piste à valider, pas un format imposé. Charte commune : cartouche, couleurs, typographies, marges, bandeaux, tableaux, légendes, pieds de page. Corriger le défaut du cartouche sans modifier les sources validées arbitrairement. Uniformiser progression/annulation/erreurs/téléchargement, signaler un fond indisponible. Préserver la sélection multicritère des prestations, ne pas refaire les documents avant SURVEILLANCE-01.
 
 Acquis RAPPORTS-01 à préserver : filtres combinables (OU au sein d'un critère, ET entre critères), comptage avant génération, neuf unités structurantes de sélection, sept familles secondaires prises par filiation, cours d'eau direct uniquement. Synthèse jusqu'à trois regroupements compatibles, chaînes SE→digue→tronçon ou AH→composante ; quantités historiques intégrales, mesure d'intersection distincte, déduplication globale par UUID même si plusieurs groupes, bornes de tronçons et intersection avec géométrie historique sur la même digue. Fonds IGN Épuré, ortho et sans fond ; proportions et commentaires des photos ; absence de référence signalée ; accès PDF protégé et revalidation de session. Ne pas réintroduire les rapports exclus « Visites du patrimoine » ou « Bilan des tronçons virtuels » en tant que documents indépendants.
 
-## 9. Autres sujets ouverts à vérifier
+## 7. Autres sujets ouverts à vérifier
 
 Quelques suites antérieurement différées restent à examiner, sans créer de chantier supplémentaire ni présumer qu'elles sont encore nécessaires :
 
@@ -129,7 +124,7 @@ Quelques suites antérieurement différées restent à examiner, sans créer de 
 - Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
 
-## 10. IMPORT-01, RECETTE-02 et livraison
+## 8. IMPORT-01, RECETTE-02 et livraison
 
 ### IMPORT-01 — Importation SIG et initialisation du patrimoine
 
@@ -143,7 +138,7 @@ Proposer un import par famille, dans l'ordre des dépendances, avec choix ou ré
 
 Réutiliser le lecteur GDAL/OGR et les contrôles d'import territorial existants lorsque pertinents. Concevoir une prévalidation sans écriture (effectifs, erreurs par ligne, doublons, parents et géométries incompatibles), puis un import transactionnel sous les droits SQL de l'utilisateur, avec contrôle de concurrence et bilan explicite. Préserver la destination/schéma configurés, les contraintes métier, les révisions et invalidations de lecture, la sécurité des fichiers et les limites de ressources. Ne pas réintroduire le migrateur historique ou une administration multibase. La migration institutionnelle, les correspondances ambiguës, les rattachements manquants et les chemins historiques sont traités explicitement hors du scénario de démonstration ; pas de données professionnelles dans ce dépôt public. L'ergonomie exacte, les règles de mise à jour et l'ordre fin des lots restent à arbitrer.
 
-RECETTE-02 : installer un modèle neuf isolé et vérifier la carte, les fiches, la filiation, les statistiques et leurs Vues, rapports (PDF témoins, pagination et fonds réels), exports CSV/GPKG, services externes configurés, GPS et édition géométrique. Qualifier la PWA sur téléphone physique en environnement accessible et sécurisé (origine appropriée, permissions GPS, dossier terrain, photos, hors ligne, reprise, conflits, révision, redémarrage et changement de modèle). Tester comptes/profils, révocation, multiutilisateur et PostgreSQL réellement distant. Ne pas annoncer une validation des usages réels sur la seule base de fixtures.
+RECETTE-02 inclut la [réinstallation manuelle de la démonstration Docker isolée](demo/README.md#recette-humaine-de-linstallateur-sur-un-poste-distinct) et la vérification des albums de prestations et d’observations. Sur un modèle neuf isolé, vérifier la carte, les fiches, la filiation, les statistiques et leurs Vues, rapports (PDF témoins, pagination et fonds réels), exports CSV/GPKG, services externes configurés, GPS et édition géométrique. Qualifier la PWA sur téléphone physique en environnement accessible et sécurisé (origine appropriée, permissions GPS, dossier terrain, photos, hors ligne, reprise, conflits, révision, redémarrage et changement de modèle). Tester comptes/profils, révocation, multiutilisateur et PostgreSQL réellement distant. Ne pas annoncer une validation des usages réels sur la seule base de fixtures.
 
 ### IA-02 — Assistant IA : reconnaissance vocale et saisie métier assistée
 

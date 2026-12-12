@@ -51,7 +51,7 @@ test("Prestations et Consultation voient uniquement les commandes permises", asy
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, "prestataire");
   await page.locator("#toggle-create-menu").click();
-  await expect(page.locator("#create-menu-list button")).toHaveCount(1);
+  await expect(page.locator("#create-menu-list button:not([data-create-type=photos]):not([data-create-type=prestations])")).toHaveCount(0);
   await page.locator('details:has([data-create-type=prestations]) > summary').click();
   await page.locator("[data-create-type=prestations]").click();
   await expect(page.locator("#terrain-edition")).toBeVisible();
@@ -152,6 +152,7 @@ test("Le formulaire rattache et restitue l’original d’une observation", asyn
   await page.locator("[data-create-type=photos]").click();
   const form = page.locator("#terrain-edition"),
     parent = form.locator("[name=observation_id]");
+  await form.locator("[name=famille_patrimoniale]").selectOption("observation_id");
   const options = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/edition/photos/options/observation_id" && response.ok(), { timeout:30000 });
   await parent.click();
@@ -175,6 +176,23 @@ test("Le formulaire rattache et restitue l’original d’une observation", asyn
   });
   expect(original.status()).toBe(200);
   expect(await original.body()).toEqual(require("node:fs").readFileSync("demo/photos/photo_4x3.jpg"));
+  // Le serveur a confirmé le détachement, mais la première réponse ne parvient pas à Carte.
+  const receipts = [];
+  await page.route("**/api/edition/photos/" + id + "/medias/original", async route => {
+    receipts.push(route.request().headers()["operation-id"]);
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    if (receipts.length === 1) return route.abort("connectionreset");
+    return route.fulfill({response});
+  });
+  const removed = await page.evaluate(async id => {
+    const state = (await GemapiEditing.loadForm("photos", id)).objet;
+    const detached = await GemapiEditing.removePhoto(state, {fileOnly:true});
+    return GemapiEditing.removePhoto(detached);
+  }, id);
+  expect(removed.supprime).toBe(true);
+  expect(receipts[0]).toMatch(/^[a-f0-9-]{36}$/);
+  expect(receipts).toEqual([receipts[0],receipts[0]]);
 });
 
 test("Une coupure conserve la saisie et l’original dans l’onglet du propriétaire", async ({
@@ -259,4 +277,49 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   const result = await update;
   expect(result.request().postDataJSON().champs).toEqual({digue_id:null,ouvrage_particulier_id:id});
   expect((await result.json()).champs).toMatchObject({digue_id:null,ouvrage_particulier_id:id});
+});
+
+test("Album de prestation dans Base, trois fiches, modification, ordre, retrait et annulation", async ({page}) => {
+  test.setTimeout(180000);
+  await login(page, "prestataire");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  const pid = await page.evaluate(async () => {
+    const api = GemapiEditing;
+    const source = (await api.send("/api/prestations")).features[0].id;
+    const {objet} = await api.loadForm("prestations", source);
+    const copy = await api.mutation("prestations", null, {...objet.champs, designation:"Album de recette"}, {creation_id:crypto.randomUUID()});
+    return copy.id;
+  });
+  await page.goto("/base?entity=prestations&id=" + pid);
+  const edit = page.locator("#data-entity-detail-edit");
+  const form = page.locator(".base-detail-editor");
+  const rows = form.locator(".photo-editor fieldset:visible");
+  const save = form.getByRole("button", {name:"Enregistrer"});
+  const album = page.locator('[data-section="photos-prestation"]');
+  await expect(album).toContainText("Aucune photographie.", {timeout:30000});
+  await edit.click();
+  for (const [i, title] of ["Première","Deuxième","Troisième"].entries()) {
+    await form.getByRole("button",{name:"Ajouter une photographie"}).click();
+    const row = rows.nth(i);
+    await row.locator("[data-photo-field=designation]").fill(title);
+    if (i !== 1) await row.locator("[type=file]").setInputFiles("demo/photos/photo_1x1.jpg");
+    else await row.locator("textarea").fill("Commentaire historique");
+  }
+  await save.click();
+  await expect(album).toContainText("1 / 3",{timeout:30000});
+  await expect(album).toContainText("Première");
+  await edit.click();
+  await rows.first().locator("[data-photo-field=ordre]").fill("4");
+  await rows.last().locator("[data-photo-field=designation]").fill("Cliché de terrain");
+  page.once("dialog", dialog => dialog.accept());
+  await rows.nth(1).getByRole("button",{name:"Retirer la photographie"}).click();
+  await save.click();
+  await expect(album).toContainText("1 / 2",{timeout:30000});
+  await expect(album).toContainText("Cliché de terrain");
+  await edit.click();
+  await rows.first().locator("textarea").fill("Annuler ceci");
+  page.once("dialog", dialog => dialog.accept());
+  await form.getByRole("button",{name:"Annuler"}).click();
+  await expect(album).toContainText("Cliché de terrain");
+  await expect(album).not.toContainText("Annuler ceci");
 });

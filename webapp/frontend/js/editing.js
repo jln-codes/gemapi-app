@@ -135,12 +135,23 @@
     };
   }
   // La valeur du sélecteur de famille est le nom de la FK dans le descripteur SQL.
-  function parentSelector(fields, key) {
+  function allowedPhoto(rights, family, operation) {
+    return Boolean(rights?.parents_par_operation?.[operation]?.includes(family));
+  }
+  function canEdit(key, fields) {
+    if (!capabilities.get(key)?.edition) return false;
+    return key !== "photos" || allowedPhoto(capabilities.get(key),
+      fields?.prestation_id ? "prestations" : "observations", "UPDATE");
+  }
+  function parentSelector(fields, key, rights, editing) {
     const parents = fields.filter(f => f.parent_unique);
     if (!parents.length) return null;
+    const visible = key === "photos" && rights
+      ? parents.filter(f => allowedPhoto(rights, f.reference, editing ? "UPDATE" : "INSERT"))
+      : parents;
     const field = {
-      name: "famille_patrimoniale", kind: "select", label: "Famille patrimoniale", required: true,
-      options: [["", "—"], ...parents.map(f => [f.name, f.label])],
+      name: "famille_patrimoniale", kind: "select", label: key === "photos" ? "Famille de rattachement" : "Famille patrimoniale", required: true,
+      options: [["", "—"], ...visible.map(f => [f.name, f.label])],
     };
     function bind(controls, restored) {
       const family = controls.get(field.name);
@@ -223,18 +234,36 @@
   async function loadForm(key, id) {
     return send("/api/edition/" + key + "/formulaire" + (id ? "?id=" + id : ""));
   }
+  // En cas de perte de réponse, représenter une fois la même intention, dans la session d’origine.
+  async function sendPhoto(url, options) {
+    const account = identity;
+    options.headers = {...options.headers, "Operation-Id":crypto.randomUUID()};
+    try {
+      return await send(url, options);
+    } catch (error) {
+      if (identity !== account || !account || error.name === "AbortError" || error.status) throw error;
+      return send(url, options);
+    }
+  }
   function mutation(key, state, changes, extras = {}) {
-    return send(capabilities.get(key).path + (state ? "/" + state.id : ""), {
+    const submit = key === "photos" ? sendPhoto : send;
+    return submit(capabilities.get(key).path + (state ? "/" + state.id : ""), {
       method: state ? "PUT" : "POST",
       headers: state ? { "If-Match": '"' + state.revision + '"' } : {},
       json: { champs: changes, ...extras },
+    });
+  }
+  function removePhoto(state, {fileOnly = false} = {}) {
+    const path = "/api/edition/photos/" + state.id;
+    return sendPhoto(fileOnly ? path + "/medias/original" : path, {
+      method:"DELETE", headers:{"If-Match": '"' + state.revision + '"'},
     });
   }
   async function upload(key, state, slot, file) {
     const account = identity;
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     if (!account || identity !== account) throw stop();
-    return send("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
+    return sendPhoto("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
       method: "PUT",
       body: file,
       headers: {
@@ -268,9 +297,12 @@
     capabilities,
     descriptor,
     parentSelector,
+    canEdit,
+    allowedPhoto,
     attachOptions,
     loadForm,
     mutation,
+    removePhoto,
     upload,
     value,
     changedFields,

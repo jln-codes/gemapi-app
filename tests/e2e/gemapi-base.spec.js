@@ -6,7 +6,7 @@ const password=process.env.GEMAPI_TEST_PASSWORD;
 // La fixture optionnelle ajoute un désordre archivé, trois sites, 26 observations et 23 photos.
 const withSheets=Boolean(process.env.GEMAPI_TEST_BASE_FICHES);
 const expected={archives:withSheets?76:75,sites:withSheets?8:5,
-  observations:withSheets?187:161,photos:withSheets?28:5};
+  observations:withSheets?187:161,photos:withSheets?133:110};
 test.skip(!password,"Recette avec le cluster SCRAM jetable.");
 test.use({trace:"off",timezoneId:"Europe/Paris",serviceWorkers:"block"});
 test.describe.configure({timeout:240000});
@@ -139,7 +139,10 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await expect(page.locator("#data-view-result-body tr")).toHaveCount(0);
   await commune.fill("");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
-  await expect(page.locator("#data-view-result-body tr")).toHaveCount(expected.photos);
+  const photoRows = page.locator("#data-view-result-body tr");
+  await expect(photoRows.nth(99)).toBeAttached();
+  await photoRows.nth(99).scrollIntoViewIfNeeded();
+  await expect(photoRows).toHaveCount(expected.photos);
   await page.locator("#view-filters [name=search]").fill("Détail du constat");
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
   const photo=page.locator("#data-view-result-body tr").filter({hasText:"Détail du constat"}).first();

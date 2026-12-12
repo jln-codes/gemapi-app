@@ -1,0 +1,141 @@
+/* Éditeur commun Carte, Base et dossier terrain. Les originaux restent séparés du brouillon JSON. */
+(() => {
+  "use strict";
+  const metadata = [
+    ["ordre", "Ordre", "number"], ["designation", "Désignation", "text"],
+    ["commentaire", "Commentaire", "textarea"], ["date_photo", "Date de prise de vue", "date"],
+    ["photographe", "Photographe", "text"], ["valid", "Validée", "checkbox"],
+  ];
+  function create(api, host, family, parent, held, changed) {
+    const rights = api.capabilities.get("photos");
+    if (!["observations", "prestations"].includes(family)) return;
+    const canCreate = api.allowedPhoto(rights, family, "INSERT");
+    const edit = api.allowedPhoto(rights, family, "UPDATE");
+    const remove = api.allowedPhoto(rights, family, "DELETE");
+    if (!canCreate && !edit && !remove && !held?.gallery?.length) return;
+    const link = family === "observations" ? "observation_id" : "prestation_id";
+    const block = document.createElement("fieldset");
+    block.className = "photo-editor";
+    const heading = document.createElement("legend");
+    heading.textContent = "Photographies";
+    const list = document.createElement("div");
+    block.append(heading, list);
+    host.append(block);
+    const rows = [];
+    let committed = false;
+    function add({ id = crypto.randomUUID(), original, fields, removed = false }) {
+      const row = { id, original, removed, inputs: {}, file: held?.uploads?.["photo-" + id] };
+      rows.push(row);
+      const group = document.createElement("fieldset");
+      group.hidden = removed;
+      const title = document.createElement("legend");
+      title.textContent = original?.libelle || "Nouvelle photographie";
+      group.append(title);
+      list.append(group);
+      function control(label, type) {
+        const input = document.createElement(type === "textarea" ? type : "input");
+        if (type !== "textarea") input.type = type;
+        const caption = document.createElement("label");
+        caption.append(label, input);
+        group.append(caption);
+        return input;
+      }
+      for (const [name, label, type] of metadata) {
+        const input = row.inputs[name] = control(label, type);
+        input.dataset.photoField = name;
+        const value = (fields || original?.champs)?.[name];
+        if (name === "ordre") {
+          input.min = input.step = "1";
+          input.max = "2147483647";
+          input.required = true;
+        }
+        if (type === "checkbox") input.checked = !!value;
+        else input.value = value ?? "";
+      }
+      const upload = control(original?.reference_fichier ? "Remplacer l’original" : "Original", "file");
+      upload.accept = "image/jpeg,image/png,image/webp";
+      const fileName = document.createElement("span");
+      fileName.textContent = row.file?.name || "";
+      upload.onchange = () => {
+        row.file = upload.files[0];
+        fileName.textContent = row.file?.name || "";
+        upload.setCustomValidity(row.file?.size > 16 * 1024 * 1024 ? "Taille maximale de 16 Mio." : "");
+        changed();
+      };
+      group.append(fileName);
+      if (!original || remove) group.append(api.button("Retirer la photographie", () => {
+        if (row.original && !confirm("Retirer la fiche à l’enregistrement ? Son fichier sera conservé.")) return;
+        row.removed = group.hidden = group.disabled = true;
+        changed();
+      }));
+      if (original && !edit) for (const input of Object.values(row.inputs)) input.disabled = true;
+      upload.disabled = !edit;
+      group.disabled = removed;
+    }
+    for (const entry of held?.gallery || (parent?.photos || []).map(original => ({id:original.id, original})))
+      add(entry);
+    if (canCreate) block.append(api.button("Ajouter une photographie", () => {
+      const last = rows.reduce((max, row) => row.removed ? max : Math.max(max, Number(row.inputs.ordre.value)), 0);
+      add({fields:{ordre:last + 1}});
+      rows.at(-1).inputs.designation.focus();
+      changed();
+    }));
+    function values(row) {
+      return Object.fromEntries(metadata.map(([name, , type]) => {
+        const input = row.inputs[name];
+        return [name, type === "checkbox" ? input.checked : type === "number" ? input.valueAsNumber : input.value || null];
+      }));
+    }
+    function snapshot(uploads) {
+      return rows.filter(r => !r.removed || r.original).map(row => {
+        if (row.file) uploads["photo-" + row.id] = row.file;
+        return {id:row.id, original:row.original, fields:values(row), removed:row.removed};
+      });
+    }
+    function changes(parentId) {
+      const result = [];
+      for (const row of rows) {
+        if (row.removed) {
+          if (row.original) {
+            if (!remove) throw new Error("Droit de retrait photographique requis. Conservez la saisie.");
+            result.push({row, remove:true});
+          }
+          continue;
+        }
+        const fields = values(row);
+        if (!row.original) fields[link] = parentId;
+        else for (const name in fields) {
+          if (fields[name] === (row.original.champs[name] ?? null)) delete fields[name];
+        }
+        if (Object.keys(fields).length || row.file) {
+          if ((row.original ? !edit : !canCreate) || (row.file && !edit))
+            throw new Error("Droits photographiques insuffisants. Conservez la saisie.");
+          result.push({row, fields});
+        }
+      }
+      return result;
+    }
+    async function save(batch, live) {
+      for (const {row, fields, remove} of batch) {
+        if (!live()) return;
+        if (remove) {
+          await api.removePhoto(row.original);
+          committed = true;
+          row.original = null;
+          continue;
+        }
+        if (Object.keys(fields).length) {
+          row.original = await api.mutation("photos", row.original, fields, row.original ? {} : {creation_id:row.id});
+          committed = true;
+        }
+        if (row.file && live()) {
+          row.original = await api.upload("photos", row.original, "original", row.file);
+          committed = true;
+          row.file = null;
+        }
+      }
+    }
+    return {snapshot, changes, save, get committed() { return committed; }, busy(value) { block.disabled = value; }};
+  }
+  window.PhotoCollection = {create};
+})();

@@ -5,7 +5,7 @@ const { readFileSync } = require("node:fs");
 
 const controls = JSON.parse(readFileSync(require.resolve("../../tests/fixtures/metropolitan-crs-controls.json")));
 const codes = [...new Set(controls.controls.map((c) => c.srid))];
-const scope = { instance: "instance", generation: "generation", modele: "modele", version_modele: 903, proprietaire: "compte" };
+const scope = { instance: "instance", generation: "generation", modele: "modele", version_modele: 904, proprietaire: "compte" };
 const sandbox = { window: {}, navigator: { locks: {} },
   OfflineOperations: { coordinateReplay: (_, __, callback) => callback() } };
 vm.runInNewContext(readFileSync(require.resolve("../frontend/js/field-operations.js"), "utf8"), sandbox);

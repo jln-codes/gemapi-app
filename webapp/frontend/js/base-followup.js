@@ -73,7 +73,7 @@
     }
     function open({view, item, navigate, isCurrent, canCreate, createRelated}) {
       clear();
-      const {resource, id, definition, payload} = item;
+      const {resource, id, definition} = item;
       const pending = new WeakMap();
       const current = {urls: new Set(), observer: new IntersectionObserver(entries => {
         for (const entry of entries) if (entry.isIntersecting) {
@@ -83,7 +83,6 @@
       }, {root: view.scroll})};
       album = current;
       const active = () => album === current && isCurrent();
-      const media = (url, label) => view.button(label, () => show(url, label, active));
       function page(container, path, render, empty, offset = 0, restore = 0) {
         const status = view.node("p", "base-followup__status", "Chargement…");
         status.setAttribute("role", "status");
@@ -156,16 +155,16 @@
         control.setAttribute("aria-label", label);
         return control;
       }
-      function gallery(container, observationId, actions, contextLabel = "") {
-        const path = followupPath("observations", observationId);
+      function gallery(container, parentId, actions, contextLabel = "", family = "observations") {
+        const path = followupPath(family, parentId);
         const albumView = view.node("div", "base-followup__album");
         container.append(albumView);
         const controls = actions || view.node("div", "base-followup__actions");
-        if (canCreate("photos")) controls.append(command("Ajouter une photographie", "+ Photo", () =>
-          createRelated("photos", {observation_id: observationId}, contextLabel)));
+        if (canCreate("photos") && GemapiEditing.capabilities.get("photos")?.parents?.includes(family)) controls.append(command("Ajouter une photographie", "+ Photo", () =>
+          createRelated("photos", {[family === "observations" ? "observation_id" : "prestation_id"]: parentId}, contextLabel)));
         if (!actions && controls.childElementCount) albumView.append(controls);
-        albumView.dataset.galleryFor = observationId;
-        carousel(albumView, path, item.followupState?.localIndices?.[observationId] || 0, true);
+        albumView.dataset.galleryFor = parentId;
+        carousel(albumView, path, item.followupState?.localIndices?.[parentId] || 0, true);
       }
       function carousel(container, path, initialIndex, local = false) {
         const status = view.node("p", "base-followup__status", "Chargement…");
@@ -206,10 +205,13 @@
             container.dataset.photoIndex = String(index);
             const photo = items[index - first], label = photo.designation || "Photographie";
             const caption = view.node("figcaption");
-            const taken = view.node("time", null, (photo.date_photo ? "Date de la photographie · " : "Date de l’observation · ")
-              + date(photo.date_photo || photo.date_observation));
-            taken.dateTime = photo.date_photo || photo.date_observation;
-            caption.append(view.node("strong", null, label), taken);
+            caption.append(view.node("strong", null, label));
+            const timestamp = photo.date_photo || photo.date_observation;
+            if (timestamp) {
+              const taken = view.node("time", null, (photo.date_photo ? "Date de la photographie · " : "Date de l’observation · ") + date(timestamp));
+              taken.dateTime = timestamp;
+              caption.append(taken);
+            }
             if (local) {
               const notes = [photo.photographe, photo.commentaire].filter(Boolean).join(" · ");
               if (notes) caption.append(view.node("span", null, notes));
@@ -305,10 +307,8 @@
         section.classList.add("base-photo-sheet");
         section.append(previewButton({id, media: true}, item.title || "Photographie"));
       } else if (resource === "prestations") {
-        for (const n of [1,2]) if (payload.champs[`photo_${n}_presente`]) {
-          const url = `/api/consultation/prestations/${encodeURIComponent(id)}/photos/${n}`;
-          view.slot("photos-prestation", "Photographies de la prestation").append(media(url, `Photographie ${n}`));
-        }
+        const block = view.slot("photos-prestation", "Photographies de la prestation", {parent:view.children});
+        gallery(block, id, null, "Prestation", resource);
       }
     }
     return {open, clear};

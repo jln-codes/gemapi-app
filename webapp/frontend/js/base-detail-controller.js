@@ -32,7 +32,7 @@
     function sync() {
       const state = getState();
       view.sync({ loading, editing, pending: state.pending || editing && editor.isBlocked(),
-        canEdit: Boolean(current) && (canEditResource(current.resource)),
+        canEdit: Boolean(current) && (canEditResource(current.resource, current.values)),
         canMap: canMap(), hasDetail: Boolean(current), parentContext: state.creatingChild ? editContext.label : null });
     }
     function canMap() { return Boolean(current?.map); }
@@ -129,7 +129,7 @@
       return true;
     }
     async function startEditing() {
-      if (!current || loading || !(canEditResource(current.resource)) || !allowLeave()) return false;
+      if (!current || loading || !(canEditResource(current.resource, current.values)) || !allowLeave()) return false;
       return openEditor(current.resource, current.id);
     }
     function createRelated(resource, fixed, contextLabel = "") {

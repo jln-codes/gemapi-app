@@ -177,3 +177,26 @@ body.pwa-standalone .entity-form__geometry-methods .geometry-method-button {
   .entity-form__button { min-height: 2.75rem; }
   .entity-form__control:not([type="checkbox"]) { font-size: 1rem; min-height: 2.75rem; }
 }
+
+/* Fiches photographiques ordonnées, communes aux deux formulaires. */
+.photo-editor, .photo-editor fieldset {
+  min-inline-size: 0;
+  margin: .65rem 0;
+  padding: .6rem;
+  border: 1px solid var(--border, #b6c8cc);
+  border-radius: .45rem;
+}
+.photo-editor fieldset:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: .55rem;
+}
+.photo-editor legend, .photo-editor span { overflow-wrap: anywhere; }
+.photo-editor label { display: grid; gap: .25rem; min-width: 0; }
+.photo-editor input:not([type=checkbox]), .photo-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.photo-editor input[type=checkbox] { justify-self: start; }

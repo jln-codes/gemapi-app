@@ -2,7 +2,6 @@
 from contextlib import closing
 import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
 import sys
@@ -13,7 +12,7 @@ from urllib.request import urlopen
 
 from PIL import Image, ImageOps
 from psycopg import sql
-from test_map_consultation import DisposableDemo, GROUPS, ROOT
+from test_map_consultation import DisposableDemo, GROUPS, ROOT, install_photos
 
 
 class Fixture(DisposableDemo, unittest.TestCase):
@@ -51,11 +50,11 @@ def prepare_base_fiches_fixture():
         INSERT INTO observations(desordre_id,date_observation,designation)
         SELECT '00000000-0000-4000-8000-000000000810',DATE '2024-11-30'-n,'Historique '||n
         FROM generate_series(1,22) n;
-        INSERT INTO photos(observation_id,designation,storage_key,date_photo) VALUES
-         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',DATE '2024-12-21'),
-         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',NULL),
-         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',DATE '2024-12-23'),
-         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',DATE '2024-12-20');
+        INSERT INTO photos(observation_id,designation,storage_key,ordre,date_photo) VALUES
+         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',1,DATE '2024-12-21'),
+         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',2,NULL),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',1,DATE '2024-12-23'),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',2,DATE '2024-12-20');
         INSERT INTO photos(observation_id,designation,date_photo)
         SELECT o.id,'Archive '||n,DATE '2024-10-01'-n FROM observations o CROSS JOIN generate_series(1,18) n
         WHERE o.desordre_id='00000000-0000-4000-8000-000000000810' AND o.designation='Historique 22';
@@ -98,7 +97,8 @@ def main():
             port=listener.getsockname()[1]
             origin=f"http://127.0.0.1:{port}"
             media = Path(folder) / "medias"
-            shutil.copytree(ROOT / "demo" / "photos", media / "photos")
+            media.mkdir()
+            install_photos(ROOT / "demo/photos", media / "photos", seed=True)
             if os.getenv("GEMAPI_TEST_BASE_FICHES"):
                 source = sorted((ROOT / "demo" / "photos").glob("*.jpg"))[0]
                 with Image.open(source) as picture:
