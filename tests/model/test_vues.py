@@ -72,3 +72,36 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
             year = {"table":"prestations","field":"annee","value":"2026"}
             self.assertEqual(values([year])[:4],[4,5,"8 m",20])
             self.assertEqual(values([year,dict(year,field="unite",value="kg")])[:4],[0,5,None,None])
+
+    def test_groupes(self):
+        with self.login("patrimoine") as client:
+            def query(q, status=200):
+                r = client.post("/api/data/view-query",json=q)
+                self.assertEqual(r.status_code,status,r.text[:300])
+                return r.json()
+
+            q = payload("prestations",("prestations","longueur_m"),("digues","effectif"),
+                        patrimoine={"famille":"digues","id":self.digues[0]})
+            for levels in (["annee"],["annee","prestataire"],["annee","prestataire","type_prestation"],
+                           ["systemes","digues","type_prestation"],["patrimoine"]):
+                grouped = query(dict(q,axes=levels))
+                self.assertEqual(grouped["total"],2 if "annee" in levels else 1)
+                self.assertEqual(sum(r["values"][-3] for r in grouped["rows"]),8)
+                self.assertEqual(sum(r["values"][-2] for r in grouped["rows"]),40)
+                for row in grouped["rows"]:
+                    self.assertEqual(row["values"][-1],1)
+                    self.assertEqual(row["entities"],[])
+                    self.assertIsNone(row["id"])
+            for levels in (["annee"]*4,["systemes","systemes"],["digues","ah"],["desordres"],["inconnu"]):
+                query(dict(q,axes=levels),422)
+            page = dict(q,axes=["annee"],sort=0,descending=True,page_size=1)
+            self.assertEqual([query(dict(page,offset=i))["rows"][0]["values"][0] for i in range(2)],
+                             ["2026","2025"])
+            query(payload("digues",("prestations","date_debut")),422)
+            self.admin.execute("""INSERT INTO desordres(digue_id,designation,geometry)
+                                 SELECT id,'Témoin',ST_StartPoint(geom) FROM digues WHERE id=%s""",(self.digues[1],))
+            self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE digue_id=%s",(self.digues[1],))
+            same = query(payload("desordres",axes=["digues","categorie_desordre"],
+                                 filters=[{"table":"digues","field":"designation","value":"Homonyme"}]))
+            self.assertEqual(sorted(r["values"] for r in same["rows"]),
+                             [["Homonyme","Non renseigné",1],["Homonyme","Non renseigné",5]])

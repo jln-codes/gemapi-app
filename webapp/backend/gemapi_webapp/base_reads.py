@@ -61,7 +61,8 @@ class ViewFilter(DataViewFieldSelection):
 class ViewRequest(HeritageScope):
     filters: list[ViewFilter] = Field(default_factory=list, max_length=8)
     patrimoine: HeritageTarget | None = None
-    fields: list[DataViewFieldSelection] = Field(min_length=1, max_length=DATA_VIEW_MAX_FIELDS)
+    axes: list[str] = Field(default_factory=list, max_length=3)
+    fields: list[DataViewFieldSelection] = Field(max_length=DATA_VIEW_MAX_FIELDS)
     offset: int = Field(default=0, ge=0)
     page_size: int = Field(default=DATA_VIEW_DEFAULT_PAGE_SIZE, ge=1, le=DATA_VIEW_MAX_PAGE_SIZE)
     root: str = Field(max_length=40)
@@ -371,22 +372,58 @@ def predicates_for(req, args, descendants):
     return predicates
 
 
+def axis_values(root, axis):
+    if axis in ROOTS:
+        alias = "a_" + axis
+        return f"{alias}.id", f"CASE WHEN {alias}.id IS NOT NULL THEN {display_name(axis,alias)} END"
+    if axis == "patrimoine":
+        ids, names = [], []
+        for fk, parent in MANAGEMENT_PARENTS[root].items():
+            alias = "a_" + parent
+            ids.append(f"'{parent}:' || t.{fk}::text")
+            names.append(f"CASE WHEN t.{fk} IS NOT NULL THEN {display_name(parent,alias)} END")
+        return f"coalesce({','.join(ids)})", f"coalesce({','.join(names)})"
+    expression = view_column(root, axis, "t")
+    fk = reference_key(root, axis)
+    return (f"t.{fk}" if fk else expression), expression
+
+
+def group_columns(req):
+    columns = []
+    for i, axis in enumerate(req.axes):
+        if axis not in axes(req.root) or any(not compatible_axes(axis,a) for a in req.axes[:i]):
+            fail(422, "Axe de regroupement incompatible.")
+        columns.append({"key": "axe." + axis, "label": axes(req.root)[axis],
+                        "source_class": req.root, "source_field": axis, "navigable": False})
+    if columns:
+        if req.selected_ids:
+            fail(422, "Sélection individuelle incompatible avec les groupes.")
+        columns.append({"key": req.root + ".effectif", "label": FAMILIES[req.root].title + " · Effectif",
+                        "source_class": req.root, "source_field": "effectif", "navigable": False})
+    return columns
+
+
 def view(db, req, *, export=False, spatial=False):
     root = req.root
     if root not in ROOTS:
         fail(422, "Famille principale inconnue.")
     groups = defaultdict(list)
-    columns = []
+    grouped = bool(req.axes)
+    spatial = spatial and not grouped
+    columns = group_columns(req)
+    if not grouped and not req.fields:
+        fail(422, "Sélectionnez un champ.")
     descendants = set(descendant_families(root)) - {root}
-    for i, field in enumerate(req.fields):
+    for i, field in enumerate(req.fields, len(columns)):
         key, name = field.table, field.field
-        summary = key in descendants
+        summary = grouped or key in descendants
         if (name not in FIELDS.get(key, ()) or not compatible(root, key)
+                or (grouped and key == root and name == "effectif")
                 or (summary and not aggregation(key, name))):
             fail(422, "Colonne incompatible avec cette Vue.")
         groups[key].append((i, name))
         columns.append({"key": f"{key}.{name}", "label": f"{FAMILIES[key].title} · {field_label(key,name,summary)}",
-                        "source_class": key, "source_field": name, "navigable": name == "designation"})
+                        "source_class": key, "source_field": name, "navigable": not grouped and name == "designation"})
 
     args = {"offset": 0 if export else req.offset, "limit": EXPORT_LIMIT + 1 if export else req.page_size}
     predicates = predicates_for(req, args, descendants)
@@ -397,6 +434,9 @@ def view(db, req, *, export=False, spatial=False):
         where.append(descendant_predicate(root))
     linked_labels = {}
     ancestors = (groups.keys() | predicates.keys()) - descendants - {root}
+    ancestors.update(a for a in req.axes if a in ROOTS)
+    if "patrimoine" in req.axes:
+        ancestors.update(MANAGEMENT_PARENTS[root].values())
     if ancestors:
         paths, _ = ancestor_ctes(db, root, f"SELECT id AS subject_id,id FROM {db.schema}.{root}")
         ctes.extend(paths)
@@ -407,7 +447,7 @@ def view(db, req, *, export=False, spatial=False):
                      f"AND {req.predicate(db,key,args,alias)}")
         where.extend(predicates[key])
     for key, selections in groups.items():
-        if key in descendants:
+        if grouped or key in descendants:
             continue
         alias = "t" if key == root else "a_" + key
         for i, name in selections:
@@ -416,7 +456,7 @@ def view(db, req, *, export=False, spatial=False):
                 value = f"CASE WHEN {alias}.id IS NOT NULL THEN {value} END"
                 if name == "effectif":
                     value = f"({alias}.id IS NOT NULL)::int"
-                if not export and name == "designation":
+                if not grouped and not export and name == "designation":
                     linked_labels[key] = name
                     projections.append(f"CASE WHEN {alias}.id IS NOT NULL THEN "
                                        f"jsonb_build_array(jsonb_build_array({alias}.id,{value})) END AS targets_{key}")
@@ -449,7 +489,21 @@ def view(db, req, *, export=False, spatial=False):
         if root == "prestations":
             projections.append("t.origine_mesures AS measure_source")
         projections.append(f"ST_AsBinary({geometry}::geometry) AS wkb")
-    projections.extend(["t.id", "t.id AS gid"])
+    projections.append("t.id")
+    basis = "members"
+    if grouped:
+        keys, titles = [], []
+        for i, axis in enumerate(req.axes):
+            identity, title = axis_values(root, axis)
+            keys.append(identity)
+            projections.append(f"coalesce(nullif(({title})::text,''),'Non renseigné') AS title{i}")
+            titles.append(f"min(title{i}) AS c{i}")
+        projections.append(f"jsonb_build_array({','.join(keys)}) AS gid")
+        projections.extend(f"a_{key}.id AS id_{key}" for key in sorted(ancestors & groups.keys()))
+        basis = (f"(SELECT gid,NULL::uuid AS id,{','.join(titles)},count(*) AS c{len(req.axes)} "
+                 "FROM members GROUP BY gid)")
+    else:
+        projections.append("t.id AS gid")
     ctes.append(f"members AS MATERIALIZED (SELECT {', '.join(projections)} FROM {table(db,root)} t "
                 f"{' '.join(joins)} WHERE {' AND '.join(where)})")
     needed = descendant_sources(root, groups.keys() | {root})
@@ -459,19 +513,20 @@ def view(db, req, *, export=False, spatial=False):
     ctes.extend(branch_ctes(db, req, needed, predicates))
     projected, branches = ["base.*"], []
     for key, selections in groups.items():
-        if key not in descendants:
+        if not grouped and key not in descendants:
             continue
-        sql = summarize(db, key, selections, f"link_{key} l", not export)
+        source = (f"(SELECT gid,id_{key} AS id FROM members) l" if key in ancestors else f"link_{key} l")
+        sql = summarize(db, key, selections, source, not export and not grouped)
         branches.append(f"LEFT JOIN ({sql}) b_{key} USING(gid)")
         for i, name in selections:
             expr = f"b_{key}.c{i}"
             if name == "effectif":
                 expr = f"coalesce({expr},0)"
             projected.append(f"{expr} AS c{i}")
-            if not export and name == "designation":
+            if not grouped and not export and name == "designation":
                 linked_labels[key] = name
                 projected.append(f"b_{key}.targets AS targets_{key}")
-    inner = f"SELECT {', '.join(projected)} FROM members base {' '.join(branches)}"
+    inner = f"SELECT {', '.join(projected)} FROM {basis} base {' '.join(branches)}"
     predicates = []
     if req.search:
         args["q"] = req.search
@@ -485,18 +540,25 @@ def view(db, req, *, export=False, spatial=False):
     db.db.execute("SET LOCAL jit = off")
     results = f"results AS MATERIALIZED (SELECT * FROM ({inner}) items WHERE {filtered})"
     rows = db.rows(f"""WITH {', '.join([*ctes, results])},
-        page AS (SELECT * FROM results ORDER BY {order}gid OFFSET %(offset)s LIMIT %(limit)s)
-        SELECT page.*, totals.total FROM (SELECT count(*) AS total FROM results) totals
-        LEFT JOIN page ON true ORDER BY {order}gid""", args)
+        page AS MATERIALIZED (SELECT * FROM results ORDER BY {order}gid OFFSET %(offset)s LIMIT %(limit)s),
+        totals AS (SELECT count(*) AS total,
+                   (SELECT sum(pg_column_size(p)) FROM page p) > 33554432 AS oversized FROM results)
+        SELECT page.*, totals.* FROM totals
+        LEFT JOIN page ON NOT coalesce(totals.oversized,false) ORDER BY {order}gid""", args)
+    if rows[0]["oversized"]:
+        fail(413, "Résultat supérieur à 32 Mio. Affinez les filtres.")
     total = rows[0]["total"]
     if export and total > EXPORT_LIMIT:
-        fail(413, f"Export limité à {EXPORT_LIMIT} objets. Affinez les filtres.")
+        fail(413, f"Export limité à {EXPORT_LIMIT} lignes. Affinez les filtres.")
     result = []
     for row in rows:
-        if row["id"] is None:
+        if row["gid"] is None:
             continue
         values = [readable_quantity(row[f"c{i}"]) if not export and column["key"] == "prestations.quantite"
                   else row[f"c{i}"] for i, column in enumerate(columns)]
+        if grouped:
+            result.append({"id": None, "entities": [], "values": values})
+            continue
         entity = {"class": root, "id": row["id"], "attributes": {c["source_field"]: v for c, v in
                   zip(columns, values) if c["source_class"] == root}}
         if spatial:
@@ -507,5 +569,5 @@ def view(db, req, *, export=False, spatial=False):
             for identifier, designation in row[f"targets_{key}"] or ():
                 entities.append({"class":key, "id":identifier, "attributes":{field:designation or FAMILIES[key].title}})
         result.append({"id": row["id"], "entities": entities, "values": values})
-    return {"root": root, "granularity": root, "columns": columns, "rows": result, "total": total,
+    return {"root": root, "granularity": "group" if grouped else root, "columns": columns, "rows": result, "total": total,
             "offset": args["offset"], "has_next": args["offset"] + len(result) < total}
