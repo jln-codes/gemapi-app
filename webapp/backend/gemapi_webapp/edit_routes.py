@@ -15,6 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .territorial_routes import register_territorial_routes
+from .sig_routes import register_sig_routes
 from .edit_media import register_media_routes
 from . import axis_reference, editing, field_scope, photo_records
 from .map_reads import FAMILIES, MapReader, fail
@@ -62,7 +63,11 @@ def register_edit_routes(app, auth):
         auth.same_origin(request)
 
     @contextmanager
-    def access(request, readonly=False, *, retry_serialization=False):
+    def access(request, readonly=False, *, retry_serialization=False, import_conflicts=False):
+        def conflict(message):
+            if import_conflicts:
+                fail(409,{"code":"revision_obsolete","message":message})
+            fail(409,message)
         try:
             with auth.sessions.transaction(
                 auth.token(request),
@@ -78,15 +83,15 @@ def register_edit_routes(app, auth):
         except psycopg.errors.SerializationFailure:
             if retry_serialization:
                 raise
-            fail(409, "Écriture concurrente. Rechargez la fiche avant de réessayer.")
+            conflict("Écriture concurrente. Rechargez la fiche avant de réessayer.")
         except (psycopg.errors.DeadlockDetected, psycopg.errors.LockNotAvailable):
-            fail(409, "Écriture concurrente. Rechargez la fiche avant de réessayer.")
+            conflict("Écriture concurrente. Rechargez la fiche avant de réessayer.")
         except psycopg.errors.QueryCanceled:
             fail(503, "Le délai SQL est dépassé.")
         except psycopg.errors.InsufficientPrivilege:
             fail(403, "Les droits PostgreSQL ne permettent pas cette opération.")
         except (psycopg.errors.ForeignKeyViolation, psycopg.errors.UniqueViolation):
-            fail(409, "Rattachement absent, objet référencé ou identité déjà utilisée.")
+            conflict("Rattachement absent, objet référencé ou identité déjà utilisée.")
         except (psycopg.IntegrityError, psycopg.DataError, psycopg.errors.RaiseException):
             fail(
                 422,
@@ -107,6 +112,7 @@ def register_edit_routes(app, auth):
                 continue
 
     register_territorial_routes(app, access, origin)
+    register_sig_routes(app, access, origin)
     register_media_routes(app, access, write_sql, origin)
 
     @app.get("/api/terrain/identite")

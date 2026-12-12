@@ -104,6 +104,7 @@ def import_polygon_layer(
     content_type: str,
     ensemble: str,
     layer_name: str | None = None,
+    epsg_only: bool = False,
 ):
     """Lit, valide et reprojette un fichier SIG vers le CRS métier validé."""
 
@@ -128,6 +129,7 @@ def import_polygon_layer(
                 allowed_drivers=["GPKG"],
                 layer_name=selected_layer,
                 ensemble=ensemble,
+                epsg_only=epsg_only,
             )
 
         try:
@@ -140,6 +142,7 @@ def import_polygon_layer(
             allowed_drivers=["ESRI Shapefile"],
             layer_name=selected_layer,
             ensemble=ensemble,
+            epsg_only=epsg_only,
         )
 
 
@@ -225,6 +228,7 @@ def _require_gdal():
             "GDAL/OGR est requis pour importer un territoire administratif."
         ) from exc
     gdal.UseExceptions()
+    osr.SetPROJEnableNetwork(False)
     return gdal, ogr, osr
 
 
@@ -235,6 +239,7 @@ def _read_ogr_dataset(
     allowed_drivers: list[str],
     layer_name: str | None,
     ensemble: str,
+    epsg_only: bool,
 ):
     gdal, ogr, osr = _require_gdal()
     try:
@@ -249,7 +254,7 @@ def _read_ogr_dataset(
         raise TerritoireImportError("Fichier SIG illisible par GDAL/OGR.")
     try:
         layer = _select_layer(dataset, ogr, layer_name)
-        return _read_polygon_features(layer, ogr, osr, business_crs, ensemble)
+        return _read_polygon_features(layer, ogr, osr, business_crs, ensemble, epsg_only)
     except RuntimeError as exc:
         if isinstance(exc, TerritoireImportConfigurationError):
             raise
@@ -294,6 +299,7 @@ def _read_polygon_features(
     osr: object,
     business_crs: BusinessCRS,
     ensemble: str,
+    epsg_only: bool,
 ):
     source_srs = layer.GetSpatialRef()
     srs_name = (source_srs.GetName() if source_srs is not None else "") or ""
@@ -310,6 +316,16 @@ def _read_polygon_features(
         source_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
         if source_srs.Validate() != 0:
             raise TerritoireImportError("CRS source absent ou inexploitable.")
+        if epsg_only:
+            source_srs.AutoIdentifyEPSG()
+            code = source_srs.GetAuthorityCode(None)
+            standard = osr.SpatialReference()
+            if source_srs.GetAuthorityName(None) != "EPSG" or not code or not code.isdecimal() or standard.ImportFromEPSG(int(code)) != 0:
+                raise TerritoireImportError("La couche spatiale doit déclarer un SCR EPSG identifiable.")
+            standard.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+            if not source_srs.IsSame(standard):
+                raise TerritoireImportError("La définition du SCR source ne concorde pas avec son code EPSG.")
+            source_srs = standard
         target_srs = osr.SpatialReference()
         if target_srs.ImportFromEPSG(business_crs.srid) != 0:
             raise TerritoireImportConfigurationError(f"CRS cible {business_crs.code} indisponible.")
@@ -324,6 +340,8 @@ def _read_polygon_features(
     authority, code = source_srs.GetAuthorityName(None), source_srs.GetAuthorityCode(None)
     source_crs = f"{authority}:{code}" if authority and code else source_srs.ExportToWkt()
     for feature in layer:
+        if epsg_only and len(records) >= 20_000:
+            raise TerritoireImportError("La couche dépasse 20000 lignes.")
         if records and ensemble != "communes":
             raise TerritoireImportError("Le jeu de données contient plusieurs entités géographiques.")
         insee = name = None

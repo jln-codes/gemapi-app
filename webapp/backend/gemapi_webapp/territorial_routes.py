@@ -38,6 +38,14 @@ def state(db, relation, communes):
     )[0]
 
 
+def commune_removal_blocked(db, relation, codes):
+    return db.db.execute(
+        f"""SELECT EXISTS (SELECT FROM pg_constraint WHERE contype='f' AND confrelid=%s::regclass)
+                 AND EXISTS (SELECT FROM {relation} WHERE NOT (insee=ANY(%s)))""",
+        (relation,list(codes)),
+    ).fetchone()[0]
+
+
 def replace(db, ensemble, records, revision, srid):
     relation = target(db, ensemble)
     communes = ensemble == "communes"
@@ -50,17 +58,7 @@ def replace(db, ensemble, records, revision, srid):
     geom = "ST_Multi(ST_SetSRID(ST_GeomFromWKB(wkb), %s))"
     if communes:
         codes, names, polygons = zip(*records)
-        referenced = db.db.execute(
-            """SELECT EXISTS (SELECT FROM pg_constraint WHERE
-            contype='f' AND confrelid=%s::regclass)""",
-            (relation,),
-        ).fetchone()[0]
-        if (
-            referenced
-            and db.db.execute(
-                f"SELECT EXISTS(SELECT FROM {relation} WHERE NOT (insee=ANY(%s)))", (list(codes),)
-            ).fetchone()[0]
-        ):
+        if commune_removal_blocked(db,relation,codes):
             fail(409, "Des tables référencent les communes. Le retrait doit être examiné par le DBA.")
         db.db.execute(
             f"""INSERT INTO {relation} (insee,nom,geom)
