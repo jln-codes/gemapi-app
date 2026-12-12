@@ -132,6 +132,7 @@ class PrestationPdfTest(TestCase):
                 image.save(payload, format="PNG")
                 factory.return_value.image_for_extent.side_effect = None
                 factory.return_value.image_for_extent.return_value = payload.getvalue()
+                factory.return_value.attribution = "Source simulée"
                 self.assertIsNotNone(provider.image_for_extent((5, 6, 7, 8))[0])
                 provider.network_budget = 0
                 self.assertIsNone(provider.image_for_extent((9, 10, 11, 12))[0])
