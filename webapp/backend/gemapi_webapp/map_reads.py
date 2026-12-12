@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .surveillance import latest_observation
 from . import axis_reference
 from .database import quote_identifier, read_business_crs
 from .heritage import LAND as LAND
@@ -402,9 +403,7 @@ class MapReader:
         columns.append(f"{display_name(family, 't')} AS libelle")
         joins = ""
         if family == "desordres":
-            joins = f"""LEFT JOIN LATERAL (SELECT o.id, o.urgence_id FROM {self.schema}.observations o
-                WHERE o.desordre_id=t.id ORDER BY o.date_observation DESC,o.id DESC LIMIT 1) obs ON true"""
-            joins += f" LEFT JOIN {self.schema}.urgences u ON u.id=obs.urgence_id"
+            joins = latest_observation(self.schema, "t")
             columns.extend(
                 [
                     "obs.id AS derniere_observation_id",
@@ -471,6 +470,10 @@ class MapReader:
             labels.extend(["t.modifie_par", "t.date_modification"])
             if family != "prestations":
                 labels.append("t.cree_le")
+        if family == "desordres":
+            labels.append("""CASE WHEN obs.id IS NOT NULL THEN jsonb_build_object(
+                'id',obs.id,'date_observation',obs.date_observation,'designation',obs.designation,
+                'observateur',obs.observateur,'urgence',u.libelle) END AS derniere_observation""")
         if family == "photos":
             labels.append("t.storage_key IS NOT NULL AS reference_fichier")
         if labels:
@@ -505,6 +508,7 @@ class MapReader:
         row = rows[0]
         geometry = row.pop("geometry")
         parent = row.pop("parent", None)
+        last_observation = row.pop("derniere_observation", None)
         localisable = geometry is not None or row.pop("descendants_localisables", False)
         from . import photo_records
 
@@ -517,6 +521,7 @@ class MapReader:
             "libelle": row.pop("libelle"),
             "champs": row,
             **photos,
+            **({"derniere_observation": last_observation} if family == "desordres" else {}),
             "geometry": geometry,
             "localisable": localisable,
             "origine": origin,

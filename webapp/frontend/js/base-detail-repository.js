@@ -25,10 +25,10 @@
         values.localisation = data.localisable ? "Par les composantes" : "Aucune composante localisable";
       const fields = [];
       const captions = {cree_le:"Créé le",date_modification:"Dernière modification",modifie_par:"Modifié par",
-        localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence récente",origine_mesures:"Origine des mesures"};
+        localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence actuelle",origine_mesures:"Origine des mesures"};
       for (const [name,value] of Object.entries(values)) {
         const validation = validationLabel(name,key);
-        if ((!validation && value == null) || value === "" || ["id_cible", "famille_cible"].includes(name) ||
+        if ((key === "desordres" && name === "urgence_recente") || (!validation && value == null) || value === "" || ["id_cible", "famille_cible"].includes(name) ||
             (value === data.libelle && ["designation","nom","libelle","digue_nom"].includes(name)) ||
             (name === "dernier_niveau_urgence_id" && values.urgence_recente) ||
             (name === "derniere_observation_id" && def.observationParent) ||

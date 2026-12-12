@@ -70,6 +70,19 @@
     }
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
+    if (key === "desordres") {
+      const current = item.payload.derniere_observation;
+      const summary = view.slot("disorder-current", "État et dernière observation", {parent:view.primary});
+      summary.append(view.node("p", null, item.values.date_fin ? "Archivé" : "Actif"));
+      if (current) {
+        summary.append(view.node("p", null, "Urgence actuelle · " + (current.urgence || "Non renseignée")));
+        const date = DisplayDate.format(current.date_observation);
+        summary.append(view.button([date, current.designation || "Observation", current.observateur]
+          .filter(Boolean).join(" · "), () => navigate("observations", current.id)));
+      } else {
+        summary.append(view.node("p", null, "Jamais observé"));
+      }
+    }
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     function append(page) {

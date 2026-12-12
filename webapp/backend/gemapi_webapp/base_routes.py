@@ -11,6 +11,7 @@ from . import base_reads, base_reports, base_statistics
 from .geopackage import DataGeoPackageError, build_geopackage
 from .map_reads import PARENTS, HeritageScope, fail
 from .resources import frontend_directory
+from .surveillance import OBSERVATION_ORDER
 
 REPORT_PATHS = {k: f"/api/{path}/{{{param}}}/desordres/catalogue"
                 for k, (path, param) in base_reports.SCOPES.items()}
@@ -102,7 +103,7 @@ def register_base_routes(app, read, verify_origin):
                     FROM {db.schema}.observations o
                     LEFT JOIN {db.schema}.urgences u ON u.id=o.urgence_id
                     LEFT JOIN {db.schema}.suites_apporter s ON s.id=o.suite_apporter_id
-                    WHERE o.{parent}=%s ORDER BY o.date_observation DESC, o.id DESC"""
+                    WHERE o.{parent}=%s ORDER BY {OBSERVATION_ORDER}"""
             rows = db.rows(sql + " LIMIT 21 OFFSET %s", (id, offset))
             return {"items": rows[:20], "suite": offset + 20 if len(rows) > 20 else None}
 
