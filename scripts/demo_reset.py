@@ -73,7 +73,8 @@ def restore_media(docker_env, volume, image, source, script):
         "docker", "run", "--rm", "--pull=never", "--network=none", "--read-only",
         "--user", "10001:10001", "--entrypoint", "python",
         "--mount", f"type=volume,source={volume},target=/media",
-        "--mount", f"type=bind,source={source},target=/mnt/montagny,readonly",
+        "--mount", f"type=bind,source={source},target=/mnt/montagny/photos,readonly",
+        "--mount", f"type=bind,source={source.parent / 'data/photos_montagny.json'},target=/mnt/montagny/data/photos_montagny.json,readonly",
         "--mount", f"type=bind,source={script},target=/mnt/demo-runtime.py,readonly",
         image, "/mnt/demo-runtime.py", "reset-media",
     ], check=True, env=docker_env)

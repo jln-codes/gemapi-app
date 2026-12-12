@@ -1,11 +1,13 @@
 """Reconstruire et comparer Montagny sur deux bases neuves et un reset jetable."""
 import argparse
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 from uuid import uuid4
 
@@ -21,7 +23,7 @@ from test_demo_import import check_database
 @contextmanager
 def private_server():
     bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
-    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-903-") as directory:
+    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-904-") as directory:
         folder = Path(directory)
         data = folder / "data"
         subprocess.run([bindir / "initdb", "-D", data, "-U", "postgres", "-A", "trust",
@@ -35,16 +37,64 @@ def private_server():
             subprocess.run([*pg_ctl, "-m", "fast", "-w", "stop"], check=True)
 
 
+def backup_restore(db, env, reference, expected_media):
+    """Exercer une sauvegarde SQL et fichiers coordonnée sur un jeu au repos."""
+    from demo_runtime import install_photos
+
+    restored_db = "montagny_restaure_" + uuid4().hex[:12]
+    with tempfile.TemporaryDirectory(prefix="gemapi-sauvegarde-904-") as directory:
+        folder = Path(directory)
+        snapshot, restored = folder / "media-original", folder / "media-restaure"
+        snapshot.mkdir()
+        restored.mkdir()
+        install_photos(ROOT / "demo/photos", snapshot / "photos", seed=True)
+        subprocess.run(["pg_dump", "-Fc", "-f", folder / "base.dump", db], env=env, check=True)
+        with tarfile.open(folder / "media.tar", "w") as archive:
+            archive.add(snapshot / "photos", arcname="photos")
+        subprocess.run(["createdb", "--template=template0", restored_db], env=env, check=True)
+        try:
+            subprocess.run(["pg_restore", "--exit-on-error", "--single-transaction", "-d", restored_db,
+                            folder / "base.dump"], env=env, check=True)
+            with tarfile.open(folder / "media.tar") as archive:
+                archive.extractall(restored, filter="data")
+            install_photos(ROOT / "demo/photos", restored / "photos", seed=False)
+            paths = [item for item in (restored / "photos").iterdir()]
+            assert {str(item.relative_to(restored)): hashlib.sha256(item.read_bytes()).hexdigest()
+                    for item in paths} == expected_media
+            assert len({item.stat().st_ino for item in paths}) == 90
+            conn = psycopg2.connect(host=env["PGHOST"], port=env["PGPORT"], user=env["PGUSER"], dbname=restored_db)
+            try:
+                with conn, conn.cursor() as cur:
+                    cur.execute("SET search_path TO gemapi, public, pg_catalog")
+                    return check_database(cur, "gemapi", reference)
+            finally:
+                conn.close()
+        finally:
+            subprocess.run(["dropdb", restored_db], env=env, check=True)
+
+
 def qualify(socket, port, user, reference, output):
     from demo_reset import reset_body
-    from demo_runtime import verified_photos
+    from demo_runtime import install_photos, photo_plan, verified_photos
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
     env.update(PGHOST=str(socket), PGPORT=str(port), PGUSER=user, PGCLIENTENCODING="UTF8")
     photos = verified_photos(ROOT / "demo/photos")
+    media_proofs = []
+    for _ in range(2):
+        with tempfile.TemporaryDirectory(prefix="gemapi-medias-904-") as directory:
+            media = Path(directory)
+            plan = photo_plan(ROOT / "demo/photos")
+            install_photos(ROOT / "demo/photos", media / "photos", seed=True)
+            install_photos(ROOT / "demo/photos", media / "photos", seed=False)
+            actual = {str(item.relative_to(media)): item for item in (media / "photos").iterdir()}
+            assert actual.keys() == {key for key, source in plan.items() if source}
+            assert len({item.stat().st_ino for item in actual.values()}) == 90
+            media_proofs.append({key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in sorted(actual.items())})
+    assert media_proofs[0] == media_proofs[1]
     proofs = {}
     for schema, extension in (("gemapi", "public"), ("Territoire d'essai", "extensions")):
-        db = "montagny903_" + uuid4().hex[:12]
+        db = "montagny904_" + uuid4().hex[:12]
         subprocess.run(["createdb", "--template=template0", db], env=env, check=True)
         try:
             conn = psycopg2.connect(host=str(socket), port=port, user=user, dbname=db)
@@ -62,6 +112,7 @@ def qualify(socket, port, user, reference, output):
                         sql.Identifier(schema), sql.Identifier(extension)))
                     proofs[schema] = check_database(cur, schema, reference)
                 if schema == "gemapi":
+                    proofs["restauration_pg_dump_et_medias"] = backup_restore(db, env, reference, media_proofs[0])
                     with conn, conn.cursor() as cur:
                         # Une modification commise de chaque côté (patrimoine et nomenclature).
                         cur.execute("UPDATE systemes SET commentaire='modifié pour le test'")
@@ -79,17 +130,18 @@ def qualify(socket, port, user, reference, output):
             # Ce nom aléatoire n'est enregistré qu'après un createdb réussi.
             subprocess.run(["dropdb", db], env=env, check=True)
     assert all(value == proofs["gemapi"] for value in proofs.values())
-    result = {"source_comparee": str(reference) if reference else "empreintes par identité du scénario métier PostgreSQL 903",
+    result = {"source_comparee": str(reference) if reference else "empreintes par identité du scénario métier PostgreSQL 904",
               "tables": len(proofs["gemapi"]), "photos": [p.name for p in photos],
-              "comparaisons": proofs, "orphelins": 0}
+              "comparaisons": proofs, "orphelins": 0, "fichiers_reconstruits": media_proofs[0],
+              "cles_absentes": sorted(key for key, source in plan.items() if source is None)}
     if output:
         output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    print("Deux reconstructions et un reset identiques par ID sur les 45 tables. Cinq JPEG vérifiés.")
+    print("Deux reconstructions, un reset et une restauration identiques par ID sur les 45 tables. Cinq sources et 90 copies vérifiées.")
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--sqlite", type=Path, help="montagny.sqlite de référence 906 figé pour une comparaison directe")
+    cli.add_argument("--sqlite", type=Path, help="montagny.sqlite de référence 908 figé pour une comparaison directe")
     cli.add_argument("--rapport", type=Path, help="Détail des empreintes par table")
     cli.add_argument("--socket-jetable", type=Path, help="Socket privé d'une recette en cours")
     cli.add_argument("--port", type=int, default=5432)

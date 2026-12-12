@@ -14,13 +14,13 @@ from install import execute, identifier, install, literal, render
 SQL = DIRECTORY.parent / "sql"
 # Chaque lot est figé avant tout traitement de restauration propriétaire.
 FILES = {
-    "03_communes.sql": "f5da3a0f568425c5429a9adf0b1d86f27c891d2a2e4dbfd3d1c244bc0b94f7ad",
-    "06_contour_administratif.sql": "aca25e6bb561bf2d6a22a4beda08853e3c151cdd2039d1d5b056efe34044c9d0",
-    "07_bassin_hydrographique.sql": "fa13d9b754a89d3687d87c99d90f4ab65040c78f9772d2cbe409d792914f5f5d",
-    "11_cours_eau.sql": "043d3d61763052ee2e75e368a9944a19432db81aee953cea00801a7e64089dae",
-    "14_patrimoine.sql": "d35341ef4e0b0b998c47972771092b6cb33bb0d3ddf4a6ccfb4782736770a150",
-    "15_prestations.sql": "64cab6581bb1007b88f75c4c8538f1e75bea2ca7f42fc37d1bb0f058bc80f443",
-    "16_suivi.sql": "6b46a67dac8afa267a11174916ee88f0bbb7999621ec26e82f5aa5abd8d9a165",
+    "03_communes.sql": "972e39a416a9e3fec70d0c504e5ee35120c9a2e6473afb0f123411c8bcd71858",
+    "06_contour_administratif.sql": "8bfc140ba588fb11f86edfebfa51147243e23f52801256c673c3ae4988d378db",
+    "07_bassin_hydrographique.sql": "35240f5328abae8485fcd93e7ade9ad6f354d173cfd2a569209af74515996923",
+    "11_cours_eau.sql": "17c0143c0d4394a90ddaf4d774a56cc93c281fefa21e8b4d5f21b0df1d609e64",
+    "14_patrimoine.sql": "cd16ba7cb6b4a6cd4035da2c4ec117e5cdceb1caf59f4cb5df9b67cf48704eea",
+    "15_prestations.sql": "b1d5a6032cbda2549d4a16366b735918fb4e3b92b6dfde9337fbaf4c62b5c46b",
+    "16_suivi.sql": "2dddfe2263477092ed9931b6eb192ed74bf58eff9f83ed3fbcc769dc61db58e3",
 }
 
 
@@ -56,24 +56,18 @@ END $guard$;
     return "\n".join((guard, check, install(schema, 2154), dataset(schema)))
 
 
-def check_media_sql(schema, photo_names):
-    """Vérifier ensemble les fichiers distribués et les emplacements du scénario."""
-    expected = ", ".join(literal("photos/" + name) for name in sorted(photo_names))
-    return f"SELECT set_config('gemapi_demo.photos', ARRAY[{expected}]::text[]::text, true);\n" + render("""
+def check_media_sql(schema, plan):
+    """Confronter chaque clé photographique aux associations du scénario livré."""
+    declared = ", ".join(literal(key) for key in sorted(plan))
+    if len(plan) != 110 or sum(source is not None for source in plan.values()) != 90:
+        raise ValueError("Inventaire photographique de Montagny incomplet")
+    return f"SELECT set_config('gemapi_demo.photos', ARRAY[{declared}]::text[]::text, true);\n" + render("""
 DO $medias$
-DECLARE presents text[] := current_setting('gemapi_demo.photos')::text[];
 BEGIN
-    IF cardinality(presents) <> 5 OR
-       (SELECT array_agg(storage_key ORDER BY storage_key COLLATE "C") FROM gemapi.photos)
-         IS DISTINCT FROM presents OR EXISTS (
-        SELECT FROM (
-            SELECT p.id, slot, path FROM gemapi.prestations p,
-                LATERAL (VALUES (1, p.photo_1), (2, p.photo_2)) AS photo(slot, path)
-            WHERE path IS NOT NULL
-        ) AS media
-        HAVING count(*) FILTER (WHERE path=ANY(presents)) <> 85
-            OR count(*) FILTER (WHERE path='photos/absente-test-pdf-' || id || '-' || slot || '.jpg') <> 20
-            OR count(*) <> 105)
+    IF (SELECT array_agg(storage_key ORDER BY storage_key COLLATE "C") FROM gemapi.photos)
+        IS DISTINCT FROM current_setting('gemapi_demo.photos')::text[] OR
+       (SELECT count(prestation_id) FROM gemapi.photos) <> 105 OR
+       (SELECT count(observation_id) FROM gemapi.photos) <> 5
     THEN RAISE EXCEPTION 'Inventaire photographique de Montagny incohérent'; END IF;
 END $medias$;
 """, schema)

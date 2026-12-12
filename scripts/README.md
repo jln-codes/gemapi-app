@@ -15,11 +15,11 @@ Les commandes ci-dessous se lancent depuis la racine du clone. Les scripts d’i
 | `production.py` | Module commun aux deux commandes de production. | Lit la fiche TOML et vérifie destination, propriétaires, groupes, permissions et HBA. |
 | `install-demo.sh` | Point d’entrée Bash. Transmet tous ses arguments à Python. `bash scripts/install-demo.sh --help` | Avec les options d’installation, prépare et vérifie la démonstration GEMAPI. |
 | `install_demo.py` | Même commande en Python, par exemple `python3 scripts/install_demo.py --start-local`. Ubuntu ou WSL2, Python 3.11+, Docker Compose, client PostgreSQL 16+, PostGIS et accès DBA pour une installation. | Installe modèle, données fictives, compte public, médias et pile Compose. Écrit la configuration privée et l’état de reprise. Le redémarrage réutilise l’installation. |
-| `export_montagny.py` | `python3 scripts/export_montagny.py CHEMIN/montagny-908.sqlite --medias-906 CHEMIN/montagny-906.sqlite --output demo/sql --verifier`. Python avec mod_spatialite et bases authentifiées. | Compare les sept lots de la démonstration 903 au produit fictif de référence. Sans `--verifier`, écrit les sources SQL. |
+| `export_montagny.py` | `python3 scripts/export_montagny.py CHEMIN/montagny-908.sqlite --output demo/sql --verifier`. Python avec mod_spatialite et bases authentifiées. | Compare les sept lots de la démonstration 904 au produit fictif de référence. Sans `--verifier`, écrit les sources SQL. |
 | `demo_images.py` | Auxiliaire de `install-demo.sh --ghcr`. Vérifie la révision du clone, récupère les deux images amd64 et vérifie leurs labels OCI. | Enregistre les digests ensemble dans `.gemapi-demo/images.json` et les transmet aux commandes Compose du pilote. |
 | `prepare_qgis_demo.py` | `python3 scripts/prepare_qgis_demo.py alice --port-tunnel 55432` depuis la démo installée. | Émet un login SQL individuel et un service libpq privé dont les transactions sont en lecture seule par défaut. L’extension encadre les écritures. Profil Patrimoine par défaut. |
 | `qgis_bundle.py` | Sur le poste SIG doté de PyQGIS et du clone de la livraison, `/usr/bin/python3 scripts/qgis_bundle.py --montagny UUID_INSTANCE DOSSIER`. La commande de production utilise le même constructeur après vérification SQL. | Produit le ZIP nommé par l’instance et le SCR, son manifeste et son empreinte. [Accès QGIS à la démo](../docs/GEMAPI-DISTRIBUTION.md#accès-qgis-pour-le-modèle-901) |
-| `build-demo-kit.py` | `python3 scripts/build-demo-kit.py SHA APP@DIGEST BASEMAP@DIGEST SORTIE` sur le poste de publication. | Joint les données de Montagny PostgreSQL 903 et produit l’archive du commit et son empreinte SHA-256 selon l’inventaire explicite de `demo_distribution.py`. |
+| `build-demo-kit.py` | `python3 scripts/build-demo-kit.py SHA APP@DIGEST BASEMAP@DIGEST SORTIE` sur le poste de publication. | Joint les données de Montagny PostgreSQL 904 et produit l’archive du commit et son empreinte SHA-256 selon l’inventaire explicite de `demo_distribution.py`. |
 | `demo_distribution.py` et `demo_update.py` | Modules de l’installateur pour le manifeste, les contrôles d’intégrité et `--update-kit INSTALLATION` lancé depuis le nouveau kit. | Remplacent les seuls fichiers distribués et conservent un journal de reprise jusqu’à la vérification finale. |
 | `demo_env.py` | Module de l’installateur, appelé à la préparation et à la reprise. Lit le format littéral documenté dans `.env.example`. | La lecture littérale et l’écriture privée atomique sont réutilisables. Les valeurs techniques protégées et les règles de récupération sont propres à la démonstration. |
 | `demo_reset.py` | Auxiliaire de `--reset-demo`. Vérifie le volume Docker dédié et prépare le rechargement transactionnel du jeu de données. | Recharge les données et médias à partir des sources versionnées, sous le contrôle du pilote. |
@@ -67,7 +67,7 @@ Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/fo
 
 Les images et le manifeste reflètent les données visibles par le compte de démonstration. La capture n’enregistre aucun formulaire. Pour un mode indisponible ou une famille sans objet d’exemple, consulter la note correspondante dans l’index.
 
-La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 903 installe une base neuve.
+La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 904 installe une base neuve.
 
 
 ## Qualification des rapports de prestations

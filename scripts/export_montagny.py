@@ -6,8 +6,6 @@ from pathlib import Path
 import sqlite3
 
 REFERENCE = "ef70da81ab670124fa30d461ba7ff4b2dbc719fdd026d2e99b283013b8fdd686"
-MEDIA_906 = "8c71945c020ec8779ff89056b12c2a954eef7181ca1ee9c35c616134afa7164f"
-MEDIA_SLOTS = ("photo_1", "photo_1_commentaire", "photo_2", "photo_2_commentaire")
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 BATCHES = {
     "03_communes": ("communes",),
@@ -39,7 +37,7 @@ def literal(value):
     return repr(value)
 
 
-def table_sql(db, name, slots):
+def table_sql(db, name):
     columns = []
     expressions = []
     for _, column, kind, _, _, _, generated in db.execute(f"PRAGMA table_xinfo({name})"):
@@ -52,14 +50,10 @@ def table_sql(db, name, slots):
             expressions.append(f"ST_AsBinary({column})")
         else:
             expressions.append(column)
-    if name == "prestations":
-        columns.extend(MEDIA_SLOTS)
     yield f"INSERT INTO gemapi.{name} ({', '.join(columns)}) VALUES"
     rows = db.execute(f"SELECT {', '.join(expressions)} FROM {name} ORDER BY id").fetchall()
     for i, row in enumerate(rows):
         values = []
-        if name == "prestations":
-            row += slots[row[columns.index("id")]]
         for column, value in zip(columns, row, strict=True):
             if column in BOOLEAN and value is not None:
                 if value not in (0, 1):
@@ -100,17 +94,13 @@ def reference(path, digest, version):
         yield db
 
 
-def export(source, media_source, output, verify):
-    with reference(source, REFERENCE, 908) as db, reference(media_source, MEDIA_906, 906) as media:
-        slots = {key: tuple(values) for key, *values in media.execute(
-            "SELECT id, " + ", ".join(MEDIA_SLOTS) + " FROM prestations")}
-        if set(slots) != {row[0] for row in db.execute("SELECT id FROM prestations")}:
-            raise ValueError("Identités des prestations de Montagny divergentes")
+def export(source, output, verify):
+    with reference(source, REFERENCE, 908) as db:
         for stem, tables in BATCHES.items():
-            lines = ["-- Montagny PostgreSQL 903, gemapi-qgis c1615ae. Provenance et licences : demo/data/SOURCES.md.",
+            lines = ["-- Montagny PostgreSQL 904, gemapi-qgis c1615ae. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]
             for table in tables:
-                lines.extend(table_sql(media if table == "photos" else db, table, slots))
+                lines.extend(table_sql(db, table))
             if stem == "15_prestations":
                 lines.extend(measurement_check(db))
             path = output / (stem + ".sql")
@@ -126,8 +116,7 @@ def export(source, media_source, output, verify):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("sqlite", type=Path, help="montagny.sqlite livré dans le ZIP 0.9.18 de c1615ae")
-    cli.add_argument("--medias-906", type=Path, required=True, help="montagny.sqlite du ZIP 0.9.15, cinq photos et quatre emplacements historiques")
     cli.add_argument("--output", type=Path, required=True, help="Répertoire des sept lots SQL")
     cli.add_argument("--verifier", action="store_true", help="Comparer les fichiers sans les écrire")
     args = cli.parse_args()
-    export(args.sqlite, args.medias_906, args.output, args.verifier)
+    export(args.sqlite, args.output, args.verifier)

@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 MANIFEST = "gemapi-distribution.json"
-MODEL = "0.9.3"
+MODEL = "0.9.4"
 MODEL_SQL = (
     f"model/schema_v{MODEL}.sql", "model/roles.sql", "model/references.sql",
     "model/web_sync.sql", "model/web_sync_roles.sql",
@@ -27,7 +27,7 @@ FILES = frozenset((
     "scripts/demo_images.py", "scripts/demo_distribution.py", "scripts/demo_update.py",
     "webapp/backend/gemapi_webapp/basemaps.toml",
     "webapp/backend/gemapi_webapp/cartographic_caches.json",
-    "demo/data/reconstruction-901.json", *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES,
+    "demo/data/reconstruction-901.json", "demo/data/photos_montagny.json", *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES,
 ))
 PHOTO = re.compile(r"demo/photos/[A-Za-z0-9_-]+\.jpg")
 
@@ -78,4 +78,4 @@ def load(root, registry, *, verify_files=True):
 def data_fingerprint(manifest):
     return {name: digest for name, digest in manifest["files"].items()
             if name in (*MODEL_SQL, *DATA_SQL, "model/install.py", "demo/data/import_demo.py")
-            or name == "demo/data/reconstruction-901.json" or PHOTO.fullmatch(name)}
+            or name in {"demo/data/reconstruction-901.json", "demo/data/photos_montagny.json"} or PHOTO.fullmatch(name)}

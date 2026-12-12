@@ -51,14 +51,15 @@ GRANT SELECT ON TABLE
     gemapi.prestations__sites_terrestres, gemapi.troncons_virtuels_carte
 TO milieux_consultation;
 GRANT INSERT, UPDATE, DELETE ON TABLE
-    gemapi.prestations
+    gemapi.prestations, gemapi.photos
 TO milieux_prestations;
 GRANT INSERT, UPDATE, DELETE ON TABLE
     gemapi.systemes, gemapi.digues, gemapi.ah, gemapi.ah_sections, gemapi.ah_ouvrage,
     gemapi.ah_stockage, gemapi.cours_eau, gemapi.sites_terrestres, gemapi.parties_physiques,
     gemapi.structures_constitutives, gemapi.ouvrages_hydrauliques, gemapi.ouvrages_particuliers,
     gemapi.equipements_mesure, gemapi.cheminements, gemapi.vegetation, gemapi.desordres,
-    gemapi.observations, gemapi.photos, gemapi.troncons_virtuels
+    gemapi.observations, gemapi.troncons_virtuels
 TO milieux_patrimoine;
+GRANT EXECUTE ON FUNCTION gemapi.photo_parent_editable(boolean,text) TO milieux_consultation;
 GRANT EXECUTE ON FUNCTION gemapi.troncon_virtuel_a(uuid,double precision) TO milieux_consultation;
 COMMIT;

@@ -22,7 +22,7 @@ import demo_env
 import demo_images
 import demo_update
 import local_postgres as local_pg
-from demo_runtime import photo_files, verify_http
+from demo_runtime import photo_plan, verify_http
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / ".gemapi-demo"
@@ -247,7 +247,7 @@ def install_sql(settings, groups, login, marker, local=None):
 
     reader, works, asset = map(identifier, groups)
     account = identifier(login)
-    media = check_media_sql("gemapi", [file.name for file in photo_files(PHOTOS)])
+    media = check_media_sql("gemapi", photo_plan(PHOTOS))
     role_marker = f"COMMENT ON ROLE {account} IS {literal(marker)};" if local else ""
     body = f"""
         SET LOCAL search_path = pg_catalog, pg_temp;
@@ -379,7 +379,8 @@ def install(args, local=None, *, existing_images=False, images=None):
         print("Vérification du transport, de SCRAM, des droits et des médias depuis Docker.", flush=True)
         sample = compose(
             "run", "--rm", "--no-deps", "-T", "--user", "10001:10001",
-            "-v", f"{PHOTOS}:/mnt/montagny:ro",
+            "-v", f"{PHOTOS}:/mnt/montagny/photos:ro",
+            "-v", f"{PHOTOS.parent / 'data/photos_montagny.json'}:/mnt/montagny/data/photos_montagny.json:ro",
             "-v", f"{ROOT / 'scripts/demo_runtime.py'}:/mnt/demo-runtime.py:ro",
             "app", "python", "/mnt/demo-runtime.py", "verify" if completed else "seed", marker, groups[2],
             stdout=subprocess.PIPE, text=True,
@@ -509,7 +510,7 @@ def reset_demo(args, local, images=None):
         if input("Confirmer en saisissant le nom complet de la base : ").strip() != database:
             raise ValueError("Réinitialisation annulée.")
         body = reset_body()
-        photo_files(PHOTOS)
+        photo_plan(PHOTOS)
         if not pending:
             backup_original("before-reset-" + old + ".env.backup", demo_env.read_private(env_file))
             publish(journal, json.dumps(dict(old=old, new=new, limit=limit, volume=volume)).encode())

@@ -1,4 +1,4 @@
--- Modèle PostgreSQL GEMAPI 903. Provenance et évolutions : model/README.md.
+-- Modèle PostgreSQL GEMAPI 904. Provenance et évolutions : model/README.md.
 -- Catalogue PostgreSQL/PostGIS de la webapp, installation via model/install.py.
 
 CREATE TABLE gemapi.prestations_categorie (
@@ -576,22 +576,6 @@ CREATE TABLE gemapi.observations (
     CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id, partie_physique_id, structure_id, ouvrage_particulier_id, ouvrage_hydraulique_id, equipement_mesure_id, cheminement_id, vegetation_id, site_terrestre_id, desordre_id) = 1)
 );
 
-CREATE TABLE gemapi.photos (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    observation_id uuid NOT NULL REFERENCES gemapi.observations(id) ON DELETE RESTRICT,
-    date_photo date,
-    designation text,
-    commentaire text,
-    valid boolean NOT NULL DEFAULT false,
-    version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    storage_key text,
-    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
-    modifie_par text,
-    date_modification timestamptz,
-    photographe text,
-    UNIQUE (storage_key)
-);
-
 CREATE TABLE gemapi.prestations (
     cours_eau_id uuid REFERENCES gemapi.cours_eau(id) ON DELETE RESTRICT,
     digue_id uuid REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
@@ -611,10 +595,6 @@ CREATE TABLE gemapi.prestations (
     quantite numeric,
     unite text,
     description text,
-    photo_1 text,
-    photo_1_commentaire text,
-    photo_2 text,
-    photo_2_commentaire text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     technicien_id uuid NOT NULL REFERENCES gemapi.techniciens(id) ON DELETE RESTRICT,
     cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
@@ -641,6 +621,25 @@ CREATE TABLE gemapi.prestations (
         AND GeometryType(geom) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
     CHECK (date_fin >= date_debut),
     CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id, partie_physique_id, structure_id, ouvrage_particulier_id, ouvrage_hydraulique_id, equipement_mesure_id, cheminement_id, vegetation_id, site_terrestre_id, cours_eau_id) <= 1)
+);
+
+CREATE TABLE gemapi.photos (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    observation_id uuid REFERENCES gemapi.observations(id) ON DELETE RESTRICT,
+    prestation_id uuid REFERENCES gemapi.prestations(id) ON DELETE RESTRICT,
+    ordre integer NOT NULL DEFAULT 1 CHECK (ordre > 0),
+    date_photo date,
+    designation text,
+    commentaire text,
+    valid boolean NOT NULL DEFAULT false,
+    version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
+    storage_key text CHECK (storage_key IS NULL OR storage_key ~ '[^[:space:]]'),
+    cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
+    modifie_par text,
+    date_modification timestamptz,
+    photographe text,
+    UNIQUE (storage_key),
+    CHECK (num_nonnulls(observation_id, prestation_id) = 1)
 );
 
 CREATE TABLE gemapi.contour_administratif (
@@ -785,7 +784,8 @@ CREATE INDEX ON gemapi.observations (structure_id) WHERE structure_id IS NOT NUL
 CREATE INDEX ON gemapi.observations (suite_apporter_id) WHERE suite_apporter_id IS NOT NULL;
 CREATE INDEX ON gemapi.observations (urgence_id);
 CREATE INDEX ON gemapi.observations (vegetation_id) WHERE vegetation_id IS NOT NULL;
-CREATE INDEX ON gemapi.photos (observation_id) WHERE observation_id IS NOT NULL;
+CREATE INDEX ON gemapi.photos (observation_id, ordre, id) WHERE observation_id IS NOT NULL;
+CREATE INDEX ON gemapi.photos (prestation_id, ordre, id) WHERE prestation_id IS NOT NULL;
 CREATE INDEX ON gemapi.prestations (cote_id);
 CREATE INDEX ON gemapi.prestations (position_id);
 CREATE INDEX ON gemapi.prestations (rive_id);
@@ -824,10 +824,6 @@ SELECT
     p.quantite,
     p.unite,
     p.description,
-    p.photo_1,
-    p.photo_1_commentaire,
-    p.photo_2,
-    p.photo_2_commentaire,
     p.type_prestation_id,
     p.prestataire_id,
     p.statut_id,
@@ -895,6 +891,30 @@ FROM (
 CREATE VIEW gemapi.troncons_virtuels_carte WITH (security_invoker=true) AS
 SELECT t.*, ST_LineSubstring(d.geom,t.debut_m/ST_Length(d.geom),t.fin_m/ST_Length(d.geom))::geometry(LineString,__STORAGE_SRID__) AS geom
 FROM gemapi.troncons_virtuels t JOIN gemapi.digues d ON d.id=t.digue_id;
+
+-- Le périmètre des écritures de photos suit les ACL de leur parent.
+-- pg_typeof lie les types de lignes qualifiés au schéma dès l'installation,
+-- même si une autre application possède des tables de même nom.
+CREATE FUNCTION gemapi.photo_parent_editable(parent_prestation boolean, operation text) RETURNS boolean
+LANGUAGE SQL STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, pg_temp
+RETURN CASE WHEN operation IN ('INSERT', 'UPDATE', 'DELETE') THEN (
+    SELECT bool_and(has_table_privilege(t.typrelid, operation))
+    FROM pg_catalog.pg_type AS t
+    WHERE t.oid IN (pg_typeof(NULL::gemapi.photos),
+                    CASE WHEN parent_prestation THEN pg_typeof(NULL::gemapi.prestations)
+                         ELSE pg_typeof(NULL::gemapi.observations) END)
+) ELSE false END;
+REVOKE ALL ON FUNCTION gemapi.photo_parent_editable(boolean,text) FROM PUBLIC;
+
+ALTER TABLE gemapi.photos ENABLE ROW LEVEL SECURITY;
+CREATE POLICY photos_lecture ON gemapi.photos FOR SELECT USING (true);
+CREATE POLICY photos_creation ON gemapi.photos FOR INSERT
+    WITH CHECK (gemapi.photo_parent_editable(prestation_id IS NOT NULL, 'INSERT'));
+CREATE POLICY photos_modification ON gemapi.photos FOR UPDATE
+    USING (gemapi.photo_parent_editable(prestation_id IS NOT NULL, 'UPDATE'))
+    WITH CHECK (gemapi.photo_parent_editable(prestation_id IS NOT NULL, 'UPDATE'));
+CREATE POLICY photos_suppression ON gemapi.photos FOR DELETE
+    USING (gemapi.photo_parent_editable(prestation_id IS NOT NULL, 'DELETE'));
 
 -- Les écritures web et PostgreSQL directes utilisent les mêmes auteurs et révisions.
 CREATE FUNCTION gemapi.stamp_modification() RETURNS trigger

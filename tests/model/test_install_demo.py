@@ -19,28 +19,51 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import install_demo as installer
 import prepare_qgis_demo
-from demo_runtime import install_photos
+from demo_runtime import install_photos, photo_plan, reset_media
 
 
 class DemoInstallTests(unittest.TestCase):
     def test_media_is_additive_and_reports_conflicts(self):
+        fixtures = ROOT / "demo/photos"
+        plan = photo_plan(fixtures)
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            fixtures, volume = root / "fixtures", root / "media"
-            fixtures.mkdir()
-            volume.mkdir()
-            first = fixtures / "first.jpg"
-            first.write_bytes(b"1")
+            volume = root / "photos"
             install_photos(fixtures, volume, seed=True)
+            copies = {root / key: original for key, original in plan.items() if original}
+            absent = [root / key for key, original in plan.items() if original is None]
+            self.assertEqual((len(copies), len(absent)), (90, 20))
+            self.assertEqual(set(volume.iterdir()), set(copies))
+            self.assertEqual(len({p.stat().st_ino for p in copies}), len(copies))
+            for path, source in copies.items():
+                self.assertEqual(path.read_bytes(), source.read_bytes())
+                self.assertFalse(path.samefile(source))
             (volume / "extra.jpg").write_bytes(b"operator")
             install_photos(fixtures, volume, seed=False)
-            (fixtures / "second.jpg").write_bytes(b"2")
-            (volume / first.name).write_bytes(b"edited")
+            twins = [path for path, original in copies.items() if original.name == "photo_4x3.jpg"]
+            edited, same_source = twins[:2]
+            edited.write_bytes(b"edited")
+            self.assertEqual(same_source.read_bytes(), copies[edited].read_bytes())
             with self.assertRaisesRegex(ValueError, "Photographie différente"):
                 install_photos(fixtures, volume, seed=True)
-            self.assertEqual((volume / first.name).read_bytes(), b"edited")
+            self.assertEqual(edited.read_bytes(), b"edited")
+            edited.unlink()
+            os.link(same_source, edited)
+            with self.assertRaisesRegex(ValueError, "Photographie différente ou liée"):
+                install_photos(fixtures, volume, seed=True)
+            edited.unlink()
+            absent[0].write_bytes(b"operator")
+            with self.assertRaisesRegex(ValueError, "attendue absente"):
+                install_photos(fixtures, volume, seed=True)
+            self.assertFalse(edited.exists())
             self.assertEqual((volume / "extra.jpg").read_bytes(), b"operator")
-            self.assertFalse((volume / "second.jpg").exists())
+            with self.assertRaisesRegex(ValueError, "Volume média dédié absent"):
+                reset_media(fixtures, root)
+            with patch("demo_runtime.is_mounted", return_value=True):
+                reset_media(fixtures, root)
+            install_photos(fixtures, volume, seed=False)
+            self.assertEqual(set(volume.iterdir()), set(copies))
+            self.assertFalse(any(path.exists() for path in absent))
 
     @staticmethod
     def options(mode=None):
@@ -394,7 +417,12 @@ class DemoInstallTests(unittest.TestCase):
         incomplete = root / "incomplete"
         incomplete.mkdir()
         (incomplete / "fixture.jpg").touch()
-        with patch.object(installer, "PHOTOS", incomplete), self.assertRaises(subprocess.CalledProcessError):
+        with patch.object(installer, "PHOTOS", incomplete), self.assertRaisesRegex(ValueError, "JPEG originaux"):
+            installer.install_sql(settings, groups, login, marker)
+        plan = photo_plan(installer.PHOTOS)
+        original_key = next(key for key, source in plan.items() if source)
+        plan["photos/cle-de-recette-erronee.jpg"] = plan.pop(original_key)
+        with patch.object(installer, "photo_plan", return_value=plan), self.assertRaises(subprocess.CalledProcessError):
             installer.install_sql(settings, groups, login, marker)
         self.assertEqual(query("SELECT count(*) FROM pg_extension WHERE extname='postgis'", database), "0")
         self.assertEqual(query(f"SELECT count(*) FROM pg_roles WHERE rolname='{login}'"), "0")

@@ -41,26 +41,45 @@ def verified_photos(source):
     return files
 
 
+def photo_plan(source):
+    """Associer les 110 clés du scénario aux cinq sources vérifiées ou à une absence attendue."""
+    originals = {item.name: item for item in verified_photos(source)}
+    manifest = source.parent / "data/photos_montagny.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError("Inventaire photographique de Montagny absent ou incompatible.")
+    content = manifest.read_bytes()
+    if hashlib.sha256(content).hexdigest() != "42c19961644494969d19a3f697d38f0962701caa4cb5ce9c1f3966d47bc8a444":
+        raise ValueError("Inventaire photographique de Montagny altéré.")
+    return {key: originals[name] if name else None for key, name in json.loads(content).items()}
+
+
 def install_photos(source, destination, *, seed):
+    plan = photo_plan(source)
     if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
         raise ValueError("Le volume contient un répertoire photos incompatible.")
 
     def matches(original, copy):
-        return not copy.is_symlink() and copy.is_file() and original.read_bytes() == copy.read_bytes()
+        return (not copy.is_symlink() and copy.is_file() and copy.stat().st_nlink == 1
+                and original.read_bytes() == copy.read_bytes())
 
     missing = []
-    for original in photo_files(source):
-        copy = destination / original.name
-        if not copy.exists() and not copy.is_symlink():
-            missing.append(original)
+    for key, original in plan.items():
+        copy = destination / Path(key).name
+        exists = copy.exists() or copy.is_symlink()
+        if original is None:
+            if exists:
+                raise ValueError(f"Le volume contient une photographie attendue absente : {copy.name}")
+        elif not exists:
+            missing.append((original, copy))
         elif not matches(original, copy):
-            raise ValueError(f"Photographie différente dans le volume : {original.name}")
+            raise ValueError(f"Photographie différente ou liée dans le volume : {copy.name}")
     if missing and not seed:
         raise ValueError(f"{len(missing)} photographies de démonstration manquent dans le volume.")
     if missing:
         destination.mkdir(mode=0o700, exist_ok=True)
-    for original in missing:
-        copy = destination / original.name
+    for original, copy in missing:
+        # Chaque fiche reçoit son propre inode. Le lien du temporaire publie sans
+        # écraser une publication concurrente, puis sa fermeture retire ce lien.
         with original.open("rb") as image, NamedTemporaryFile(dir=destination) as temporary:
             shutil.copyfileobj(image, temporary)
             temporary.flush()
@@ -69,7 +88,7 @@ def install_photos(source, destination, *, seed):
                 os.link(temporary.name, copy)
             except FileExistsError:
                 if not matches(original, copy):
-                    raise ValueError(f"Photographie différente dans le volume : {original.name}")
+                    raise ValueError(f"Photographie différente ou liée dans le volume : {copy.name}")
 
 
 def check_container(marker, patrimoine, *, seed):
@@ -93,10 +112,10 @@ def check_container(marker, patrimoine, *, seed):
         """, (patrimoine, f"{quote_identifier(schema)}.systemes")).fetchone()[0]
         if not can_manage:
             raise ValueError("Le compte de démonstration doit disposer du profil Gestion du patrimoine.")
-        source = Path("/mnt/montagny")
+        source = Path("/mnt/montagny/photos")
         sample_ids = connection.execute(
             f"SELECT id FROM {quote_identifier(schema)}.photos WHERE storage_key = %s ORDER BY id LIMIT 1",
-            ("photos/" + verified_photos(source)[0].name,),
+            (next(key for key, original in photo_plan(source).items() if original),),
         ).fetchall()
         if not sample_ids:
             raise ValueError("La photographie témoin manque dans la base de démonstration.")
@@ -164,18 +183,28 @@ def verify_http(origin, credentials, sample_id):
                     raise
 
 
+def is_mounted(destination):
+    return any(line.split()[4] == str(destination) for line in Path("/proc/self/mountinfo").read_text().splitlines())
+
+
+def reset_media(source, destination):
+    if destination.is_symlink() or not is_mounted(destination):
+        raise ValueError("Volume média dédié absent.")
+    photo_plan(source)
+    for item in destination.iterdir():
+        if item.is_symlink() or not item.is_dir():
+            item.unlink()
+        else:
+            shutil.rmtree(item)
+    install_photos(source, destination / "photos", seed=True)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["reset-media"]:
-        source, destination = Path("/mnt/montagny"), Path("/media")
-        if not any(line.split()[4] == str(destination) for line in Path("/proc/self/mountinfo").read_text().splitlines()):
-            sys.exit("Volume média dédié absent.")
-        verified_photos(source)
-        for item in destination.iterdir():
-            if item.is_symlink() or not item.is_dir():
-                item.unlink()
-            else:
-                shutil.rmtree(item)
-        install_photos(source, destination / "photos", seed=True)
+        try:
+            reset_media(Path("/mnt/montagny/photos"), Path("/media"))
+        except (OSError, ValueError) as error:
+            sys.exit(str(error))
         sys.exit(0)
     seed, marker, patrimoine = sys.argv[1:]
     try:

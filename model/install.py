@@ -1,4 +1,4 @@
-"""Maintenance explicite de la livraison 903. Python standard et psql 16+."""
+"""Maintenance explicite de la livraison 904. Python standard et psql 16+."""
 import argparse
 from pathlib import Path
 import re

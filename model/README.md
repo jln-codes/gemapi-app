@@ -1,6 +1,6 @@
-# Modèle PostgreSQL/PostGIS GEMAPI 903
+# Modèle PostgreSQL/PostGIS GEMAPI 904
 
-Le constructeur installe la version 0.9.3 dans un schéma neuf. PostgreSQL 16+, PostGIS 3.3+, Python 3 et le client psql sont requis. Les installations antérieures restent associées à leur version applicative. Le constructeur refuse un schéma occupé et la commande de permissions vérifie la présence du catalogue 903.
+Le constructeur installe la version 0.9.4 dans un schéma neuf. PostgreSQL 16+, PostGIS 3.3+, Python 3 et le client psql sont requis. Les installations antérieures restent associées à leur version applicative. Le constructeur refuse un schéma occupé et la commande de permissions vérifie la présence du catalogue 904.
 
 ```sh
 python3 model/install.py install --database territoire --schema "Patrimoine SIG" --srid 3946
@@ -10,7 +10,7 @@ python3 model/install.py permissions --database territoire --schema "Patrimoine 
 
 Le DBA installe PostGIS dans un schéma distinct, choisit les trois groupes et prépare leurs appartenances. Le constructeur réserve CREATE des schémas traversés par les fonctions à leurs propriétaires. Une destination déjà créée peut être attribuée au propriétaire d’installation. Une destination absente demande CREATE sur la base. Les paramètres libpq et le SCR de stockage sont indépendants. EPSG:2154 est le défaut et les codes 3942 à 3950 sont également admis. Le jeton `__STORAGE_SRID__` du DDL prend la valeur validée par le catalogue de SCR du produit.
 
-Le catalogue métier comprend 45 tables, 441 colonnes et 117 clés étrangères. Quatre vues exposent les fiches de prestations avec leurs libellés, les relations des prestations avec les AH et les sites terrestres, et la géométrie dérivée des tronçons virtuels. Chaque famille spatiale suit son contrat de type, validité et dimension. Les géométries enregistrées sont indexées par GiST. Les géométries des digues et sections AH sont des lignes propres. Les références facultatives au cours d’eau décrivent la digue ou l’AH. Le découpage métrique des tronçons virtuels porte sur la digue orientée. Les associations physiques et les cibles de suivi sont exprimées par FK et contraintes d’exclusivité. [DDL canonique](schema_v0.9.3.sql) · [Diagramme Mermaid](schema_v0.9.3.mmd) · [Dictionnaire PDF](schema_v0.9.3.pdf) · [Référentiels](references.sql)
+Le catalogue métier comprend 45 tables, 439 colonnes et 118 clés étrangères. Quatre vues exposent les fiches de prestations avec leurs libellés, les relations des prestations avec les AH et les sites terrestres, et la géométrie dérivée des tronçons virtuels. Chaque famille spatiale suit son contrat de type, validité et dimension. Les géométries enregistrées sont indexées par GiST. Les géométries des digues et sections AH sont des lignes propres. Les références facultatives au cours d’eau décrivent la digue ou l’AH. Le découpage métrique des tronçons virtuels porte sur la digue orientée. Les associations physiques et les cibles de suivi sont exprimées par FK et contraintes d’exclusivité. [DDL canonique](schema_v0.9.4.sql) · [Diagramme Mermaid](schema_v0.9.4.mmd) · [Dictionnaire PDF](schema_v0.9.4.pdf) · [Référentiels](references.sql)
 
 Les prestations enregistrent toujours une emprise, son origine et sa date de capture. Le trigger `tr_capture` vérifie la copie du patrimoine à la création et lors d’un changement de cible, de dessin, d’origine ou de date de capture. La vérification prend un verrou partagé sur la cible. Une simple édition attributaire préserve le cliché. Chaque mesure est une colonne PostgreSQL générée à partir de la seule géométrie enregistrée. La quantité saisie et son unité restent indépendantes de ces mesures.
 
@@ -27,7 +27,7 @@ Depuis un clone disposant de psycopg2, ReportLab, PostgreSQL et PostGIS, la prem
 ```sh
 .venv/bin/python tests/model/test_sirs_postgis.py
 .venv/bin/python model/documentation.py --database modele_jetable --schema gemapi \
-    --output model/schema_v0.9.3.pdf --diagram model/schema_v0.9.3.mmd
+    --output model/schema_v0.9.4.pdf --diagram model/schema_v0.9.4.mmd
 ```
 
 ## Filiation, désignation et localisation
@@ -45,7 +45,17 @@ Une section AH conserve une désignation facultative. L’interface emploie la d
 
 Les clés des référentiels sont textuelles. Chaque FK applicable est obligatoire et prend par défaut la clé 99 de son propre catalogue. Le côté et la position d’un objet sont indépendants de ceux de son parent. Une rive définie sur une prestation exige un parent direct dans les cours d’eau. Un transfert vers un autre support rétablit explicitement `RefRive:99` dans la même transaction. La nature d’une partie physique reste distincte de sa localisation. Les référentiels `cotes`, `positions` et `rives` exposent les libellés dans `libelle`.
 
-La référence sémantique de ces règles et du scénario fictif est la révision `c1615aeb0cb0c2c97509c2f0ff88a133432b3647` de gemapi-qgis, documents `GEMAPI-MODELE-905-POSTGRESQL` et `GEMAPI-MODELE-906-POSTGRESQL`. La webapp utilise des FK et index PostgreSQL, une contrainte différée pour les prestations et une longueur générée par PostGIS. Le schéma neuf possède l’empreinte `b63d9cfc5553e1a254a203fbc45eedb8`, commune aux dix SCR métriques.
+La référence sémantique de ces règles et du scénario fictif est la révision `c1615aeb0cb0c2c97509c2f0ff88a133432b3647` de gemapi-qgis, documents `GEMAPI-MODELE-905-POSTGRESQL` et `GEMAPI-MODELE-906-POSTGRESQL`. La webapp utilise des FK et index PostgreSQL, une contrainte différée pour les prestations et une longueur générée par PostGIS. Le schéma neuf possède l’empreinte `c92acc1319768b83c2c4aa58045dceb6`, commune aux dix SCR métriques.
+
+## Photographies des prestations et des observations
+
+Une prestation ou une observation peut recevoir plusieurs photographies. Chaque fiche `photos` possède son UUID et exactement un parent, désigné par `prestation_id` ou `observation_id`. La suppression d’un parent qui possède encore des photos est refusée. Le désordre donne accès aux photographies de ses observations.
+
+Le champ `ordre` contient un entier positif, initialement 1. Deux fiches peuvent avoir le même ordre. Pour un parent, les lectures et les rapports trient par `ordre, id`. Deux index sur la clé du parent, l’ordre et l’UUID servent cette lecture. Les deux premières fiches alimentent le rapport de prestation. La désignation, le commentaire, la date de prise de vue éventuelle, le photographe, la validation, la version et la traçabilité sont portés par la photo.
+
+Chaque chemin renseigné dans `storage_key` est unique et non vide. La valeur NULL permet de conserver une fiche historique sans fichier. Deux prises peuvent avoir des octets identiques sous deux chemins distincts. PostgreSQL conserve uniquement les métadonnées et la référence au fichier du serveur. La suppression d’une fiche conserve le fichier. Les révisions de la fiche et les compteurs d’invalidation sont transactionnels.
+
+Ces règles de relation, d’ordre et d’unicité servent la saisie terrain, la consultation et les rapports de la webapp. Les documents métier `GEMAPI-MODELE-907-POSTGRESQL` et `GEMAPI-MODELE-908-POSTGRESQL` décrivent le scénario de référence. Les droits d’écriture sont appliqués par PostgreSQL selon le parent. [Profils et politiques de ligne](roles.md)
 
 ## Mesures du patrimoine et suivi
 

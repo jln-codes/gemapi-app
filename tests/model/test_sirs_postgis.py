@@ -1,10 +1,12 @@
 """Qualification SQL GEMAPI, exclusivement dans des clusters privés sans TCP."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import psycopg2
@@ -37,7 +39,8 @@ CONTRACT = {
 def insert(cursor, table, **fields):
     columns = ", ".join(fields)
     params = ", ".join(["%s"] * len(fields))
-    cursor.execute(f"INSERT INTO {table} ({columns}) VALUES ({params}) RETURNING id", tuple(fields.values()))
+    values = f"({columns}) VALUES ({params})" if fields else "DEFAULT VALUES"
+    cursor.execute(f"INSERT INTO {table} {values} RETURNING id", tuple(fields.values()))
     return cursor.fetchone()[0]
 
 
@@ -266,7 +269,7 @@ class Qualification:
                    "ah_sections":{"ah"},"ah_ouvrage":{"ah"},"ah_stockage":{"ah"},"parties_physiques":parties,
                    "structures_constitutives":quatre,"ouvrages_hydrauliques":quatre,"equipements_mesure":quatre,
                    "ouvrages_particuliers":cinq,"cheminements":cinq,"vegetation":cinq,"desordres":douze,
-                   "observations":douze|{"desordres"},"prestations":douze|{"cours_eau"},"photos":{"observations"}}
+                   "observations":douze|{"desordres"},"prestations":douze|{"cours_eau"},"photos":{"observations","prestations"}}
         foreign_keys = self.rows("""SELECT c.relname,p.relname FROM pg_constraint k
             JOIN pg_class c ON c.oid=k.conrelid JOIN pg_class p ON p.oid=k.confrelid
             WHERE k.connamespace='gemapi'::regnamespace AND k.contype='f' AND p.relname IN %s""",(tuple(parents),))
@@ -312,6 +315,138 @@ class Qualification:
                 self.c.execute(f"UPDATE prestations SET {field}=NULL WHERE id=%s",(uid,))
             with self.rejected("23503"):
                 self.c.execute(f"UPDATE prestations SET {field}='inconnue' WHERE id=%s",(uid,))
+
+    def photo_parents(self):
+        visit = insert(self.c,"observations",date_observation="2026-01-01",digue_id=self.ids["digue_id"])
+        work = insert(self.c,"prestations",**business_fields("prestations",self.ids),geom="SRID=3950;POINT(0 0)")
+        return visit,work
+
+    def test_photographies_parents_et_ordre(self):
+        visit,work = self.photo_parents()
+        first = insert(self.c,"photos",prestation_id=work,ordre=3,storage_key="photos/prise.jpg")
+        second = insert(self.c,"photos",prestation_id=work,ordre=3,commentaire="Commentaire sans fichier")
+        third = insert(self.c,"photos",prestation_id=work,ordre=2,storage_key="photos/autre.jpg")
+        insert(self.c,"photos",observation_id=visit)
+        self.assertEqual(self.rows("SELECT id FROM photos WHERE prestation_id=%s ORDER BY ordre,id",(work,)),
+                         [(uid,) for uid in [third,*sorted((first,second))]])
+        self.assertEqual(self.rows("SELECT ordre,storage_key FROM photos WHERE observation_id=%s",(visit,)),[(1,None)])
+        for conditions,sqlstate in [
+            ({}, "23514"), ({"prestation_id":work,"observation_id":visit}, "23514"),
+            ({"prestation_id":work,"ordre":0}, "23514"), ({"prestation_id":work,"ordre":None}, "23502"),
+            ({"prestation_id":work,"storage_key":""}, "23514"), ({"prestation_id":work,"storage_key":"  "}, "23514"),
+            ({"observation_id":visit,"storage_key":"photos/prise.jpg"}, "23505"),
+        ]:
+            with self.subTest(conditions=conditions),self.rejected(sqlstate):
+                insert(self.c,"photos",**conditions)
+        for family,uid in [("observations",visit),("prestations",work)]:
+            with self.rejected("23503"):
+                self.c.execute(f"DELETE FROM {family} WHERE id=%s",(uid,))
+        self.assertFalse(self.rows("""SELECT FROM information_schema.columns WHERE table_schema='gemapi'
+            AND table_name IN ('prestations','prestations_fiches')
+            AND column_name IN ('photo_1','photo_2','photo_1_commentaire','photo_2_commentaire')"""))
+        # Vérifier les index utilisables pour la sélection des deux premiers clichés par parent.
+        indexes = self.rows("""SELECT array_agg(a.attname::text ORDER BY u.ordre) FROM pg_index i
+            CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS u(attnum,ordre)
+            JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=u.attnum
+            WHERE i.indrelid='gemapi.photos'::regclass GROUP BY i.indexrelid""")
+        for parent in ("observation_id","prestation_id"):
+            self.assertIn(([parent,"ordre","id"],),indexes)
+
+    def test_photographies_droits_effectifs(self):
+        visit,work = self.photo_parents()
+        visit_pic = insert(self.c,"photos",observation_id=visit)
+        work_pic = insert(self.c,"photos",prestation_id=work)
+        self.db.commit()
+        for role in ("consultation","prestations","patrimoine"):
+            with closing(self.connect("test_"+role)) as db,db.cursor() as c:
+                for action in ("INSERT","UPDATE","DELETE"):
+                    c.execute("SELECT photo_parent_editable(false,%s),photo_parent_editable(true,%s)",(action,action))
+                    self.assertEqual(c.fetchone(),(role=="patrimoine",role!="consultation"))
+                c.execute("SELECT count(*) FROM photos WHERE id IN (%s,%s)",(visit_pic,work_pic))
+                self.assertEqual(c.fetchone(),(2,))
+                for family,uid in [("observation_id",visit),("prestation_id",work)]:
+                    allowed = role=="patrimoine" or (role=="prestations" and family=="prestation_id")
+                    if allowed:
+                        pic = insert(c,"photos",**{family:uid})
+                        c.execute("UPDATE photos SET commentaire='Vue' WHERE id=%s AND version=1 RETURNING version,modifie_par",(pic,))
+                        self.assertEqual(c.fetchone(),(2,"test_"+role))
+                        c.execute("DELETE FROM photos WHERE id=%s AND version=1",(pic,))
+                        self.assertEqual(c.rowcount,0)
+                        c.execute("DELETE FROM photos WHERE id=%s AND version=2",(pic,))
+                        self.assertEqual(c.rowcount,1)
+                        db.commit()
+                    else:
+                        with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                            insert(c,"photos",**{family:uid})
+                        db.rollback()
+                if role=="prestations":
+                    c.execute("UPDATE photos SET commentaire='Rejet' WHERE id=%s",(visit_pic,))
+                    self.assertEqual(c.rowcount,0)
+                    c.execute("DELETE FROM photos WHERE id=%s",(visit_pic,))
+                    self.assertEqual(c.rowcount,0)
+                    c.execute("UPDATE photos SET observation_id=NULL,prestation_id=%s WHERE id=%s",(work,visit_pic))
+                    self.assertEqual(c.rowcount,0)
+                    with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                        c.execute("UPDATE photos SET observation_id=%s,prestation_id=NULL WHERE id=%s",(visit,work_pic))
+                    db.rollback()
+                if role=="patrimoine":
+                    c.execute("UPDATE photos SET observation_id=%s,prestation_id=NULL WHERE id=%s RETURNING version",(visit,work_pic))
+                    self.assertEqual(c.fetchone(),(2,))
+                    c.execute("UPDATE photos SET observation_id=NULL,prestation_id=%s WHERE id=%s RETURNING version",(work,work_pic))
+                    self.assertEqual(c.fetchone(),(3,))
+                    db.commit()
+        self.c.execute("ALTER TABLE photos DISABLE ROW LEVEL SECURITY")
+        signature,_ = self.rows(MODEL_STRUCTURE,("gemapi",))[0]
+        self.assertNotEqual(signature,MODEL_SIGNATURE)
+        self.db.rollback()
+
+    def test_photographies_cle_concurrente(self):
+        _,work = self.photo_parents()
+        self.db.commit()
+        key = "photos/prise-concurrente.jpg"
+        with closing(self.connect("test_prestations")) as first,first.cursor() as a, \
+                closing(self.connect("test_patrimoine")) as second,second.cursor() as b:
+            pic = insert(a,"photos",prestation_id=work,storage_key=key)
+            other_pid = second.get_backend_pid()
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(insert,b,"photos",prestation_id=work,storage_key=key)
+                try:
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        self.c.execute("SELECT pg_stat_clear_snapshot()")
+                        if self.one("SELECT wait_event_type='Lock' FROM pg_stat_activity WHERE pid=%s",(other_pid,)):
+                            break
+                        time.sleep(.025)
+                    else:
+                        self.fail("Le second ajout n’a pas attendu la confirmation du premier.")
+                    first.commit()
+                    with self.assertRaises(psycopg2.errors.UniqueViolation):
+                        pending.result(timeout=10)
+                finally:
+                    first.rollback()
+                second.rollback()
+                other = insert(b,"photos",prestation_id=work,storage_key=key+".distinct")
+                second.commit()
+            self.assertEqual(self.rows("SELECT id FROM photos WHERE prestation_id=%s ORDER BY ordre,id",(work,)),
+                             [(uid,) for uid in sorted((pic,other))])
+
+    def test_photographies_revocation_en_session(self):
+        visit,work = self.photo_parents()
+        self.c.execute("CREATE ROLE photo_personne LOGIN IN ROLE milieux_patrimoine")
+        self.db.commit()
+        with closing(self.connect("photo_personne")) as editor, editor.cursor() as c:
+            c.execute("SELECT photo_parent_editable(false,'INSERT')")
+            self.assertTrue(c.fetchone()[0])
+            editor.commit()
+            self.c.execute("GRANT milieux_prestations TO photo_personne; REVOKE milieux_patrimoine FROM photo_personne")
+            self.db.commit()
+            c.execute("SELECT photo_parent_editable(false,'INSERT'),photo_parent_editable(true,'INSERT')")
+            self.assertEqual(c.fetchone(),(False,True))
+            with self.assertRaises(psycopg2.errors.InsufficientPrivilege):
+                insert(c,"photos",observation_id=visit)
+            editor.rollback()
+            self.assertIsNotNone(insert(c,"photos",prestation_id=work))
+            editor.commit()
 
     def test_supports_et_cles(self):
         supports = {
@@ -423,7 +558,7 @@ class Qualification:
         self.assertEqual(self.one("""SELECT count(*) FROM information_schema.columns c
             JOIN information_schema.tables t USING (table_catalog,table_schema,table_name)
             WHERE c.table_schema='gemapi' AND t.table_type='BASE TABLE' AND c.table_name NOT IN %s""",
-            (technical,)), 441)
+            (technical,)), 439)
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
         self.assertEqual(Counter(kind for _,kind in business), {"r": 45, "v": 4})
@@ -435,7 +570,7 @@ class Qualification:
         for role in ("consultation","prestations","patrimoine"):
             with closing(self.connect("test_"+role)) as db, db.cursor() as c:
                 for table, kind in business:
-                    expected = ((table=="prestations" and role!="consultation") or (table in mutable and role=="patrimoine"))
+                    expected = ((table in {"prestations","photos"} and role!="consultation") or (table in mutable and role=="patrimoine"))
                     territory = table in ("contour_administratif","bassin_hydrographique") and role=="patrimoine"
                     c.execute("SELECT has_table_privilege(%s,'SELECT'),has_table_privilege(%s,'INSERT'),has_table_privilege(%s,'UPDATE'),has_table_privilege(%s,'DELETE'),has_table_privilege(%s,'TRUNCATE')",[table]*5)
                     self.assertEqual(c.fetchone(),(True,expected or territory,expected or territory,expected,False),(role,table))
@@ -496,6 +631,13 @@ class Qualification:
         self.assertEqual(self.one("SELECT count(*) FROM pg_constraint WHERE contype='f' "
                          "AND connamespace=(SELECT oid FROM pg_namespace WHERE nspname=%s) "
                          "AND (SELECT relnamespace FROM pg_class WHERE oid=confrelid)<>connamespace",(other,)),0)
+        self.c.execute("RESET ROLE")
+        # L'ACL consultée est celle du parent dans la même instance que la fonction.
+        self.c.execute(f"REVOKE INSERT ON {dest}.observations FROM milieux_patrimoine")
+        self.c.execute("SET ROLE test_patrimoine")
+        self.assertEqual(self.rows(f"SELECT {dest}.photo_parent_editable(false,'INSERT'),"
+                                   f"{dest}.photo_parent_editable(true,'INSERT'),gemapi.photo_parent_editable(false,'INSERT')"),
+                         [(False,True,True)])
         self.c.execute("RESET ROLE")
         with self.rejected("P0001", message="schéma occupé"):
             self.c.execute(install.install(other))

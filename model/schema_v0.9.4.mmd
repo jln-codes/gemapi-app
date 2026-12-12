@@ -365,6 +365,8 @@ erDiagram
     photos {
         uuid id PK
         uuid observation_id FK
+        uuid prestation_id FK
+        integer ordre
         date date_photo
         text designation
         text commentaire
@@ -376,7 +378,8 @@ erDiagram
         timestamp_with_time_zone date_modification
         text photographe
     }
-    observations ||--o{ photos : "observation_id"
+    observations |o--o{ photos : "observation_id"
+    prestations |o--o{ photos : "prestation_id"
     positions {
         text id PK
         text designation
@@ -410,10 +413,6 @@ erDiagram
         numeric quantite
         text unite
         text description
-        text photo_1
-        text photo_1_commentaire
-        text photo_2
-        text photo_2_commentaire
         geometry geom
         uuid technicien_id FK
         text cote_id FK

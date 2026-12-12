@@ -1,12 +1,12 @@
 """Contrat du catalogue installé, partagé par la maintenance et la webapp."""
 
-MODEL_RELEASE = "0.9.3"
-MODEL_VERSION = 903
+MODEL_RELEASE = "0.9.4"
+MODEL_VERSION = 904
 
-# Empreinte du catalogue 903 installé. Le SCR est qualifié séparément.
-MODEL_SIGNATURE = "b63d9cfc5553e1a254a203fbc45eedb8"
+# Empreinte du catalogue 904 installé. Le SCR est qualifié séparément.
+MODEL_SIGNATURE = "c92acc1319768b83c2c4aa58045dceb6"
 MODEL_STRUCTURE = """
-    SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, a.attnum, a.attname,
+    SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, c.relrowsecurity, a.attnum, a.attname,
            t.typname, CASE WHEN t.typname='geometry' AND a.atttypmod>=0 THEN
              concat(postgis_typmod_type(a.atttypmod), '/', postgis_typmod_dims(a.atttypmod))
              ELSE a.atttypmod::text END, a.attnotnull, a.attgenerated), E'\\n'

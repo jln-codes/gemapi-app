@@ -11,8 +11,8 @@ from psycopg2 import sql
 
 from test_demo_topologie import ROOT, territories
 
-ORACLE = ROOT / "tests/fixtures/montagny-903.json"
-SOURCE_HASH = "8c71945c020ec8779ff89056b12c2a954eef7181ca1ee9c35c616134afa7164f"
+ORACLE = ROOT / "tests/fixtures/montagny-904.json"
+SOURCE_HASH = "ef70da81ab670124fa30d461ba7ff4b2dbc719fdd026d2e99b283013b8fdd686"
 TECHNICAL = {"_verrous_traces", "web_revisions", "web_recus"}
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 
@@ -133,7 +133,8 @@ def check_database(cursor, schema, reference=None):
         assert not cursor.fetchall(), f"Référence orpheline : {src}.{fk}"
 
     from import_demo import check_media_sql
-    cursor.execute(check_media_sql(schema, [p.name for p in (ROOT / "demo/photos").iterdir()]))
+    from demo_runtime import photo_plan
+    cursor.execute(check_media_sql(schema, photo_plan(ROOT / "demo/photos")))
     return actual
 
 
