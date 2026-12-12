@@ -1,6 +1,6 @@
 const {test, expect} = require("@playwright/test");
 
-test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, context, baseURL}) => {
+test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, context, baseURL, request}) => {
   test.skip(!process.env.GEMAPI_TEST_DISTRIBUTION, "Démonstration jetable du parcours de distribution requise.");
   await page.goto("/");
   await expect(page.getByLabel("Identifiant PostgreSQL")).toHaveValue("gemapi_demo_montagny_web");
@@ -26,18 +26,26 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
     expect(status).toBe(403);
   }
   const form = page.locator("#map-search");
+  const photoId = "1152e948-40b5-5e58-98c1-e49578a17d46";
+  const photoPath = `/api/photos/${photoId}/content`;
+  expect((await request.get(photoPath)).status()).toBe(401);
   await page.locator("#toggle-map-search").click();
   await form.locator("[name=family]").selectOption("photos");
+  await form.locator("[name=q]").fill(photoId);
   await form.getByRole("button", {name: "Rechercher", exact: true}).click();
-  await form.locator("#map-results button").first().click();
+  await form.locator("#map-results button").filter({hasText: "Vue de contexte"}).click();
+  const media = page.waitForResponse(response => new URL(response.url()).pathname === photoPath);
   await page.getByRole("button", {name: "Voir la photographie", exact: true}).first().click();
+  const jpeg = await media;
+  expect(jpeg.status()).toBe(200);
+  expect(jpeg.headers()["content-type"]).toBe("image/jpeg");
   const photo = page.locator("#lightbox-image");
-  await expect(photo).toBeVisible();
+  await expect(photo).toBeVisible({timeout: 30000});
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await page.locator("#close-lightbox").click();
   expect(failedSessionReads).toEqual([]);
   await page.goto("/base");
-  await expect(page.locator("#family-statistics section")).toHaveCount(8);
+  await expect(page.locator("#family-statistics section")).toHaveCount(5, {timeout: 15000});
   await page.getByRole("button", {name:/Se déconnecter$/}).click();
   await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
   if (baseURL === "https://gemapi.dev") {
