@@ -244,6 +244,40 @@ test("TileJSON failure keeps prior fund; tile failures report once without mixin
   assert.equal(h.map.layers.size, 2);
 });
 
+test("the automatic Épuré selection uses an announced IGN raster when its source is unavailable", async () => {
+  const h = harness(catalogue(["ign-epure", "ign-plan", "ign-ortho"]), true);
+  h.fail("/basemap/ign-epure.json");
+  await h.selector.start();
+  assert.equal(h.selector.getActive().id, "ign-plan");
+  assert.match(h.root.children[2].textContent, /Épuré est indisponible.*PLANIGNV2 est affiché en secours/);
+  assert.deepEqual(h.tilejson, ["/basemap/ign-epure.json", "/basemap/ign-plan.json"]);
+});
+
+test("the first auto-selected Épuré tile failure recovers once without replacing a working fund", async () => {
+  const h = harness(catalogue(["ign-epure", "ign-plan", "ign-ortho"]), true);
+  await h.selector.start();
+  h.layers[0].fire("tileerror");
+  h.layers[0].fire("tileerror");
+  await new Promise(setImmediate);
+  assert.equal(h.selector.getActive().id, "ign-plan");
+  assert.equal(h.map.layers.size, 2);
+  assert(h.map.layers.has(h.businessLayer));
+  assert.deepEqual(h.tilejson, ["/basemap/ign-epure.json", "/basemap/ign-plan.json"]);
+
+  await h.selector.select("ign-epure", { remember: true });
+  h.layers.at(-1).fire("tileerror");
+  await new Promise(setImmediate);
+  assert.equal(h.selector.getActive().id, "ign-epure");
+
+  const partial = harness(catalogue(["ign-epure", "ign-plan"]));
+  await partial.selector.start();
+  partial.layers[0].fire("tileload");
+  partial.layers[0].fire("tileerror");
+  await new Promise(setImmediate);
+  assert.equal(partial.selector.getActive().id, "ign-epure");
+  assert.deepEqual(partial.tilejson, ["/basemap/ign-epure.json"]);
+});
+
 test("a TileJSON cannot redirect Leaflet to an arbitrary provider URL", async () => {
   const h = harness();
   await h.selector.start();

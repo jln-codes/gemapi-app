@@ -217,14 +217,24 @@
       render();
     }
 
-    function install(entry, descriptor, fallbackName = "OpenStreetMap (secours)") {
+    function install(entry, descriptor, fallbackName = "OpenStreetMap (secours)", watchEpure = false) {
       const center = map.getCenter();
       const previousZoom = map.getZoom();
       const layer = L.tileLayer(descriptor.url, { ...descriptor.options, pane: "tilePane" });
       if (entry && !offline && win.location.protocol === "http:") limitHttpTiles(layer, doc);
+      const installedEpoch = selectionEpoch;
+      let tileLoaded = false;
+      let recoveryStarted = false;
+      const canRecover = () => watchEpure && !offline && !tileLoaded &&
+        activeLayer === layer && selectionEpoch === installedEpoch;
+      if (watchEpure) layer.on?.("tileload", () => { tileLoaded = true; });
       const tileError = () => {
         if (activeLayer === layer) {
           setIssue(`Certaines tuiles de ${entry?.name || "ce fond"} sont indisponibles. Les couches métier restent visibles.`);
+        }
+        if (!recoveryStarted && canRecover()) {
+          recoveryStarted = true;
+          void showIgnRasterFallback(entry, canRecover);
         }
       };
       layer.on?.("tileerror", tileError);
@@ -284,7 +294,23 @@
 
     // Le shell monobase peut mémoriser le fond public même avant connexion.
     const preferenceKey = win.BusinessRuntime?.key?.("basemap-choice-v1") || "gemapi:carte:fond-public:v1";
-    async function select(id, { remember = false } = {}) {
+    async function showIgnRasterFallback(unavailable, canSwitch) {
+      for (const entry of entries.filter(({ id }) => id === "ign-plan" || id === "ign-ortho")) {
+        if (!canSwitch()) return false;
+        try {
+          const descriptor = await basemapApi.loadStrict(entry.delivery.url);
+          if (!canSwitch()) return false;
+          install(entry, validDescriptor(entry, descriptor));
+          setIssue(`${unavailable.name} est indisponible. ${entry.name} est affiché en secours.`);
+          return true;
+        } catch (error) {
+          logger.warn(`Fond ${entry.id} indisponible`, error);
+        }
+      }
+      return false;
+    }
+
+    async function select(id, { remember = false, automatic = false } = {}) {
       const entry = entries.find((item) => item.id === id);
       if (!entry || (offline && !packages[id])) return false;
       const epoch = ++selectionEpoch;
@@ -292,7 +318,7 @@
         const descriptor = offline ? packages[id] : await basemapApi.loadStrict(entry.delivery.url);
         if (epoch !== selectionEpoch) return false;
         const resolved = validDescriptor(entry, descriptor, offline);
-        install(entry, resolved);
+        install(entry, resolved, undefined, automatic && !offline && id === "ign-epure");
         if (remember && preferenceKey) {
           try { win.localStorage?.setItem(preferenceKey, id); }
           catch (_) { setIssue("Fond changé ; préférence locale indisponible."); }
@@ -383,7 +409,13 @@
       const preferred = currentEntry?.id || remembered || defaultId;
       const candidate = entries.find((entry) => entry.id === preferred &&
         (!offline || packages[entry.id])) || entries.find((entry) => !offline || packages[entry.id]);
-      if (candidate && await select(candidate.id)) return;
+      if (candidate && await select(candidate.id, { automatic: true })) return;
+      if (epoch !== refreshEpoch) return;
+      if (!offline && candidate?.id === "ign-epure" && !active) {
+        const attemptedEpoch = selectionEpoch;
+        if (await showIgnRasterFallback(candidate, () => selectionEpoch === attemptedEpoch && !offline && !active)) return;
+        if (selectionEpoch !== attemptedEpoch) return;
+      }
       await installFallback(offline
         ? "Aucun paquet de fond cartographique n’est prêt hors connexion."
         : entries.length ? "Fond publié indisponible ; fond de secours utilisé."
