@@ -83,17 +83,89 @@ def label(field):
 
 def lineage(child, ancestor):
     """Chemins de FK vers la racine demandée, sans inférence par intersection."""
-    for fk, parent in PARENTS.get(child, {}).items():
+    for fk, parent in MANAGEMENT_PARENTS.get(child, {}).items():
         if parent == ancestor:
             yield [(fk, parent)]
-        elif ancestor in {"systemes", "ah", "digues", "cours_eau"}:
+        else:
             for path in lineage(parent, ancestor):
                 yield [(fk, parent), *path]
 
 
 def compatible(a, b):
-    return (a == b or any(lineage(a, b)) or any(lineage(b, a))
-            or any({a, b} == {left, right} for _, _, left, _, right in LINKS))
+    return b in descendant_families(a) or a in descendant_families(b)
+
+
+DATES = {"prestations": "date_debut", "desordres": "date_debut",
+         "photos": "date_photo", "observations": "date_observation"}
+DISTRIBUTIONS = set("classement categorie famille_vegetation valid valide observateur photographe "
+                    "evolution type_ecoulement origine_mesures type_geometrie unite origine_suivi annee".split())
+MEASURES = {"longueur_m", "surface_m2", "surface_ha", "surface_km2", "nombre_points"}
+LABELS.update(annee="Année", origine_suivi="Rattachement", effectif="Effectif", quantite="Quantité déclarée",
+              nombre_points="Nombre de points")
+COMPUTED = {}
+for family, fields in FIELDS.items():
+    calculated = {"effectif": "1"}
+    if family in DATES:
+        calculated["annee"] = f"extract(year from {{a}}.{DATES[family]})::int"
+    if family == "observations":
+        calculated["origine_suivi"] = "CASE WHEN {a}.desordre_id IS NULL THEN 'Patrimoine' ELSE 'Désordre' END"
+    if family == "photos":
+        calculated["origine_suivi"] = "CASE WHEN {a}.prestation_id IS NULL THEN 'Observation' ELSE 'Prestation' END"
+    geom = "{a}." + FAMILIES[family].geom
+    mixed = family in {"parties_physiques", "structures_constitutives", "ouvrages_hydrauliques",
+                       "ouvrages_particuliers", "vegetation", "desordres"}
+    if mixed or family in {"digues", "cours_eau", "cheminements", "troncons_virtuels", "ah_ouvrage"}:
+        calculated["longueur_m"] = f"CASE WHEN ST_Dimension({geom})=1 THEN ST_Length({geom}) END"
+    if mixed or family == "sites_terrestres":
+        calculated["surface_m2"] = f"CASE WHEN ST_Dimension({geom})=2 THEN ST_Area({geom}) END"
+    COMPUTED[family] = calculated
+    fields.extend(calculated)
+
+
+def reference_key(family, field):
+    if family == "prestations" and field in ("statut", "type_prestation", "prestataire", "technicien"):
+        return field + "_id"
+    if field in DESIGNATIONS.get(family, ()) or field + "_id" in DETAIL_REFERENCES.get(family, {}):
+        return field + "_id"
+
+
+def aggregation(family, field):
+    if field in ("id", "designation"):
+        return "list"
+    if field in MEASURES:
+        return "sum"
+    if field == "quantite":
+        return "units"
+    if field == "effectif":
+        return "count"
+    if field in DISTRIBUTIONS or reference_key(family, field):
+        return "distribution"
+
+
+def field_label(family, field, summary=False):
+    name = label(field)
+    if field == "annee":
+        name = "Année de début" if DATES[family] == "date_debut" else "Année"
+    if family == "prestations" and field in MEASURES:
+        name += " historique"
+    if summary:
+        return {"sum": "Cumul · ", "units": "Par unité · ", "distribution": "Répartition · ",
+                "list": "Liste · "}.get(aggregation(family, field), "") + name
+    return name
+
+
+@cache
+def axes(root):
+    parents = MANAGEMENT_PARENTS[root]
+    result = {k: FAMILIES[k].title for k in ROOTS if root != k and root in descendant_families(k)}
+    if len(parents) > 1:
+        result["patrimoine"] = "Rattachement direct"
+    result.update({k: field_label(root, k) for k in FIELDS[root] if aggregation(root, k) == "distribution"})
+    return result
+
+
+def compatible_axes(first, second):
+    return first != second and (first not in ROOTS or second not in ROOTS or compatible(first, second))
 
 
 def view_sources(root, target):
@@ -156,7 +228,11 @@ def detail_sources(family):
 @cache
 def catalogue():
     return {
-        "roots": [{"id": k, "label": FAMILIES[k].title, "group": g} for k, g in ROOTS.items()],
+        "roots": [{"id": k, "label": FAMILIES[k].title, "group": g,
+                   "selectable": k not in ("observations", "photos"),
+                   "axes": [{"id": a, "label": title,
+                             "incompatible": [other for other in axes(k) if not compatible_axes(a, other)]}
+                            for a, title in axes(k).items()]} for k, g in ROOTS.items()],
         "dependances_arbre": sorted(TREE_FAMILIES | {
             family for family, parents in PARENTS.items() if "cours_eau" in parents.values()
         }),
@@ -174,7 +250,10 @@ def catalogue():
                           INITIAL_COLUMNS["desordres"]]},
         "tables": [{"id": k, "label": FAMILIES[k].title,
                     "compatible_roots": [r for r in ROOTS if compatible(r, k)],
-                    "fields": [{"id": f, "label": label(f), "navigable": True} for f in fields]}
+                    "descendant_roots": [r for r in ROOTS if r != k and k in descendant_families(r)],
+                    "fields": [{"id": f, "label": field_label(k, f), "aggregate": aggregation(k, f),
+                                "summary_label": field_label(k, f, True),
+                                "navigable": f == "designation"} for f in fields]}
                    for k, fields in FIELDS.items()],
     }
 
@@ -229,6 +308,8 @@ def table(db, key):
 
 
 def view_column(family, field, alias):
+    if field in COMPUTED[family]:
+        return COMPUTED[family][field].format(a=alias)
     if field == "designation" and family in {"ah_sections", "troncons_virtuels"}:
         return display_name(family, alias)
     return f"{alias}.{field}"
