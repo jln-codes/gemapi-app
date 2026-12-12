@@ -96,7 +96,7 @@ def descriptor(db, key):
 
 
 def scalar(value, kind):
-    if value is None or value == "":
+    if value is None:
         return None
     if isinstance(value, (bytes, list, tuple)) or isinstance(value,str) and ("\x00" in value or len(value)>4096):
         raise ValueError("Valeur non scalaire ou trop longue.")

@@ -31,7 +31,8 @@
     etat_reference:"État de la référence", origine_mesures:"Source des mesures",
     surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
     dernier_niveau_urgence_id:"Urgence de la dernière observation", derniere_observation_id:"Dernière observation",
-    cree_le:"Créé le", modifie_par:"Modifié par", geometry:"Localisation", identite:"Identifiant"};
+    cree_le:"Créé le", cree_par:"Créé par", modifie_par:"Modifié par", date_modification:"Modifié le",
+    geometry:"Localisation", identite:"Identifiant"};
   const fieldLabel = name => labels[name] || (name[0].toUpperCase() + name.slice(1)).replace(/_/g," ").replace(/ id$/,"");
   const $ = selector => document.querySelector(selector);
   function button(text, action) {

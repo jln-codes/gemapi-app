@@ -113,6 +113,7 @@
         const keep = field.default !== undefined ? "Défaut · " + (field.default_label || field.default) : "Non mappé";
         mode.add(new Option(keep,""));
         mode.add(new Option("Valeur constante","@constant"));
+        if (!field.required) mode.add(new Option("Valeur inconnue (NULL)","@null"));
         for (const column of names)
           mode.add(new Option(column,"col:" + column));
         const matched = names.filter(column => column.toLowerCase()===name);
@@ -130,7 +131,7 @@
         if (field.reference) details.append(resolution);
         const update = () => {
           constant.hidden = mode.value !== "@constant";
-          resolution.hidden = !mode.value;
+          resolution.hidden = !mode.value || mode.value === "@null";
           clearPlan();
         };
         mode.addEventListener("change",update);
@@ -193,8 +194,9 @@
       const champs = {};
       for (const [name,{mode,constant,exact}] of fields) {
         if (!mode.value) continue;
-        champs[name] = {...(mode.value === "@constant" ? {constante:constant.value} : {colonne:mode.value.slice(4)}),
-          par_libelle:exact.checked};
+        const values = mode.value.startsWith("col:") ? {colonne:mode.value.slice(4)}
+          : {constante:mode.value === "@null" ? null : constant.value};
+        champs[name] = {...values,par_libelle:mode.value !== "@null" && exact.checked};
       }
       const couche = zip.hidden ? layer.value : get("zip-layer").value.trim();
       const data = await read(api + "/source/" + source.source + "/prevalider", {
@@ -207,7 +209,7 @@
       for (const warning of data.avertissements) line(preview,"li",warning);
       for (const entry of data.erreurs) line(preview,"li","Ligne " + entry.ligne + " · " + entry.message);
       for (const record of data.apercu) line(preview,"li",Object.entries(record)
-        .map(([k,v])=>k + " = " + (v ?? "inconnu")).join(" · "));
+        .map(([k,v])=>k + " = " + (v === "" ? "vide" : v ?? "inconnu")).join(" · "));
     });
 
     function success(result) {

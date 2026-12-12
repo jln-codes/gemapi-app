@@ -182,6 +182,20 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             self.assertFalse(self.admin.execute("SELECT EXISTS(SELECT FROM web_imports WHERE operation=%s)",
                                                 (prepared["operation"],)).fetchone()[0])
 
+    def test_defaut_null_et_texte_vide(self):
+        with self.login("patrimoine") as client:
+            file = self.upload(client,[("objets",ogr.wkbNone,[
+                ({"nom":"Avec texte vide","detail":""},None),({"nom":"Avec texte inconnu","detail":None},None),
+            ])])
+            prepared = self.preview(client,file["source"],"systemes",{
+                "designation":{"colonne":"nom"},"commentaire":{"colonne":"detail"},
+            })
+            self.assertEqual(prepared["admissibles"],2,prepared)
+            ids = self.confirm(client,prepared)["identites"]
+            actual = self.admin.execute("SELECT distinct commentaire,version FROM systemes WHERE id=ANY(%s::uuid[])",
+                                        (ids,)).fetchall()
+            self.assertEqual(set(actual),{("",1),(None,1)})
+
     def test_zip_territorial_et_geometries_rejetees(self):
         root = Path(self.temp.name)
         srs = osr.SpatialReference()
