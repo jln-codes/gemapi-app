@@ -1,4 +1,4 @@
-"""Registre éphémère des générations privées de rapports de prestations."""
+"""Registre éphémère des générations privées de rapports métier."""
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -108,7 +108,7 @@ class ReportJobs:
             self._finish(job, "annule")
         except Exception as error:
             # Aucun intitulé, chemin média ni contenu métier dans le journal.
-            LOGGER.warning("Échec du rendu d’un rapport de prestations (%s)", type(error).__name__)
+            LOGGER.warning("Échec du rendu d’un rapport métier (%s)", type(error).__name__)
             self._finish(job, "echec", message="La composition du PDF a échoué.")
 
     def _finish(self, job, state, *, content=None, message=None):
@@ -125,25 +125,25 @@ class ReportJobs:
             job.content, job.message = content, message
             job.deadline = monotonic() + RETENTION_SECONDS
 
-    def _owned(self, owner, identifier):
+    def _owned(self, owner, identifier, query_type):
         self._reap()
         job = self.entries.get(identifier)
-        if not job or job.owner != owner:
+        if not job or job.owner != owner or (query_type and not isinstance(job.query, query_type)):
             fail(404, "Rapport introuvable ou expiré.")
         return job
 
-    def status(self, owner, identifier, *, cancel=False):
+    def status(self, owner, identifier, *, cancel=False, query_type=None):
         with self.lock:
-            job = self._owned(owner, identifier)
+            job = self._owned(owner, identifier, query_type)
             if cancel:
                 job.cancel.set()
                 job.content = None
                 job.state, job.stage = "annule", "Génération annulée"
             return job.status()
 
-    def document(self, owner, identifier):
+    def document(self, owner, identifier, *, query_type=None):
         with self.lock:
-            job = self._owned(owner, identifier)
+            job = self._owned(owner, identifier, query_type)
             if job.state != "termine" or job.content is None:
                 fail(425, "Le PDF est indisponible.")
             return job.query, job.revision, job.kind, job.content

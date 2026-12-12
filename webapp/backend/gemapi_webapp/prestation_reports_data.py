@@ -1,11 +1,8 @@
 """Instantanés des prestations autorisées par PostgreSQL pour les rapports de Base."""
 
 from decimal import Decimal, localcontext
-from hashlib import sha256
-import json
 from time import perf_counter
 from typing import Annotated, Literal
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,9 +11,7 @@ from .map_reads import FAMILIES, display_name, fail
 from .sector_contacts import sector_contacts_ctes
 
 
-MAX_REPORT_ROWS = 750
-MAX_GROUP_PLACEMENTS = 4500
-MAX_REPORT_VERTICES = 1_000_000
+from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, group_records, selection_revision, verify_access
 
 STRUCTURAL = {
     "cours_eau": "Cours d’eau",
@@ -59,11 +54,9 @@ REPORT_TABLES = frozenset({
     *(table for table, _, _ in REFERENCES.values()),
 })
 
-Ids = Annotated[list[UUID], Field(max_length=1000)]
-
-
 class ReportFilters(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    objet: Ids = Field(default_factory=list)
     annee: list[Annotated[int, Field(ge=1, le=9999)]] = Field(default_factory=list, max_length=1000)
     commune: Ids = Field(default_factory=list)
     technicien: Ids = Field(default_factory=list)
@@ -100,18 +93,8 @@ class ReportQuery(BaseModel):
         return self
 
 
-def verify_access(db):
-    required = [f"{db.schema}.{table}" for table in sorted(REPORT_TABLES | {"web_revisions", "troncons_virtuels_carte"})]
-    row, = db.rows("""
-        SELECT bool_and(coalesce(has_table_privilege(to_regclass(name), 'SELECT'), false)) AS autorise
-        FROM unnest(%s::text[]) relations(name)
-    """, (required,))
-    if not row["autorise"]:
-        fail(403, "Les droits PostgreSQL de cette session ne permettent pas de lire toutes les données du rapport.")
-
-
 def options(db):
-    verify_access(db)
+    verify_access(db, REPORT_TABLES | {"troncons_virtuels_carte"})
     schema = db.schema
     reads = [
         f"""SELECT 'annee' AS critere, a.annee::text AS id, a.annee::text AS label,
@@ -164,6 +147,9 @@ def _selection_ctes(db, filtres, args):
         if values and column:
             args[key] = values
             predicates.append(f"p.{column}=ANY(%({key})s::uuid[])")
+    if filtres.objet:
+        args["objet"] = filtres.objet
+        predicates.append("p.id=ANY(%(objet)s)")
     if filtres.commune:
         args["commune"] = filtres.commune
         predicates.append(f"EXISTS (SELECT FROM {schema}.communes c WHERE c.id=ANY(%(commune)s::uuid[]) "
@@ -215,13 +201,7 @@ def _select(db, query):
                 WHERE famille::text=ANY(%(tables)s)) AS counters,
             ARRAY(SELECT id FROM selection WHERE total.effectif<={MAX_REPORT_ROWS} ORDER BY id) AS ids
         FROM total""", args)
-    values = query.filtres.model_dump(mode="json")
-    normalized_filters = {key: sorted(set(items)) for key, items in values.items() if items}
-    revision = sha256(json.dumps(
-        [normalized_filters, query.regroupements, row["counters"], row["effectif"], [str(item) for item in row["ids"]]],
-        sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode()).hexdigest()
-    return row, revision
+    return row, selection_revision(query, row)
 
 
 def _rows(db, identifiers, query):
@@ -350,32 +330,7 @@ def _values(row, axis):
 
 
 def _groups(rows, criteria):
-    placements = 0
-
-    def visit(records, depth):
-        nonlocal placements
-        if depth == len(criteria):
-            placements += len(records)
-            if placements > MAX_GROUP_PLACEMENTS:
-                fail(413, "Le regroupement crée trop de lignes. Précisez le périmètre ou choisissez des axes plus ciblés.")
-            return []
-        axis = criteria[depth]
-        buckets = {}
-        for row in records:
-            for identifier, label in _values(row, axis):
-                bucket = buckets.setdefault(identifier, (label, {}))
-                bucket[1][row["id"]] = row
-        nodes = []
-        for identifier, (label, members) in sorted(
-            buckets.items(), key=lambda item: (item[0] is None, item[1][0].casefold(), item[0] or "")
-        ):
-            values = list(members.values())
-            nodes.append({"axis": axis, "id": identifier, "label": label,
-                          "row_ids": list(members), "totals": report_totals(values),
-                          "children": visit(values, depth + 1)})
-        return nodes
-
-    return visit(rows, 0)
+    return group_records(rows, criteria, _values, report_totals)
 
 
 def _scope_label(query, count):
@@ -397,7 +352,7 @@ def _scope_label(query, count):
 def prepare(db, query, *, detail=False, metrics=None):
     """Calculer la sélection puis lire ses données depuis la même transaction de session."""
     started = perf_counter()
-    verify_access(db)
+    verify_access(db, REPORT_TABLES | {"troncons_virtuels_carte"})
     summary, revision = _select(db, query)
     selected_at = perf_counter()
     if metrics is not None:

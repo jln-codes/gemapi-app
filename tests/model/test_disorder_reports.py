@@ -1,0 +1,146 @@
+"""Recette des rapports de surveillance sous identité PostgreSQL individuelle."""
+
+from io import BytesIO
+import os
+from pathlib import Path
+from shutil import copyfile
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+
+from pypdf import PdfReader
+
+from test_map_consultation import DisposableDemo
+
+REPORT = "/api/base/rapports-desordres"
+
+
+class DisorderReportsTest(DisposableDemo, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.digue, self.system = self.admin.execute(
+            "SELECT id,systeme_endiguement_id FROM digues ORDER BY id LIMIT 1").fetchone()
+        self.ids = []
+        for shape in ("ST_StartPoint(geom)", "geom", "ST_Buffer(geom,1)"):
+            identifier, = self.admin.execute(f"""
+                INSERT INTO desordres(digue_id,designation,geometry,lieu_dit)
+                SELECT id,'Témoin homonyme',{shape},'Le Pré' FROM digues WHERE id=%s RETURNING id
+            """, (self.digue,)).fetchone()
+            self.ids.append(str(identifier))
+        self.addCleanup(self.admin.execute,
+                        "DELETE FROM desordres WHERE id=ANY(%s::uuid[])", (self.ids,))
+        self.obs = []
+        old, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id,evolution)
+            VALUES (%s,'2025-01-01','RefUrgence:4','Témoin urgence historique') RETURNING id""", (self.ids[1],)).fetchone()
+        self.obs.append(old)
+        new, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,evolution,suite,observateur)
+            VALUES (%s,'2026-01-01',%s,'Surveillance','Témoin suivi') RETURNING id""",
+            (self.ids[1], "Commentaire intégral. " * 480 + " FIN-TEMOIN-CHRONOLOGIE")).fetchone()
+        self.obs.append(new)
+        defined, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id)
+            VALUES (%s,'2026-01-01','RefUrgence:1') RETURNING id""", (self.ids[2],)).fetchone()
+        self.obs.append(defined)
+        self.addCleanup(self.admin.execute, "DELETE FROM observations WHERE id=ANY(%s)", (self.obs,))
+        self.admin.execute("""INSERT INTO photos(observation_id,commentaire,ordre,storage_key)
+            VALUES (%s,'Photo sans fichier',1,NULL),(%s,'Référence manquante',2,'temoin-absent.jpg')""", (new,new))
+        self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE observation_id=%s", (new,))
+        for order, source in enumerate(sorted(Path("demo/photos").glob("*.jpg"))[:3],3):
+            relative = f"photos/temoin-{new}-{order}.jpg"
+            destination = self.media / relative
+            copyfile(source, destination)
+            self.addCleanup(destination.unlink)
+            self.admin.execute("""INSERT INTO photos(observation_id,commentaire,ordre,storage_key)
+                VALUES (%s,%s,%s,%s)""", (new,f"Légende {order} de l’album",order,relative))
+
+    def count(self, client, query, expected=200):
+        response = client.post(REPORT + "/compter", json=query)
+        self.assertEqual(response.status_code,expected,response.text)
+        return response.json()
+
+    def generate(self, client, query, kind, expected=202, **options):
+        revision = options.pop("revision", None) or self.count(client,query)["revision"]
+        response = client.post(REPORT + "/taches", json={**query,"type":kind,"fond":"sans",
+                                                         "revision":revision,**options})
+        self.assertEqual(response.status_code,expected,response.text)
+        self.assertEqual(response.headers["cache-control"],"private, no-store")
+        return response.json()
+
+    def document(self, client, job, name=None):
+        path = REPORT + "/taches/" + job["id"]
+        deadline = monotonic() + 40
+        while monotonic() < deadline:
+            response = client.get(path)
+            self.assertEqual(response.status_code,200)
+            state = response.json()
+            if state["etat"] in {"attente","encours"}:
+                sleep(.1)
+                continue
+            self.assertEqual(state["etat"],"termine",state)
+            pdf = client.get(path + "/pdf")
+            self.assertEqual(pdf.status_code,200)
+            if name and (folder := os.getenv("GEMAPI_REPORT_PROOFS")):
+                Path(folder, name + ".pdf").write_bytes(pdf.content)
+            return PdfReader(BytesIO(pdf.content))
+        self.fail("Le rapport n’a pas terminé.")
+
+    def test_selection_urgence_filiation_et_revisions(self):
+        scope = {"objet":self.ids, "systemes":[str(self.system)], "digues":[str(self.digue)]}
+        with self.login("lecture") as client:
+            self.assertEqual(self.count(client,{"filtres":scope})["effectif"],3)
+            for urgency in ("RefUrgence:99","jamais_observe","RefUrgence:1"):
+                self.assertEqual(self.count(client,{"filtres":scope | {"urgence":[urgency]}})["effectif"],1)
+            self.assertEqual(self.count(client,{"filtres":scope | {"urgence":["RefUrgence:4"]}})["effectif"],0)
+            for family in ("cours_eau", "troncons_virtuels"):
+                self.count(client,{"filtres":{family:[]}},422)
+            self.count(client,{"regroupements":["digues","systemes"]},422)
+            self.generate(client,{"filtres":scope,"regroupements":["urgence"]},"fiches",422)
+            detail = client.get("/api/desordres/" + self.ids[1]).json()
+            self.assertEqual(detail["derniere_observation"]["id"],str(self.obs[1]))
+            expected = self.count(client,{"filtres":scope})["revision"]
+            self.admin.execute("UPDATE desordres SET date_fin=CURRENT_DATE WHERE id=%s",(self.ids[0],))
+            self.assertEqual(self.count(client,{"filtres":scope})["effectif"],2)
+            self.assertEqual(self.count(client,{"filtres":scope | {"etat":[]}})["effectif"],3)
+            self.generate(client,{"filtres":scope},"fiches",409,revision=expected)
+
+    def test_communes_superposees_et_limite_album(self):
+        communes = [str(row[0]) for row in self.admin.execute("""
+            INSERT INTO communes(nom,insee,geom)
+            SELECT 'Communes homonymes','RPT02-' || n,ST_Multi(ST_Buffer(d.geom,10))
+            FROM digues d CROSS JOIN generate_series(1,2) n WHERE d.id=%s RETURNING id
+        """,(self.digue,))]
+        self.addCleanup(self.admin.execute,"DELETE FROM communes WHERE id=ANY(%s::uuid[])",(communes,))
+        with self.login("lecture") as client:
+            filters = {"objet": self.ids[:1], "commune": communes}
+            self.assertEqual(self.count(client,{"filtres":filters})["effectif"],1)
+            pdf = self.document(client,self.generate(client,{"filtres":filters,"regroupements":["commune"]},
+                                                     "synthese"),"registre-communes-homonymes")
+            self.assertGreaterEqual(len(pdf.pages),2)
+            text = " ".join(page.extract_text() for page in pdf.pages)
+            self.assertIn("1 désordre(s) distinct(s)",text)
+            self.assertIn("plusieurs communes",text)
+            self.assertGreaterEqual(text.count("Communes homonymes"),2)
+            with patch("gemapi_webapp.disorder_reports_data.MAX_PHOTOS",1):
+                self.generate(client,{"filtres":{"objet":self.ids}},"fiches",413)
+
+    def test_fiches_et_registres(self):
+        query = {"filtres":{"objet":self.ids}}
+        with self.login("lecture") as client:
+            job = self.generate(client,query,"fiches")
+            wrong_path = "/api/base/rapports-prestations/taches/" + job["id"]
+            self.assertEqual(client.get(wrong_path).status_code,404)
+            pdf = self.document(client,job,"catalogue")
+            pages = [page.extract_text() for page in pdf.pages]
+            text = " ".join(pages)
+            self.assertGreaterEqual(len(pages),3)
+            for value in ("FIN-TEMOIN-CHRONOLOGIE","Jamais observé","Indéfini","Témoin urgence historique",
+                          "Commentaire sans fichier","Photographie indisponible","Référence manquante","Légende 5 de l’album"):
+                self.assertIn(value,text)
+            pdf = self.document(client,self.generate(client,query,"fiches",photos=False),"catalogue-sans-photos")
+            self.assertNotIn("Référence manquante"," ".join(page.extract_text() for page in pdf.pages))
+            for axes in ([],["digues"],["digues","type"],["systemes","digues","urgence"]):
+                job = self.generate(client,query | {"regroupements":axes},"synthese")
+                pdf = self.document(client,job,f"registre-{len(axes)}-axes")
+                text = " ".join(page.extract_text() for page in pdf.pages)
+                for value in ("Total général","Témoin homonyme","Jamais observé","Indéfini"):
+                    self.assertIn(value,text)
+                self.assertNotIn("FIN-TEMOIN-CHRONOLOGIE",text)

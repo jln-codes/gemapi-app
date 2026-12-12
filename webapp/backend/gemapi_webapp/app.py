@@ -20,7 +20,7 @@ from .edit_routes import OPEN_WRITES, register_edit_routes
 from .base_routes import OPEN_BASE, register_base_routes
 from .map_routes import OPEN_HISTORICAL, register_map_routes
 from .prestation_reports_jobs import ReportJobs
-from .prestation_reports_routes import OPEN_PRESTATION_REPORTS, register_prestation_reports
+from .prestation_reports_routes import OPEN_REPORTS, register_reports
 from .change_stream import ChangeStream
 from .auth import Authentication
 from .basemap_catalog import basemap_catalog_payload
@@ -149,13 +149,13 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     register_closed_routes(application, OPEN_HISTORICAL | OPEN_BASE | OPEN_WRITES | OPEN_ENVIRONMENT |
-                           OPEN_LIDAR | OPEN_ASSISTANT | OPEN_PRESTATION_REPORTS)
+                           OPEN_LIDAR | OPEN_ASSISTANT | OPEN_REPORTS)
     register_assistant(application, auth)
     register_lidar_routes(application, auth)
     register_environment_routes(application, auth)
     read = register_map_routes(application, auth)
     register_base_routes(application, read, auth.same_origin)
-    register_prestation_reports(application, read, auth.same_origin, reports)
+    register_reports(application, read, auth.same_origin, reports)
     register_edit_routes(application, auth)
     application.mount("/branding", StaticFiles(directory=FRONTEND_DIRECTORY / "branding"), name="branding")
     application.mount("/static", StaticFiles(directory=FRONTEND_DIRECTORY), name="static")

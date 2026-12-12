@@ -5,28 +5,49 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import Field
+from pydantic import BaseModel, Field, model_validator
 
+from gemapi.reports.disorder_pdf import render_disorder_report
 from gemapi.reports.prestation_pdf import render_report
 
-from . import prestation_reports_data as data
+from . import disorder_reports_data, prestation_reports_data
 from .map_reads import fail
 from .map_routes import photo_content
 from .resources import frontend_directory
 
-ROOT = "/api/base/rapports-prestations"
-TASK = ROOT + "/taches/{identifier}"
-OPEN_PRESTATION_REPORTS = {
-    ("GET", ROOT + "/options"), ("POST", ROOT + "/compter"), ("POST", ROOT + "/taches"),
-    ("GET", TASK), ("DELETE", TASK), ("GET", TASK + "/pdf"),
+ROOT_PRESTATIONS = "/api/base/rapports-prestations"
+ROOT_DESORDRES = "/api/base/rapports-desordres"
+OPEN_REPORTS = {
+    (method, root + suffix) for root in (ROOT_PRESTATIONS, ROOT_DESORDRES)
+    for method, suffix in (("GET", "/options"), ("POST", "/compter"), ("POST", "/taches"),
+                           ("GET", "/taches/{identifier}"), ("DELETE", "/taches/{identifier}"),
+                           ("GET", "/taches/{identifier}/pdf"))
 }
 MAX_SHEETS = 300
 
 
-class GenerationRequest(data.ReportQuery):
+class GenerationSettings(BaseModel):
     type: Literal["fiches", "synthese"]
     fond: Literal["sans", "epure", "orthophoto"]
     revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class GenerationRequest(prestation_reports_data.ReportQuery, GenerationSettings):
+    @model_validator(mode="after")
+    def detailed_without_groups(self):
+        if self.type == "fiches" and self.regroupements:
+            raise ValueError("Les regroupements sont réservés au rapport synthétique.")
+        return self
+
+
+class DisorderGenerationRequest(disorder_reports_data.ReportQuery, GenerationSettings):
+    photos: bool = True
+
+    @model_validator(mode="after")
+    def detailed_without_groups(self):
+        if self.type == "fiches" and self.regroupements:
+            raise ValueError("Les regroupements sont réservés au rapport synthétique.")
+        return self
 
 
 def revision_obsolete():
@@ -45,28 +66,35 @@ def report_photo(key):
         return None
 
 
-def register_prestation_reports(app, read, verify_origin, jobs):
+def register_reports(app, read, verify_origin, jobs):
+    _register(app, read, verify_origin, jobs, ROOT_PRESTATIONS, prestation_reports_data, GenerationRequest,
+              lambda snapshot, **settings: render_report(snapshot, **settings), "prestations")
+    _register(app, read, verify_origin, jobs, ROOT_DESORDRES, disorder_reports_data, DisorderGenerationRequest,
+              render_disorder_report, "désordres")
+
+
+def _register(app, read, verify_origin, jobs, root, data, generation_model, render, family):
+    query_model = data.ReportQuery
+    task = root + "/taches/{identifier}"
     def csrf(request: Request):
         verify_origin(request)
 
     def owner(request):
         return request.headers.get("X-Gemapi-Context", "")
 
-    @app.get(ROOT + "/options")
-    def base_prestation_report_options(request: Request):
+    @app.get(root + "/options")
+    def base_report_options(request: Request):
         with read(request) as db:
             return data.options(db)
 
-    @app.post(ROOT + "/compter", dependencies=[Depends(csrf)])
-    def base_prestation_report_count(body: data.ReportQuery, request: Request):
+    @app.post(root + "/compter", dependencies=[Depends(csrf)])
+    def base_report_count(body: query_model, request: Request):
         with read(request) as db:
             return data.prepare(db, body)
 
-    @app.post(ROOT + "/taches", status_code=202, dependencies=[Depends(csrf)])
-    def base_prestation_report_start(body: GenerationRequest, request: Request):
-        if body.type == "fiches" and body.regroupements:
-            fail(422, "Les regroupements sont réservés au rapport synthétique.")
-        query = data.ReportQuery(filtres=body.filtres, regroupements=body.regroupements)
+    @app.post(root + "/taches", status_code=202, dependencies=[Depends(csrf)])
+    def base_report_start(body: generation_model, request: Request):
+        query = query_model(filtres=body.filtres, regroupements=body.regroupements)
         job = None
         try:
             with read(request) as db:
@@ -75,40 +103,41 @@ def register_prestation_reports(app, read, verify_origin, jobs):
                 if selection["revision"] != body.revision:
                     revision_obsolete()
                 if not selection["effectif"]:
-                    fail(422, "Aucune prestation dans cette sélection.")
+                    fail(422, "Cette sélection est vide.")
                 if body.type == "fiches" and selection["effectif"] > MAX_SHEETS:
-                    fail(413, f"Sélectionnez au plus {MAX_SHEETS} prestations pour les fiches.")
-                snapshot = data.prepare(db, query, detail=True)
+                    fail(413, f"Sélectionnez au plus {MAX_SHEETS} {family} pour les fiches.")
+                settings = {"kind": body.type, "photos": body.photos} if isinstance(body, DisorderGenerationRequest) else {}
+                snapshot = data.prepare(db, query, detail=True, **settings)
                 snapshot["author"] = db.db.info.user
             logo = (frontend_directory() / "branding" / "cartouche.png").read_bytes()
-            return jobs.start(job, lambda progress: render_report(snapshot, kind=body.type, basemap=body.fond,
+            return jobs.start(job, lambda progress: render(snapshot, kind=body.type, basemap=body.fond,
                                                                    photo_loader=report_photo, progress=progress, logo=logo))
         except Exception:
             if job:
                 jobs.abandon(job)
             raise
 
-    @app.get(TASK)
-    def base_prestation_report_status(identifier: UUID, request: Request):
+    @app.get(task)
+    def base_report_status(identifier: UUID, request: Request):
         with read(request):
-            return jobs.status(owner(request), identifier)
+            return jobs.status(owner(request), identifier, query_type=query_model)
 
-    @app.delete(TASK, dependencies=[Depends(csrf)])
-    def base_prestation_report_cancel(identifier: UUID, request: Request):
+    @app.delete(task, dependencies=[Depends(csrf)])
+    def base_report_cancel(identifier: UUID, request: Request):
         with read(request):
-            return jobs.status(owner(request), identifier, cancel=True)
+            return jobs.status(owner(request), identifier, cancel=True, query_type=query_model)
 
-    @app.get(TASK + "/pdf")
-    def base_prestation_report_pdf(identifier: UUID, request: Request):
+    @app.get(task + "/pdf")
+    def base_report_pdf(identifier: UUID, request: Request):
         with read(request) as db:
-            query, revision, kind, _ = jobs.document(owner(request), identifier)
+            query, revision, kind, _ = jobs.document(owner(request), identifier, query_type=query_model)
             # Une autorisation ou une sélection modifiée après génération
             # invalide le document avant toute émission de ses octets.
             if data.prepare(db, query)["revision"] != revision:
-                jobs.status(owner(request), identifier, cancel=True)
+                jobs.status(owner(request), identifier, cancel=True, query_type=query_model)
                 revision_obsolete()
-            _, _, _, content = jobs.document(owner(request), identifier)
-        filename = "fiches-prestations.pdf" if kind == "fiches" else "synthese-prestations.pdf"
+            _, _, _, content = jobs.document(owner(request), identifier, query_type=query_model)
+        filename = f"{kind}-{root.rsplit('-',1)[1]}.pdf"
         return Response(content, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
