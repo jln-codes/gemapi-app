@@ -89,8 +89,13 @@ def verify_http(db, srid, controls, folder):
         owner = api.get("/api/terrain/identite").json()
         assert owner["srid"] == srid
         parent = str(db.execute(
-            "INSERT INTO ouvrages_particuliers(designation,geometry) VALUES ('Parent de recette',"
-            "ST_Transform(ST_GeomFromText('POINT(3 47)',4326),%s)) RETURNING id", (srid,),
+            """WITH site AS (
+                INSERT INTO sites_terrestres(designation,geom)
+                VALUES ('Site de recette', ST_Multi(ST_Transform(ST_MakeEnvelope(2.99,46.99,3.01,47.01,4326),%s)))
+                RETURNING id)
+            INSERT INTO ouvrages_particuliers(designation,geometry,site_terrestre_id)
+            SELECT 'Parent de recette',ST_Transform(ST_GeomFromText('POINT(3 47)',4326),%s),id
+            FROM site RETURNING id""", (srid, srid),
         ).fetchone()[0])
         expected_xy = {}
         for control in controls:

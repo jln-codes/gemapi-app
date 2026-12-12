@@ -69,8 +69,7 @@
       view.primary.append(transfer);
     }
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
-    if (item.payload.geometry || !["systemes","ah"].includes(key))
-      EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
+    EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     function append(page) {
