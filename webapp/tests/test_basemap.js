@@ -200,7 +200,7 @@ test("an /api/config error keeps selector startup and legacy fallback available"
     };
     const result = await vm.runInNewContext(
       `let showUuid = true; let basemap; let basemapSelector; let offlineBasemapUi; let mapPrintPending = false; let mapPrintAbortController = null; let territoireAdministratifGeoJSON = {features: []}; ${mapSource.slice(start, end)}\n` +
-        "loadFrontendConfig().then(() => ({ showUuid, basemap }))",
+        "loadFrontendConfig().then(config => loadBasemap(config.basemap_tilejson_url)).then(() => ({ showUuid, basemap }))",
       context,
     );
     assert.equal(result.showUuid, false);
@@ -215,7 +215,8 @@ test("map and print use the resolved TileJSON layer without a z13 dependency", (
   const map = fs.readFileSync(path.join(frontend, "js/map.js"), "utf8");
   const print = fs.readFileSync(path.join(frontend, "js/map-print.js"), "utf8");
   assert.match(map, /BasemapSelector\.create\(/);
-  assert.match(map, /basemapSelector\.start\(config\.basemap_tilejson_url\)/);
+  assert.match(map, /applyTerritoireCartography\(historicalViewportBounds\);[\s\S]*?await loadBasemap\(config\.basemap_tilejson_url\)/);
+  assert.match(map, /basemapSelector\.start\(tilejsonUrl\)/);
   assert.match(map, /tileOptions: selectedBasemap\.options/);
   assert.match(print, /\.\.\.tileOptions/);
   assert.doesNotMatch(print, /fond OpenStreetMap|tuile OpenStreetMap/);
