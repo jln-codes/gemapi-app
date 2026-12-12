@@ -119,6 +119,12 @@ Les routes de tronçons de lit, de morphologie du lit, de réseaux techniques et
 **Recette proposée avant ouverture.** Rejouer les assertions de refus de tous les chemins encore fermés, SQL sous les trois profils, négatifs par retrait de capacité en base jetable, isolation des sessions, absence de transaction résiduelle et de cache privé. Vérifier vue invocatrice, révocation en cours de navigation, doublons, curseur à égalité, filtres incompatibles, page vide, média absent et conservation de l’identité au retour Base. Comparer les plans à froid et à chaud sur volume synthétique et mesurer les allers-retours sur liaison distante. Exercices navigateur et débit de production restent à qualifier.
 
 
+## Filiation dans Carte et Base
+
+La première page de `GET /api/consultation/{famille}/{id}/relations` fournit `chemin` pour les familles patrimoniales et de suivi. Chaque entrée contient `famille`, `id` et `libelle`. La liste va de la racine au parent direct, sans inclure la fiche courante. Une lecture groupée des clés de gestion permet de restituer tous les niveaux même si le parent manque dans la page de relations. Le navigateur ajoute le libellé de la fiche courante.
+
+Les liens « Référence hydrographique » des digues et AH restent consultables hors du chemin. « Découpage analytique » relie la digue à ses tronçons virtuels. Le tracé de la digue donne accès au système depuis un tronçon. Aucun suivi ne devient enfant d’un tronçon. La navigation conserve le couple famille et UUID, y compris si plusieurs tables utilisent le même UUID.
+
 ## Statistiques patrimoniales de Base
 
 `POST /api/base/statistiques` lit les indicateurs dans la session PostgreSQL individuelle. Base ignore les exclusions cartographiques et transmet facultativement `patrimoine: {famille, id}` pour un système, une digue, un AH ou un site terrestre. Les mesures territoriales ne sont disponibles qu’au niveau global. Un contour absent vaut `null`. Un contour présent peut avoir un nom vide. Le linéaire compte seulement les géométries enregistrées. Les surfaces sont la somme des aires mesurées dans le SCR métrique de stockage, avec conversions à partir des m².
