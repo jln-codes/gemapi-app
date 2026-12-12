@@ -114,6 +114,18 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def test_transfert_sept_familles_sous_revision(self):
         families = {"parties_physiques", "structures_constitutives", "cheminements", "vegetation",
                     "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure"}
+        def history():
+            # Inclure les rattachements, dates, révisions et captures de tout le suivi,
+            # y compris les descendants absents de la première page de relations.
+            return self.admin.execute("""
+                SELECT (SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM prestations p),
+                       (SELECT array_agg(ST_AsEWKB(geom) ORDER BY id) FROM prestations),
+                       (SELECT jsonb_agg(to_jsonb(d) ORDER BY id) FROM desordres d),
+                       (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM observations o),
+                       (SELECT jsonb_agg(to_jsonb(f) ORDER BY id) FROM photos f)
+            """).fetchone()
+
+        initial_history = history()
         with self.login("patrimoine") as client:
             rights = client.get("/api/edition/capacites").json()
             self.assertEqual({key for key, row in rights.items() if row.get("transfert")}, families)
@@ -139,9 +151,11 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(moved["id"], state["id"])
                     self.assertEqual({key: moved["champs"][key] for key in parents}, proposal)
                     self.assertEqual(fingerprint(), before)
+                    self.assertEqual(history(), initial_history)
                     self.save(client, family, parents, state, expect=409)
                     self.save(client, family, parents, moved)
                     self.assertEqual(fingerprint(), before)
+        self.assertEqual(history(), initial_history)
         for profile in ("lecture", "prestation"):
             with self.login(profile) as client:
                 self.assertFalse(any(row.get("transfert") for row in client.get("/api/edition/capacites").json().values()))

@@ -12,11 +12,17 @@ async function base(page, user) {
   await enterSession(page,user);
   await expect(page.locator("#family-statistics dl").first()).toBeVisible({timeout:45000});
 }
-const familyRow = (page, family) => page.locator(
-  '#heritage-tree .tree-name[data-object-resource="' + family + '"]').first();
+const familyRow = (page, family) => {
+  const rows = page.locator('#heritage-tree .tree-name[data-object-resource="' + family + '"]');
+  // Les essais de reprise terrain créent aussi des systèmes sans digue.
+  return family === "systemes" ? rows.filter({hasText:"SE des Prés"}) : rows.first();
+};
 
 test("Fiches structurantes et périmètre des compteurs", async ({page},info) => {
+  const global = page.waitForResponse(r=>r.url().endsWith("/api/base/statistiques") &&
+    !r.request().postDataJSON().patrimoine);
   await base(page,"lecteur");
+  const total = (await (await global).json()).effectifs.prestations;
   await page.locator("#toggle-heritage").click();
   await expect(page.locator("#heritage-tree .tree-name").first()).toBeVisible();
   const metrics = page.locator(".heritage-metrics");
@@ -49,7 +55,7 @@ test("Fiches structurantes et périmètre des compteurs", async ({page},info) =>
   await expect(page.locator("#toggle-heritage")).toBeHidden();
   await page.locator("#data-view-perimeter-clear").click();
   await expect(page.locator("#data-view-perimeter")).toBeHidden();
-  await expect(page.locator("#data-view-result-status")).toContainText("sur 100");
+  await expect(page.locator("#data-view-result-status")).toContainText("sur "+total);
 });
 
 test("Transfert explicite, annulation et refus de révision périmée", async ({page},info) => {
@@ -71,6 +77,7 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
     await expect(dialog.locator("[name=family]")).toHaveValue(original);
     await dialog.locator("[name=family]").selectOption(target);
     const select = dialog.locator("select[name="+target+"]");
+    await expect(dialog.getByRole("searchbox",{name:"Filtrer Nouveau parent"})).toBeVisible();
     await select.focus();
     await expect(select.locator("option").nth(1)).toBeAttached();
     await select.selectOption({index:1});

@@ -183,7 +183,7 @@
     const search = document.createElement("input");
     search.type = "search";
     search.placeholder = "Filtrer les choix";
-    search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-labelledby")));
+    search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-label") || input.getAttribute("aria-labelledby") || "les choix"));
     search.hidden = compact;
     const more = button("Suite des choix", () => load(offset));
     input.after(search, more);

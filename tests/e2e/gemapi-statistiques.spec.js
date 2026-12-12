@@ -23,7 +23,10 @@ function statisticResponse(response) {
 
 async function chooseScope(page, family, {index=0, expandSystem=false}={}) {
   await page.locator("#toggle-heritage").click();
-  const names = key => page.locator(`#heritage-tree .tree-name[data-object-resource="${key}"]`);
+  const names = key => {
+    const rows = page.locator(`#heritage-tree .tree-name[data-object-resource="${key}"]`);
+    return key === "systemes" ? rows.filter({hasText:"SE des Prés"}) : rows;
+  };
   if (expandSystem) {
     await names("systemes").first().locator("..").locator(".tree-toggle").click();
   }

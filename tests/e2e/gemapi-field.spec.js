@@ -750,3 +750,53 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
   expect(result.photos).toEqual([[1,"Sur site",true]]);
   expect(result.retained).toBe(fs.statSync("demo/photos/photo_1x1.jpg").size);
 });
+
+test("Transfert hors ligne depuis la fiche préparée et reprise sous la même identité", async ({page,context}) => {
+  await login(page,"gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  const {code,old} = await page.evaluate(async () => {
+    const api = GemapiEditing;
+    const {items} = await api.send("/api/consultation/recherche?famille=parties_physiques&q=&limite=1");
+    const pack = await api.send("/api/terrain/preparation/parties_physiques/"+items[0].id);
+    const code = FieldVault.newCode();
+    const vault = await FieldVault.open(code,FieldOperations.initial(pack.identite));
+    await vault.update(data => FieldOperations.install(data,pack));
+    await vault.close();
+    return {code,old:pack.objet};
+  });
+  const parents = ["digue_id","ah_ouvrage_id","ah_section_id"];
+  const original = parents.find(key => old.champs[key]);
+  const next = parents.find(key => key !== original);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await context.setOffline(true);
+  await page.reload();
+  await dossier(page);
+  await unlock(page,code);
+  await page.locator("#field-records button").first().click();
+  await page.locator("#field-records").getByRole("button",{name:"Transférer"}).click();
+  const dialog = page.locator(".heritage-transfer");
+  await expect(dialog.locator("[name=family]")).toHaveValue(original);
+  await dialog.locator("[name=family]").selectOption(next);
+  const choice = dialog.locator("[name="+next+"]");
+  await choice.focus();
+  await expect(choice.locator("option").nth(1)).toBeAttached();
+  await choice.selectOption({index:1});
+  const proposed = await choice.inputValue();
+  await dialog.locator("[data-confirm]").click();
+  await expect(page.locator("[data-count=pending]")).toHaveText("1");
+  await page.locator("#field-lock").click();
+  await context.setOffline(false);
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  await unlock(page,code);
+  const read = () => page.evaluate(async id => (await GemapiEditing.loadForm("parties_physiques",id)).objet,old.id);
+  expect((await read()).revision).toBe(old.revision);
+  await page.locator("[data-synchronize-now]").click();
+  await expect(page.locator("[data-count=synced]")).toHaveText("1",{timeout:20000});
+  const saved = await read();
+  expect(saved.champs[original]).toBeNull();
+  expect(saved.champs[next]).toBe(proposed);
+  expect(saved.champs.geometry).toEqual(old.champs.geometry);
+  await page.evaluate(({saved,original,next,old}) => GemapiEditing.mutation("parties_physiques",saved,{
+    [original]:old.champs[original],[next]:null,
+  }),{saved,original,next,old});
+});
