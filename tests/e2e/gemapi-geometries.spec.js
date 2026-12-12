@@ -362,7 +362,7 @@ for (const [family, kind] of [
       let id;
       if (family === "prestations") {
         const fields = {
-          intitule: "Prestation GPS sur site",
+          designation: "Prestation GPS sur site",
           date_debut: "2026-01-21",
           date_fin: "2026-01-22",
           geom: { type: "MultiPoint", coordinates: [[2.6, 48.2]] },
@@ -378,7 +378,7 @@ for (const [family, kind] of [
         id = (await GemapiEditing.mutation(family, null, fields, { creation_id: crypto.randomUUID() })).id;
       } else if (family === "digues") {
         id = (await GemapiEditing.mutation("digues",null,{
-          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), nom:"Digue GPS",
+          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), designation:"Digue GPS",
           geom:{type:"LineString",coordinates:[[2,48],[2.1,48.1]]},
         },{creation_id:crypto.randomUUID()})).id;
       } else {

@@ -26,12 +26,12 @@ from install import render, trusted_path
 # Les candidats spatiaux et les rattachements déclarés s'appuient sur les mêmes
 # treize familles. Le rapprochement par clé étrangère reste indépendant de la distance.
 SUPPORTS = (
-    ("cours_eau", "cours_eau", "nom", "geom", ()),
-    ("digue", "digues", "nom", "geom", ("systeme_endiguement_id",)),
-    ("ah_section", "ah_sections", "commentaire", "geom_reference", ("ah_id",)),
-    ("ah_stockage", "ah_stockage", "nom", "geom", ("ah_id",)),
-    ("ah_ouvrage", "ah_ouvrage", "nom", "geom", ("ah_id",)),
-    ("site_terrestre", "sites_terrestres", "nom", "geom", ()),
+    ("cours_eau", "cours_eau", "designation", "geom", ()),
+    ("digue", "digues", "designation", "geom", ("systeme_endiguement_id",)),
+    ("ah_section", "ah_sections", "coalesce(nullif(btrim(designation),''),'Section '||left(id::text,8))", "geom_reference", ("ah_id",)),
+    ("ah_stockage", "ah_stockage", "designation", "geom", ("ah_id",)),
+    ("ah_ouvrage", "ah_ouvrage", "designation", "geom", ("ah_id",)),
+    ("site_terrestre", "sites_terrestres", "designation", "geom", ()),
     ("partie_physique", "parties_physiques", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_section_id")),
     ("structure", "structures_constitutives", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
     ("ouvrage_hydraulique", "ouvrages_hydrauliques", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
@@ -50,8 +50,8 @@ TARGETS = ", ".join(f"('{key}',p.{key}_id)" for key, *_ in SUPPORTS)
 INVENTORY_SQL = "WITH objets AS (" + " UNION ALL ".join(CANDIDATES) + r"""),
 parents AS (
     SELECT patrimoine_id, patrimoine_nom FROM objets
-    UNION ALL SELECT id, nom FROM gemapi.ah
-    UNION ALL SELECT id, libelle FROM gemapi.systemes
+    UNION ALL SELECT id, designation FROM gemapi.ah
+    UNION ALL SELECT id, designation FROM gemapi.systemes
 ),
 candidats AS (
     SELECT o.*, p.patrimoine_nom AS parent_nom FROM objets o LEFT JOIN parents p ON p.patrimoine_id=o.parent_id
@@ -69,7 +69,7 @@ base AS (
       JOIN gemapi.types_prestations tp ON tp.id=p.type_prestation_id
       LEFT JOIN references_patrimoniales r ON r.prestation_id=p.id
 )
-SELECT b.origine_mesures, ST_GeometryType(b.geom) AS type_effectif, b.id, b.intitule, b.type_prestation, b.famille,
+SELECT b.origine_mesures, ST_GeometryType(b.geom) AS type_effectif, b.id, b.designation, b.type_prestation, b.famille,
        b.patrimoine_id, b.patrimoine_nom, b.parent_id, b.parent_nom,
        CASE WHEN b.geom IS NULL THEN NULL ELSE ST_GeometryType(b.geom) END AS type_geometrie,
        b.geom IS NOT NULL AS geometrie_presente,
@@ -235,7 +235,7 @@ def main():
             anomalies.append(row)
 
     anomaly_fields = [
-        "id", "intitule", "type_prestation", "famille", "patrimoine_id",
+        "id", "designation", "type_prestation", "famille", "patrimoine_id",
         "patrimoine_nom", "parent_id", "parent_nom", "type_geometrie",
         "origine_mesures", "type_effectif", "geometrie_presente", "distance_patrimoine_m", "intersecte_patrimoine",
         "patrimoines_dans_25m", "patrimoines_dans_50m",

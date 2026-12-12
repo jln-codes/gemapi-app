@@ -32,22 +32,22 @@ class Family:
 FAMILIES = {
     "communes": Family("Communes", "nom", "insee nom", "geom"),
     "cours_eau": Family(
-        "Cours d’eau", "nom", "nom type_ecoulement direction section valide source", "geom"
+        "Cours d’eau", "designation", "designation type_ecoulement direction section valide source", "geom"
     ),
     "systemes": Family(
         "Systèmes d’endiguement",
-        "libelle",
-        "libelle designation classement niveau_protection population_protegee commentaire valid version",
+        "designation",
+        "designation classement niveau_protection population_protegee commentaire valid version",
         path="systemes-endiguement",
         parameter="systeme_id",
     ),
     "digues": Family(
-        "Digues", "nom", "nom identifiant_externe commentaire source_trace cours_eau_id",
+        "Digues", "designation", "designation identifiant_externe commentaire source_trace cours_eau_id",
         "geom", path="digues", parameter="digue_id"
     ),
     "parties_physiques": Family(
         "Parties physiques", "designation",
-        "designation type_partie_id typologie_troncon_id date_debut date_fin commentaire valid version",
+        "designation type_partie_id date_debut date_fin commentaire valid version",
         "geometry", path="parties-physiques"
     ),
     "structures_constitutives": Family(
@@ -56,18 +56,18 @@ FAMILIES = {
         "geometry", path="structures-constitutives"
     ),
     "troncons_virtuels": Family(
-        "Tronçons virtuels", "libelle", "libelle digue_id debut_m fin_m", "geom",
+        "Tronçons virtuels", "designation", "designation digue_id debut_m fin_m", "geom",
         path="troncons-virtuels"
     ),
-    "ah": Family("Aménagements hydrauliques", "nom", "nom categorie cours_eau_id", path="amenagements-hydrauliques"),
-    "ah_ouvrage": Family("Ouvrages d’aménagement", "nom", "nom ah_id", "geom"),
+    "ah": Family("Aménagements hydrauliques", "designation", "designation categorie cours_eau_id", path="amenagements-hydrauliques"),
+    "ah_ouvrage": Family("Ouvrages d’aménagement", "designation", "designation ah_id", "geom"),
     "ah_stockage": Family(
-        "Zones de stockage", "nom", "nom surface_m2 surface_ha surface_km2 ah_id", "geom", path="zones-stockage"
+        "Zones de stockage", "designation", "designation surface_m2 surface_ha surface_km2 ah_id", "geom", path="zones-stockage"
     ),
     "ah_sections": Family(
-        "Sections AH", "commentaire", "ah_id commentaire version", "geom_reference"
+        "Sections AH", "designation", "designation ah_id longueur_m commentaire version", "geom_reference"
     ),
-    "sites_terrestres": Family("Sites terrestres", "nom", "nom", "geom"),
+    "sites_terrestres": Family("Sites terrestres", "designation", "designation", "geom"),
     "vegetation": Family(
         "Végétation",
         "designation",
@@ -101,8 +101,8 @@ FAMILIES = {
     ),
     "prestations": Family(
         "Prestations",
-        "intitule",
-        "intitule statut_id quantite unite date_debut date_fin description origine_mesures longueur_m surface_m2",
+        "designation",
+        "designation statut_id quantite unite date_debut date_fin description origine_mesures longueur_m surface_m2",
         "geom",
         "",
         "prestations",
@@ -133,7 +133,6 @@ FAMILIES = {
 REFERENCE_FIELDS = {
     "parties_physiques": [
         ("type_partie_id", "types_partie_physique"),
-        ("typologie_troncon_id", "typologies_troncon"),
     ],
     "desordres": [
         ("type_desordre_id", "types_desordre"),
@@ -150,27 +149,50 @@ REFERENCE_FIELDS = {
 # Caractéristiques complémentaires de fiche et de tableau, hors chargement des couches.
 DETAIL_FIELDS = {
     "ah": "surface_m2 surface_ha surface_km2",
-    "parties_physiques": "type_rive_id source_id cote_id position_id",
+    "parties_physiques": "source_id cote_id",
     "structures_constitutives": "source_id cote_id position_id fonction_id materiau_id",
     "ah_sections": "date_validation valide_par",
     "ouvrages_hydrauliques": "hauteur largeur_max annee_construction date_debut date_fin",
     "ouvrages_particuliers": "version", "equipements_mesure": "date_debut date_fin version",
     "vegetation": "valid version", "cheminements": "valid version",
     "observations": "nombre_desordres suite_apporter_id version", "photos": "valid version",
-    "prestations": "surface_ha nombre_points position rive type_geometrie capture_le",
+    "prestations": "surface_ha nombre_points cote_id position_id rive_id type_geometrie capture_le",
 }
 # Libellés supplémentaires des fiches détaillées, hors projections des couches.
 DETAIL_REFERENCES = {
     "observations": {"suite_apporter_id": "suites_apporter"},
     "parties_physiques": {
-        "type_rive_id": "rives", "source_id": "sources_information",
-        "cote_id": "cotes", "position_id": "positions",
+        "source_id": "sources_information",
+        "cote_id": "cotes",
     },
     "structures_constitutives": {
         "source_id": "sources_information", "cote_id": "cotes", "position_id": "positions",
         "fonction_id": "fonctions_structure", "materiau_id": "materiaux_structure",
     },
 }
+RELATIVE_LOCATION = ("structures_constitutives", "ouvrages_hydrauliques", "ouvrages_particuliers",
+                     "equipements_mesure", "cheminements", "vegetation", "desordres", "prestations")
+for family in RELATIVE_LOCATION:
+    references = DETAIL_REFERENCES.setdefault(family, {})
+    references.update(cote_id="cotes", position_id="positions")
+    if family == "prestations":
+        references["rive_id"] = "rives"
+    details = DETAIL_FIELDS.get(family, "").split()
+    DETAIL_FIELDS[family] = " ".join(dict.fromkeys([*details, *references]))
+
+def display_name(family, alias):
+    """Libellé de lecture, distinct de la désignation personnelle enregistrée."""
+    field = FAMILIES[family].label
+    personal = f"nullif(btrim({alias}.{field}), '')"
+    if family == "ah_sections":
+        fallback = f"concat('Section ',left({alias}.id::text,8))"
+    elif family == "troncons_virtuels":
+        fallback = f"concat({alias}.debut_m,' – ',{alias}.fin_m,' m')"
+    else:
+        fallback = "'" + FAMILIES[family].title.replace("'", "''") + "'"
+    return f"coalesce({personal},{fallback})"
+
+
 LAYERS = {key for key, spec in FAMILIES.items() if spec.geom}
 INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "sites_terrestres")
 
@@ -280,8 +302,7 @@ class MapReader:
 
     def source(self, family):
         if family == "troncons_virtuels":
-            return (f"(SELECT v.*, concat(v.debut_m, ' – ', v.fin_m, ' m') AS libelle "
-                    f"FROM {self.schema}.troncons_virtuels_carte v)")
+            return f"{self.schema}.troncons_virtuels_carte"
         return f"{self.schema}.{FAMILIES[family].view or family}"
 
     def ah_with_surfaces(self):
@@ -376,6 +397,7 @@ class MapReader:
     def projection(self, family):
         spec = FAMILIES[family]
         columns = [f"t.{field}" for field in spec.fields.split()]
+        columns.append(f"{display_name(family, 't')} AS libelle")
         joins = ""
         if family == "desordres":
             joins = f"""LEFT JOIN LATERAL (SELECT o.id, o.urgence_id FROM {self.schema}.observations o
@@ -424,7 +446,6 @@ class MapReader:
                     "properties": {
                         **row,
                         "famille": family,
-                        "libelle": row[spec.label] or spec.title,
                         "fiche": {"famille": family, "id": identifier},
                     },
                 }
@@ -473,9 +494,8 @@ class MapReader:
         if family in PATRIMONY_ELEMENTS:
             targets = []
             for fk, target in PARENTS[family].items():
-                parent = FAMILIES[target]
                 targets.append(
-                    f"SELECT '{target}' AS famille, p.id, coalesce(p.{parent.label},'{parent.title}') AS libelle "
+                    f"SELECT '{target}' AS famille, p.id, {display_name(target, 'p')} AS libelle "
                     f"FROM {self.source(target)} p WHERE p.id=t.{fk}"
                 )
             joins += " LEFT JOIN LATERAL (" + " UNION ALL ".join(targets) + ") parent ON true"
@@ -496,7 +516,7 @@ class MapReader:
         return {
             "famille": family,
             "id": row.pop("id"),
-            "libelle": row[spec.label] or spec.title,
+            "libelle": row.pop("libelle"),
             "champs": row,
             "geometry": geometry,
             "localisable": localisable,
@@ -510,9 +530,8 @@ class MapReader:
         parts = []
 
         def add(target, join, predicate, nature):
-            spec = FAMILIES[target]
             parts.append(
-                f"SELECT '{target}' AS famille,t.id,coalesce(t.{spec.label},'{spec.title}') AS libelle, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
+                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
             )
 
         for child, parents in PARENTS.items():
@@ -551,12 +570,12 @@ class MapReader:
             spec = FAMILIES[family]
             where, params = self.filters(family, None, communes, archives, include_parent=True)
             args.update(params)
-            terms = [f"strpos(lower(coalesce(t.{spec.label},'')),lower(%(q)s))>0", "t.id::text=%(q)s"]
+            terms = [f"strpos(lower({display_name(family, 't')}),lower(%(q)s))>0", "t.id::text=%(q)s"]
             if family == "communes":
                 terms.append("t.insee=%(q)s")
             where.append("(" + " OR ".join(terms) + ")")
             parts.append(
-                f"SELECT '{family}' AS famille,t.id,coalesce(t.{spec.label},'{spec.title}') AS libelle FROM {self.source(family)} t WHERE {' AND '.join(where)}"
+                f"SELECT '{family}' AS famille,t.id,{display_name(family, 't')} AS libelle FROM {self.source(family)} t WHERE {' AND '.join(where)}"
             )
         rows = self.rows(
             "SELECT * FROM ("
@@ -589,7 +608,7 @@ class MapReader:
             cols = ",".join(
                 [
                     "t.id",
-                    f"coalesce(t.{FAMILIES[key].label},'{FAMILIES[key].title}') AS libelle",
+                    f"{display_name(key, 't')} AS libelle",
                     *([f"t.{FAMILIES[key].geom} IS NOT NULL AS localisable"] if FAMILIES[key].geom else []),
                     *(f"t.{col}" for col in parents),
                 ]

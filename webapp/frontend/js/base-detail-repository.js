@@ -26,13 +26,13 @@
       for (const [name,value] of Object.entries(values)) {
         const validation = validationLabel(name,key);
         if ((!validation && value == null) || value === "" || /^photo_[12]_presente$/.test(name) || ["id_cible", "famille_cible"].includes(name) ||
-            (value === data.libelle && ["designation","intitule","nom","libelle","digue_nom"].includes(name)) ||
+            (value === data.libelle && ["designation","nom","libelle","digue_nom"].includes(name)) ||
             (name === "dernier_niveau_urgence_id" && values.urgence_recente) ||
             (name === "derniere_observation_id" && def.observationParent) ||
             (name.endsWith("_id") && links.items.some(link => link.id === value)) ||
             (name.endsWith("_id") && values[name.slice(0,-3)] != null)) continue;
         const section = validation || ["version","cree_le","modifie_par","date_modification","id"].includes(name) ? "technical"
-          : name === "localisation" ? "geometry" : ["designation","intitule","nom","libelle"].includes(name)
+          : name === "localisation" ? "geometry" : ["designation","nom","libelle"].includes(name)
           ? "identification" : "characteristics";
         fields.push({key:name,section,label:validation || fieldLabel(name,captions[name] || def.labels?.[name]),
           format:validation || typeof value === "boolean" ? "boolean" : isDate(name) ? "date" :

@@ -1,4 +1,4 @@
--- État technique local à l'instance, installé après les 46 tables métier.
+-- État technique local à l'instance, installé après les tables métier.
 CREATE TABLE gemapi.web_revisions (
     famille name PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0)

@@ -5,7 +5,7 @@ from gemapi.reports.disorder_sheet import DisorderMapContext, DisorderPhoto, bui
 from gemapi.reports.map import render_map_image
 from gemapi.reports.pdf import render_disorder_sheet_pdf
 
-from .map_reads import FAMILIES, PARENTS, fail
+from .map_reads import PARENTS, display_name, fail
 from .map_routes import photo_content
 from .sector_contacts import sector_contacts_ctes
 
@@ -36,7 +36,7 @@ def sector_balance(db, identifier):
             FROM decoupage s LEFT JOIN mesures m ON m.id=s.id AND (m.points>0 OR m.longueur>0)
             GROUP BY s.id,s.debut_m,s.fin_m
         )
-        SELECT d.id,d.nom, totals.*, coalesce((SELECT jsonb_object_agg(unite,total) FROM units),'{{}}') AS quantites,
+        SELECT d.id,d.designation, totals.*, coalesce((SELECT jsonb_object_agg(unite,total) FROM units),'{{}}') AS quantites,
             ARRAY(SELECT concat(quantite,' ',coalesce(nullif(unite,''),'sans unité')) FROM fiches
                     WHERE quantite::text IN ('NaN','Infinity','-Infinity') ORDER BY id) AS quantites_non_finies,
             coalesce((SELECT jsonb_agg(secteurs ORDER BY debut,id) FROM secteurs),'[]') AS secteurs
@@ -52,8 +52,7 @@ def sector_balance(db, identifier):
 
 
 def catalog(db, family, identifier):
-    spec = FAMILIES[family]
-    scope = db.rows(f"SELECT id,{spec.label} AS libelle FROM {db.schema}.{family} WHERE id=%s", (identifier,))
+    scope = db.rows(f"SELECT t.id, {display_name(family, 't')} AS libelle FROM {db.schema}.{family} t WHERE t.id=%s", (identifier,))
     if not scope:
         fail(404, "Périmètre introuvable.")
     # Construire uniquement les branches descendantes accessibles depuis la racine.
@@ -85,7 +84,7 @@ def sheets(db, items):
         fail(404, "Aucun désordre dans ce périmètre.")
     ids = [item["id"] for item in items]
     supports = " UNION ALL ".join(
-        f"SELECT coalesce(obj.{FAMILIES[family].label},'{FAMILIES[family].title}') AS libelle "
+        f"SELECT {display_name(family, 'obj')} AS libelle "
         f"FROM {db.source(family)} obj WHERE obj.id=d.{fk}" for fk, family in PARENTS["desordres"].items()
     )
     rows = db.rows(f"""SELECT d.id,d.designation,d.commentaire,ty.libelle AS type_desordre_id,

@@ -85,7 +85,7 @@ def exercise(folder, srid, multi):
                     (user, table, ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"]),
                 )
                 assert {priv for priv, granted in rows if granted} == allowed
-        heritage = db.execute("INSERT INTO ah(nom) VALUES ('Témoin') RETURNING id,xmin::text").fetchone()
+        heritage = db.execute("INSERT INTO ah(designation) VALUES ('Témoin') RETURNING id,xmin::text").fetchone()
         with Fixture().login("patrimoine") as api:
 
             def status(key):

@@ -166,7 +166,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         ah, old = db.execute("SELECT id,cours_eau_id FROM ah ORDER BY id LIMIT 1").fetchone()
         before = db.execute("SELECT ST_AsBinary(geom) FROM digues WHERE id=%s", (digue,)).fetchone()
         for river in rivers:
-            db.execute("""INSERT INTO cours_eau(id,nom,source,direction,geom)
+            db.execute("""INSERT INTO cours_eau(id,designation,source,direction,geom)
                 SELECT %s,'Cours témoin','Synthétique',true,geom FROM cours_eau ORDER BY id LIMIT 1""", (river,))
         try:
             with self.login("lecture") as client:
@@ -181,7 +181,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(client.get("/api/edition/prestations/options/cours_eau_id", params={"id": rivers[0]})
                                  .json()["items"][0]["id"], str(rivers[0]))
                 data = client.post("/api/data/view-query", json={"root":"cours_eau", "search":"Cours témoin",
-                                   "fields":[{"table":"cours_eau","field":"nom"}]})
+                                   "fields":[{"table":"cours_eau","field":"designation"}]})
                 self.assertCountEqual([row["id"] for row in data.json()["rows"]], map(str,rivers))
                 db.execute("UPDATE digues SET cours_eau_id=%s WHERE id=%s", (rivers[0], digue))
                 in_tree(rivers[0])
@@ -320,7 +320,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             "vegetation": "vegetation", "structures_constitutives": "structures_constitutives", "cheminements": "cheminements",
         }
         # Un regroupement vide reste sélectionnable dans le même arbre.
-        empty = self.admin.execute("INSERT INTO systemes (libelle) VALUES ('Groupe vide') RETURNING id").fetchone()[0]
+        empty = self.admin.execute("INSERT INTO systemes (designation) VALUES ('Groupe vide') RETURNING id").fetchone()[0]
         self.addCleanup(self.admin.execute, "DELETE FROM systemes WHERE id=%s", (empty,))
         checked = set()
         with self.login("lecture") as client:
@@ -511,7 +511,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 print(path, "médiane ms", sorted(times)[3], "max", max(times))
             # Les données synthétiques vivent uniquement dans ce cluster privé.
             self.admin.execute(
-                "INSERT INTO sites_terrestres(nom,geom) SELECT 'volume-07b-'||n,s.geom FROM generate_series(1,4000) n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s"
+                "INSERT INTO sites_terrestres(designation,geom) SELECT 'volume-07b-'||n,s.geom FROM generate_series(1,4000) n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s"
             )
             try:
                 start = time.perf_counter()
@@ -526,4 +526,4 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 )
                 print("4003 sites, deux pages de 500, ms", round((time.perf_counter() - start) * 1000, 1))
             finally:
-                self.admin.execute("DELETE FROM sites_terrestres WHERE nom LIKE 'volume-07b-%'")
+                self.admin.execute("DELETE FROM sites_terrestres WHERE designation LIKE 'volume-07b-%'")

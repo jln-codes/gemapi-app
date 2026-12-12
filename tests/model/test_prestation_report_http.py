@@ -57,7 +57,7 @@ class PrestationReportHttpTest(DisposableDemo, unittest.TestCase):
 
     def test_isolation_concurrence_et_documents_reels(self):
         digues = self.admin.execute("""
-            SELECT d.id,d.nom FROM digues d WHERE EXISTS(SELECT FROM prestations p WHERE p.digue_id=d.id)
+            SELECT d.id,d.designation FROM digues d WHERE EXISTS(SELECT FROM prestations p WHERE p.digue_id=d.id)
             ORDER BY d.id LIMIT 2
         """).fetchall()
         self.assertEqual(len(digues), 2)
@@ -99,9 +99,9 @@ class PrestationReportHttpTest(DisposableDemo, unittest.TestCase):
         with patch("gemapi_webapp.prestation_reports_routes.render_report", renderer), self.clients() as (reader, writer):
             self.assertEqual(reader.post(REPORT + "/compter", headers={"Origin": "https://autre.test"}, json=selection).status_code, 403)
             stale = self.count(reader, selection)["revision"]
-            identity, title = self.admin.execute("SELECT id,intitule FROM prestations ORDER BY id LIMIT 1").fetchone()
+            identity, title = self.admin.execute("SELECT id,designation FROM prestations ORDER BY id LIMIT 1").fetchone()
             try:
-                self.admin.execute("UPDATE prestations SET intitule='Témoin de changement' WHERE id=%s", (identity,))
+                self.admin.execute("UPDATE prestations SET designation='Témoin de changement' WHERE id=%s", (identity,))
                 rejected = self.request_report(reader, selection, "synthese", expected=409, revision=stale)
                 self.assertEqual(rejected["detail"]["code"], "revision_obsolete")
                 job = REPORT + "/taches/" + self.request_report(reader, selection, "synthese")["id"]
@@ -119,4 +119,4 @@ class PrestationReportHttpTest(DisposableDemo, unittest.TestCase):
             finally:
                 release.set()
                 self.admin.execute("ALTER ROLE prestation LOGIN")
-                self.admin.execute("UPDATE prestations SET intitule=%s WHERE id=%s", (title, identity))
+                self.admin.execute("UPDATE prestations SET designation=%s WHERE id=%s", (title, identity))

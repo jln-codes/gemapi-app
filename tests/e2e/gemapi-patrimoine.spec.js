@@ -36,7 +36,7 @@ test("Patrimoine actualise Hydrographie entre Carte et Base, y compris à la ré
         if (!record) {
           const model=(await api.send("/api/consultation/recherche?famille=prestations&q=&limite=1")).items[0];
           const original=(await api.loadForm(family,model.id)).objet.champs;
-          Object.assign(champs,{intitule:"Rattachement de qualification",geom:{type:"Point",coordinates:[4.8,45.6]}});
+          Object.assign(champs,{designation:"Rattachement de qualification",geom:{type:"Point",coordinates:[4.8,45.6]}});
           for (const field of ["type_prestation_id","prestataire_id","statut_id","technicien_id","date_debut","date_fin"])
             champs[field]=original[field];
         }

@@ -38,7 +38,7 @@ GRANT SELECT ON TABLE
     gemapi.materiaux_structure, gemapi.types_structure, gemapi.positions, gemapi.rives,
     gemapi.sources_information, gemapi.suites_apporter, gemapi.types_desordre,
     gemapi.types_equipement_mesure, gemapi.types_ouvrage_hydraulique,
-    gemapi.types_ouvrage_particulier, gemapi.types_partie_physique, gemapi.typologies_troncon,
+    gemapi.types_ouvrage_particulier, gemapi.types_partie_physique,
     gemapi.urgences, gemapi.types_cheminement, gemapi.familles_vegetation, gemapi.techniciens,
     gemapi.communes, gemapi.prestataires, gemapi.cours_eau, gemapi.ah, gemapi.ah_stockage,
     gemapi.ah_ouvrage, gemapi.sites_terrestres, gemapi.systemes, gemapi.digues,

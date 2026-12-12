@@ -1,5 +1,5 @@
--- Modèle PostgreSQL GEMAPI 902. Provenance et évolutions : model/README.md.
--- Adaptation PostgreSQL/PostGIS de model/schema.sql, installation via model/install.py.
+-- Modèle PostgreSQL GEMAPI 903. Provenance et évolutions : model/README.md.
+-- Catalogue PostgreSQL/PostGIS de la webapp, installation via model/install.py.
 
 CREATE TABLE gemapi.prestations_categorie (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -137,13 +137,6 @@ CREATE TABLE gemapi.types_partie_physique (
     UNIQUE (code)
 );
 
-CREATE TABLE gemapi.typologies_troncon (
-    id text PRIMARY KEY,
-    designation text,
-    abrege text,
-    libelle text
-);
-
 CREATE TABLE gemapi.urgences (
     id text PRIMARY KEY,
     libelle text,
@@ -205,7 +198,7 @@ CREATE TABLE gemapi.prestataires (
 
 CREATE TABLE gemapi.cours_eau (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    nom text NOT NULL CHECK (nom ~ '[^[:space:]]'),
+    designation text NOT NULL CHECK (designation ~ '[^[:space:]]'),
     type_ecoulement text,
     direction boolean,
     section integer GENERATED ALWAYS AS (ST_NumGeometries(geom)) STORED,
@@ -223,7 +216,7 @@ CREATE TABLE gemapi.cours_eau (
 CREATE TABLE gemapi.ah (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     cours_eau_id uuid REFERENCES gemapi.cours_eau(id) ON DELETE RESTRICT,
-    nom text NOT NULL,
+    designation text NOT NULL,
     categorie text,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
@@ -233,7 +226,7 @@ CREATE TABLE gemapi.ah (
 CREATE TABLE gemapi.ah_stockage (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     ah_id uuid NOT NULL REFERENCES gemapi.ah(id) ON DELETE RESTRICT,
-    nom text NOT NULL,
+    designation text NOT NULL,
     geom geometry(Polygon,__STORAGE_SRID__) NOT NULL,
     surface_m2 double precision GENERATED ALWAYS AS (ST_Area(geom)) STORED,
     surface_ha double precision GENERATED ALWAYS AS (ST_Area(geom) / 10000.0) STORED,
@@ -249,7 +242,7 @@ CREATE TABLE gemapi.ah_stockage (
 CREATE TABLE gemapi.ah_ouvrage (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     ah_id uuid NOT NULL REFERENCES gemapi.ah(id) ON DELETE RESTRICT,
-    nom text,
+    designation text,
     geom geometry(LineString,__STORAGE_SRID__) NOT NULL,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
@@ -261,7 +254,7 @@ CREATE TABLE gemapi.ah_ouvrage (
 
 CREATE TABLE gemapi.sites_terrestres (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    nom text NOT NULL,
+    designation text NOT NULL,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
@@ -273,9 +266,8 @@ CREATE TABLE gemapi.sites_terrestres (
 
 CREATE TABLE gemapi.systemes (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    libelle text NOT NULL,
+    designation text NOT NULL,
     commentaire text,
-    designation text,
     population_protegee integer,
     classement text,
     niveau_protection text,
@@ -290,7 +282,7 @@ CREATE TABLE gemapi.digues (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     systeme_endiguement_id uuid NOT NULL REFERENCES gemapi.systemes(id) ON DELETE RESTRICT,
     cours_eau_id uuid REFERENCES gemapi.cours_eau(id) ON DELETE RESTRICT,
-    nom text NOT NULL CHECK (trim(nom) <> ''),
+    designation text NOT NULL CHECK (trim(designation) <> ''),
     identifiant_externe text,
     commentaire text,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -305,8 +297,10 @@ CREATE TABLE gemapi.digues (
 
 CREATE TABLE gemapi.ah_sections (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    designation text,
     ah_id uuid NOT NULL REFERENCES gemapi.ah(id) ON DELETE RESTRICT,
     geom_reference geometry(LineString,__STORAGE_SRID__) NOT NULL,
+    longueur_m double precision GENERATED ALWAYS AS (ST_Length(geom_reference)) STORED,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     valide_par text NOT NULL,
     date_validation timestamptz NOT NULL,
@@ -327,14 +321,11 @@ CREATE TABLE gemapi.parties_physiques (
     date_fin date,
     commentaire text,
     designation text,
-    type_rive_id text REFERENCES gemapi.rives(id) ON DELETE RESTRICT,
-    typologie_troncon_id text REFERENCES gemapi.typologies_troncon(id) ON DELETE RESTRICT,
     geometry geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     source_id text REFERENCES gemapi.sources_information(id) ON DELETE RESTRICT,
-    cote_id text REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
-    position_id text REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -344,7 +335,6 @@ CREATE TABLE gemapi.parties_physiques (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
     CHECK (date_fin >= date_debut),
-    CHECK (type_partie_id <> 'CRETE' OR (cote_id IS NULL AND position_id IS NULL)),
     CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_section_id) = 1)
 );
 
@@ -362,6 +352,8 @@ CREATE TABLE gemapi.cheminements (
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -388,6 +380,8 @@ CREATE TABLE gemapi.vegetation (
     ah_section_id uuid REFERENCES gemapi.ah_sections(id) ON DELETE RESTRICT,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -410,6 +404,8 @@ CREATE TABLE gemapi.ouvrages_particuliers (
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
     type_id text REFERENCES gemapi.types_ouvrage_particulier(id) ON DELETE RESTRICT,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -422,7 +418,7 @@ CREATE TABLE gemapi.ouvrages_particuliers (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT','LINESTRING','MULTILINESTRING','POLYGON','MULTIPOLYGON')),
     CHECK (date_fin >= date_debut),
-    CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id, site_terrestre_id) <= 1)
+    CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id, site_terrestre_id) = 1)
 );
 
 CREATE TABLE gemapi.equipements_mesure (
@@ -432,8 +428,8 @@ CREATE TABLE gemapi.equipements_mesure (
     commentaire text,
     date_debut date,
     date_fin date,
-    cote_id text REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
-    position_id text REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     source_id text REFERENCES gemapi.sources_information(id) ON DELETE RESTRICT,
     dimension_horizontale double precision,
     dimension_verticale double precision,
@@ -451,7 +447,7 @@ CREATE TABLE gemapi.equipements_mesure (
         NOT ST_IsEmpty(geometry) AND ST_IsValid(geometry)
         AND GeometryType(geometry) IN ('POINT','MULTIPOINT')),
     CHECK (date_fin >= date_debut),
-    CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id) <= 1)
+    CHECK (num_nonnulls(digue_id, ah_ouvrage_id, ah_stockage_id, ah_section_id) = 1)
 );
 
 CREATE TABLE gemapi.ouvrages_hydrauliques (
@@ -469,6 +465,8 @@ CREATE TABLE gemapi.ouvrages_hydrauliques (
     largeur_max double precision,
     hauteur double precision,
     annee_construction integer,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -489,8 +487,8 @@ CREATE TABLE gemapi.structures_constitutives (
     date_fin date,
     fonction_id text REFERENCES gemapi.fonctions_structure(id) ON DELETE RESTRICT,
     materiau_id text REFERENCES gemapi.materiaux_structure(id) ON DELETE RESTRICT,
-    position_id text REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
-    cote_id text REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
     source_id text REFERENCES gemapi.sources_information(id) ON DELETE RESTRICT,
     valid boolean NOT NULL DEFAULT false,
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
@@ -526,8 +524,8 @@ CREATE TABLE gemapi.desordres (
     designation text,
     commentaire text,
     lieu_dit text,
-    cote_id text REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
-    position_id text REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
     source_id text REFERENCES gemapi.sources_information(id) ON DELETE RESTRICT,
     date_debut date,
     date_fin date,
@@ -604,7 +602,7 @@ CREATE TABLE gemapi.prestations (
     cheminement_id uuid REFERENCES gemapi.cheminements(id) ON DELETE RESTRICT,
     vegetation_id uuid REFERENCES gemapi.vegetation(id) ON DELETE RESTRICT,
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    intitule text,
+    designation text,
     type_prestation_id uuid NOT NULL REFERENCES gemapi.types_prestations(id) ON DELETE RESTRICT,
     prestataire_id uuid NOT NULL REFERENCES gemapi.prestataires(id) ON DELETE RESTRICT,
     statut_id uuid NOT NULL REFERENCES gemapi.statuts_prestations(id) ON DELETE RESTRICT,
@@ -613,14 +611,15 @@ CREATE TABLE gemapi.prestations (
     quantite numeric,
     unite text,
     description text,
-    position text NOT NULL DEFAULT 'Indéfini' CHECK (position IN ('Berge','Talus côté rivière / stockage','Crête','Talus côté terre','Indéfini')),
-    rive text NOT NULL DEFAULT 'Indéfinie' CHECK (rive IN ('Gauche','Droite','Les deux','Indéfinie')),
     photo_1 text,
     photo_1_commentaire text,
     photo_2 text,
     photo_2_commentaire text,
     geom geometry(Geometry,__STORAGE_SRID__) NOT NULL,
     technicien_id uuid NOT NULL REFERENCES gemapi.techniciens(id) ON DELETE RESTRICT,
+    cote_id text NOT NULL DEFAULT 'RefCote:99' REFERENCES gemapi.cotes(id) ON DELETE RESTRICT,
+    position_id text NOT NULL DEFAULT 'RefPosition:99' REFERENCES gemapi.positions(id) ON DELETE RESTRICT,
+    rive_id text NOT NULL DEFAULT 'RefRive:99' REFERENCES gemapi.rives(id) ON DELETE RESTRICT,
     cree_le timestamptz NOT NULL DEFAULT clock_timestamp(),
     modifie_par text,
     date_modification timestamptz,
@@ -666,6 +665,7 @@ CREATE TABLE gemapi.bassin_hydrographique (
 
 CREATE TABLE gemapi.troncons_virtuels (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    designation text,
     digue_id uuid NOT NULL REFERENCES gemapi.digues(id) ON DELETE RESTRICT,
     debut_m double precision NOT NULL,
     fin_m double precision NOT NULL,
@@ -692,14 +692,13 @@ CREATE INDEX ON gemapi.ah_sections (ah_id) WHERE ah_id IS NOT NULL;
 CREATE INDEX ON gemapi.ah_sections USING gist (geom_reference);
 CREATE INDEX ON gemapi.parties_physiques (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.parties_physiques (ah_section_id) WHERE ah_section_id IS NOT NULL;
-CREATE INDEX ON gemapi.parties_physiques (cote_id) WHERE cote_id IS NOT NULL;
+CREATE INDEX ON gemapi.parties_physiques (cote_id);
 CREATE INDEX ON gemapi.parties_physiques (digue_id) WHERE digue_id IS NOT NULL;
-CREATE INDEX ON gemapi.parties_physiques (position_id) WHERE position_id IS NOT NULL;
 CREATE INDEX ON gemapi.parties_physiques (source_id) WHERE source_id IS NOT NULL;
 CREATE INDEX ON gemapi.parties_physiques (type_partie_id) WHERE type_partie_id IS NOT NULL;
-CREATE INDEX ON gemapi.parties_physiques (type_rive_id) WHERE type_rive_id IS NOT NULL;
-CREATE INDEX ON gemapi.parties_physiques (typologie_troncon_id) WHERE typologie_troncon_id IS NOT NULL;
 CREATE INDEX ON gemapi.parties_physiques USING gist (geometry);
+CREATE INDEX ON gemapi.cheminements (cote_id);
+CREATE INDEX ON gemapi.cheminements (position_id);
 CREATE INDEX ON gemapi.cheminements (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.cheminements (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.cheminements (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
@@ -707,6 +706,8 @@ CREATE INDEX ON gemapi.cheminements (digue_id) WHERE digue_id IS NOT NULL;
 CREATE INDEX ON gemapi.cheminements (site_terrestre_id) WHERE site_terrestre_id IS NOT NULL;
 CREATE INDEX ON gemapi.cheminements (type_cheminement_id) WHERE type_cheminement_id IS NOT NULL;
 CREATE INDEX ON gemapi.cheminements USING gist (geometry);
+CREATE INDEX ON gemapi.vegetation (cote_id);
+CREATE INDEX ON gemapi.vegetation (position_id);
 CREATE INDEX ON gemapi.vegetation (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.vegetation (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.vegetation (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
@@ -714,6 +715,8 @@ CREATE INDEX ON gemapi.vegetation (digue_id) WHERE digue_id IS NOT NULL;
 CREATE INDEX ON gemapi.vegetation (famille_vegetation) WHERE famille_vegetation IS NOT NULL;
 CREATE INDEX ON gemapi.vegetation (site_terrestre_id) WHERE site_terrestre_id IS NOT NULL;
 CREATE INDEX ON gemapi.vegetation USING gist (geometry);
+CREATE INDEX ON gemapi.ouvrages_particuliers (cote_id);
+CREATE INDEX ON gemapi.ouvrages_particuliers (position_id);
 CREATE INDEX ON gemapi.ouvrages_particuliers (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.ouvrages_particuliers (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.ouvrages_particuliers (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
@@ -724,12 +727,14 @@ CREATE INDEX ON gemapi.ouvrages_particuliers USING gist (geometry);
 CREATE INDEX ON gemapi.equipements_mesure (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.equipements_mesure (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.equipements_mesure (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
-CREATE INDEX ON gemapi.equipements_mesure (cote_id) WHERE cote_id IS NOT NULL;
+CREATE INDEX ON gemapi.equipements_mesure (cote_id);
 CREATE INDEX ON gemapi.equipements_mesure (digue_id) WHERE digue_id IS NOT NULL;
-CREATE INDEX ON gemapi.equipements_mesure (position_id) WHERE position_id IS NOT NULL;
+CREATE INDEX ON gemapi.equipements_mesure (position_id);
 CREATE INDEX ON gemapi.equipements_mesure (source_id) WHERE source_id IS NOT NULL;
 CREATE INDEX ON gemapi.equipements_mesure (type_id) WHERE type_id IS NOT NULL;
 CREATE INDEX ON gemapi.equipements_mesure USING gist (geometry);
+CREATE INDEX ON gemapi.ouvrages_hydrauliques (cote_id);
+CREATE INDEX ON gemapi.ouvrages_hydrauliques (position_id);
 CREATE INDEX ON gemapi.ouvrages_hydrauliques (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.ouvrages_hydrauliques (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.ouvrages_hydrauliques (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
@@ -739,11 +744,11 @@ CREATE INDEX ON gemapi.ouvrages_hydrauliques USING gist (geometry);
 CREATE INDEX ON gemapi.structures_constitutives (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.structures_constitutives (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.structures_constitutives (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
-CREATE INDEX ON gemapi.structures_constitutives (cote_id) WHERE cote_id IS NOT NULL;
+CREATE INDEX ON gemapi.structures_constitutives (cote_id);
 CREATE INDEX ON gemapi.structures_constitutives (digue_id) WHERE digue_id IS NOT NULL;
 CREATE INDEX ON gemapi.structures_constitutives (fonction_id) WHERE fonction_id IS NOT NULL;
 CREATE INDEX ON gemapi.structures_constitutives (materiau_id) WHERE materiau_id IS NOT NULL;
-CREATE INDEX ON gemapi.structures_constitutives (position_id) WHERE position_id IS NOT NULL;
+CREATE INDEX ON gemapi.structures_constitutives (position_id);
 CREATE INDEX ON gemapi.structures_constitutives (source_id) WHERE source_id IS NOT NULL;
 CREATE INDEX ON gemapi.structures_constitutives (type_structure_id) WHERE type_structure_id IS NOT NULL;
 CREATE INDEX ON gemapi.structures_constitutives USING gist (geometry);
@@ -752,13 +757,13 @@ CREATE INDEX ON gemapi.desordres (ah_section_id) WHERE ah_section_id IS NOT NULL
 CREATE INDEX ON gemapi.desordres (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (categorie_desordre_id) WHERE categorie_desordre_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (cheminement_id) WHERE cheminement_id IS NOT NULL;
-CREATE INDEX ON gemapi.desordres (cote_id) WHERE cote_id IS NOT NULL;
+CREATE INDEX ON gemapi.desordres (cote_id);
 CREATE INDEX ON gemapi.desordres (digue_id) WHERE digue_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (equipement_mesure_id) WHERE equipement_mesure_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (ouvrage_hydraulique_id) WHERE ouvrage_hydraulique_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (ouvrage_particulier_id) WHERE ouvrage_particulier_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (partie_physique_id) WHERE partie_physique_id IS NOT NULL;
-CREATE INDEX ON gemapi.desordres (position_id) WHERE position_id IS NOT NULL;
+CREATE INDEX ON gemapi.desordres (position_id);
 CREATE INDEX ON gemapi.desordres (site_terrestre_id) WHERE site_terrestre_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (source_id) WHERE source_id IS NOT NULL;
 CREATE INDEX ON gemapi.desordres (structure_id) WHERE structure_id IS NOT NULL;
@@ -781,6 +786,9 @@ CREATE INDEX ON gemapi.observations (suite_apporter_id) WHERE suite_apporter_id 
 CREATE INDEX ON gemapi.observations (urgence_id);
 CREATE INDEX ON gemapi.observations (vegetation_id) WHERE vegetation_id IS NOT NULL;
 CREATE INDEX ON gemapi.photos (observation_id) WHERE observation_id IS NOT NULL;
+CREATE INDEX ON gemapi.prestations (cote_id);
+CREATE INDEX ON gemapi.prestations (position_id);
+CREATE INDEX ON gemapi.prestations (rive_id);
 CREATE INDEX ON gemapi.prestations (ah_ouvrage_id) WHERE ah_ouvrage_id IS NOT NULL;
 CREATE INDEX ON gemapi.prestations (ah_section_id) WHERE ah_section_id IS NOT NULL;
 CREATE INDEX ON gemapi.prestations (ah_stockage_id) WHERE ah_stockage_id IS NOT NULL;
@@ -806,7 +814,7 @@ CREATE INDEX ON gemapi.troncons_virtuels (digue_id) WHERE digue_id IS NOT NULL;
 CREATE VIEW gemapi.prestations_fiches WITH (security_invoker=true) AS
 SELECT
     p.id,
-    p.intitule,
+    p.designation,
     tp.libelle AS type_prestation,
     pr.nom AS prestataire,
     s.libelle AS statut,
@@ -831,8 +839,9 @@ SELECT
     p.surface_m2,
     p.surface_ha,
     p.modifie_par,
-    p.position,
-    p.rive,
+    p.cote_id,
+    p.position_id,
+    p.rive_id,
     p.cours_eau_id, p.digue_id, p.ah_stockage_id, p.ah_ouvrage_id, p.site_terrestre_id, p.partie_physique_id, p.structure_id, p.ouvrage_particulier_id,
     p.ouvrage_hydraulique_id, p.equipement_mesure_id, p.capture_le, p.cheminement_id, p.vegetation_id,
     p.nombre_points,
@@ -936,9 +945,8 @@ BEGIN
                     p.vegetation_id,p.site_terrestre_id,p.cours_eau_id) <> 1 THEN
         RAISE EXCEPTION 'Rattachement unique obligatoire' USING ERRCODE='23514';
     END IF;
-    IF (p.position <> 'Indéfini' OR p.rive <> 'Indéfinie') AND
-       num_nonnulls(p.cours_eau_id,p.digue_id,p.ah_ouvrage_id,p.ah_section_id)=0 THEN
-        RAISE EXCEPTION 'Position ou rive incompatible avec la cible' USING ERRCODE='23514';
+    IF p.rive_id <> 'RefRive:99' AND p.cours_eau_id IS NULL THEN
+        RAISE EXCEPTION 'Une rive définie exige un cours d’eau comme parent direct' USING ERRCODE='23514';
     END IF;
     RETURN NULL;
 END $$;

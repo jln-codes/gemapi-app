@@ -1,4 +1,4 @@
-# Contrat des écritures en ligne 902
+# Contrat des écritures en ligne 903
 
 La session web utilise la connexion PostgreSQL du login individuel. Carte propose les créations accessibles dans le menu Créer et l’édition depuis la fiche. Base propose l’édition des attributs et rattachements en deux colonnes depuis l’en-tête de la fiche. Le dessin, le GPS, les médias se traitent dans Carte. Les sections et contrôleurs partagent le transport et les champs autorisés. [Authentification](GEMAPI-AUTH.md)
 
@@ -24,7 +24,9 @@ L’absence de révision donne 428. Un conflit, une référence périmée ou une
 
 ## Formulaires de terrain
 
-Les descripteurs des composants, désordres, observations et prestations identifient les supports admis avec `parent_unique`. Le sélecteur propose la famille puis l’objet. La mutation porte ensemble la nouvelle référence et la mise à null de l’ancienne. La création depuis une fiche conserve son rattachement contextuel. Hors ligne, la liste des objets provient du dossier préparé. Les ouvrages particuliers et équipements de mesure peuvent être autonomes.
+Les descripteurs des composants, désordres, observations et prestations identifient les supports admis avec `parent_unique`. Le sélecteur propose la famille puis l’objet. La mutation porte ensemble la nouvelle référence et la mise à null de l’ancienne. La création depuis une fiche conserve son rattachement contextuel. Hors ligne, la liste des objets provient du dossier préparé. Les quatre racines sont les systèmes, les AH, les sites terrestres et les cours d’eau. Les autres fiches ont un parent unique, y compris les équipements et ouvrages particuliers. Le lien hydrographique descriptif des digues et AH reste indépendant de cette filiation. Les tronçons virtuels servent au découpage analytique.
+
+Le champ `designation` identifie les vingt familles métier. En son absence, une section AH affiche « Section » et les huit premiers caractères de son UUID, un tronçon virtuel ses bornes en mètres. PostgreSQL calcule la longueur des sections depuis leur géométrie. Côté et Position sont indépendants, avec la valeur initiale Indéfini. La rive des prestations se renseigne sur cours d’eau direct et revient à Indéfini lors d’un transfert vers une autre famille.
 
 La digue possède un tracé orienté, la section AH une géométrie propre dans `geom_reference`. Chaque digue et chaque AH peuvent référencer un cours d’eau à titre descriptif. Le déplacement d’un cours d’eau conserve le tracé de la digue et des sections. Un tronçon virtuel possède un UUID et un intervalle métrique sur sa digue. La correction d’un tracé déjà découpé demande la revalidation explicite de ses bornes. Le formulaire de digue fournit les intervalles courants et leur empreinte dans `objet.decoupage`. La requête de correction fournit `revalider_decoupage` avec cette empreinte. Les UUID et les bornes sont réinstallés et contrôlés dans la transaction de correction. Un intervalle devenu invalide annule l’ensemble.
 

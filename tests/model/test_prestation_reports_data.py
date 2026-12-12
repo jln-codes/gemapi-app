@@ -1,4 +1,4 @@
-"""Présélection et mesures sur une installation PostgreSQL/PostGIS 902 jetable."""
+"""Présélection et mesures sur une installation PostgreSQL/PostGIS 903 jetable."""
 
 from contextlib import contextmanager
 import json
@@ -95,7 +95,7 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                     result = prepare(db, query, detail=True)
                     self.assertEqual({row["id"] for row in result["rows"]}, expected, (family, identifier))
             for option in choices["troncons_virtuels"]:
-                self.assertIn(" à ", option["label"])
+                self.assertRegex(option["label"], r"^\d+(?:\.\d+)? – \d+(?:\.\d+)? m$")
                 self.assertIsNotNone(option["digue_id"])
                 self.assertIsNotNone(option["systeme_id"])
             rows = all_rows["rows"]
@@ -151,7 +151,7 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                     start="2024-12-01", end="2025-03-01"):
         return self.admin.execute(sql.SQL("""
             INSERT INTO prestations (
-                {}, intitule, type_prestation_id, prestataire_id, statut_id,
+                {}, designation, type_prestation_id, prestataire_id, statut_id,
                 date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le,quantite,unite
             ) SELECT %s,'Qualification des rapports',type_prestation_id,prestataire_id,
                 (SELECT id FROM statuts_prestations WHERE code=%s),
@@ -159,7 +159,7 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                 FROM prestations ORDER BY id LIMIT 1 RETURNING id::text
         """).format(sql.Identifier(parent_column)), (parent_id, status, start, end, geom, quantity)).fetchone()[0]
 
-    def test_secondaire_et_autonome_gardent_leur_veritable_rattachement(self):
+    def test_secondaires_de_deux_racines_gardent_leur_veritable_rattachement(self):
         zone, ah = self.admin.execute("SELECT id,ah_id FROM ah_stockage ORDER BY id LIMIT 1").fetchone()
         secondary = self.admin.execute("""
             INSERT INTO equipements_mesure(ah_stockage_id,type_id,geometry,designation)
@@ -167,33 +167,33 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                    ST_PointOnSurface(s.geom),'Mesure sous un stockage'
             FROM ah_stockage s WHERE s.id=%s RETURNING id
         """, (zone,)).fetchone()[0]
-        autonomous = self.admin.execute("""
-            INSERT INTO equipements_mesure(type_id,geometry,designation)
-            SELECT type_id,geometry,'Mesure sans parent' FROM equipements_mesure WHERE id=%s RETURNING id
+        levee_equipment = self.admin.execute("""
+            INSERT INTO equipements_mesure(type_id,geometry,designation,digue_id)
+            SELECT type_id,geometry,'Mesure sur digue',(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s RETURNING id
         """, (secondary,)).fetchone()[0]
         attached = self._prestation("equipement_mesure_id", secondary, "POINT(850220 6570000)")
-        detached = self._prestation("equipement_mesure_id", autonomous, "POINT(850220 6570000)")
+        outside = self._prestation("equipement_mesure_id", levee_equipment, "POINT(850220 6570000)")
         scoped = self.report({"ah": [ah], "ah_stockage": [zone]})
         by_id = {row["id"]: row for row in scoped["rows"]}
         self.assertIn(attached, by_id)
-        self.assertNotIn(detached, by_id)
+        self.assertNotIn(outside, by_id)
         self.assertIsNone(self.admin.execute("SELECT id FROM prestations__ah WHERE prestation_id=%s", (attached,)).fetchone())
         self.assertEqual(next(p for p in by_id[attached]["parents"] if p["direct"]),
                          {"id": str(secondary), "famille": "equipements_mesure",
                           "label": "Mesure sous un stockage", "direct": True})
         all_rows = self.report(grouping=("ah",))
         unknown = next(node for node in all_rows["groups"] if node["id"] is None)
-        self.assertIn(detached, unknown["row_ids"])
+        self.assertIn(outside, unknown["row_ids"])
         self.assertEqual(unknown["label"], "Sans unité structurante de ce type")
         # Isoler ces témoins du jeu de données destiné aux mesures et aux autres scénarios.
-        self.admin.execute("DELETE FROM prestations WHERE id=ANY(%s::uuid[])", ([attached, detached],))
-        self.admin.execute("DELETE FROM equipements_mesure WHERE id=ANY(%s)", ([secondary, autonomous],))
+        self.admin.execute("DELETE FROM prestations WHERE id=ANY(%s::uuid[])", ([attached, outside],))
+        self.admin.execute("DELETE FROM equipements_mesure WHERE id=ANY(%s)", ([secondary, levee_equipment],))
 
     def test_troncons_recouvrements_geometrie_historique_et_decimales(self):
-        systems = [self.admin.execute("INSERT INTO systemes(libelle) VALUES ('Homonyme') RETURNING id").fetchone()[0]
+        systems = [self.admin.execute("INSERT INTO systemes(designation) VALUES ('Homonyme') RETURNING id").fetchone()[0]
                    for _ in range(2)]
         levees = [self.admin.execute("""
-            INSERT INTO digues(systeme_endiguement_id,nom,geom)
+            INSERT INTO digues(systeme_endiguement_id,designation,geom)
             VALUES (%s,'Digue des segments',ST_GeomFromText('LINESTRING(850000 6570000,850500 6570000)',2154))
             RETURNING id
         """, (system,)).fetchone()[0] for system in systems]
@@ -277,9 +277,9 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
             }
         self.assertEqual(metrics["Montagny"]["comptage"]["effectif"], 100)
         self.admin.execute("""
-            INSERT INTO prestations (digue_id, intitule, type_prestation_id, prestataire_id,
+            INSERT INTO prestations (digue_id, designation, type_prestation_id, prestataire_id,
                 statut_id, date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le,quantite,unite)
-            SELECT p.digue_id,p.intitule,p.type_prestation_id,p.prestataire_id,p.statut_id,p.date_debut,
+            SELECT p.digue_id,p.designation,p.type_prestation_id,p.prestataire_id,p.statut_id,p.date_debut,
                 p.date_fin,p.geom,p.technicien_id,'Prestation',p.capture_le,p.quantite,p.unite
             FROM (SELECT * FROM prestations WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1) p
             CROSS JOIN generate_series(1,500)

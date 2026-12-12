@@ -6,7 +6,7 @@ Dans **Base → Outils → Éditer un rapport de prestations**, choisir **Fiches
 
 Les valeurs d’un même critère se combinent par OU. Les critères distincts se combinent par ET. La commune provient de l’intersection avec la géométrie enregistrée de la prestation. Une intervention terminée peut être sélectionnée pour un exercice qu’elle traverse. Le classement annuel utilise toujours l’année du début. Le code métier du statut détermine l’achèvement. Une sélection parent et descendant reste leur intersection.
 
-La filiation de gestion PostgreSQL inclut les objets secondaires des unités structurantes et garde le support métier réel. Un cours d’eau sélectionne ses prestations directement rattachées. La référence hydrographique d’une digue ou d’un AH est descriptive. Le périmètre d’un AH inclut ses descendants indirects alors que les autres consommateurs de `prestations__ah` conservent le périmètre historique. Les prestations autonomes figurent dans les rapports non restreints par patrimoine.
+La filiation de gestion PostgreSQL inclut les objets secondaires des unités structurantes et garde le support métier réel. Un cours d’eau sélectionne ses prestations directement rattachées. La référence hydrographique d’une digue ou d’un AH est descriptive. Le périmètre d’un AH inclut ses descendants indirects alors que les autres consommateurs de `prestations__ah` conservent le périmètre historique. Un groupe sans unité structurante de la famille demandée peut contenir des prestations rattachées à une autre racine.
 
 Les tronçons proposés suivent les SE et digues cochés. Une sélection devenue incompatible reste affichée et peut être retirée. Le moteur vérifie l’appartenance à la digue avant le calcul des contacts avec le tracé. À une borne commune, le contact ponctuel relève du tronçon qui y commence. Une borne terminale reste incluse. Une intersection linéaire de longueur positive contribue à chaque tronçon concerné. Une surface traversée produit une longueur sur le tracé. La longueur, l’aire, le nombre de points et la provenance historiques viennent de la prestation enregistrée.
 
@@ -44,7 +44,7 @@ docker compose ps
 docker compose logs --tail=80 app basemap
 ```
 
-Sur une installation jetable existante du modèle 902, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
+Sur une installation jetable existante du modèle 903, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
 
 ```bash
 docker compose build app basemap

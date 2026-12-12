@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .heritage import MANAGEMENT_PARENTS, ancestor_ctes, descendant_ctes_for_selection
-from .map_reads import FAMILIES, fail
+from .map_reads import FAMILIES, display_name, fail
 from .sector_contacts import sector_contacts_ctes
 
 
@@ -55,7 +55,7 @@ REFERENCES = {
 # Toute modification d’une relation utilisée pour sélectionner, grouper ou
 # restituer les données invalide l’instantané, même si son effectif est stable.
 REPORT_TABLES = frozenset({
-    "prestations", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
+    "prestations", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
     *(table for table, _, _ in REFERENCES.values()),
 })
 
@@ -125,14 +125,10 @@ def options(db):
     ]
     for key in STRUCTURAL:
         if key == "troncons_virtuels":
-            reads.append(f"""SELECT '{key}', v.id::text, {_sector_label('v', 'd')}, d.id, d.systeme_endiguement_id
+            reads.append(f"""SELECT '{key}', v.id::text, {display_name('troncons_virtuels','v')}, d.id, d.systeme_endiguement_id
                 FROM {schema}.troncons_virtuels v JOIN {schema}.digues d ON d.id=v.digue_id""")
-        elif key in ("ah_ouvrage", "ah_stockage", "ah_sections"):
-            label = _label(key, "o")
-            reads.append(f"""SELECT '{key}',o.id::text,concat(h.nom,' — ',{label}),NULL::uuid,NULL::uuid
-                FROM {schema}.{key} o JOIN {schema}.ah h ON h.id=o.ah_id""")
         else:
-            reads.append(f"""SELECT '{key}', o.id::text, {_label(key, 'o')}, NULL::uuid, NULL::uuid
+            reads.append(f"""SELECT '{key}', o.id::text, {display_name(key, 'o')}, NULL::uuid, NULL::uuid
                 FROM {schema}.{key} o""")
     choices = {key: [] for key in AXES}
     choices["achevement"] = [{"id": key, "label": label} for key, label in COMPLETION.items()]
@@ -143,20 +139,10 @@ def options(db):
     return {"options": choices}
 
 
-def _label(family, alias):
-    if family == "ah_sections":
-        return f"coalesce(nullif({alias}.commentaire,''),'Section AH')"
-    return f"coalesce(nullif({alias}.{FAMILIES[family].label},''),'Sans nom')"
-
-
-def _sector_label(sector, digue):
-    return f"concat({digue}.nom,' — ',{sector}.debut_m,' à ',{sector}.fin_m,' m')"
-
-
 def _sector_ctes(db, *, subject, ancestry_prefix, restrict):
     schema = db.schema
     ctes = [f"""decoupage AS (
-        SELECT v.*, {_sector_label('v', 'd')} AS label,
+        SELECT v.*, {display_name('troncons_virtuels','v')} AS label,
             NOT EXISTS (SELECT FROM {schema}.troncons_virtuels n
                 WHERE n.digue_id=v.digue_id AND n.debut_m=v.fin_m) AS terminal
         FROM {schema}.troncons_virtuels_carte v JOIN {schema}.digues d ON d.id=v.digue_id
@@ -253,7 +239,7 @@ def _rows(db, identifiers, query):
             geometry = FAMILIES[family].geom
             if geometry:
                 shape = f"CASE WHEN {direct_test} THEN o.{geometry} END"
-        parents.append(f"""SELECT m.subject_id, '{family}' AS famille, m.id, {_label(family, 'o')} AS label,
+        parents.append(f"""SELECT m.subject_id, '{family}' AS famille, m.id, {display_name(family, 'o')} AS label,
             {direct_test} AS direct,{shape} AS geom
             FROM ancestor_{family} m JOIN {schema}.{family} o ON o.id=m.id
             JOIN {schema}.prestations p ON p.id=m.subject_id""")
@@ -285,8 +271,8 @@ def _rows(db, identifiers, query):
         sector_join = "LEFT JOIN sector_members seg ON seg.prestation=p.id"
         contacts = "seg.secteurs"
     rows = db.rows(f"""WITH {', '.join(ctes)}
-        SELECT p.id::text,p.intitule,p.description,p.date_debut,p.date_fin,p.quantite::text,p.unite,
-            p.position,p.rive,p.modifie_par,p.date_modification,p.origine_mesures,p.capture_le,
+        SELECT p.id::text,p.designation,p.description,p.date_debut,p.date_fin,p.quantite::text,p.unite,
+            cote.libelle AS cote,pos.libelle AS position,rive.libelle AS rive,p.modifie_par,p.date_modification,p.origine_mesures,p.capture_le,
             p.nombre_points,p.longueur_m,p.surface_m2,p.surface_ha,ST_NumGeometries(p.geom) AS geometry_parts,
             t.libelle AS type,concat_ws(' ',ch.prenom,ch.nom) AS technicien,
             pr.nom AS prestataire,s.libelle AS statut,s.code AS statut_code,
@@ -300,6 +286,9 @@ def _rows(db, identifiers, query):
                 jsonb_build_object('storage_key',p.photo_2,'commentaire',p.photo_2_commentaire)
             ) AS photos
         FROM selected z JOIN {schema}.prestations p USING (id)
+        JOIN {schema}.cotes cote ON cote.id=p.cote_id
+        JOIN {schema}.positions pos ON pos.id=p.position_id
+        JOIN {schema}.rives rive ON rive.id=p.rive_id
         JOIN {schema}.types_prestations t ON t.id=p.type_prestation_id
         JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
         JOIN {schema}.techniciens ch ON ch.id=p.technicien_id
@@ -310,7 +299,7 @@ def _rows(db, identifiers, query):
             FROM {schema}.communes c WHERE ST_Intersects(c.geom,p.geom)
         ) lieux ON true
         {sector_join}
-        ORDER BY p.date_debut, p.intitule NULLS LAST, p.id
+        ORDER BY p.date_debut, p.designation NULLS LAST, p.id
     """, args)
     for row in rows:
         row["secteurs"] = row["secteurs"] or []

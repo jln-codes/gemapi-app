@@ -11,7 +11,7 @@ from psycopg.conninfo import conninfo_to_dict
 from qgis_bundle import bundle
 from production import ROOT, Target, run, verify_hba
 from model.install import install, permissions, trusted_path
-from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE, MODEL_VERSION
 
 
 def compose_start(args, target):
@@ -69,7 +69,7 @@ def main():
         db.execute(trusted_path(target.schema))
         digest, _ = db.execute(MODEL_STRUCTURE, (target.schema,)).fetchone()
         if digest != MODEL_SIGNATURE:
-            raise ValueError("Le schéma de production est incompatible avec le modèle 902.")
+            raise ValueError(f"Le schéma de production est incompatible avec le modèle {MODEL_VERSION}.")
         from gemapi.crs import SCHEMA_SRIDS
         srids = db.execute(SCHEMA_SRIDS, (target.schema,)).fetchall()
         if srids != [(target.srid,)]:

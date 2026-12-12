@@ -24,7 +24,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             self.assertFalse(readonly["formulaires"]["photos"]["droits"]["creation"])
             self.assertNotEqual(pack["identite"]["proprietaire"], readonly["identite"]["proprietaire"])
             headers = {"X-Gemapi-Terrain": pack["identite"]["proprietaire"], "Operation-Id": str(uuid4())}
-            body = {"champs": {"libelle": "Témoin différé"}, "creation_id": str(uuid4())}
+            body = {"champs": {"designation": "Témoin différé"}, "creation_id": str(uuid4())}
             self.assertEqual(reader.post(path("systemes"), json=body, headers=headers).status_code, 409)
             with patch.dict(os.environ, {"FIELD_DATA_EPOCH": str(uuid4())}):
                 self.assertEqual(
@@ -49,7 +49,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             replayed = patrimony.post(path("systemes"), json=body, headers=headers)
             self.assertEqual(replayed.status_code, 201)
             self.assertEqual(replayed.json(), saved.json())
-            changed = dict(body, champs={"libelle": "Intention différente"})
+            changed = dict(body, champs={"designation": "Intention différente"})
             self.assertEqual(patrimony.post(path("systemes"), json=changed, headers=headers).status_code, 409)
             self.admin.execute("REVOKE milieux_patrimoine FROM patrimoine")
             self.admin.execute("GRANT milieux_consultation TO patrimoine")
@@ -66,7 +66,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             owner = c.get("/api/terrain/identite").json()["proprietaire"]
             ident = str(uuid4())
             headers = {"X-Gemapi-Terrain": owner, "Operation-Id": str(uuid4())}
-            data = {"creation_id": ident, "champs": {"libelle": "Émission puis suppression"}}
+            data = {"creation_id": ident, "champs": {"designation": "Émission puis suppression"}}
             saved = c.post(path("systemes"), headers=headers, json=data)
             self.assertEqual(saved.status_code, 201, saved.text)
             self.admin.execute("DELETE FROM systemes WHERE id=%s", (ident,))
@@ -143,7 +143,7 @@ class FieldScopeTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(
                 c.post(
                     path("systemes"),
-                    json={"champs": {"libelle": "Refus dossier ancien"}},
+                    json={"champs": {"designation": "Refus dossier ancien"}},
                     headers={"X-Gemapi-Terrain": first["proprietaire"]},
                 ).status_code,
                 409,

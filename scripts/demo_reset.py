@@ -48,7 +48,7 @@ def reset_body():
         "sources_information", "statuts_prestations", "structures_constitutives", "suites_apporter",
         "systemes", "techniciens", "troncons_virtuels", "types_cheminement", "types_desordre",
         "types_equipement_mesure", "types_ouvrage_hydraulique", "types_ouvrage_particulier",
-        "types_partie_physique", "types_prestations", "types_structure", "typologies_troncon",
+        "types_partie_physique", "types_prestations", "types_structure",
         "urgences", "vegetation", "_verrous_traces",
     )
     expected = ", ".join(map(literal, sorted(tables)))

@@ -10,7 +10,7 @@ from .heritage import HeritageTarget, descendant_ctes, descendant_predicate, des
 from .prestation_quantity import readable_quantity
 
 from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
-                        fail, geometry_origin, HeritageScope)
+                        display_name, fail, geometry_origin, HeritageScope)
 from .models import DATA_VIEW_DEFAULT_PAGE_SIZE, DATA_VIEW_MAX_FIELDS, DATA_VIEW_MAX_PAGE_SIZE, DataViewFieldSelection
 
 GROUPS = {
@@ -24,9 +24,9 @@ GROUPS = {
     "Suivi": ("desordres", "observations", "photos"),
 }
 ROOTS = {key: group for group, keys in GROUPS.items() for key in keys}
-EXTRA = {"prestations": "statut type_prestation prestataire technicien surface_ha nombre_points position rive",
+EXTRA = {"prestations": "statut type_prestation prestataire technicien surface_ha nombre_points cote position rive",
          "digues": "systeme_endiguement_id", "ah_sections": "ah_id"}
-LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libellé", "intitule": "Intitulé",
+LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libellé",
           "date_debut": "Date de début", "date_fin": "Date de fin", "categorie_desordre_id": "Catégorie",
           "type_desordre_id": "Type de désordre", "date_observation": "Date d’observation",
           "date_photo": "Date de prise de vue", "valid": "Validé", "quantite": "Quantité", "unite": "Unité",
@@ -35,10 +35,10 @@ LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libell
           "surface_ha": "Surface (ha)", "surface_km2": "Surface (km²)", "longueur_m": "Longueur (m)"}
 DESIGNATIONS = {k: [column.removesuffix("_id") for column, _ in refs] for k, refs in REFERENCE_FIELDS.items()}
 INITIAL_COLUMNS = {
-    "prestations": ["intitule","statut","quantite","unite"],
+    "prestations": ["designation","statut","quantite","unite"],
     "desordres": ["designation","categorie_desordre","date_debut","date_fin"],
     "observations": ["designation","date_observation","observateur","urgence"],
-    "parties_physiques": ["designation","type_partie","typologie_troncon","valid"],
+    "parties_physiques": ["designation","type_partie","cote","valid"],
     "structures_constitutives": ["designation","type_structure","date_debut","valid"],
     "cheminements": ["designation","type_cheminement","date_debut","valid"],
     "equipements_mesure": ["designation","type","dimension_horizontale","dimension_verticale"],
@@ -46,10 +46,10 @@ INITIAL_COLUMNS = {
     "ouvrages_particuliers": ["designation","type","date_debut","valid"],
 }
 LABELS.update({"categorie_desordre":"Catégorie", "type_desordre":"Type de désordre", "type_partie":"Type de partie physique",
-               "typologie_troncon":"Typologie", "famille_vegetation":"Famille de végétation", "type_prestation":"Type de prestation",
+               "cote":"Côté", "cote_id":"Côté", "position_id":"Position", "rive_id":"Rive", "famille_vegetation":"Famille de végétation", "type_prestation":"Type de prestation",
                "statut_id":"Identifiant du statut", "valide_par":"Validé par", "evolution":"Évolution",
                "date_modification":"Dernière modification", "cree_le":"Créé le", "modifie_par":"Modifié par"})
-FIELDS = {key: list(dict.fromkeys([*INITIAL_COLUMNS.get(key, []), *FAMILIES[key].fields.split(), *DESIGNATIONS.get(key,[]), *EXTRA.get(key, "").split(), *DETAIL_FIELDS.get(key, "").split(), "id"]))
+FIELDS = {key: list(dict.fromkeys([*INITIAL_COLUMNS.get(key, []), *FAMILIES[key].fields.split(), *DESIGNATIONS.get(key,[]), *(r.removesuffix("_id") for r in DETAIL_REFERENCES.get(key,{})), *EXTRA.get(key, "").split(), *DETAIL_FIELDS.get(key, "").split(), "id"]))
           for key in ROOTS}
 EXPORT_LIMIT = 10000
 
@@ -104,6 +104,7 @@ def view_sources(root, target):
             sources.update(table for _, table in path)
     for family in {root, target}:
         sources.update(table for _, table in REFERENCE_FIELDS.get(family, ()))
+        sources.update(DETAIL_REFERENCES.get(family, {}).values())
         if family == "prestations":
             sources.update(("types_prestations", "statuts_prestations", "prestataires", "techniciens"))
         if family == "troncons_virtuels":
@@ -219,10 +220,15 @@ def relation_condition(db, root, related, base="t", other="r"):
 def table(db, key):
     if key == "ah":
         return db.ah_with_surfaces()
-    if key in REFERENCE_FIELDS:
-        columns, joins = db.reference_labels(key)
-        return f"(SELECT t.*, {', '.join(columns)} FROM {db.source(key)} t {joins})"
-    return f"{db.schema}.prestations_fiches" if key == "prestations" else db.source(key)
+    source = f"{db.schema}.prestations_fiches" if key == "prestations" else db.source(key)
+    columns, joins = db.reference_labels(key, detail=True)
+    return f"(SELECT t.*, {', '.join(columns)} FROM {source} t {joins})" if columns else source
+
+
+def view_column(family, field, alias):
+    if field == "designation" and family in {"ah_sections", "troncons_virtuels"}:
+        return display_name(family, alias)
+    return f"{alias}.{field}"
 
 
 def view(db, req, *, export=False, spatial=False):
@@ -248,14 +254,14 @@ def view(db, req, *, export=False, spatial=False):
     linked_labels = {}
     for key, selections in groups.items():
         if key == root:
-            projections.extend(f"t.{name} AS c{i}" for i, name in selections)
+            projections.extend(f"{view_column(key,name,'t')} AS c{i}" for i, name in selections)
         else:
             # Chaque sous-requête agrège les identités liées avant de joindre une autre branche.
-            aggregate = ", ".join(f"string_agg(r.{name}::text, ' · ' ORDER BY r.id) AS c{i}" for i, name in selections)
+            aggregate = ", ".join(f"string_agg({view_column(key,name,'r')}::text, ' · ' ORDER BY r.id) AS c{i}" for i, name in selections)
             designation = FAMILIES[key].label
             if not export and any(name == designation for _, name in selections):
                 linked_labels[key] = designation
-                aggregate += f", jsonb_agg(jsonb_build_array(r.id,r.{designation}) ORDER BY r.id) AS targets"
+                aggregate += f", jsonb_agg(jsonb_build_array(r.id,{view_column(key,designation,'r')}) ORDER BY r.id) AS targets"
                 projections.append(f"rel_{key}.targets AS targets_{key}")
             joins.append(f"LEFT JOIN LATERAL (SELECT {aggregate} FROM {table(db,key)} r WHERE "
                          f"{relation_condition(db, root, key)} AND {req.predicate(db, key, args, 'r')}) rel_{key} ON true")
@@ -279,11 +285,11 @@ def view(db, req, *, export=False, spatial=False):
         col = req.fields[req.filter_column]
         args["filter"] = req.filter_value
         if col.table == root:
-            where.append(f"t.{col.field}::text=%(filter)s")
+            where.append(f"{view_column(root,col.field,'t')}::text=%(filter)s")
         else:
             where.append(f"EXISTS (SELECT FROM {table(db, col.table)} r WHERE "
                          f"{relation_condition(db, root, col.table)} AND {req.predicate(db, col.table, args, 'r')} "
-                         f"AND r.{col.field}::text=%(filter)s)")
+                         f"AND {view_column(col.table,col.field,'r')}::text=%(filter)s)")
     geometry = "NULL"
     if spatial:
         column = FAMILIES[root].geom

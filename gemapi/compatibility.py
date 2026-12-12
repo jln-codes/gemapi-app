@@ -1,10 +1,10 @@
 """Contrat du catalogue installé, partagé par la maintenance et la webapp."""
 
-MODEL_RELEASE = "0.9.2"
-MODEL_VERSION = 902
+MODEL_RELEASE = "0.9.3"
+MODEL_VERSION = 903
 
-# Empreinte du catalogue 902 installé. Le SCR est qualifié séparément.
-MODEL_SIGNATURE = "b70ee0619a0ef98f1124dd70bd9aff50"
+# Empreinte du catalogue 903 installé. Le SCR est qualifié séparément.
+MODEL_SIGNATURE = "b63d9cfc5553e1a254a203fbc45eedb8"
 MODEL_STRUCTURE = """
     SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, a.attnum, a.attname,
            t.typname, CASE WHEN t.typname='geometry' AND a.atttypmod>=0 THEN

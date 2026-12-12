@@ -73,7 +73,7 @@ def check_delegation(folder, admin, password):
     admin.execute("GRANT gestion TO service_test WITH INHERIT FALSE, SET TRUE")
     with closing(authenticate(folder, "service_test", password)) as db, db.cursor() as cursor:
         cursor.execute("BEGIN; SET LOCAL ROLE gestion")
-        cursor.execute("""INSERT INTO "SIG essai".ah(nom) VALUES ('Essai')
+        cursor.execute("""INSERT INTO "SIG essai".ah(designation) VALUES ('Essai')
                           RETURNING session_user, current_user, modifie_par""")
         assert cursor.fetchone() == ("service_test", "gestion", "service_test")
         cursor.execute("ROLLBACK")
@@ -83,7 +83,7 @@ def check_delegation(folder, admin, password):
 
 def check_live_session(folder, admin, password):
     with closing(authenticate(folder, "gestion", password)) as db, db.cursor() as cursor:
-        cursor.execute("""INSERT INTO "SIG essai".ah(nom) VALUES ('Essai direct')
+        cursor.execute("""INSERT INTO "SIG essai".ah(designation) VALUES ('Essai direct')
                           RETURNING modifie_par, tableoid""")
         author, table_oid = cursor.fetchone()
         assert author == "gestion"

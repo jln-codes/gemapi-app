@@ -76,7 +76,7 @@ BODY = _style("rapport.corps", 8.1, 10.1)
 SMALL = _style("rapport.noter", 7.3, 9.5, color=MUTED)
 LABEL = _style("rapport.libelle", 7.2, 9.4, font=BOLD, color=MUTED)
 SECTION = _style("rapport.section", 9.5, 12, font=BOLD, color=BLUE, keepWithNext=True)
-SUBJECT = _style("rapport.intitule", 11.3, 14, font=BOLD, color=DARK_BLUE)
+SUBJECT = _style("rapport.designation", 11.3, 14, font=BOLD, color=DARK_BLUE)
 METRIC = _style("rapport.mesures", 7.6, 9.8)
 SCOPE = _style("rapport.perimetre", 8.5, 11.1, font=BOLD, color=BLUE)
 CAPTION = _style("rapport.legende", 7.4, 9.5, color=MUTED, alignment=TA_CENTER)
@@ -118,7 +118,7 @@ def _prestation_count(number):
 
 def _classification(row):
     return " — ".join((_text(row.get("type")), *(
-        f"{label} : {row[key]}" for key, label in (("position", "Position"), ("rive", "Rive")) if row.get(key)
+        f"{label} : {row[key]}" for key, label in (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key)
     )))
 
 
@@ -190,7 +190,7 @@ def _detail_card(row):
         metadata += " · Création : " + _text(row["cree_le"])
     rows = [
         [_paragraph("FICHE DE PRESTATION", SECTION), "", "", ""],
-        [_paragraph(row.get("intitule"), SUBJECT), "", "", ""],
+        [_paragraph(row.get("designation"), SUBJECT), "", "", ""],
         [_paragraph("Type", LABEL), _paragraph(_classification(row)), _paragraph("Statut", LABEL), _paragraph(row.get("statut"))],
         [_paragraph("Prestataire", LABEL), _paragraph(row.get("prestataire")), _paragraph("Technicien", LABEL), _paragraph(row.get("technicien"))],
         [_paragraph("Dates", LABEL), _paragraph(_date_range(row)), _paragraph("Quantité déclarée", LABEL),
@@ -331,13 +331,13 @@ def _synthetic_table(rows, path):
                            f"Technicien : {_text(row.get('technicien'))}"))
         territory = [
             f"Commune(s) : {_communes(row)}", f"Rattachement : {_rattachement(row)}",
-            *(f"{label} : {row[key]}" for key, label in (("position", "Position"), ("rive", "Rive")) if row.get(key)),
+            *(f"{label} : {row[key]}" for key, label in (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key)),
             *_mesures(row), f"Quantité déclarée : {_quantity(row.get('quantite'), row.get('unite'))}",
         ]
         territory.extend(_sector_line(sector) for sector in row.get("secteurs", ()))
         values.append([
             _paragraph(f"{_text(row.get('date_debut'))}\n{_text(row.get('date_fin'))}"),
-            _paragraph(f"{_text(row.get('intitule'))}\nType : {_text(row.get('type'))}\nStatut : {_text(row.get('statut'))}"),
+            _paragraph(f"{_text(row.get('designation'))}\nType : {_text(row.get('type'))}\nStatut : {_text(row.get('statut'))}"),
             _paragraph(names), _paragraph("\n".join(territory)),
         ])
     head = int(labelled)

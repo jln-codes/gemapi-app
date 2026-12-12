@@ -36,11 +36,11 @@ def timed(call, *args, **kwargs):
 
 
 def seed_contacts(db):
-    se = db.execute("INSERT INTO systemes(libelle) VALUES ('SE fictif') RETURNING id").fetchone()[0]
+    se = db.execute("INSERT INTO systemes(designation) VALUES ('SE fictif') RETURNING id").fetchone()[0]
     axis = "LINESTRING(700000 6600000,701000 6600000)"
     ids = []
     for name in ("Digue fictive", "Autre digue"):
-        ids.append(db.execute("""INSERT INTO digues(systeme_endiguement_id,nom,geom)
+        ids.append(db.execute("""INSERT INTO digues(systeme_endiguement_id,designation,geom)
             VALUES (%s,%s,ST_GeomFromText(%s,2154)) RETURNING id""", (se,name,axis)).fetchone()[0])
     digue, other = ids
     sectors = [db.execute("""INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m)
@@ -63,13 +63,13 @@ def seed_contacts(db):
 
 
 def seed_gallery(db):
-    site = db.execute("""INSERT INTO sites_terrestres(nom,geom)
+    site = db.execute("""INSERT INTO sites_terrestres(designation,geom)
         SELECT 'Site fictif des photographies',geom FROM sites_terrestres ORDER BY id LIMIT 1
         RETURNING id""").fetchone()[0]
     originals = sorted(p.name for p in (ROOT / "demo/photos").glob("*.jpg"))
     for number, name in enumerate(originals, 1):
         db.execute("""INSERT INTO prestations(site_terrestre_id,geom,origine_mesures,capture_le,date_debut,date_fin,
-               intitule,description,photo_1,photo_1_commentaire,photo_2,photo_2_commentaire,
+               designation,description,photo_1,photo_1_commentaire,photo_2,photo_2_commentaire,
                type_prestation_id,prestataire_id,technicien_id,statut_id)
            SELECT %s,ST_PointOnSurface(geom),'Prestation',CURRENT_TIMESTAMP,'2026-03-15','2026-03-15',
                %s, %s, %s, %s, 'photos/absente-test-pdf-recette.jpg', 'Référence absente volontairement.',
@@ -92,10 +92,10 @@ def seed_volume(db, digue):
 
 def produce(output, fixture):
     db = fixture.admin
-    se = str(db.execute("SELECT id FROM systemes WHERE libelle='SE de l’Yzeron'").fetchone()[0])
-    ah = str(db.execute("SELECT id FROM ah WHERE nom='Prairie d’expansion de la Chalandraise'").fetchone()[0])
+    se = str(db.execute("SELECT id FROM systemes WHERE designation='SE de l’Yzeron'").fetchone()[0])
+    ah = str(db.execute("SELECT id FROM ah WHERE designation='Prairie d’expansion de la Chalandraise'").fetchone()[0])
     sector = str(db.execute("""SELECT t.id FROM troncons_virtuels t JOIN digues d ON d.id=t.digue_id
-                   WHERE d.nom='Digue des Prés' AND t.debut_m=0 AND t.fin_m=550""").fetchone()[0])
+                   WHERE d.designation='Digue des Prés' AND t.debut_m=0 AND t.fin_m=550""").fetchone()[0])
     sectors, digue = seed_contacts(db)
     gallery = seed_gallery(db)
     cases = (

@@ -14,7 +14,7 @@ from .prestation_quantity import readable_quantity
 REFERENCES = frozenset("""prestations_categorie types_prestations statuts_prestations categories_desordre
 cotes fonctions_structure materiaux_structure positions rives sources_information
 suites_apporter types_desordre types_equipement_mesure types_ouvrage_hydraulique types_ouvrage_particulier
-types_partie_physique typologies_troncon urgences types_structure types_cheminement familles_vegetation""".split())
+types_partie_physique urgences types_structure types_cheminement familles_vegetation""".split())
 ASSOCIATIONS = frozenset(link[0] for link in LINKS if link[0] not in {"prestations__ah","prestations__sites_terrestres"})
 TABLES = frozenset(FAMILIES) | REFERENCES | ASSOCIATIONS | {
     "prestataires", "contour_administratif", "bassin_hydrographique"}

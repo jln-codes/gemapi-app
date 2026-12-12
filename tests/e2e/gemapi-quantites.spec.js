@@ -27,9 +27,9 @@ test("Une quantité historique reste lisible et une correction décimale conserv
   }
   await edit();
   await expect(quantity).toHaveValue("NaN");
-  await form.locator("[name=intitule]").fill("Prestation à quantité historique");
+  await form.locator("[name=designation]").fill("Prestation à quantité historique");
   const attributes = await submit(200);
-  expect(attributes.sent).toEqual({intitule:"Prestation à quantité historique"});
+  expect(attributes.sent).toEqual({designation:"Prestation à quantité historique"});
   expect(attributes.body.champs.quantite).toBe("NaN");
   await edit();
   await quantity.fill("Infinity");

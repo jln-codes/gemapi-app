@@ -33,7 +33,7 @@ async function current(page, id) {
 
 async function edit(page, state, label) {
   return page.evaluate(async ({state, label}) =>
-    GemapiEditing.mutation("systemes", state, {libelle: label}, {}), {state, label});
+    GemapiEditing.mutation("systemes", state, {designation: label}, {}), {state, label});
 }
 
 test("Deux agents, rattrapage SSE, brouillon et rejeu terrain après perte de la réponse", async ({browser, baseURL}) => {
@@ -61,7 +61,7 @@ test("Deux agents, rattrapage SSE, brouillon et rejeu terrain après perte de la
       const vault = window.testTerrain901;
       await vault.update(data => FieldOperations.install(data, pack));
       const model = await vault.read();
-      await FieldOperations.adapter(vault, () => model).mutation("systemes", null, {libelle: label}, {creation_id: id});
+      await FieldOperations.adapter(vault, () => model).mutation("systemes", null, {designation: label}, {creation_id: id});
       try { await FieldOperations.synchronize(vault, live); } catch { /* réponse interrompue */ }
       return (await vault.read()).operations.map(op => op.status);
     }, {id, label});
@@ -91,7 +91,7 @@ test("Deux agents, rattrapage SSE, brouillon et rejeu terrain après perte de la
     // laisse le formulaire bureau ouvert et son texte intact.
     await desk.locator("#data-entity-detail-edit").click();
     const form = desk.locator(".base-detail__editor-host");
-    const draft = form.locator('[name="libelle"]');
+    const draft = form.locator('[name="designation"]');
     await draft.fill("Brouillon du bureau");
     state = await edit(field, state, "Seconde intervention");
     await expect(desk.locator("#status")).toContainText(/formulaire.*conservé/i);
@@ -101,7 +101,7 @@ test("Deux agents, rattrapage SSE, brouillon et rejeu terrain après perte de la
     await form.getByRole("button", {name: "Enregistrer"}).click();
     expect((await conflict).status()).toBe(409);
     await expect(draft).toHaveValue("Brouillon du bureau");
-    expect((await current(field, id)).champs.libelle).toBe("Seconde intervention");
+    expect((await current(field, id)).champs.designation).toBe("Seconde intervention");
 
     desk.once("dialog", dialog => dialog.accept());
     await desk.goto("/base?entity=systemes&id=" + id, {waitUntil: "domcontentloaded"});

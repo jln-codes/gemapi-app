@@ -5,27 +5,27 @@ import math
 from psycopg.types.json import Jsonb
 
 from .base_reads import label
-from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, fail
+from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, display_name, fail
 from .prestation_quantity import writable_quantity
 
 FIELDS = {
-    "systemes": "libelle designation commentaire classement population_protegee niveau_protection valid",
-    "digues": "nom identifiant_externe commentaire source_trace geom",
-    "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin type_rive_id typologie_troncon_id source_id cote_id position_id geometry",
+    "systemes": "designation commentaire classement population_protegee niveau_protection valid",
+    "digues": "designation identifiant_externe commentaire source_trace geom",
+    "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin source_id cote_id geometry",
     "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id source_id geometry",
-    "troncons_virtuels": "debut_m fin_m",
-    "cours_eau": "nom type_ecoulement direction source geom",
-    "ah": "nom categorie",
-    "ah_ouvrage": "nom geom",
-    "ah_stockage": "nom geom",
-    "ah_sections": "geom_reference commentaire",
-    "sites_terrestres": "nom geom",
-    "vegetation": "designation famille_vegetation commentaire date_debut date_fin valid geometry",
-    "cheminements": "designation type_cheminement_id commentaire date_debut date_fin valid geometry",
-    "ouvrages_particuliers": "designation type_id commentaire date_debut date_fin valid geometry",
+    "troncons_virtuels": "designation debut_m fin_m",
+    "cours_eau": "designation type_ecoulement direction source geom",
+    "ah": "designation categorie",
+    "ah_ouvrage": "designation geom",
+    "ah_stockage": "designation geom",
+    "ah_sections": "designation geom_reference commentaire",
+    "sites_terrestres": "designation geom",
+    "vegetation": "designation cote_id position_id famille_vegetation commentaire date_debut date_fin valid geometry",
+    "cheminements": "designation cote_id position_id type_cheminement_id commentaire date_debut date_fin valid geometry",
+    "ouvrages_particuliers": "designation cote_id position_id type_id commentaire date_debut date_fin valid geometry",
     "equipements_mesure": "designation type_id commentaire date_debut date_fin cote_id position_id source_id dimension_horizontale dimension_verticale valid geometry",
-    "ouvrages_hydrauliques": "designation type_id commentaire date_debut date_fin longueur largeur_max hauteur annee_construction valid geometry",
-    "prestations": "intitule description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite position rive photo_1_commentaire photo_2_commentaire geom",
+    "ouvrages_hydrauliques": "designation cote_id position_id type_id commentaire date_debut date_fin longueur largeur_max hauteur annee_construction valid geometry",
+    "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id photo_1_commentaire photo_2_commentaire geom",
     "desordres": "designation commentaire type_desordre_id categorie_desordre_id lieu_dit cote_id position_id source_id date_debut date_fin valid geometry",
     "observations": "designation date_observation observateur urgence_id evolution suite suite_apporter_id nombre_desordres valid",
     "photos": "designation date_photo photographe commentaire valid",
@@ -43,16 +43,7 @@ ALLOWED_SHAPES = {
     **dict.fromkeys(("ouvrages_hydrauliques", "ouvrages_particuliers", "vegetation",
                      "desordres", "prestations"), GEOMETRY_TYPES),
 }
-ENUMS = {
-    ("prestations", "rive"): ["Gauche", "Droite", "Les deux", "Indéfinie"],
-    ("prestations", "position"): [
-        "Berge",
-        "Talus côté rivière / stockage",
-        "Crête",
-        "Talus côté terre",
-        "Indéfini",
-    ],
-}
+LOCATION_DEFAULTS = {"cote_id": "RefCote:99", "position_id": "RefPosition:99", "rive_id": "RefRive:99"}
 DEFAULT_URGENCY = "RefUrgence:99"
 
 
@@ -103,8 +94,8 @@ def describe(db, key):
             field["types"] = ALLOWED_SHAPES[key]
             if key == "prestations":
                 field["capture_parent"] = True
-        if (key, name) in ENUMS:
-            field["choices"] = ENUMS[key, name]
+        if name in LOCATION_DEFAULTS:
+            field.update(required=True, default=LOCATION_DEFAULTS[name], default_label="Indéfini")
         if (key, name) == ("observations", "urgence_id"):
             field.update(required=True, default=DEFAULT_URGENCY, default_label="Indéfini")
         result.append(field)
@@ -124,9 +115,8 @@ def option_query(db, ref, query, offset, selected, *, proof):
 
     source = db.schema + "." + quote_identifier(ref)
     if ref in FAMILIES:
-        spec = FAMILIES[ref]
         source = db.source(ref)
-        title = "t." + spec.label
+        title = display_name(ref, "t")
     elif ref in ("techniciens", "prestataires"):
         title = "t.nom"
     else:
@@ -169,9 +159,9 @@ def snapshot(db, key, identifier, lock=False):
         # Même ordre de verrouillage pour le contrôle puis la réinsertion des UUID.
         extra["decoupage"] = db.rows(f"""
             SELECT encode(sha256(convert_to(coalesce(string_agg(revision,'' ORDER BY id),''),'UTF8')),'hex') AS revision,
-                   coalesce(json_agg(json_build_object('id',id,'debut_m',debut_m,'fin_m',fin_m)
+                   coalesce(json_agg(json_build_object('id',id,'designation',designation,'debut_m',debut_m,'fin_m',fin_m)
                                      ORDER BY debut_m,id),'[]') AS troncons
-            FROM (SELECT id,debut_m,fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
+            FROM (SELECT id,designation,debut_m,fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
                   FROM {db.schema}.troncons_virtuels v WHERE digue_id=%s ORDER BY id
                   {'FOR UPDATE OF v' if lock else ''}) intervals
         """, (identifier,))[0]
@@ -259,6 +249,9 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
         except ValueError as error:
             fail(422, str(error))
         values = {**values, "quantite": quantity}
+    if (key == "prestations" and previous and previous["champs"].get("cours_eau_id")
+            and "cours_eau_id" in values and not values["cours_eau_id"] and "rive_id" not in values):
+        values = {**values, "rive_id": LOCATION_DEFAULTS["rive_id"]}
     intervals = []
     if revalider_decoupage is not None:
         if key != "digues" or previous is None or "geom" not in values:
@@ -316,8 +309,8 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
         pairs = [f"{name}={term}" for name, term in zip(columns, terms)]
         db.db.execute(f"UPDATE {table} SET {','.join(pairs)} WHERE id=%s", [*args, identifier])
     if intervals:
-        db.db.execute(f"""INSERT INTO {db.schema}.troncons_virtuels(id,digue_id,debut_m,fin_m)
-                       SELECT id,%s,debut_m,fin_m FROM jsonb_to_recordset(%s)
-                       t(id uuid,debut_m double precision,fin_m double precision)""",(identifier,Jsonb(intervals)))
+        db.db.execute(f"""INSERT INTO {db.schema}.troncons_virtuels(id,digue_id,designation,debut_m,fin_m)
+                       SELECT id,%s,designation,debut_m,fin_m FROM jsonb_to_recordset(%s)
+                       t(id uuid,designation text,debut_m double precision,fin_m double precision)""",(identifier,Jsonb(intervals)))
     db.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
     return snapshot(db, key, identifier)

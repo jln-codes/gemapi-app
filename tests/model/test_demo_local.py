@@ -21,7 +21,7 @@ from test_demo_import import check_database
 @contextmanager
 def private_server():
     bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
-    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-902-") as directory:
+    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-903-") as directory:
         folder = Path(directory)
         data = folder / "data"
         subprocess.run([bindir / "initdb", "-D", data, "-U", "postgres", "-A", "trust",
@@ -44,7 +44,7 @@ def qualify(socket, port, user, reference, output):
     photos = verified_photos(ROOT / "demo/photos")
     proofs = {}
     for schema, extension in (("gemapi", "public"), ("Territoire d'essai", "extensions")):
-        db = "montagny902_" + uuid4().hex[:12]
+        db = "montagny903_" + uuid4().hex[:12]
         subprocess.run(["createdb", "--template=template0", db], env=env, check=True)
         try:
             conn = psycopg2.connect(host=str(socket), port=port, user=user, dbname=db)
@@ -79,17 +79,17 @@ def qualify(socket, port, user, reference, output):
             # Ce nom aléatoire n'est enregistré qu'après un createdb réussi.
             subprocess.run(["dropdb", db], env=env, check=True)
     assert all(value == proofs["gemapi"] for value in proofs.values())
-    result = {"source_comparee": str(reference) if reference else "empreintes du témoin SQLite 901 et écarts PostgreSQL 902",
+    result = {"source_comparee": str(reference) if reference else "empreintes par identité du scénario métier PostgreSQL 903",
               "tables": len(proofs["gemapi"]), "photos": [p.name for p in photos],
               "comparaisons": proofs, "orphelins": 0}
     if output:
         output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    print("Deux reconstructions et un reset identiques par ID sur les 46 tables. Cinq JPEG vérifiés.")
+    print("Deux reconstructions et un reset identiques par ID sur les 45 tables. Cinq JPEG vérifiés.")
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--sqlite", type=Path, help="dist/montagny.sqlite figé pour une comparaison directe")
+    cli.add_argument("--sqlite", type=Path, help="montagny.sqlite de référence 906 figé pour une comparaison directe")
     cli.add_argument("--rapport", type=Path, help="Détail des empreintes par table")
     cli.add_argument("--socket-jetable", type=Path, help="Socket privé d'une recette en cours")
     cli.add_argument("--port", type=int, default=5432)

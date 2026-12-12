@@ -14,7 +14,7 @@ from gemapi.reports.prestation_pdf import render_report
 
 def prepared_report():
     item = {
-        "id": "test", "intitule": "Prestation témoin", "date_debut": "2026-03-15",
+        "id": "test", "designation": "Prestation témoin", "date_debut": "2026-03-15",
         "date_fin": "2026-03-16", "quantite": "320.00000000001", "unite": "m",
         "longueur_m": 300, "geometry_parts": 1, "type": "Curage",
         "origine_mesures": "Prestation", "description": "Intervention indépendante & vérifiée <notice>",

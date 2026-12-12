@@ -1,5 +1,5 @@
--- Modèle métier GEMAPI 901, d’après jln-codes/gemapi-qgis e613acd.
--- Adaptation PostgreSQL/PostGIS de model/schema.sql, installation via model/install.py.
+-- Nomenclatures PostgreSQL 903. Clés historiques e613acd, localisations qualifiées à c1615ae.
+-- Installation explicite via model/install.py.
 INSERT INTO gemapi.prestations_categorie (id, libelle, ordre) VALUES
     ('4946680e-3547-5f25-8508-2929a7f7a79e', 'Entretien manuel', 2),
     ('60410105-fbdd-5890-9d20-a331b4e61e88', 'Génie écologique', 3),
@@ -29,14 +29,9 @@ INSERT INTO gemapi.categories_desordre (id, libelle, abrege, designation) VALUES
     ('RefCategorieDesordre:6', 'Autre', 'AUT', '6'),
     ('RefCategorieDesordre:7', 'Défaut sur dispositif de protection', 'DDP', '7');
 INSERT INTO gemapi.cotes (id, designation, abrege, libelle) VALUES
-    ('RefCote:1', '1', 'RIV', 'Rivière'),
-    ('RefCote:2', '2', 'TER', 'Terre'),
-    ('RefCote:3', '3', 'E/C', 'Etang/Canal'),
-    ('RefCote:4', '4', 'MER', 'Mer'),
-    ('RefCote:5', '5', 'DEU', 'Deux côtés de la digue'),
-    ('RefCote:6', '6', 'CRE', 'Crête'),
-    ('RefCote:7', '7', 'AMT', 'Amont'),
-    ('RefCote:8', '8', 'AVL', 'Aval'),
+    ('RefCote:1', '1', 'EAU', 'Côté eau'),
+    ('RefCote:2', '2', 'TER', 'Côté terre'),
+    ('RefCote:5', '5', 'DEU', 'Les deux côtés'),
     ('RefCote:99', '99', 'IND', 'Indéfini');
 INSERT INTO gemapi.fonctions_structure (id, code, libelle, designation) VALUES
     ('RefFonction:1', NULL, 'Drainage', '1'),
@@ -91,19 +86,13 @@ INSERT INTO gemapi.types_structure (id, code, libelle, designation) VALUES
     ('RefNature:13', 'FOR', 'Fondation rocheuse', '13'),
     ('RefNature:99', 'IND', 'Indéfini', '99');
 INSERT INTO gemapi.positions (id, designation, abrege, libelle) VALUES
-    ('RefPosition:3', '3', 'PDI', 'Pied de digue'),
-    ('RefPosition:4', '4', 'TAR', 'Talus risberme'),
-    ('RefPosition:5', '5', 'SOR', 'Sommet risberme'),
-    ('RefPosition:6', '6', 'TAD', 'Talus digue'),
-    ('RefPosition:7', '7', 'PLU', 'Plusieurs parties de la digue'),
-    ('RefPosition:8', '8', 'CRE', 'Crête'),
-    ('RefPosition:9', '9', 'HOR', 'Hors de la digue'),
-    ('RefPosition:10', '10', 'FRB', 'Franc-bord'),
     ('RefPosition:11', '11', 'BER', 'Berge'),
-    ('RefPosition:12', '12', 'TRP', 'Talus/Risberme/Pied de digue'),
-    ('RefPosition:13', '13', 'COR', 'Coursier'),
-    ('RefPosition:14', '14', 'PCO', 'Pied de Coursier'),
-    ('RefPosition:15', '15', 'FOS', 'Fossé'),
+    ('RefPosition:6', '6', 'TAL', 'Talus'),
+    ('RefPosition:8', '8', 'CRE', 'Crête'),
+    ('RefPosition:16', '16', 'RIS', 'Risberme'),
+    ('RefPosition:10', '10', 'FRB', 'Franc-bord'),
+    ('RefPosition:17', '17', 'LIT', 'Lit'),
+    ('RefPosition:7', '7', 'PLU', 'Plusieurs parties'),
     ('RefPosition:99', '99', 'IND', 'Indéfini');
 INSERT INTO gemapi.rives (id, designation, abrege, libelle) VALUES
     ('RefRive:1', '1', NULL, 'Gauche'),
@@ -254,12 +243,6 @@ INSERT INTO gemapi.types_partie_physique (id, code, libelle, designation) VALUES
     ('FRANC_BORD', 'FRANC_BORD', 'Franc-bord', NULL),
     ('LIT', 'LIT', 'Lit', NULL),
     ('INDETERMINE', 'INDETERMINE', 'Indéterminé', NULL);
-INSERT INTO gemapi.typologies_troncon (id, designation, abrege, libelle) VALUES
-    ('RefTypologieTroncon:1', '1', 'TER', 'Terre'),
-    ('RefTypologieTroncon:2', '2', 'TEN', 'Terre – enrochement'),
-    ('RefTypologieTroncon:3', '3', 'PAL', 'Palplanche'),
-    ('RefTypologieTroncon:4', '4', 'GCI', 'Génie-Civil'),
-    ('RefTypologieTroncon:99', '99', 'AUT', 'Autre');
 INSERT INTO gemapi.urgences (id, libelle, abrege, designation) VALUES
     ('RefUrgence:1', 'Faible', '0', '1'),
     ('RefUrgence:3', 'Intermédiaire', '2', '3'),

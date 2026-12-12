@@ -176,7 +176,7 @@ srid = 2154
         with closing(self.direct(self.password,host="localhost",sslmode="verify-full",
                                  sslrootcert=str(self.data/"server.crt"))) as direct:
             self.assertEqual(direct.execute("SELECT session_user,count(*) FROM gemapi.systemes").fetchone(),("personne",0))
-            for stmt in ("INSERT INTO gemapi.systemes(libelle) VALUES ('essai')", "SELECT * FROM voisin.temoin"):
+            for stmt in ("INSERT INTO gemapi.systemes(designation) VALUES ('essai')", "SELECT * FROM voisin.temoin"):
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                     direct.execute(stmt)
             with closing(self.direct(self.password)):
@@ -192,7 +192,7 @@ srid = 2154
                 has_table_privilege('gemapi.systemes','UPDATE')""").fetchone(),(True,False))
         self.account("profile","personne","--previous","prestations","--profile","patrimoine")
         with closing(self.direct(self.password)) as direct:
-            self.assertEqual(direct.execute("INSERT INTO gemapi.systemes(libelle) VALUES ('Test') RETURNING modifie_par").fetchone(),("personne",))
+            self.assertEqual(direct.execute("INSERT INTO gemapi.systemes(designation) VALUES ('Test') RETURNING modifie_par").fetchone(),("personne",))
             with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                 direct.execute("TRUNCATE gemapi.systemes")
         self.account("profile","personne","--previous","patrimoine","--profile","consultation")
@@ -227,7 +227,7 @@ srid = 2154
         self.install("install")
         self.account("create","personne","--profile","patrimoine","--limit","3",secret=self.password)
         with closing(self.direct(self.password)) as direct:
-            direct.execute("INSERT INTO gemapi.systemes(libelle) VALUES ('Recette SIG')")
+            direct.execute("INSERT INTO gemapi.systemes(designation) VALUES ('Recette SIG')")
         password = self.password
         folder = self.work / "packages"
         output = self.install("qgis", folder)

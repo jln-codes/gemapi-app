@@ -27,7 +27,7 @@ test("Patrimoine crée dans Carte et modifie la même identité dans la fiche de
   await page.locator('details:has([data-create-type="systemes"]) > summary').click();
   await page.locator('[data-create-type="systemes"]').click();
   const form = page.locator("#terrain-edition");
-  await form.locator('[name="libelle"]').fill("Système E2E");
+  await form.locator('[name="designation"]').fill("Système E2E");
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/systemes-endiguement") && r.request().method() === "POST",
   );
@@ -56,10 +56,22 @@ test("Prestations et Consultation voient uniquement les commandes permises", asy
   await page.locator("[data-create-type=prestations]").click();
   await expect(page.locator("#terrain-edition")).toBeVisible();
   await expect(page.locator("#terrain-edition [name=quantite]")).toBeVisible();
-  await page.locator("#terrain-edition [name=intitule]").fill("Témoin non enregistré");
+  const form = page.locator("#terrain-edition");
+  for (const [field, value] of [["cote","RefCote:99"], ["position","RefPosition:99"], ["rive","RefRive:99"]])
+    await expect(form.locator(`[name=${field}_id]`)).toHaveValue(value);
+  const family = form.locator("[name=famille_patrimoniale]");
+  const bank = form.locator("[name=rive_id]");
+  await expect(bank).toBeHidden();
+  await family.selectOption("cours_eau_id");
+  await bank.focus();
+  await bank.selectOption("RefRive:2");
+  await family.selectOption("digue_id");
+  await expect(bank).toBeHidden();
+  await expect(bank).toHaveValue("RefRive:99");
+  await form.locator("[name=designation]").fill("Témoin non enregistré");
   page.once("dialog", (d) => d.dismiss());
   await page.locator("#terrain-edition [data-role=close]").click();
-  await expect(page.locator("#terrain-edition [name=intitule]")).toHaveValue("Témoin non enregistré");
+  await expect(page.locator("#terrain-edition [name=designation]")).toHaveValue("Témoin non enregistré");
 });
 
 test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Carte", async ({
@@ -109,7 +121,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   await page.locator("#toggle-create-menu").click();
   await page.locator('details:has([data-create-type=sites_terrestres]) > summary').click();
   await page.locator("[data-create-type=sites_terrestres]").click();
-  await form.locator("[name=nom]").fill("Site dessiné dans Chromium");
+  await form.locator("[name=designation]").fill("Site dessiné dans Chromium");
   await form.locator("[data-role=draw]").click();
   const map = page.locator("#map");
   for (const [x, y] of [

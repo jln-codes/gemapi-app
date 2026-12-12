@@ -7,7 +7,7 @@ from test_map_consultation import DisposableDemo
 
 class AxisReferenceTest(DisposableDemo, unittest.TestCase):
     def test_metric_axis(self):
-        uid = self.admin.execute("""INSERT INTO digues(nom,systeme_endiguement_id,cours_eau_id,geom)
+        uid = self.admin.execute("""INSERT INTO digues(designation,systeme_endiguement_id,cours_eau_id,geom)
             SELECT 'Axe de recette',systeme_endiguement_id,(SELECT id FROM cours_eau LIMIT 1),geom FROM digues
             ORDER BY id LIMIT 1 RETURNING id""").fetchone()[0]
         path = f"/api/edition/digues/{uid}/axe"

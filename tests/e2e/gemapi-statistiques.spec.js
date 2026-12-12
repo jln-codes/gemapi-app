@@ -220,7 +220,7 @@ test("création, géométrie, rattachement et suppression d’un stockage actual
     const original = await writer.evaluate(async id => {
       const data = await BaseAccess.json("/api/data/view-query", {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({root:"ah_stockage",fields:[{table:"ah_stockage",field:"nom"}],
+        body: JSON.stringify({root:"ah_stockage",fields:[{table:"ah_stockage",field:"designation"}],
           patrimoine:{famille:"ah",id},page_size:1}),
       });
       return (await GemapiEditing.loadForm("ah_stockage",data.rows[0].id)).objet.champs.geom;
@@ -232,7 +232,7 @@ test("création, géométrie, rattachement et suppression d’un stockage actual
     expect(destination).toBeTruthy();
     await page.bringToFront();
 
-    extra = (await mutate(null,{ah_id:scope.id,nom:"Stockage de qualification",geom:original})).id;
+    extra = (await mutate(null,{ah_id:scope.id,designation:"Stockage de qualification",geom:original})).id;
     await visibleCount(page,"ah_stockage",baseline+1);
     const doubled = await metric(page,"stockages_ha").locator("dd").first().textContent();
     expect(doubled).not.toBe(surface);

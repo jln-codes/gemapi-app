@@ -37,7 +37,7 @@ def verify():
                     timers = dict(conn.execute("SELECT name,setting::int FROM pg_settings WHERE name IN "
                                               "('tcp_keepalives_idle','tcp_keepalives_interval')").fetchall())
                     assert timers == {"tcp_keepalives_idle": 15, "tcp_keepalives_interval": 5}
-                author = conn.execute("INSERT INTO ah(nom) VALUES ('Qualification') "
+                author = conn.execute("INSERT INTO ah(designation) VALUES ('Qualification') "
                                       "RETURNING session_user,current_user,modifie_par").fetchone()
                 assert author == ("gestion", "gestion", "gestion")
                 conn.execute("SELECT 1 / 0")
@@ -47,10 +47,10 @@ def verify():
             raise AssertionError("Erreur SQL attendue")
         assert conn.info.transaction_status == TransactionStatus.IDLE
         with sessions.transaction(editor) as current:
-            assert current.connection.execute("SELECT count(*) FROM ah WHERE nom='Qualification'").fetchone() == (0,)
+            assert current.connection.execute("SELECT count(*) FROM ah WHERE designation='Qualification'").fetchone() == (0,)
         try:
             with sessions.transaction(reader) as current:
-                current.connection.execute("INSERT INTO ah(nom) VALUES ('Refus')")
+                current.connection.execute("INSERT INTO ah(designation) VALUES ('Refus')")
         except psycopg.errors.InsufficientPrivilege:
             pass
         else:

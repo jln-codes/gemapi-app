@@ -342,15 +342,6 @@
           group.append(createNode(kind,row,null,nodes,1,{showKindIcon:true,resource:key}));
         }
       }
-      const unattached = data.equipements_sans_parent;
-      if (unattached && equipment.some(([key]) => unattached[key]?.length)) {
-        const section = branch("Ouvrages et équipements sans rattachement");
-        for (const [resource, kind] of equipment) {
-          for (const item of unattached[resource] || []) {
-            section.append(createNode(kind, item, null, [], 1, {showKindIcon:true, resource}));
-          }
-        }
-      }
       if (!Array.isArray(data.amenagements_hydrauliques)) {
         const unavailable = document.createElement("p"); unavailable.className = "field-help";
         unavailable.textContent = "Navigation AH indisponible dans cet état local."; ahBranch.append(unavailable);

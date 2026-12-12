@@ -175,7 +175,7 @@ if [ "$configuration" = reset ]; then
     epoch_before=$(value_epoch)
     marker=$("${psqlq[@]}" -d postgres -c "SELECT shobj_description(oid,'pg_database') FROM pg_database WHERE datname='$db'")
     # Modifier uniquement les ressources éphémères ; la mise à jour conserve ces témoins.
-    "${psqlq[@]}" -d "$db" -c "UPDATE gemapi.systemes SET libelle='Témoin de recette'"
+    "${psqlq[@]}" -d "$db" -c "UPDATE gemapi.systemes SET designation='Témoin de recette'"
     docker compose exec -T --user 10001 app sh -c 'echo temoin > "$MEDIA_ROOT/qualification.txt"'
     dirty=$(installation_fingerprint)
     docker compose build app basemap
@@ -213,7 +213,7 @@ if [ "$configuration" = reset ]; then
     [ "$images" = "$(docker compose images -q | sort)" ]
     cmp -s <(sed '/^FIELD_DATA_EPOCH=/d' "$scratch/before-reset.env") <(sed '/^FIELD_DATA_EPOCH=/d' .env)
     cmp -s "$scratch/before-reset.env" ".gemapi-demo/before-reset-$epoch_before.env.backup"
-    [ "$("${psqlq[@]}" -d "$db" -c "SELECT count(*) FROM gemapi.systemes WHERE libelle='Témoin de recette'")" = 0 ]
+    [ "$("${psqlq[@]}" -d "$db" -c "SELECT count(*) FROM gemapi.systemes WHERE designation='Témoin de recette'")" = 0 ]
     [ "$("${psqlq[@]}" -d "$db" -c "SELECT count(*) FROM gemapi.prestations")" = 100 ]
     [ "$("${psqlq[@]}" -d "$db" -c "SHOW gemapi.demo_epoch")" = "$(value_epoch)" ]
     first_reset=$(value_epoch)

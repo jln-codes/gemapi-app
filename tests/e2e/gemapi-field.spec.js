@@ -203,7 +203,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     const created = await live.mutation(
       "systemes",
       null,
-      { libelle: "Témoin de conflit terrain" },
+      { designation: "Témoin de conflit terrain" },
       { creation_id: crypto.randomUUID() },
     );
     const pack = await live.send("/api/terrain/preparation/systemes/" + created.id);
@@ -215,7 +215,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     await adapter.mutation("systemes", created, { commentaire: "Écriture préparée" }, {});
     await live.mutation("systemes", created, { commentaire: "Autre rédacteur" }, {});
     const id = crypto.randomUUID();
-    await adapter.mutation("systemes", null, { libelle: "Réponse perdue" }, { creation_id: id });
+    await adapter.mutation("systemes", null, { designation: "Réponse perdue" }, { creation_id: id });
     let sent = 0;
     const interrupted = {
       ...live,
@@ -561,7 +561,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
     const system = await api.mutation(
       "systemes",
       null,
-      { libelle: "Préparation multi-onglets" },
+      { designation: "Préparation multi-onglets" },
       { creation_id: crypto.randomUUID() },
     );
     const pack = await api.send("/api/terrain/preparation/systemes/" + system.id);
@@ -571,7 +571,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
       id = crypto.randomUUID();
     await ops
       .adapter(vault, () => data)
-      .mutation("systemes", null, { libelle: "Intention multi-onglets" }, { creation_id: id });
+      .mutation("systemes", null, { designation: "Intention multi-onglets" }, { creation_id: id });
     await vault.close();
     return { code, id };
   });
@@ -623,10 +623,10 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(results.map((x) => x.status)).toEqual(["confirmee", "confirmee"]);
   expect(results.reduce((sum, x) => sum + x.sent, 0)).toBe(1);
   const found = await page.evaluate((id) => GemapiEditing.loadForm("systemes", id), pending.id);
-  expect(found.objet.champs.libelle).toBe("Intention multi-onglets");
+  expect(found.objet.champs.designation).toBe("Intention multi-onglets");
 });
 
-for (const version of [800, 901]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
+for (const version of [800, 901, 902]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});

@@ -207,7 +207,7 @@ def verify_initial_extent(db, srid):
         db.execute("DELETE FROM contour_administratif")
         assert_extent("bassin", contours["bassin_hydrographique"])
         river = db.execute(
-            "INSERT INTO cours_eau(nom,source,direction,geom) VALUES "
+            "INSERT INTO cours_eau(designation,source,direction,geom) VALUES "
             "('Cadrage','Synthétique',true,ST_Transform(ST_GeomFromText("
             "'MULTILINESTRING((-1 47,-0.98 47.01))',4326),%s)) RETURNING id",
             (srid,),
@@ -226,12 +226,12 @@ def verify_initial_extent(db, srid):
 
 def verify_sql(db, srid):
     river = db.execute(
-        """INSERT INTO cours_eau(nom,source,direction,geom)
+        """INSERT INTO cours_eau(designation,source,direction,geom)
         VALUES ('Essai','Synthétique',true,ST_GeomFromText('MULTILINESTRING((0 0,300 400))',%s))
         RETURNING id""",
         (srid,),
     ).fetchone()[0]
-    ah = db.execute("INSERT INTO ah(nom,cours_eau_id) VALUES ('Essai',%s) RETURNING id",(river,)).fetchone()[0]
+    ah = db.execute("INSERT INTO ah(designation,cours_eau_id) VALUES ('Essai',%s) RETURNING id",(river,)).fetchone()[0]
     section, stored, length = db.execute("""
         INSERT INTO ah_sections(ah_id,geom_reference,valide_par,date_validation)
         VALUES (%s,ST_GeomFromText('LINESTRING(20 30,260 350)',%s),session_user,statement_timestamp())

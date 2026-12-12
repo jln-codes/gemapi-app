@@ -2,15 +2,10 @@
 from collections import Counter
 from contextlib import closing, contextmanager
 from pathlib import Path
-import hashlib
-import os
-import re
-import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
-from uuid import uuid4
 
 import psycopg2
 
@@ -48,14 +43,15 @@ def insert(cursor, table, **fields):
 
 def fixtures(c):
     ids = {key: insert(c, table, nom="Recette fictive") for key,table in (
-        ("prestataire_id","prestataires"), ("technicien_id","techniciens"), ("ah_id","ah"))}
+        ("prestataire_id","prestataires"), ("technicien_id","techniciens"))}
+    ids["ah_id"] = insert(c,"ah",designation="AH fictif")
     for key, table in (("statut_id","statuts_prestations"), ("type_prestation_id","types_prestations"),
                        ("type_structure_id","types_structure"), ("type_id","types_equipement_mesure")):
         c.execute(f"SELECT id FROM {table} ORDER BY id LIMIT 1")
         ids[key] = c.fetchone()[0]
-    ids["systeme_endiguement_id"] = insert(c, "systemes", libelle="Protection fictive")
+    ids["systeme_endiguement_id"] = insert(c, "systemes", designation="Protection fictive")
     ids["digue_id"] = insert(c, "digues", systeme_endiguement_id=ids["systeme_endiguement_id"],
-                             nom="Digue témoin", geom="SRID=3950;LINESTRING(0 0,100 0)")
+                             designation="Digue témoin", geom="SRID=3950;LINESTRING(0 0,100 0)")
     return ids
 
 
@@ -67,13 +63,13 @@ def business_fields(table, ids):
             "capture_le": "2026-01-01T10:00:00Z",
         }
     return {
-        "digues": {"systeme_endiguement_id":ids["systeme_endiguement_id"], "nom":"Essai"},
+        "digues": {"systeme_endiguement_id":ids["systeme_endiguement_id"], "designation":"Essai"},
         "ah_sections": {"ah_id":ids["ah_id"], "valide_par":"Fictif", "date_validation":"2026-01-01"},
-        "ah_ouvrage":{"ah_id":ids["ah_id"]}, "ah_stockage":{"ah_id":ids["ah_id"],"nom":"Stockage"},
-        "sites_terrestres":{"nom":"Site"}, "parties_physiques":{**target,"type_partie_id":"RISBERME"},
+        "ah_ouvrage":{"ah_id":ids["ah_id"]}, "ah_stockage":{"ah_id":ids["ah_id"],"designation":"Stockage"},
+        "sites_terrestres":{"designation":"Site"}, "parties_physiques":{**target,"type_partie_id":"RISBERME"},
         "structures_constitutives":{**target,"type_structure_id":ids["type_structure_id"]},
-        "equipements_mesure":{"type_id":ids["type_id"]},
-        "ouvrages_hydrauliques":target, "ouvrages_particuliers":{},
+        "equipements_mesure":{**target,"type_id":ids["type_id"]},
+        "ouvrages_hydrauliques":target, "ouvrages_particuliers":target,
         "cheminements":{**target,"designation":"Sentier","type_cheminement_id":"PAS"},
         "vegetation":{**target,"designation":"Forêt","famille_vegetation":"ARBRES"},
         "desordres":target,
@@ -222,6 +218,101 @@ class Qualification:
                 self.c.execute(f"UPDATE {table} SET nom=NULL WHERE id=%s", (uid,))
                 self.assertEqual(self.rows(f"SELECT nom FROM {table} WHERE id=%s", (uid,)), [(None,)])
 
+    def test_localisation_et_designation(self):
+        secondaires = {"structures_constitutives", "ouvrages_hydrauliques", "ouvrages_particuliers",
+                       "equipements_mesure", "cheminements", "vegetation"}
+        familles = {"systemes", "cours_eau", "ah", "sites_terrestres", "digues", "ah_sections", "ah_ouvrage",
+                    "ah_stockage", "troncons_virtuels", "parties_physiques", "desordres", "observations",
+                    "prestations", "photos"} | secondaires
+        self.assertEqual(len(familles), 20)
+        cols = self.rows("""SELECT table_name,column_name,is_nullable,column_default
+            FROM information_schema.columns WHERE table_schema='gemapi' AND table_name IN %s""",(tuple(familles),))
+        for table in sorted(familles):
+            with self.subTest(table=table):
+                fields = {name:(nullable,default) for family,name,nullable,default in cols if family==table}
+                self.assertIn("designation",fields)
+                self.assertFalse({"libelle","nom","intitule","position","rive"} & fields.keys())
+                allowed = {"cote_id","position_id"} if table in secondaires | {"desordres","prestations"} else set()
+                if table == "parties_physiques":
+                    allowed = {"cote_id"}
+                    self.assertFalse({"type_rive_id","typologie_troncon_id"} & fields.keys())
+                if table == "prestations":
+                    allowed.add("rive_id")
+                self.assertEqual({"cote_id","position_id","rive_id"} & fields.keys(),allowed)
+                for key in allowed:
+                    prefix = {"cote_id":"Cote","position_id":"Position","rive_id":"Rive"}[key]
+                    self.assertEqual(fields[key],("NO",f"'Ref{prefix}:99'::text"))
+        self.assertIsNone(self.one("SELECT to_regclass('gemapi.typologies_troncon')"))
+        for table,prefix,entries in [
+            ("cotes","Cote",{1:"Côté eau",2:"Côté terre",5:"Les deux côtés",99:"Indéfini"}),
+            ("positions","Position",{11:"Berge",6:"Talus",8:"Crête",16:"Risberme",10:"Franc-bord",17:"Lit",
+                                     7:"Plusieurs parties",99:"Indéfini"}),
+            ("rives","Rive",{1:"Gauche",2:"Droite",3:"Les deux",99:"Indéfini"}),
+        ]:
+            self.assertEqual(dict(self.rows(f"SELECT id,libelle FROM {table}")),
+                             {f"Ref{prefix}:{n}":v for n,v in entries.items()})
+        self.assertEqual({v for v, in self.rows("SELECT libelle FROM types_partie_physique")},
+                         {"Berge","Talus","Crête","Risberme","Franc-bord","Lit","Indéterminé"})
+
+    def test_matrice_de_filiation(self):
+        # Matrice métier contrôlée indépendamment de la configuration de l'éditeur HTTP.
+        parties = {"digues","ah_sections","ah_ouvrage"}
+        quatre = parties | {"ah_stockage"}
+        cinq = quatre | {"sites_terrestres"}
+        douze = cinq | {"parties_physiques","structures_constitutives","ouvrages_hydrauliques","ouvrages_particuliers",
+                        "equipements_mesure","cheminements","vegetation"}
+        parents = {"systemes":set(),"ah":set(),"cours_eau":set(),"sites_terrestres":set(),
+                   "digues":{"systemes"},"troncons_virtuels":{"digues"},
+                   "ah_sections":{"ah"},"ah_ouvrage":{"ah"},"ah_stockage":{"ah"},"parties_physiques":parties,
+                   "structures_constitutives":quatre,"ouvrages_hydrauliques":quatre,"equipements_mesure":quatre,
+                   "ouvrages_particuliers":cinq,"cheminements":cinq,"vegetation":cinq,"desordres":douze,
+                   "observations":douze|{"desordres"},"prestations":douze|{"cours_eau"},"photos":{"observations"}}
+        foreign_keys = self.rows("""SELECT c.relname,p.relname FROM pg_constraint k
+            JOIN pg_class c ON c.oid=k.conrelid JOIN pg_class p ON p.oid=k.confrelid
+            WHERE k.connamespace='gemapi'::regnamespace AND k.contype='f' AND p.relname IN %s""",(tuple(parents),))
+        for table,allowed in parents.items():
+            descriptive = {"cours_eau"} if table in {"ah","digues"} else set()
+            self.assertEqual({parent for source,parent in foreign_keys if source==table}, allowed | descriptive, table)
+        for table in ("ouvrages_particuliers","equipements_mesure"):
+            fields = business_fields(table,self.ids)
+            fields.pop("digue_id")
+            fields["geometry"] = "SRID=3950;POINT(0 0)"
+            with self.rejected("23514"):
+                insert(self.c,table,**fields)
+            with self.rejected("23514"):
+                insert(self.c,table,**fields,digue_id=self.ids["digue_id"],ah_ouvrage_id=self.ids["ah_id"])
+            uid = insert(self.c,table,**fields,digue_id=self.ids["digue_id"])
+            with self.rejected("23514"):
+                self.c.execute(f"UPDATE {table} SET digue_id=NULL WHERE id=%s",(uid,))
+            self.assertEqual(self.one(f"SELECT digue_id FROM {table} WHERE id=%s",(uid,)),self.ids["digue_id"])
+
+    def test_localisation_independante_et_transfert(self):
+        crest = insert(self.c,"parties_physiques",type_partie_id="CRETE",cote_id="RefCote:1",
+                      digue_id=self.ids["digue_id"],geometry="SRID=3950;"+SHAPES["ligne"])
+        fields = business_fields("prestations",self.ids)
+        fields.pop("digue_id")
+        fields.update(geom="SRID=3950;"+SHAPES["ligne"])
+        river = insert(self.c,"cours_eau",designation="Rivière",source="Essai",geom="SRID=3950;"+SHAPES["lignes"])
+        uid = insert(self.c,"prestations",cours_eau_id=river,rive_id="RefRive:1",position_id="RefPosition:17",
+                     **fields)
+        self.c.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        with self.rejected("23514"):
+            self.c.execute("UPDATE prestations SET cours_eau_id=NULL,partie_physique_id=%s WHERE id=%s",(crest,uid))
+        self.assertEqual(self.rows("SELECT cours_eau_id,partie_physique_id,rive_id FROM prestations WHERE id=%s",(uid,)),
+                         [(river,None,"RefRive:1")])
+        self.c.execute("SET CONSTRAINTS ALL DEFERRED")
+        self.c.execute("UPDATE prestations SET cours_eau_id=NULL WHERE id=%s",(uid,))
+        self.c.execute("UPDATE prestations SET partie_physique_id=%s,cote_id='RefCote:2',rive_id='RefRive:99' WHERE id=%s",(crest,uid))
+        self.c.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.assertEqual(self.rows("SELECT cote_id,position_id,rive_id FROM prestations_fiches WHERE id=%s",(uid,)),
+                         [("RefCote:2","RefPosition:17","RefRive:99")])
+        self.assertEqual(self.one("SELECT cote_id FROM parties_physiques WHERE id=%s",(crest,)),"RefCote:1")
+        for field in ("cote_id","position_id","rive_id"):
+            with self.rejected("23502"):
+                self.c.execute(f"UPDATE prestations SET {field}=NULL WHERE id=%s",(uid,))
+            with self.rejected("23503"):
+                self.c.execute(f"UPDATE prestations SET {field}='inconnue' WHERE id=%s",(uid,))
+
     def test_supports_et_cles(self):
         supports = {
             "digues":"digue_id", "ah_ouvrage":"ah_ouvrage_id", "ah_stockage":"ah_stockage_id",
@@ -235,7 +326,7 @@ class Qualification:
             col, allowed = CONTRACT[table]
             ids[key] = insert(self.c, table, **business_fields(table,self.ids),
                               **{col:"SRID=3950;"+SHAPES[sorted(allowed)[0]]})
-        ids["cours_eau_id"] = insert(self.c,"cours_eau",nom="Cours fictif",source="Test",geom="SRID=3950;"+SHAPES["lignes"])
+        ids["cours_eau_id"] = insert(self.c,"cours_eau",designation="Cours fictif",source="Test",geom="SRID=3950;"+SHAPES["lignes"])
         prestation = business_fields("prestations",self.ids)
         prestation.pop("digue_id")
         for key, uid in ids.items():
@@ -292,7 +383,7 @@ class Qualification:
     def test_troncons_virtuels(self):
         ids = self.ids
         line = "SRID=3950;LINESTRING(0 0,100 0)"
-        digue = insert(self.c,"digues",nom="Découpage",systeme_endiguement_id=ids["systeme_endiguement_id"],geom=line)
+        digue = insert(self.c,"digues",designation="Découpage",systeme_endiguement_id=ids["systeme_endiguement_id"],geom=line)
         def segment(a,b):
             return insert(self.c,"troncons_virtuels",digue_id=digue,debut_m=a,fin_m=b)
         first, second = segment(0,30),segment(30,60)
@@ -310,7 +401,7 @@ class Qualification:
         self.assertEqual(self.one("SELECT ST_X(ST_StartPoint(geom)) FROM troncons_virtuels_carte WHERE id=%s",(new,)),75)
 
     def test_trace_concurrente(self):
-        digue = insert(self.c,"digues",nom="Deux agents",systeme_endiguement_id=self.ids["systeme_endiguement_id"],
+        digue = insert(self.c,"digues",designation="Deux agents",systeme_endiguement_id=self.ids["systeme_endiguement_id"],
                        geom="SRID=3950;LINESTRING(0 0,100 0)")
         self.db.commit()
         for iso in ("READ COMMITTED", "REPEATABLE READ"):
@@ -332,10 +423,10 @@ class Qualification:
         self.assertEqual(self.one("""SELECT count(*) FROM information_schema.columns c
             JOIN information_schema.tables t USING (table_catalog,table_schema,table_name)
             WHERE c.table_schema='gemapi' AND t.table_type='BASE TABLE' AND c.table_name NOT IN %s""",
-            (technical,)), 437)
+            (technical,)), 441)
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
-        self.assertEqual(Counter(kind for _,kind in business), {"r": 46, "v": 4})
+        self.assertEqual(Counter(kind for _,kind in business), {"r": 45, "v": 4})
         self.assertEqual({name for name, kind in business if kind == "v"}, {
             "prestations_fiches", "prestations__ah", "prestations__sites_terrestres", "troncons_virtuels_carte",
         })
@@ -354,12 +445,12 @@ class Qualification:
 
     def test_surfaces_calculees_et_rattachement(self):
         first = self.ids["ah_id"]
-        second = insert(self.c, "ah", nom="Deuxième ouvrage", categorie="RC")
+        second = insert(self.c, "ah", designation="Deuxième ouvrage", categorie="RC")
         self.assertIsNone(self.one("SELECT categorie FROM ah WHERE id=%s", (first,)))
         self.assertEqual(self.one("SELECT categorie FROM ah WHERE id=%s", (second,)), "RC")
         polygon = "SRID=3950;POLYGON((0 0,200 0,200 100,0 100,0 0))"
-        zone = insert(self.c, "ah_stockage", ah_id=first, nom="Première zone", geom=polygon)
-        twin = insert(self.c, "ah_stockage", ah_id=first, nom="Zone superposée", geom=polygon)
+        zone = insert(self.c, "ah_stockage", ah_id=first, designation="Première zone", geom=polygon)
+        twin = insert(self.c, "ah_stockage", ah_id=first, designation="Zone superposée", geom=polygon)
         self.assertEqual(self.rows("SELECT surface_m2,surface_ha,surface_km2 FROM ah_stockage WHERE id=%s",
                                    (zone,)), [(20000, 2, .02)])
         total = """SELECT a.id, coalesce(sum(s.surface_m2),0) FROM ah a
@@ -399,7 +490,7 @@ class Qualification:
         self.c.execute("SET ROLE installateur")
         self.c.execute(install.install(other))
         self.c.execute(install.permissions(other, install.PROFILES))
-        self.c.execute(f"INSERT INTO {dest}.sites_terrestres(nom,geom) VALUES "
+        self.c.execute(f"INSERT INTO {dest}.sites_terrestres(designation,geom) VALUES "
                        "('Site isolé','SRID=2154;MULTIPOLYGON(((0 0,2 0,2 2,0 0)))')")
         self.assertEqual(self.one(f"SELECT count(*) FROM {dest}.sites_terrestres"),1)
         self.assertEqual(self.one("SELECT count(*) FROM pg_constraint WHERE contype='f' "
@@ -416,42 +507,6 @@ class Qualification:
 class PostgisPublic(Qualification, unittest.TestCase):
     extension = "public"
 
-    @unittest.skipUnless(os.environ.get("GEMAPI_REFERENCE_901"), "fournir le chemin de la référence SQLite 901 pour la comparaison croisée")
-    def test_catalogue_sqlite_livre(self):
-        path = Path(os.environ["GEMAPI_REFERENCE_901"])
-        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),
-                         "38dfc28030dab2d40b125271ac21fa592b8e34d2e754554764a54c60be8ff0c9")
-        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro&immutable=1",uri=True)) as reference:
-            tables = {name for name, ddl in reference.execute("SELECT name,sql FROM sqlite_schema WHERE type='table'")
-                      if ddl and ddl.rstrip().endswith("STRICT") and not name.startswith("_")}
-            self.assertEqual(len(tables),46)
-            for table in sorted(tables):
-                with self.subTest(table=table):
-                    source = {r[1] for r in reference.execute(f"PRAGMA table_xinfo({table})")} - {"controle_rattachement"}
-                    actual = {name for name, in self.rows("SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass "
-                                                       "AND attnum>0 AND NOT attisdropped",(table,))}
-                    additions = {"ah": {"categorie"}, "ah_stockage": {"surface_m2", "surface_ha", "surface_km2"},
-                                 "contour_administratif": {"nom", "surface_km2"},
-                                 "bassin_hydrographique": {"nom", "surface_km2"}}
-                    removals = {"ah_stockage": {"categorie", "surface_ha"}}
-                    self.assertEqual(actual, (source - removals.get(table, set())) | additions.get(table, set()))
-                    fks = {(col,parent,dest,action) for _,_,parent,col,dest,_,action,_ in
-                           reference.execute(f"PRAGMA foreign_key_list({table})") if col!="controle_rattachement"}
-                    actual = self.rows("""
-                        SELECT a.attname,p.relname,b.attname,CASE k.confdeltype WHEN 'r' THEN 'RESTRICT' END
-                        FROM pg_constraint k JOIN pg_class p ON p.oid=k.confrelid
-                        JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=k.conkey[1]
-                        JOIN pg_attribute b ON b.attrelid=p.oid AND b.attnum=k.confkey[1]
-                        WHERE k.contype='f' AND k.conrelid=%s::regclass""",(table,))
-                    self.assertEqual(set(actual),fks)
-            names = set(re.findall(r"^INSERT INTO gemapi\.(\w+)",(MODEL/"references.sql").read_text(),re.M))
-            self.assertEqual(len(names),21)
-            for table in sorted(names):
-                fields = [r[1] for r in reference.execute(f"PRAGMA table_xinfo({table})")
-                          if r[1] not in ("modifie_par","date_modification")]
-                query = f"SELECT {','.join(fields)} FROM {table} ORDER BY id"
-                self.assertEqual(self.rows(query),reference.execute(query).fetchall(),table)
-
     def test_dix_scr(self):
         for srid in (2154,*range(3942,3951)):
             schema = f"essai_{srid}"
@@ -459,6 +514,15 @@ class PostgisPublic(Qualification, unittest.TestCase):
             self.c.execute("SELECT DISTINCT srid FROM geometry_columns WHERE f_table_schema=%s",(schema,))
             self.assertEqual(self.c.fetchall(),[(srid,)],srid)
             self.assertEqual(self.rows(MODEL_STRUCTURE, (schema,)), [(MODEL_SIGNATURE, True)])
+            ah = insert(self.c,f"{schema}.ah",designation="Parent du tracé")
+            section = insert(self.c,f"{schema}.ah_sections",ah_id=ah,valide_par="Essai",date_validation="2026-01-01",
+                             geom_reference=f"SRID={srid};LINESTRING(0 0,7 0,7 10)")
+            self.assertEqual(self.one(f"SELECT longueur_m FROM {schema}.ah_sections WHERE id=%s",(section,)),17)
+            self.c.execute(f"UPDATE {schema}.ah_sections SET geom_reference=%s WHERE id=%s",
+                           (f"SRID={srid};LINESTRING(0 0,3 4)",section))
+            self.assertEqual(self.one(f"SELECT longueur_m FROM {schema}.ah_sections WHERE id=%s",(section,)),5)
+            with self.rejected("428C9"):
+                self.c.execute(f"UPDATE {schema}.ah_sections SET longueur_m=15")
             for name in ("contour_administratif", "bassin_hydrographique"):
                 polygon = f"SRID={srid};MULTIPOLYGON(((0 0,1000 0,1000 1000,0 1000,0 0)))"
                 self.assertEqual(self.one(f"INSERT INTO {schema}.{name}(id,geom) VALUES(1,%s) "

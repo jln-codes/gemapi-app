@@ -317,12 +317,12 @@ test("Observation rattachée, section AH indépendante et AH sans dessin en cons
       date_observation: "2026-01-01",
       designation: "Observation repérée",
     });
-    const empty = await make("ah", { nom: "AH sans composant" });
+    const empty = await make("ah", { designation: "AH sans composant" });
     const river = await make("cours_eau", {
-      nom: "Cours descriptif", source: "Synthétique", direction: true,
+      designation: "Cours descriptif", source: "Synthétique", direction: true,
       geom: {type:"MultiLineString",coordinates:[[[3,48],[3.1,48.1]]]},
     });
-    const ah = await make("ah", { nom: "AH de recette", cours_eau_id:river.id });
+    const ah = await make("ah", { designation: "AH de recette", cours_eau_id:river.id });
     const section = await make("ah_sections", {
       ah_id: ah.id, geom_reference: {type:"LineString",coordinates:[[3,50],[3.1,50.1]]},
     });
@@ -365,7 +365,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
     const parent = (await GemapiEditing.send("/api/edition/digues/options/systeme_endiguement_id")).items[0].id;
     const digue = await GemapiEditing.mutation(
       "digues", null, {
-        systeme_endiguement_id: parent, nom: "Tracé métrique de recette",
+        systeme_endiguement_id: parent, designation: "Tracé métrique de recette",
         geom: {
           type: "LineString",
           coordinates: [

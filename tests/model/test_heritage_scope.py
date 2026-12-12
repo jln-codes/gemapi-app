@@ -20,12 +20,12 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
         """).fetchone()
         other_root, = db.execute("SELECT id FROM ah WHERE id<>%s ORDER BY id LIMIT 1", (root,)).fetchone()
         # Le même UUID dans deux familles désigne deux objets distincts.
-        equipment, autonomous = zone, uuid4()
+        equipment, other_equipment = zone, uuid4()
         db.execute("""INSERT INTO equipements_mesure(id,type_id,geometry,ah_stockage_id)
                       SELECT %s,(SELECT id FROM types_equipement_mesure ORDER BY id LIMIT 1),
                          ST_PointOnSurface(geom),id FROM ah_stockage WHERE id=%s""", (equipment, zone))
-        db.execute("""INSERT INTO equipements_mesure(id,type_id,geometry)
-                      SELECT %s,type_id,geometry FROM equipements_mesure WHERE id=%s""", (autonomous, equipment))
+        db.execute("""INSERT INTO equipements_mesure(id,type_id,geometry,digue_id)
+                      SELECT %s,type_id,geometry,(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s""", (other_equipment, equipment))
         active, archived, outside = uuid4(), uuid4(), uuid4()
         db.execute("""INSERT INTO desordres(id,equipement_mesure_id,designation,geometry,date_fin)
                       SELECT %s,id,'Désordre actif de recette',geometry,NULL FROM equipements_mesure WHERE id=%s
@@ -33,14 +33,14 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
                       SELECT %s,id,'Désordre archivé de recette',geometry,'2026-01-01'::date
                         FROM equipements_mesure WHERE id=%s
                       UNION ALL
-                      SELECT %s,id,'Désordre autonome de recette',geometry,NULL FROM equipements_mesure WHERE id=%s""",
-                   (active, equipment, archived, equipment, outside, autonomous))
+                      SELECT %s,id,'Désordre hors périmètre de recette',geometry,NULL FROM equipements_mesure WHERE id=%s""",
+                   (active, equipment, archived, equipment, outside, other_equipment))
         observation, photo = uuid4(), uuid4()
         db.execute("INSERT INTO observations(id,desordre_id,date_observation) VALUES (%s,%s,CURRENT_DATE)",
                    (observation, active))
         db.execute("INSERT INTO photos(id,observation_id) VALUES (%s,%s)", (photo, observation))
         prestation = uuid4()
-        db.execute("""INSERT INTO prestations(id, equipement_mesure_id, intitule,
+        db.execute("""INSERT INTO prestations(id, equipement_mesure_id, designation,
                         type_prestation_id, prestataire_id, statut_id, date_debut, date_fin,
                         geom, technicien_id, origine_mesures, capture_le)
                       SELECT %s,%s,'Prestation secondaire de recette',
@@ -61,9 +61,9 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
             ("observations", observation), ("desordres", active), ("equipements_mesure", equipment),
             ("ah_stockage", zone), ("ah", root),
         })
-        self.assertEqual(ancestry(reader, HeritageTarget(famille="equipements_mesure", id=autonomous)), {
-            "parents": [], "ancetres": [], "racines": [{"famille": "equipements_mesure", "id": autonomous}],
-        })
+        outside_tree = ancestry(reader, HeritageTarget(famille="equipements_mesure", id=other_equipment))
+        self.assertEqual([p["famille"] for p in outside_tree["parents"]], ["digues"])
+        self.assertEqual([r["famille"] for r in outside_tree["racines"]], ["systemes"])
 
         args = {}
         ctes = descendant_ctes(reader, HeritageTarget(famille="cours_eau", id=river), args,

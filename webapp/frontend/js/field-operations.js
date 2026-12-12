@@ -3,7 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
-  const MODEL_VERSION = 902;
+  const MODEL_VERSION = 903;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
@@ -74,8 +74,14 @@
     return result;
   }
   function label(record) {
+    const {id, champs} = record.state;
+    if (!champs.designation?.trim()) {
+      if (record.family === "ah_sections") return "Section " + id.slice(0, 8);
+      if (record.family === "troncons_virtuels" && champs.debut_m != null && champs.fin_m != null)
+        return champs.debut_m + " – " + champs.fin_m + " m";
+    }
     return (
-      ["libelle", "nom", "intitule", "designation"].map((k) => record.state.champs[k]).find(Boolean) ||
+      ["designation", "nom", "libelle", "intitule"].map((k) => record.state.champs[k]).find(Boolean) ||
       record.detail?.libelle ||
       record.state.id
     );

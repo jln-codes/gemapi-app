@@ -1,11 +1,14 @@
-"""Transcrire les sept lots PostgreSQL de Montagny depuis la livraison source SQLite 901."""
+"""Transcrire les sept lots PostgreSQL de Montagny à partir des références métier figées."""
 import argparse
-from contextlib import closing
+from contextlib import contextmanager, closing
 import hashlib
 from pathlib import Path
 import sqlite3
 
-SOURCE_SHA256 = "38dfc28030dab2d40b125271ac21fa592b8e34d2e754554764a54c60be8ff0c9"
+REFERENCE = "ef70da81ab670124fa30d461ba7ff4b2dbc719fdd026d2e99b283013b8fdd686"
+MEDIA_906 = "8c71945c020ec8779ff89056b12c2a954eef7181ca1ee9c35c616134afa7164f"
+MEDIA_SLOTS = ("photo_1", "photo_1_commentaire", "photo_2", "photo_2_commentaire")
+SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 BATCHES = {
     "03_communes": ("communes",),
     "06_contour_administratif": ("contour_administratif",),
@@ -36,13 +39,11 @@ def literal(value):
     return repr(value)
 
 
-def table_sql(db, name):
+def table_sql(db, name, slots):
     columns = []
     expressions = []
     for _, column, kind, _, _, _, generated in db.execute(f"PRAGMA table_xinfo({name})"):
-        if generated or (name == "prestations" and column in METRICS):
-            continue
-        if name == "ah_stockage" and column in {"categorie", "surface_ha"}:
+        if column in SQLITE_FIELDS or (generated and column != "geometry") or (name == "prestations" and column in METRICS):
             continue
         columns.append(column)
         if kind == "BLOB":
@@ -51,16 +52,15 @@ def table_sql(db, name):
             expressions.append(f"ST_AsBinary({column})")
         else:
             expressions.append(column)
-        if name == "ah" and column == "nom":
-            columns.append("categorie")
-            expressions.append("(SELECT max(s.categorie) FROM ah_stockage AS s WHERE s.ah_id=ah.id)")
+    if name == "prestations":
+        columns.extend(MEDIA_SLOTS)
     yield f"INSERT INTO gemapi.{name} ({', '.join(columns)}) VALUES"
     rows = db.execute(f"SELECT {', '.join(expressions)} FROM {name} ORDER BY id").fetchall()
     for i, row in enumerate(rows):
         values = []
+        if name == "prestations":
+            row += slots[row[columns.index("id")]]
         for column, value in zip(columns, row, strict=True):
-            if name == "observations" and column == "urgence_id" and value is None:
-                value = "RefUrgence:99"
             if column in BOOLEAN and value is not None:
                 if value not in (0, 1):
                     raise ValueError(f"Booléen invalide : {name}.{column}")
@@ -86,23 +86,31 @@ def measurement_check(db):
     yield ") THEN RAISE EXCEPTION 'Mesures historiques de Montagny divergentes'; END IF; END $mesures$;"
 
 
-def export(source, output, verify):
-    with source.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != SOURCE_SHA256:
-            raise ValueError("Empreinte de dist/montagny.sqlite différente de la livraison e613acd.")
-    with closing(sqlite3.connect(source.resolve().as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
+@contextmanager
+def reference(path, digest, version):
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError(f"Empreinte de la référence Montagny {version} inattendue")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?immutable=1&mode=ro", uri=True)) as db:
         db.enable_load_extension(True)
         db.load_extension("mod_spatialite")
         db.enable_load_extension(False)
-        if db.execute("PRAGMA user_version").fetchone() != (901,) or db.execute("PRAGMA foreign_key_check").fetchone():
+        if db.execute("PRAGMA user_version").fetchone() != (version,) or db.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("Version ou intégrité référentielle inattendue")
-        if db.execute("SELECT ah_id FROM ah_stockage GROUP BY ah_id HAVING count(DISTINCT categorie)>1").fetchone():
-            raise ValueError("Catégories de stockage divergentes pour un même AH de Montagny")
+        yield db
+
+
+def export(source, media_source, output, verify):
+    with reference(source, REFERENCE, 908) as db, reference(media_source, MEDIA_906, 906) as media:
+        slots = {key: tuple(values) for key, *values in media.execute(
+            "SELECT id, " + ", ".join(MEDIA_SLOTS) + " FROM prestations")}
+        if set(slots) != {row[0] for row in db.execute("SELECT id FROM prestations")}:
+            raise ValueError("Identités des prestations de Montagny divergentes")
         for stem, tables in BATCHES.items():
-            lines = ["-- Montagny 901, gemapi-qgis e613acd. Provenance et licences : demo/data/SOURCES.md.",
+            lines = ["-- Montagny PostgreSQL 903, gemapi-qgis c1615ae. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]
             for table in tables:
-                lines.extend(table_sql(db, table))
+                lines.extend(table_sql(media if table == "photos" else db, table, slots))
             if stem == "15_prestations":
                 lines.extend(measurement_check(db))
             path = output / (stem + ".sql")
@@ -117,8 +125,9 @@ def export(source, output, verify):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("sqlite", type=Path, help="dist/montagny.sqlite de la livraison e613acd")
+    cli.add_argument("sqlite", type=Path, help="montagny.sqlite livré dans le ZIP 0.9.18 de c1615ae")
+    cli.add_argument("--medias-906", type=Path, required=True, help="montagny.sqlite du ZIP 0.9.15, cinq photos et quatre emplacements historiques")
     cli.add_argument("--output", type=Path, required=True, help="Répertoire des sept lots SQL")
     cli.add_argument("--verifier", action="store_true", help="Comparer les fichiers sans les écrire")
     args = cli.parse_args()
-    export(args.sqlite, args.output, args.verifier)
+    export(args.sqlite, args.medias_906, args.output, args.verifier)

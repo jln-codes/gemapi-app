@@ -120,7 +120,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                         rows = result.json()["rows"]
                         self.assertEqual(len(rows), stats[root])
                         self.assertEqual(len({r["id"] for r in rows}), len(rows))
-                req = payload("prestations", ("prestations","statut"), ("prestations","intitule"), page_size=5, sort=0)
+                req = payload("prestations", ("prestations","statut"), ("prestations","designation"), page_size=5, sort=0)
                 first = c.post("/api/data/view-query", json=req).json()
                 other = c.post("/api/data/view-query", json={**req,"offset":5}).json()
                 self.assertTrue(first["has_next"])
@@ -192,7 +192,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
 
     def test_exports_selection_geometry_and_media(self):
         with self.login("lecture") as c:
-            req = payload("prestations",("prestations","intitule"),("prestations","statut"),sort=0,descending=True)
+            req = payload("prestations",("prestations","designation"),("prestations","statut"),sort=0,descending=True)
             rows = c.post("/api/data/view-query",json=req).json()["rows"]
             status = rows[0]["values"][1]
             req.update(filter_column=1, filter_value=status, selected_ids=[r["id"] for r in rows[:12]])
@@ -204,7 +204,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             photo_query = payload("photos", ("photos", "designation"))
             for root, definition, count, spatial in [
                     ("prestations", req, len(wanted), True), ("photos", photo_query, 5, True),
-                    ("systemes", payload("systemes", ("systemes","libelle")), 4, False)]:
+                    ("systemes", payload("systemes", ("systemes","designation")), 4, False)]:
                 res = c.post("/api/data/export-gpkg",json=definition)
                 self.assertEqual(res.status_code,200)
                 with tempfile.TemporaryDirectory() as folder:
@@ -277,9 +277,9 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
         with self.login("lecture") as c:
             code, = self.admin.execute("SELECT insee FROM communes ORDER BY insee LIMIT 1").fetchone()
             expected = self.admin.execute("SELECT p.id::text FROM prestations p JOIN communes c ON ST_Intersects(p.geom,c.geom) WHERE c.insee=%s ORDER BY p.id",(code,)).fetchall()
-            result = c.post("/api/data/view-query",json=payload("prestations",("prestations","intitule"),commune=code)).json()
+            result = c.post("/api/data/view-query",json=payload("prestations",("prestations","designation"),commune=code)).json()
             self.assertEqual([r["id"] for r in result["rows"]],[r[0] for r in expected])
-            req = payload("systemes",("digues","id"),("digues","nom"), filter_column=0,filter_value=str(digues[0]))
+            req = payload("systemes",("digues","id"),("digues","designation"), filter_column=0,filter_value=str(digues[0]))
             rows=c.post("/api/data/view-query",json=req).json()["rows"]
             self.assertEqual([(r["id"],r["values"][0].split(" · ")) for r in rows],[(str(system),list(map(str,digues)))])
             self.assertEqual({r["id"] for r in rows[0]["entities"] if r["class"]=="digues"},set(map(str,digues)))
@@ -290,7 +290,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual({r["id"] for r in rows},{r["id"] for r in catalogue})
 
     def test_mesures_historiques_et_bornes_communes(self):
-        digue = self.admin.execute("""INSERT INTO digues(nom,systeme_endiguement_id,geom)
+        digue = self.admin.execute("""INSERT INTO digues(designation,systeme_endiguement_id,geom)
             SELECT 'Bilan de recette',id,ST_GeomFromText('LINESTRING(0 0,10 0)',2154)
             FROM systemes LIMIT 1 RETURNING id""").fetchone()[0]
         self.addCleanup(self.admin.execute,"DELETE FROM digues WHERE id=%s",(digue,))
@@ -345,7 +345,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
 
     def test_volume_et_performances(self):
         with self.login("lecture") as c:
-            q = payload("sites_terrestres", ("sites_terrestres","nom"),("vegetation","designation"),page_size=100)
+            q = payload("sites_terrestres", ("sites_terrestres","designation"),("vegetation","designation"),page_size=100)
             obj = self.admin.execute("SELECT id FROM sites_terrestres ORDER BY id LIMIT 1").fetchone()[0]
             calls = {"statistiques": lambda:c.get("/api/base-summary"),
                      "vue": lambda:c.post("/api/data/view-query",json=q),
@@ -360,11 +360,11 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(run().status_code,200)
                     durations.append((time.perf_counter()-start)*1000)
                 print("Base",op,"médiane ms",round(sorted(durations)[2],1))
-            self.admin.execute("INSERT INTO sites_terrestres(nom,geom) SELECT 'volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s")
+            self.admin.execute("INSERT INTO sites_terrestres(designation,geom) SELECT 'volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s")
             try:
                 start=time.perf_counter()
                 page = c.post("/api/data/view-query",json={**q,"offset":3900,"sort":0}).json()
                 self.assertEqual((page["total"],len(page["rows"])),(4005,100))
                 print("Base 4005 sites, page 40 avec végétation, ms",round((time.perf_counter()-start)*1000,1))
             finally:
-                self.admin.execute("DELETE FROM sites_terrestres WHERE nom LIKE 'volume-07c-%'")
+                self.admin.execute("DELETE FROM sites_terrestres WHERE designation LIKE 'volume-07c-%'")

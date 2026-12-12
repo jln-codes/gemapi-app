@@ -78,12 +78,12 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await page.getByLabel("Mot de passe").fill(process.env.GEMAPI_TEST_PASSWORD);
     await page.getByRole("button",{name:"Se connecter"}).click();
     await expect(page.locator("#toggle-map-search")).toBeEnabled({timeout:30000});
-    // Témoin navigateur sans emprise ni parent. La base de démonstration reste intacte.
+    // Témoin navigateur sans emprise sous une digue. La base de démonstration reste intacte.
     const sample = "00000000-0000-4000-8000-000000000099";
     await page.route("**/api/systemes-endiguement", async route => {
       const response = await route.fetch();
       const tree = await response.json();
-      tree.equipements_sans_parent.equipements_mesure.push({id:sample, libelle:"Capteur sans emprise", localisable:false});
+      tree.systemes[0].digues[0].equipements_mesure.push({id:sample, libelle:"Capteur sans emprise", localisable:false});
       await route.fulfill({response, json:tree});
     });
     await expand(page);

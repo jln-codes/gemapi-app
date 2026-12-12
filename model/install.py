@@ -1,4 +1,4 @@
-"""Maintenance explicite de la livraison 902. Python standard et psql 16+."""
+"""Maintenance explicite de la livraison 903. Python standard et psql 16+."""
 import argparse
 from pathlib import Path
 import re
@@ -115,7 +115,7 @@ DECLARE groups text[] := current_setting('gemapi_install.profiles')::text[];
 BEGIN
   IF (SELECT signature FROM ({structure}) AS catalogue(signature, lisible))
      IS DISTINCT FROM '{MODEL_SIGNATURE}' THEN
-    RAISE EXCEPTION 'Schéma GEMAPI 902 requis pour appliquer les permissions';
+    RAISE EXCEPTION 'Schéma GEMAPI {MODEL_RELEASE} requis pour appliquer les permissions';
   END IF;
   IF (SELECT count(*) FROM pg_roles WHERE rolname=ANY(groups) AND NOT
       (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) <> 3

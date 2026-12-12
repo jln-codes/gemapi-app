@@ -12,7 +12,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 
 MODEL = Path(__file__).resolve().parent
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 TECHNIQUES = {"_verrous_traces", "web_revisions", "web_recus"}
 STYLES = getSampleStyleSheet()
 STYLES.add(ParagraphStyle("Cell", fontSize=8, leading=10, splitLongWords=1))
@@ -94,7 +94,7 @@ def footer(canvas, document):
     canvas.saveState()
     canvas.setFillColor(INK)
     canvas.setFont("Helvetica", 9)
-    canvas.drawString(17 * mm, 12 * mm, f"GEMAPI  /  Modèle commun v{VERSION}")
+    canvas.drawString(17 * mm, 12 * mm, f"GEMAPI  /  Modèle PostgreSQL v{VERSION}")
     canvas.drawRightString(193 * mm, 12 * mm, str(document.page))
     canvas.restoreState()
 
@@ -112,7 +112,7 @@ def build(database, schema, output, diagram=None):
     fks = sum(k == "f" for o in tables for k, _ in o["constraints"])
     views = len(objects) - len(tables)
     counts = (len(tables), fields, fks, views)
-    if counts != (46, 437, 109, 4):
+    if counts != (45, 441, 117, 4):
         raise ValueError(f"Installation incompatible avec la référence v{VERSION} : {counts}")
     flow = [paragraph("Modèle patrimonial GEMAPI", "Title"),
             paragraph(f"Dictionnaire PostgreSQL/PostGIS · version {VERSION}", "Heading2"),

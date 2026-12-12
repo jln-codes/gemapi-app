@@ -61,7 +61,7 @@ La DSI configure le service et l’accès à une seule destination PostgreSQL/Po
 
 ## Modèle, démonstration et QGIS
 
-La branche `development` installe le modèle PostgreSQL 902 (v0.9.2) dans un schéma neuf. La reconstruction locale de Montagny charge les sources PostgreSQL et les cinq photographies du clone. La webapp vérifie le catalogue à la connexion. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
+La branche `development` installe le modèle PostgreSQL 903 (v0.9.3) dans un schéma neuf. La reconstruction locale de Montagny charge les sources PostgreSQL et les cinq photographies du clone. La webapp vérifie le catalogue à la connexion. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
 
 L’extension QGIS PostgreSQL intégrée est un client complémentaire qui s’adapte au modèle de gemapi-app. Le téléchargement du kit depuis Base est temporairement suspendu. Les connexions PostgreSQL directes autorisées restent possibles.
 

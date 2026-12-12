@@ -55,7 +55,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             second = self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"})
             edited = self.save(client, "observations", {"designation": "Urgence conservée"}, second)
             self.assertEqual(edited["champs"]["urgence_id"], "RefUrgence:3")
-            ah = self.save(client, "ah", {"nom": "Surface de qualification", "categorie": "ZEC"})
+            ah = self.save(client, "ah", {"designation": "Surface de qualification", "categorie": "ZEC"})
             path = "/api/amenagements-hydrauliques/" + ah["id"]
             detail = client.get(path).json()["champs"]
             self.assertEqual(detail["categorie"], "ZEC")
@@ -77,6 +77,64 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                                     headers={"If-Match": '"' + zone["revision"] + '"'})
             self.assertEqual(deleted.status_code, 200, deleted.text)
             self.assertEqual(client.get(path).json()["champs"]["surface_m2"], 0)
+
+    def test_localisation_relative_et_changement_de_parent(self):
+        with self.login("patrimoine") as client:
+            source = self.template(client, "prestations")["champs"]
+            fields = {k: v for k, v in source.items() if k not in {*PARENTS["prestations"], "cote_id", "position_id", "rive_id"}}
+            fields["cours_eau_id"] = self.identifier("cours_eau")
+            defaults = self.save(client, "prestations", fields)
+            self.assertEqual([defaults["champs"][k] for k in ("cote_id", "position_id", "rive_id")],
+                             ["RefCote:99", "RefPosition:99", "RefRive:99"])
+            for field, invalid, status in (("cote_id", None, 422), ("position_id", "RefPosition:absente", 409)):
+                self.save(client, "prestations", {field: invalid}, defaults, expect=status)
+            located = self.save(client, "prestations", {"cote_id": "RefCote:1", "position_id": "RefPosition:8",
+                                                        "rive_id": "RefRive:2"}, defaults)
+            reparent = {"cours_eau_id": None, "digue_id": self.identifier("digues")}
+            self.save(client, "prestations", reparent, defaults, expect=409)
+            self.save(client, "prestations", {**reparent, "rive_id": "RefRive:2"}, located, expect=422)
+            moved = self.save(client, "prestations", reparent, located)
+            self.assertEqual(moved["capture_le"], located["capture_le"])
+            self.assertEqual(moved["champs"]["geom"], located["champs"]["geom"])
+            detail = client.get(path("prestations") + "/" + moved["id"]).json()["champs"]
+            self.assertEqual([detail[key] for key in ("cote", "position", "rive")], ["Côté eau", "Crête", "Indéfini"])
+            view = client.post("/api/data/view-query", json={"root": "prestations", "selected_ids": [moved["id"]],
+                "fields": [{"table": "prestations", "field": field} for field in ("cote", "position", "rive")]})
+            self.assertEqual(view.status_code, 200, view.text)
+            self.assertEqual(view.json()["rows"][0]["values"], ["Côté eau", "Crête", "Indéfini"])
+            for family in ("ouvrages_particuliers", "equipements_mesure"):
+                template = self.template(client, family)["champs"]
+                for name in PARENTS[family]:
+                    template[name] = None
+                self.save(client, family, template, expect=422)
+                for name, parent in list(PARENTS[family].items())[:2]:
+                    template[name] = self.identifier(parent)
+                self.save(client, family, template, expect=422)
+
+    def test_designation_section_vide_et_longueur_generee(self):
+        with self.login("patrimoine") as client:
+            source = self.template(client, "ah_sections")["champs"]
+            section = self.save(client, "ah_sections", {**source, "designation": None})
+            identifier = section["id"]
+            fallback = "Section " + identifier[:8]
+            for name in (None, "Section du seuil"):
+                if name:
+                    section = self.save(client, "ah_sections", {"designation": name}, section)
+                label = name or fallback
+                response = client.get("/api/consultation/ah_sections/" + identifier)
+                self.assertEqual(response.status_code, 200, response.text)
+                detail = response.json()
+                self.assertEqual(detail["libelle"], label)
+                self.assertEqual(detail["champs"]["designation"], name)
+                self.assertGreater(detail["champs"]["longueur_m"], 0)
+                self.assertNotIn("longueur_m", section["champs"])
+                option = client.get("/api/edition/prestations/options/ah_section_id", params={"id": identifier}).json()
+                self.assertEqual(option["items"][0]["label"], label)
+                view = client.post("/api/data/view-query", json={"root": "ah_sections", "selected_ids": [identifier],
+                    "fields": [{"table": "ah_sections", "field": field} for field in ("designation", "longueur_m")]})
+                self.assertEqual(view.status_code, 200, view.text)
+                self.assertEqual(view.json()["rows"][0]["values"], [label, detail["champs"]["longueur_m"]])
+            self.save(client, "ah_sections", {"longueur_m": 5}, section, expect=422)
 
     def test_prestation_quantites_historiques_et_precision(self):
         identifier, digue, original = self.admin.execute(
@@ -141,7 +199,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     old = self.template(c, key)
                     values = old["champs"].copy()
                     if key == "ah_stockage":
-                        values["ah_id"] = self.save(c, "ah", {"nom": "AH stockage test"})["id"]
+                        values["ah_id"] = self.save(c, "ah", {"designation": "AH stockage test"})["id"]
                     if key == "troncons_virtuels":
                         digue = self.save(c, "digues", self.template(c, "digues")["champs"])
                         values.update(digue_id=digue["id"], debut_m=0, fin_m=1)
@@ -202,14 +260,14 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(caps["prestations"]["edition"], user != "lecture")
                 state = self.template(c, "systemes")
                 if not allowed:
-                    self.save(c, "systemes", {"libelle": "interdit"}, state, expect=403)
+                    self.save(c, "systemes", {"designation": "interdit"}, state, expect=403)
                     continue
                 self.admin.execute(
                     "UPDATE systemes SET commentaire='édition concurrente QGIS' WHERE id=%s", (state["id"],)
                 )
-                self.save(c, "systemes", {"libelle": "obsolète"}, state, expect=409)
+                self.save(c, "systemes", {"designation": "obsolète"}, state, expect=409)
                 fresh = self.template(c, "systemes", state["id"])
-                self.save(c, "systemes", {"libelle": None}, fresh, expect=422)
+                self.save(c, "systemes", {"designation": None}, fresh, expect=422)
                 self.assertEqual(self.template(c, "systemes", state["id"])["revision"], fresh["revision"])
                 for bad in (
                     {"Origin": "http://ailleurs.invalid"},
@@ -218,14 +276,14 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 ):
                     resp = c.put(
                         path("systemes") + "/" + state["id"],
-                        json={"champs": {"libelle": "test"}},
+                        json={"champs": {"designation": "test"}},
                         headers=bad,
                     )
                     self.assertIn(resp.status_code, (403, 409))
                 self.admin.execute("REVOKE milieux_patrimoine FROM patrimoine")
                 self.admin.execute("GRANT milieux_consultation TO patrimoine")
                 try:
-                    self.save(c, "systemes", {"libelle": "révoqué"}, fresh, expect=403)
+                    self.save(c, "systemes", {"designation": "révoqué"}, fresh, expect=403)
                 finally:
                     self.admin.execute("GRANT milieux_patrimoine TO patrimoine")
                     self.admin.execute("REVOKE milieux_consultation FROM patrimoine")
@@ -237,7 +295,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 values = self.template(c, key)["champs"]
                 values.update({col: None for col in PARENTS[key]})
                 if key == "prestations":
-                    values.update(position="Indéfini", rive="Indéfinie", quantite="12.34", unite="t")
+                    values.update(position_id="RefPosition:99", rive_id="RefRive:99", quantite="12.34", unite="t")
                 for col, parent in PARENTS[key].items():
                     with self.subTest(family=key, parent=parent):
                         fields = dict(values)
@@ -262,12 +320,12 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.save(
                 c,
                 "digues",
-                {"nom": "sans tracé", "systeme_endiguement_id": self.identifier("systemes")},
+                {"designation": "sans tracé", "systeme_endiguement_id": self.identifier("systemes")},
                 expect=422,
             )
             self.save(c, "photos", {"designation": "sans parent"}, expect=422)
             self.assertEqual(
-                self.admin.execute("SELECT count(*) FROM digues WHERE nom='sans tracé'").fetchone()[0], 0
+                self.admin.execute("SELECT count(*) FROM digues WHERE designation='sans tracé'").fetchone()[0], 0
             )
 
     def test_deletes_and_prestation_profile(self):
@@ -396,7 +454,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.assertTrue(geom["capture_parent"])
             fields = self.template(client, "prestations")["champs"]
             fields.update({fk:None for fk in PARENTS["prestations"]})
-            fields.update(position="Indéfini", rive="Indéfinie")
+            fields.update(position_id="RefPosition:99", rive_id="RefRive:99")
             fields.pop("geom")
             digues = [str(row[0]) for row in self.admin.execute("SELECT id FROM digues ORDER BY id LIMIT 2")]
             fields["digue_id"] = digues[0]
@@ -425,7 +483,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def test_trace_et_decoupage_revalides_dans_la_meme_transaction(self):
         with self.login("patrimoine") as editor, self.login("patrimoine") as bureau:
             digue = self.save(editor, "digues", self.template(editor,"digues")["champs"])
-            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "debut_m":0, "fin_m":5})
+            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "designation":"Tronçon du port", "debut_m":0, "fin_m":5})
             first = self.template(editor,"digues",digue["id"])
             trace = {"type":"LineString","coordinates":[[4.73,45.61],[4.74,45.61]]}
             self.save(editor,"digues",{"geom":trace},first,expect=409)
@@ -436,7 +494,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.save(editor,"digues",{"geom":tiny},fresh,revalider_decoupage=fresh["decoupage"]["revision"],expect=422)
             self.assertEqual(self.template(editor,"digues",digue["id"]),fresh)
             saved = self.save(editor,"digues",{"geom":trace},fresh,revalider_decoupage=fresh["decoupage"]["revision"])
-            self.assertEqual(saved["decoupage"]["troncons"],[{"id":child["id"],"debut_m":0,"fin_m":6}])
+            self.assertEqual(saved["decoupage"]["troncons"],[{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6}])
             self.assertNotEqual(saved["revision"],fresh["revision"])
 
     def test_creation_identity_racing_writer_and_invalid_coordinates(self):
@@ -445,7 +503,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
         with self.login("patrimoine") as client:
             identifier = str(uuid4())
-            values = {"libelle": "Écriture concurrente"}
+            values = {"designation": "Écriture concurrente"}
             created = self.save(client, "systemes", values, creation_id=identifier)
             self.assertEqual(created["id"], identifier)
             self.save(client, "systemes", values, creation_id=identifier, expect=409)
@@ -453,7 +511,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             with ThreadPoolExecutor(max_workers=1) as pool:
                 with self.admin.transaction():
                     self.admin.execute(
-                        "UPDATE systemes SET libelle='Second client SQL' WHERE id=%s", (identifier,)
+                        "UPDATE systemes SET designation='Second client SQL' WHERE id=%s", (identifier,)
                     )
                     future = pool.submit(self.save, client, "systemes", values, created, 409)
                     for _ in range(80):
@@ -468,7 +526,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                         self.fail("La session web n’a pas attendu le verrou du second client SQL.")
                 future.result(timeout=10)
             self.assertEqual(
-                self.template(client, "systemes", identifier)["champs"]["libelle"], "Second client SQL"
+                self.template(client, "systemes", identifier)["champs"]["designation"], "Second client SQL"
             )
             for coords in ([], [181, 48], [2, 91], [2, 48, 0], ["2", 48]):
                 with self.subTest(coordinates=coords):

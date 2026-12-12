@@ -47,7 +47,7 @@
       for (const field of inputs) {
         const section = field.reference
           ? "attachments"
-          : ["nom", "intitule", "designation", "libelle"].includes(field.name)
+          : ["designation", "nom", "libelle"].includes(field.name)
             ? "identification"
             : "characteristics";
         const definition = api.descriptor(field, state?.champs[field.name]);

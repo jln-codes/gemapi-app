@@ -449,9 +449,9 @@ class DemoInstallTests(unittest.TestCase):
         """, public_env), "t|t|f|f|f|f")
         self.assertEqual(installer.psql(database, r"""
             BEGIN;
-            INSERT INTO gemapi.systemes (libelle) VALUES ('Témoin DEPLOY-03') RETURNING id \gset
+            INSERT INTO gemapi.systemes (designation) VALUES ('Témoin DEPLOY-03') RETURNING id \gset
             UPDATE gemapi.systemes SET commentaire='modifié' WHERE id=:'id' RETURNING commentaire;
-            DELETE FROM gemapi.systemes WHERE id=:'id' RETURNING libelle;
+            DELETE FROM gemapi.systemes WHERE id=:'id' RETURNING designation;
             ROLLBACK;
         """, public_env), "modifié\nTémoin DEPLOY-03")
         forbidden = subprocess.run(["psql", "-XAtw", "-d", "digues_app", "-c", "SELECT 1"],

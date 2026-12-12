@@ -8,10 +8,9 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 
 ## 1. Socle de reprise
 
-- Branche de travail : `development`. Dernière livraison applicative de référence : `f00af87b88d915afd95eb08183505d865c0abbfe` (GEMAPI-RAPPORTS-01).
-- Modèle canonique PostgreSQL 0.9.2 (902) : 46 tables métier, territoriales et de référence, 437 colonnes dont 19 géométriques ; objets techniques séparés. Le futur 903 reste à implémenter.
-- Socle applicatif 902 livré ; la CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 902](model/schema_v0.9.2.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- La branche `development` installe le modèle PostgreSQL 0.9.3 (903) sur schéma neuf. Le catalogue contient 45 tables, 441 colonnes, 117 clés étrangères et quatre vues métier.
+- La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 903](model/schema_v0.9.3.sql), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 - Les rapports locaux `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
 
 ### Règles d'architecture non négociables
@@ -28,12 +27,11 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| **MODELE-SEMANTIQUE-01** | **Prochaine mission** — modèle PostgreSQL 903 proposé, consommateurs Web/PWA |
 | ERGONOMIE-01 | Conception préalable : Carte, Base, Patrimoine, Vues, Statistiques, Outils |
 | FICHES-01 | Fiches enrichies SE/AH, extension digues/sites à étudier, transfert patrimonial |
 | NAVIGATION-01 | Fil d'Ariane, parcours parents/descendants, transitions Carte/Base |
 | VUES-01 | Constructeur relationnel et regroupements : définir le grain des résultats et les agrégations ; cadrage après le modèle et ERGONOMIE-01 |
-| MEDIAS-01 | Modèle photographique commun ; étude SQLite préalable, arbitrages en attente |
+| MEDIAS-01 | En cours — modèle PostgreSQL 904, photos ordonnées et fichiers indépendants |
 | SURVEILLANCE-01 | Désordres, observations, historique, galeries, catalogues |
 | RAPPORTS-02 | Charte et expérience documentaire communes |
 | IMPORT-01 | Import massif et initialisation du patrimoine |
@@ -86,75 +84,6 @@ Configuration locale : `INFOCLIMAT_API_KEY`, `AROME_API_KEY`, `ARPEGE_API_KEY` (
 
 Dossier hydro différé : préserver la récupération et l'affichage Hub'Eau sans les bloquer sur le calcul du graphe TOPAGE. Étudier séparément la qualification des connexions amont/aval, son coût, les éventuels paramètres territoriaux et l'actualisation en arrière-plan uniquement quand le réseau de stations change ; aucune réactivation lourde sans étude.
 
-## 4. MODELE-SEMANTIQUE-01 — Contrat métier à implémenter
-
-Référence métier qualifiée SQLite 905 : gemapi-qgis 0.9.12, commit `a51fc9d`, [rapport](https://github.com/jln-codes/gemapi-qgis/blob/a51fc9d/docs/GEMAPI-MODELE-905.md) et [handover PostgreSQL](https://github.com/jln-codes/gemapi-qgis/blob/a51fc9d/docs/GEMAPI-MODELE-905-POSTGRESQL.md). Qualification automatisée SQL/QGIS Linux, 548 identités et 429 liens conservés ; Windows et recette humaine n'étaient pas validés par ce rapport. Le handover complémentaire sur les sections AH issu de la recette 0.9.13 prévaut sur l'ancienne convention de désignation calculée composite. Consulter les dernières corrections métier validées avant exécution. Le schéma physique 905 n'est jamais un modèle SQL pour PostgreSQL.
-
-### Filiation obligatoire
-
-Quatre racines exclusivement : `systemes`, `ah`, `cours_eau`, `sites_terrestres`. Tous les autres objets métier possèdent exactement un parent parmi les FK patrimoniales préexistantes ; les références descriptives au cours d'eau sur AH/digue restent facultatives et ne sont pas des parents. Supprimer l'autonomie de `ouvrages_particuliers` et `equipements_mesure` (CHECK num_nonnulls = 1). Les prestations conservent le contrôle transactionnel différé garantissant un parent final unique. Ne pas modifier arbitrairement la matrice.
-
-| Enfant | Parents autorisés |
-|---|---|
-| Digue | SE |
-| Tronçon virtuel | Digue |
-| Section/ouvrage/stockage AH | AH |
-| Partie physique | Digue, section AH, ouvrage AH |
-| Structure constitutive, ouvrage hydraulique, équipement de mesure | Digue, section/ouvrage/stockage AH |
-| Ouvrage particulier, cheminement, végétation | Digue, section/ouvrage/stockage AH, site terrestre |
-| Désordre | Digue, section/ouvrage/stockage AH, site terrestre, sept familles secondaires |
-| Observation | Les douze parents du désordre ou un désordre |
-| Prestation | Les douze parents du désordre ou un cours d'eau |
-| Photographie | Observation (inchangé jusqu'à MEDIAS-01) |
-
-Les tronçons virtuels restent des unités analytiques, non des supports directs de suivi/prestation. Aucun rattachement automatique inventé pour un objet autonome existant. Adapter filiation, racines, statistiques, rapports, formulaires, PWA, vues, sélecteurs et tests. Conserver les cas légitimes « sans unité structurante de ce type » des rapports qui ne signifient pas autonomie.
-
-### Localisation relative
-
-La nature, l'appartenance, la géométrie et la localisation physique relative sont distinctes. Un piézomètre sur une digue peut être « Talus / Côté terre » sans création d'une entité Talus. Les parties physiques sont des objets cartographiables indépendants. Aucun héritage/synchronisation automatique entre parent et enfant, aucune dépendance nouvelle entre Côté et Position, aucune limitation selon le parent sauf Rive des prestations.
-
-| Famille | cote_id | position_id | rive_id |
-|---|---|---|---|
-| Parties physiques | oui | non | non |
-| Structures constitutives, ouvrages hydrauliques, ouvrages particuliers, équipements de mesure, cheminements, végétation | oui | oui | non |
-| Désordres | oui | oui | non |
-| Prestations | oui | oui | oui, saisissable uniquement sur cours d'eau direct |
-| Observations, photos, patrimoines structurants | non | non | non |
-
-Chaque FK applicable est NOT NULL, défaut clé 99 de son référentiel, sans valeur « Non applicable ». Pour les prestations hors cours d'eau, rive = RefRive:99, champ non proposé ; changement de parent réévalue cette règle. Enlever les listes textuelles historiques `position`/`rive` des prestations et la restriction combinée de leur déclencheur ; supprimer le CHECK imposant NULL à la crête des parties physiques.
-
-| Référentiel | Clés et libellés exacts |
-|---|---|
-| Côté | RefCote:1 Côté eau ; :2 Côté terre ; :5 Les deux côtés ; :99 Indéfini |
-| Position | RefPosition:11 Berge ; :6 Talus ; :8 Crête ; :16 Risberme ; :10 Franc-bord ; :17 Lit ; :7 Plusieurs parties ; :99 Indéfini |
-| Rive | RefRive:1 Gauche ; :2 Droite ; :3 Les deux ; :99 Indéfini |
-
-Correspondances : anciens côtés 1/3/4 → 1, 2 et 5 conservés, NULL/99 → 99 dans les colonnes conservées ; anciens 6 Crête, 7 Amont, 8 Aval supprimés, arbitrage des usages réels. Positions 6/7 généralisées, 8/10/11/99 conservées, 16/17 nouvelles ; anciennes 3/4/5/9/12/13/14/15 supprimées sans reclassement automatique. Ne pas inventer de correspondance « Pied d'ouvrage ». Les textes de prestation Berge/Crête/Indéfini → position 11/8/99, côté 99 ; Talus côté rivière / stockage → position 6 côté 1 ; Talus côté terre → position 6 côté 2. Rive hors cours d'eau → 99 dans la reprise fictive documentée. Ne pas appliquer aveuglément aux données réelles.
-
-Supprimer `parties_physiques.type_rive_id`, `position_id` et `typologie_troncon_id` ainsi que le référentiel `typologies_troncon` (sans remplacement). Conserver le type de partie physique distinct de Position : Berge, Talus, Crête, Risberme, Franc-bord, Lit, Indéterminé. Conserver les types de structures constitutives.
-
-### Désignation et mesures des sections AH
-
-Toutes les vingt familles de l'inventaire ont un unique champ métier `designation`, libellé UI « Désignation ». Renommer `nom` pour cours d'eau, AH, digues, ouvrages/stockages AH et sites terrestres ; `intitule` pour prestations ; supprimer le doublon `libelle`/ `designation` des systèmes. Ajouter `designation` aux sections AH et tronçons virtuels. Conserver les codes, identifiants externes, commentaires et descriptions ; personnes, communes, prestataires, référentiels et périmètres territoriaux gardent leurs conventions.
-
-Pour les tronçons virtuels, désignation personnelle facultative et identification métrique calculée en son absence (convention 905), bornes conservées indépendamment. Pour les sections AH, ne plus concaténer systématiquement désignation du parent, longueur et commentaire ; afficher la désignation concise. Le caractère obligatoire d'une désignation personnelle pour les sections AH et le repli si vide doivent être arrêtés à partir de la qualification complémentaire, sans réintroduire la concaténation historique. Les cinq sections fictives doivent avoir une désignation validée commune aux deux démos.
-
-Ajouter une longueur géométrique en mètres distincte de la désignation, non éditable. Proposition native : `longueur_m double precision GENERATED ALWAYS AS (ST_Length(geom_reference)) STORED`. Conserver la géométrie LineString, ses contraintes et les SCR métriques. Ne pas créer de longueur déclarative. Les autres mesures et géométries ne changent pas.
-
-### Montagny et migration
-
-La référence du scénario métier est gemapi-qgis, non son format physique. Les corrections validées sont reportées par UUID depuis `demo/data/14_patrimoine.json`, `15_prestations.json`, `16_suivi.json` vers les lots `demo/sql/` appropriés. Les démonstrations restent autonomes, sans dépendance d'exécution ou synchronisation permanente. Les désignations définitives des cinq sections AH restent à obtenir/contrôler depuis SQLite avant reprise ; aucune invention indépendante.
-
-Dans les fixtures PostgreSQL 902 vérifiées : 6 ouvrages particuliers et 2 équipements déjà rattachés ; quatre SE avec libelle et designation NULL ; dix parties physiques avec côté/position/typologie NULL, trois rives renseignées (une gauche, deux droites) à inventorier avant suppression ; côté/position NULL sur 3 structures, 2 équipements et 100 désordres. Sur 100 prestations : Berge 3, Crête 1, Indéfini 96 ; rives Gauche 2, Droite 2, Indéfinie 96, dont deux valeurs renseignées hors cours d'eau à ramener à 99 comme dans la reprise SQLite. Cinq sections AH : supprimer les trois commentaires « Section de suivi fictive », conserver les deux « Traversée complète du stockage » s'ils ne sont pas remplacés par un arbitrage validé. Préserver UUID, filiation, géométries, mesures historiques et dates/traçabilité des autres objets. Conserver les cinq JPEG, les références résolues et volontairement absentes des scénarios PDF.
-
-Avant toute modification, inventorier le catalogue, les valeurs utilisées et les dépendances. Les valeurs historiques ambiguës et le choix entre libelle et designation institutionnels restent à arbitrer lors de la migration réelle. Aucune migration générique ni destruction silencieuse. Les effectifs prévisionnels du modèle PostgreSQL 903 : 45 tables, 441 colonnes, 19 géométriques, à confirmer sur le catalogue installé.
-
-### Lots, consommateurs et acceptation
-
-A : DDL, référentiels, dictionnaire/diagramme et signature du catalogue ; B : Montagny et comparaison avant/après ; C : API/Carte/Base/Vues/statistiques, formulaires, assistant (préserver ses protections des données personnelles), filtres, exports/imports, rapports PDF, PWA et brouillons ; D : tests SQL/PostGIS (10 SCR, schéma configurable, droits), API, Chromium ciblés, révisions/conflits et non-régression des rapports. Conserver les quatre vues métier pertinentes en adaptant leurs projections ; aucune nouvelle vue de compatibilité QGIS. Qualifier les valeurs par défaut, FK inconnues, NULL explicite, rattachement absent/multiple, changements de parent, localisation sur chaque famille, mesures générées, absence de géométrie ou de données historiques perdues. Actualiser le modèle, la documentation et les scripts de construction ; refus explicite d'une ancienne base incompatible et conservation des dossiers terrain pour rapprochement.
-
-Ne pas anticiper MEDIAS-01 dans 903 : les quatre colonnes photo des prestations restent en place. Ne pas réorganiser Base ni refaire les PDF dans cette mission, hors adaptations nécessaires au nouveau contrat. Le transfert ergonomique complet relève de FICHES-01 ; sécuriser les opérations de changement de parent existantes dès ce chantier.
-
 ## 5. ERGONOMIE-01 — Arbitrage préalable à FICHES et NAVIGATION
 
 Question ouverte : le panneau Patrimoine doit-il encore piloter l'ensemble de la webapp ? Distinguer (1) périmètre cartographique coché, (2) objet individuel consulté, (3) filtres métier propres à Vues, Statistiques, rapports et exports. Aujourd'hui `heritage-panel.js` distingue déjà cases d'inclusion/exclusion et clic de consultation ; `disorder-reports.js` attend un seul objet consulté. Le dialogue prestations offre une sélection multicritère indépendante. Cette différence est source de confusion.
@@ -179,11 +108,9 @@ Capitaliser sur la filiation PostgreSQL, les statistiques et les regroupements d
 
 Cadrage recommandé avec Astra (effort élevé), puis lots d'implémentation et qualification selon la complexité. Critères de clôture à arrêter au cadrage : scénarios sur les cardinalités et branches multiples de Montagny, absence de doublons et de totaux artificiels, concordance de la vue, des compteurs pertinents et des exports, non-régression des consultations existantes et contrôle des accès. Position indicative après FICHES/NAVIGATION ; coordination avec MEDIAS-01 si les relations photographiques concernent le périmètre. Aucun changement de code ni de contrat de regroupement autorisé par cette inscription.
 
-## 7. MEDIAS-01 — Évolution distincte, à qualifier côté SQLite d'abord
+## 7. MEDIAS-01 — Photographies de prestations et d’observations
 
-Signalement architectural validé pour étude, pas encore contrat technique final. Unifier les deux mécanismes : aujourd'hui prestations.photo_1/photo_2 et deux commentaires, surveillance via table photos rattachée à observation. Cible : une table `photos` et exactement un parent parmi prestation et observation (CHECK num_nonnulls = 1 proposé en PostgreSQL), nombre libre de fiches photo par parent. Supprimer à terme les quatre champs historiques après reprise documentée. Préserver le stockage filesystem, les fichiers et leurs références, sécurité des accès, droits, cohérence transactionnelle et hors connexion, métadonnées, commentaires, ordonnancement éventuel, synchronisation et exports. Distinguer fichier physique et enregistrement : plusieurs fiches peuvent référencer un même JPEG ; garder les cinq fichiers sources et les références absentes intentionnelles de Montagny.
-
-Arbitrer la sélection des photos en PDF : le modèle ne limite plus le nombre enregistré, mais les fiches prestations actuelles sont conçues pour une ou deux photos. Conserver cette composition ; étudier ordre manuel, chronologie, sélection à la génération ou priorité sans inventer prématurément de champ « principale ». Même réflexion pour les observations successives d'un désordre. Galerie Web complète. Annexe photo éventuelle à décider. Ne pas inclure dans 903 ; version PostgreSQL suivante à arrêter après qualification du contrat métier SQLite. Aucune contrainte QGIS/QField importée automatiquement.
+Après le modèle sémantique, passer à 904. Appliquer le contrat métier des handovers 907 et 908 de `c1615ae`. Chaque photographie a un UUID, un parent unique, un ordre positif et une référence de fichier unique ou NULL. Le retrait conserve le fichier. Les deux premières fiches triées par ordre et UUID alimentent les rapports existants. Préserver les brouillons, les permissions et la synchronisation, vérifier les 110 photographies de Montagny et matérialiser les 90 originaux disponibles depuis les cinq sources.
 
 ## 8. SURVEILLANCE-01 et RAPPORTS-02
 
