@@ -224,6 +224,9 @@ test('image validation rejects HTML, wrong signatures and truncated raster', asy
   assert.equal(await validWmtsImage(Buffer.from('<html></html>'), 'png'), false);
   assert.equal(await validWmtsImage(png.subarray(0, 40), 'png'), false);
   assert.equal(await validWmtsImage(png, 'jpeg'), false);
+  const transparent = await sharp({ create: { width: 256, height: 256, channels: 4,
+    background: '#ffffff00' } }).png().toBuffer();
+  assert.equal(await validWmtsImage(transparent, 'png'), false);
 });
 
 test('a configured third WMTS basemap uses the same adapter and its own cache', async (t) => {

@@ -70,7 +70,7 @@ async function lidarJsonBody(req) {
 
 export function createRequestHandler(tileService, { logger = console, wmtsServices = new Map(),
   cacheSettings = null, adminToken = null, lidarDistribution = null,
-  lidarInternalToken = null } = {}) {
+  lidarInternalToken = null, onEpureFailure = () => {} } = {}) {
   return async (req, res) => {
     let pathname;
     try { pathname = new URL(req.url, 'http://localhost').pathname; }
@@ -267,6 +267,7 @@ export function createRequestHandler(tileService, { logger = console, wmtsServic
         } else {
           res.destroy();
         }
+        if (tileService.renderer.isHealthy?.() === false) onEpureFailure(tileService);
       }
       return;
     }
@@ -327,7 +328,7 @@ async function main() {
   if (!epure?.resources) throw new Error('Missing operational ign-epure cache policy');
   console.log(`CACHE_STATS ${JSON.stringify(await cacheStats(caches))}`);
   const handlerOptions = { wmtsServices, cacheSettings, adminToken: process.env.BASEMAP_ADMIN_TOKEN,
-    lidarDistribution, lidarInternalToken: process.env.LIDAR_INTERNAL_TOKEN };
+    lidarDistribution, lidarInternalToken: process.env.LIDAR_INTERNAL_TOKEN, onEpureFailure: rebuildEpure };
   let handleRequest = createRequestHandler({ isHealthy: false }, handlerOptions);
   const server = http.createServer((request, response) => handleRequest(request, response));
   try {
@@ -360,6 +361,24 @@ async function main() {
   };
   function startEpure() {
     initialization = initializeEpure();
+  }
+  function rebuildEpure(failed) {
+    if (shuttingDown || failed !== tileService || failed.closing) return;
+    handleRequest = createRequestHandler({ isHealthy: false }, handlerOptions);
+    initialization = (async () => {
+      try {
+        // close attend le rappel Native et interdit une libération concurrente.
+        await failed.close();
+        tileService = null;
+        if (!shuttingDown) {
+          console.log('Reprise du renderer IGN Épuré après désengagement de Native.');
+          await initializeEpure();
+        }
+      } catch (error) {
+        console.error(`ERROR restart required by IGN Épuré: ${error.message}`);
+        process.exit(1);
+      }
+    })();
   }
   startEpure();
   const statsTimer = setInterval(() => {

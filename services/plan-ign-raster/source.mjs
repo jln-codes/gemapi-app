@@ -28,11 +28,39 @@ function permanentError(message) {
   return error;
 }
 
+function completeProtobuf(bytes, field) {
+  // Les enveloppes Tile et Glyphs contiennent des messages à longueur préfixée.
+  // Un fragment de réponse ne doit pas devenir une entrée durable du cache.
+  let offset = 0;
+  while (offset < bytes.length) {
+    if (bytes[offset++] !== field) return false;
+    let size = 0, shift = 0, part;
+    do {
+      if (offset >= bytes.length || shift >= 28) return false;
+      part = bytes[offset++];
+      size += (part & 127) * 2 ** shift;
+      shift += 7;
+    } while (part & 128);
+    offset += size;
+    if (offset > bytes.length) return false;
+  }
+  return true;
+}
+
 function validateResource(url, bytes) {
   if (bytes.length > MAX_RESOURCE_BYTES) {
     throw permanentError(`IGN resource unexpectedly large: ${url}`);
   }
-  if (!new URL(url).pathname.endsWith('.json')) return;
+  const pathname = new URL(url).pathname;
+  if (!bytes.length) throw permanentError(`Empty IGN resource: ${url}`);
+  if (pathname.endsWith('.pbf') && !completeProtobuf(bytes, pathname.startsWith('/tms/') ? 0x1a : 0x0a)) {
+    throw permanentError(`Invalid IGN protobuf resource: ${url}`);
+  }
+  if (pathname.endsWith('.png') && (bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+      bytes.subarray(-8, -4).toString('ascii') !== 'IEND')) {
+    throw permanentError(`Invalid IGN sprite image: ${url}`);
+  }
+  if (!pathname.endsWith('.json')) return;
   let document;
   try { document = JSON.parse(bytes.toString('utf8')); } catch {
     throw permanentError(`Invalid IGN JSON resource: ${url}`);
@@ -90,6 +118,7 @@ async function fetchOfficialResource(url, fetchImpl) {
       continue;
     }
     if (response.status !== 200) {
+      await response.body?.cancel();
       const error = new Error(`IGN HTTP ${response.status}: ${current}`);
       error.retryable = [429, 500, 502, 503, 504].includes(response.status) ||
         (response.status === 404 && url.endsWith('.pbf'));

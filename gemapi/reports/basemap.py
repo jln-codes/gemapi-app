@@ -366,10 +366,10 @@ class RasterXyzBasemap:
     def _tilejson_url(self) -> str:
         return self._base_url + self._tilejson_path
 
-    def _load_tilejson(self) -> TileDocument:
+    def _load_tilejson(self, *, deadline=None) -> TileDocument:
         url = self._tilejson_url()
         try:
-            response = self._request(url)
+            response = self._request(url, deadline=deadline)
         except Exception as error:
             raise BasemapUnavailable(f"TileJSON {self._label} injoignable : {error}") from error
         if response.status_code != 200:
@@ -419,7 +419,7 @@ class RasterXyzBasemap:
             scheme=scheme,
         )
 
-    def tilejson(self, *, refresh: bool = False) -> TileDocument:
+    def tilejson(self, *, refresh: bool = False, deadline=None) -> TileDocument:
         """TileJSON courant, mis en cache process pendant le TTL configuré."""
 
         now = self._clock()
@@ -429,7 +429,7 @@ class RasterXyzBasemap:
             and now - self._document_at < self._tilejson_ttl
         ):
             return self._document
-        document = self._load_tilejson()
+        document = self._load_tilejson(deadline=deadline)
         self._document = document
         self._document_at = now
         return document
@@ -437,10 +437,17 @@ class RasterXyzBasemap:
     def tile_url(self, document: TileDocument, x: int, y: int, zoom: int) -> str:
         return _tile_url(document.template, x, y, zoom, document.scheme)
 
-    def _request(self, url: str) -> Any:
-        return self._session.get(url, timeout=self._timeout)
+    def _request(self, url: str, *, deadline=None) -> Any:
+        timeout = self._timeout
+        if deadline is not None:
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                raise BasemapUnavailable(f"Budget cartographique {self._label} épuisé")
+            connection = min(1.0, remaining / 2)
+            timeout = (connection, min(timeout, remaining - connection))
+        return self._session.get(url, timeout=timeout)
 
-    def fetch_tile(self, x: int, y: int, zoom: int) -> bytes:
+    def fetch_tile(self, x: int, y: int, zoom: int, *, deadline=None) -> bytes:
         """Octets WebP d'une tuile.
 
         Une seule nouvelle tentative est faite : après un ``410`` (cacheVersion
@@ -448,13 +455,15 @@ class RasterXyzBasemap:
         timeout. Toute autre issue abandonne le fond.
         """
 
-        document = self.tilejson()
+        document = self.tilejson(deadline=deadline)
         refreshed = False
         last_error = "indisponible"
         for attempt in range(2):
             url = self.tile_url(document, x, y, zoom)
             try:
-                response = self._request(url)
+                response = self._request(url, deadline=deadline)
+            except BasemapUnavailable:
+                raise
             except Exception as error:
                 last_error = f"réseau ({error})"
                 if attempt == 0:
@@ -467,7 +476,7 @@ class RasterXyzBasemap:
                     tile_format=self._tile_format, tile_size_px=self._tile_size_px, label=self._label)
             if response.status_code == 410 and not refreshed:
                 LOGGER.info("Cache %s périmé ; relecture du TileJSON.", self._label)
-                document = self.tilejson(refresh=True)
+                document = self.tilejson(refresh=True, deadline=deadline)
                 refreshed = True
                 continue
             last_error = f"HTTP {response.status_code}"
@@ -477,7 +486,7 @@ class RasterXyzBasemap:
         raise BasemapUnavailable(f"Tuile {self._label} {zoom}/{x}/{y} {last_error}")
 
     def image_for_extent(
-        self, xmin: float, xmax: float, ymin: float, ymax: float
+        self, xmin: float, xmax: float, ymin: float, ymax: float, *, deadline=None
     ) -> bytes | None:
         """PNG du fond sélectionné croppé sur l'emprise, ou lève ``BasemapUnavailable``.
 
@@ -486,7 +495,7 @@ class RasterXyzBasemap:
         """
 
         for generation_attempt in range(2):
-            document = self.tilejson()
+            document = self.tilejson(deadline=deadline)
             zoom = select_zoom(
                 xmin, xmax, max_zoom=document.maxzoom,
                 target_width_px=self._target_width_px, detail_bias=self._detail_bias,
@@ -499,7 +508,7 @@ class RasterXyzBasemap:
             generation_changed = False
             for x in range(span.x_min, span.x_max + 1):
                 for y in range(span.y_min, span.y_max + 1):
-                    tiles[(x, y)] = self.fetch_tile(x, y, zoom)
+                    tiles[(x, y)] = self.fetch_tile(x, y, zoom, deadline=deadline)
                     if self._document and self._document.template != document.template:
                         generation_changed = True
                         break

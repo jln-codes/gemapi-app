@@ -7,6 +7,7 @@ import { assertOfficialUrl, createResourceCache, MAX_RESOURCE_BYTES, sha256,
 import { FileCache } from './file-cache.mjs';
 
 const tileUrl = 'https://data.geopf.fr/tms/1.0.0/PLAN.IGN/17/1/2.pbf';
+const tile = (name = 97) => Buffer.from([0x1a, 5, 0x0a, 1, name, 0x78, 2]);
 const validStyle = JSON.stringify({ version: 8, sources: { plan_ign: { type: 'vector' } },
   layers: [] });
 
@@ -40,11 +41,11 @@ test('cache is reusable after constructing a new renderer/cache instance', async
   try {
     const first = createResourceCache(directory, { fetchImpl: async () => {
       fetched++;
-      return new Response('tile');
+      return new Response(tile());
     } });
-    assert.equal((await first.get(url)).toString(), 'tile');
+    assert.deepEqual(await first.get(url), tile());
     const second = createResourceCache(directory, { offline: true });
-    assert.equal((await second.get(url)).toString(), 'tile');
+    assert.deepEqual(await second.get(url), tile());
     assert.equal(fetched, 1);
     assert.equal(second.snapshot().diskHits, 1);
   } finally { await rm(directory, { recursive: true, force: true }); }
@@ -78,9 +79,9 @@ test('a transient MVT 404 is retried and a later success is cached', async () =>
   try {
     const cache = createResourceCache(directory, { fetchImpl: async () => {
       attempts++;
-      return attempts === 1 ? new Response('', { status: 404 }) : new Response('tile');
+      return attempts === 1 ? new Response('', { status: 404 }) : new Response(tile());
     } });
-    assert.equal((await cache.get('https://data.geopf.fr/tms/1.0.0/PLAN.IGN/17/1/2.pbf')).toString(), 'tile');
+    assert.deepEqual(await cache.get(tileUrl), tile());
     assert.equal(cache.snapshot().retryResponses, 1);
     assert.equal(attempts, 2);
   } finally { await rm(directory, { recursive: true, force: true }); }
@@ -118,12 +119,23 @@ test('a rejected binary resource can be invalidated without changing the generat
   let fetches = 0;
   try {
     const cache = createResourceCache(directory, { fetchImpl: async () =>
-      new Response(`tile-${++fetches}`) });
-    assert.equal((await cache.get(tileUrl)).toString(), 'tile-1');
+      new Response(tile(96 + ++fetches)) });
+    assert.deepEqual(await cache.get(tileUrl), tile(97));
     await cache.invalidate(tileUrl);
-    assert.equal((await cache.get(tileUrl)).toString(), 'tile-2');
+    assert.deepEqual(await cache.get(tileUrl), tile(98));
     assert.equal(fetches, 2);
     await assert.rejects(cache.invalidate('https://example.org/other.pbf'), /Unexpected/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('empty bodies, fabricated successes and incomplete protobuf never populate the resource cache', async () => {
+  const directory = await mkdtemp(path.join(path.resolve(import.meta.dirname, '../../audits'), 'ign-bad-tile-test-'));
+  try {
+    for (const body of [Buffer.alloc(0), Buffer.from('<html>maintenance</html>'), tile().subarray(0, -1)]) {
+      const cache = createResourceCache(directory, { fetchImpl: async () => new Response(body) });
+      await assert.rejects(cache.get(tileUrl), /Empty IGN|Invalid IGN protobuf/);
+      assert.deepEqual(await readdir(directory), []);
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -151,8 +163,11 @@ test('chunked body stops at the limit and a body just below it succeeds', async 
       } })) });
     await assert.rejects(cache.get(tileUrl), /unexpectedly large/);
     assert(pulls <= 10, `Read too many chunks: ${pulls}`);
-    const accepted = createResourceCache(directory, { fetchImpl: async () =>
-      new Response(Buffer.alloc(MAX_RESOURCE_BYTES - 1)) });
+    const body = Buffer.alloc(MAX_RESOURCE_BYTES - 1);
+    const length = body.length - 5;
+    body[0] = 0x1a;
+    for (let i = 0; i < 4; i++) body[i + 1] = ((length >>> (7 * i)) & 127) | (i < 3 ? 128 : 0);
+    const accepted = createResourceCache(directory, { fetchImpl: async () => new Response(body) });
     assert.equal((await accepted.get(tileUrl)).length, MAX_RESOURCE_BYTES - 1);
     assert.equal((await readFile(path.join(directory, `${sha256(tileUrl)}.bin`))).length,
       MAX_RESOURCE_BYTES - 1);
@@ -166,9 +181,9 @@ test('only redirects within official IGN paths are followed, with a finite limit
   try {
     const cache = createResourceCache(directory, { fetchImpl: async (url, options) => {
       seen.push([url, options.redirect]);
-      return url === tileUrl ? Response.redirect(nextUrl, 302) : new Response('tile');
+      return url === tileUrl ? Response.redirect(nextUrl, 302) : new Response(tile());
     } });
-    assert.equal((await cache.get(tileUrl)).toString(), 'tile');
+    assert.deepEqual(await cache.get(tileUrl), tile());
     assert.deepEqual(seen, [[tileUrl, 'manual'], [nextUrl, 'manual']]);
     await cache.invalidate(tileUrl);
     const refused = createResourceCache(directory, { fetchImpl: async () =>

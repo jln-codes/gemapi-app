@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from io import BytesIO
 from math import atan, cos, exp, floor, isfinite, log10, pi
 import os
-from time import perf_counter
+from time import monotonic, perf_counter
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 import requests
@@ -84,6 +84,9 @@ class ReportBasemap:
         self.selection = selection
         self.session = requests.Session() if selection != "sans" else None
         self.provider = None
+        self.network_budget = 40.0 if selection == "epure" else 12.0
+        self.failed_extents = set()
+        self.failed_requests = 0
         url = os.getenv("BASEMAP_RASTER_URL", "").strip()
         if url and self.session is not None:
             options = {}
@@ -91,7 +94,7 @@ class ReportBasemap:
                 options.update(tilejson_path="/basemap/ign-ortho.json", tile_format="jpeg",
                                tile_size_px=256, label=BASEMAP_LABELS["orthophoto"])
             try:
-                self.provider = RasterXyzBasemap(url, session=self.session, timeout=2.5,
+                self.provider = RasterXyzBasemap(url, session=self.session, timeout=40.0 if selection == "epure" else 2.5,
                                                 target_width_px=820, **options)
             except ValueError:
                 self.provider = None
@@ -104,17 +107,24 @@ class ReportBasemap:
         label = BASEMAP_LABELS[self.selection]
         if self.selection == "sans":
             return None, label
-        if self.provider is not None:
+        key = tuple(extent)
+        if (self.provider is not None and self.network_budget > 0 and self.failed_requests < 2
+                and key not in self.failed_extents):
+            started = monotonic()
             try:
-                payload = self.provider.image_for_extent(*extent)
+                payload = self.provider.image_for_extent(*key, deadline=started + self.network_budget)
                 if payload:
                     with Image.open(BytesIO(payload)) as raster:
                         rgb = raster.convert("RGB")
                         if any(low != high for low, high in rgb.getextrema()):
                             attribution = self.provider.attribution
+                            self.failed_requests = 0
                             return ImageReader(rgb), " · ".join(filter(None, (label, attribution)))
             except (BasemapUnavailable, OSError, ValueError):
-                self.provider = None
+                self.failed_requests += 1
+            finally:
+                self.network_budget -= monotonic() - started
+            self.failed_extents.add(key)
         return None, f"{label} indisponible — carte sans fond"
 
 

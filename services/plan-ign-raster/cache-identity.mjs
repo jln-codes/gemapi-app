@@ -5,7 +5,7 @@ import { WEBP_QUALITY } from './encoding.mjs';
 
 export const DEFAULT_CACHE_GENERATION = '2026-09';
 const DEPENDENCY_LOCK = readFileSync(new URL('./package-lock.json', import.meta.url));
-const ENGINE_REVISION = 1;
+const ENGINE_REVISION = 2;
 
 export function validateGeneration(value) {
   if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(value)) {

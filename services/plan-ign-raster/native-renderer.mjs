@@ -65,6 +65,9 @@ export async function createNativeRenderer({ cacheRoot, generation, timeoutMs = 
         await source.drain();
         const { width, height } = metatileGeometry(meta);
         if (!error && (!bytes || bytes.length !== width * height * 4)) throw new Error('Invalid Native RGBA result');
+        if (!error && !bytes.some((value, index) => index % 4 === 3 && value > 0)) {
+          throw new Error('Empty Native RGBA result');
+        }
       } catch (failure) { source.invalidate(); activeStyle = null; throw failure; }
       if (error) { source.invalidate(); activeStyle = null; }
     },

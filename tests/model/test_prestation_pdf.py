@@ -126,5 +126,15 @@ class PrestationPdfTest(TestCase):
                     self.assertEqual(provider.image_for_extent((1, 2, 3, 4)),
                                      (None, "IGN Orthophotographies indisponible — carte sans fond"))
                 factory.return_value.image_for_extent.assert_called_once()
+                image = Image.new("RGB", (2, 2), "white")
+                image.putpixel((0, 0), (0, 0, 0))
+                payload = BytesIO()
+                image.save(payload, format="PNG")
+                factory.return_value.image_for_extent.side_effect = None
+                factory.return_value.image_for_extent.return_value = payload.getvalue()
+                self.assertIsNotNone(provider.image_for_extent((5, 6, 7, 8))[0])
+                provider.network_budget = 0
+                self.assertIsNone(provider.image_for_extent((9, 10, 11, 12))[0])
+                self.assertEqual(factory.return_value.image_for_extent.call_count, 2)
             finally:
                 provider.close()

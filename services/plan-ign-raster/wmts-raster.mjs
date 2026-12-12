@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
 const MAX_TILE_BYTES = 4 * 1024 * 1024;
+const VALIDATION_REVISION = 2;
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 const MIME = { png: 'image/png', jpeg: 'image/jpeg' };
 const EXTENSION = { png: 'png', jpeg: 'jpg' };
@@ -26,8 +27,8 @@ export async function validWmtsImage(bytes, format) {
     const image = sharp(bytes, { failOn: 'error', limitInputPixels: 65_536 });
     const meta = await image.metadata();
     if (meta.format !== format || meta.width !== 256 || meta.height !== 256) return false;
-    await image.raw().toBuffer();
-    return true;
+    const { data, info } = await image.raw().toBuffer({ resolveWithObject: true });
+    return !meta.hasAlpha || data.some((value, index) => index % info.channels === info.channels - 1 && value > 0);
   } catch { return false; }
 }
 
@@ -81,7 +82,7 @@ export class WmtsRasterService {
     this.closing = false;
     const identity = [definition.provider_endpoint, definition.provider_layer,
       definition.provider_style, definition.tile_matrix_set, definition.tile_format,
-      definition.wmts_matrix_limits, definition.cache_generation];
+      definition.wmts_matrix_limits, definition.cache_generation, VALIDATION_REVISION];
     this.cacheVersion = `${definition.cache_generation}-${createHash('sha256')
       .update(JSON.stringify(identity)).digest('hex').slice(0, 16)}`;
     cache.tiles.activeGeneration = this.cacheVersion;
@@ -138,9 +139,11 @@ export class WmtsRasterService {
       const response = await this.fetchImpl(this.#providerUrl(tile), {
         signal: controller.signal, redirect: 'manual', headers: { Accept: MIME[this.definition.tile_format] },
       });
-      if (response.status === 404) throw new WmtsError('WMTS tile absent', 404);
-      if (!response.ok) throw new WmtsError(`WMTS provider HTTP ${response.status}`,
-        RETRYABLE.has(response.status) ? 503 : 502);
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (response.status === 404) throw new WmtsError('WMTS tile absent', 404);
+        throw new WmtsError(`WMTS provider HTTP ${response.status}`, RETRYABLE.has(response.status) ? 503 : 502);
+      }
       if (response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !==
           MIME[this.definition.tile_format]) throw new WmtsError('WMTS MIME mismatch');
       const chunks = [];
