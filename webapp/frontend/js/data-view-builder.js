@@ -46,7 +46,7 @@
       throw new Error("Catalogue de vues invalide.");
     }
     const roots = payload.roots.map((item) => ({
-      id: String(item.id), label: String(item.label), ...(item.group ? {group:item.group} : {}),
+      id: String(item.id), label: String(item.label), selectable:item.selectable !== false, axes:item.axes || [], ...(item.group ? {group:item.group} : {}),
     }));
     const rootIds = new Set(roots.map((item) => item.id));
     const defaultRoot = String(payload.default_root || "");
@@ -58,12 +58,12 @@
       relations: Array.isArray(payload.relations) ? payload.relations : [],
       tables: payload.tables.map((table) => ({
         id: String(table.id),
-        label: String(table.label),
+        label: String(table.label), descendantRoots:table.descendant_roots || [],
         compatibleRoots: Array.isArray(table.compatible_roots)
           ? table.compatible_roots.map(String) : [],
         fields: Array.isArray(table.fields) ? table.fields.map((field) => ({
           id: String(field.id),
-          label: String(field.label),
+          label: String(field.label), aggregate:field.aggregate, summaryLabel:field.summary_label,
           type: String(field.type || "text"),
           sourceClass: String(field.source_class || table.id),
           sourceField: String(field.source_field || field.id),
@@ -211,20 +211,132 @@
       return chosenRoot || inferRoot(catalog, selectedFields);
     }
 
+    const axisControls = Array.from(byId("view-axes")?.querySelectorAll("select") || []);
+    let axes = [];
+    const definition = id => catalog.tables.find(t => t.id === id);
+    const descendingTable = table => table?.descendantRoots.includes(currentRoot());
+    function usable(table, field) {
+      if (!field) return false;
+      if (!filters) return true;
+      if (!axes.length) return !descendingTable(table) || field.aggregate;
+      return field.aggregate && !(table.id === currentRoot() && (field.id === "effectif" || axes.includes(field.id)));
+    }
+    function effectiveFields() {
+      return selectedFields.filter(f => {
+        const table = definition(f.table);
+        return usable(table, table?.fields.find(c => c.id === f.field));
+      });
+    }
+    function fieldTitle(table, field) {
+      return ((axes.length || descendingTable(table)) && field.summaryLabel) || field.label;
+    }
+    function renderAxes() {
+      const options = catalog.roots.find(r => r.id === currentRoot())?.axes || [];
+      axisControls.forEach((select, i) => {
+        select.replaceChildren(new Option(i ? "Ajouter un niveau…" : "Aucun", ""));
+        for (const axis of options) {
+          if (!axes.slice(0,i).some(id => axis.incompatible.includes(id))) select.add(new Option(axis.label,axis.id));
+        }
+        select.value = axes[i] || "";
+        select.disabled = i > axes.length;
+      });
+      const grain = byId("view-grain");
+      if (grain) grain.textContent = axes.length ? "Une ligne par groupe · effectif inclus" : "Une ligne par objet";
+    }
+    axisControls.forEach((select, i) => select.addEventListener("change", () => {
+      const options = catalog.roots.find(r => r.id === currentRoot()).axes;
+      const next = axes.slice(0,i);
+      if (select.value) next.push(select.value);
+      for (const id of axes.slice(i+1)) {
+        const axis = options.find(a => a.id === id);
+        if (!next.some(k => axis.incompatible.includes(k))) next.push(id);
+      }
+      axes = next;
+      picked.clear(); sort = null; descending = false;
+      renderSelectedFields(); fillFieldSelect(); void query();
+    }));
+
+    function fillFilterFields() {
+      filters.elements.value.setCustomValidity("");
+      const select = filters.elements.column;
+      const table = definition(filters.elements.family.value);
+      const previous = select.value;
+      select.replaceChildren(new Option("Choisir…",""));
+      for (const field of table?.fields || []) {
+        if (field.id !== "effectif") select.add(new Option(field.label,field.id));
+      }
+      if ([...select.options].some(o => o.value === previous)) select.value = previous;
+      filters.elements.value.placeholder = select.value.startsWith("date_") ? "AAAA-MM-JJ" : "";
+    }
+    function renderFilters() {
+      const family = filters.elements.family;
+      const previous = family.value;
+      family.replaceChildren();
+      for (const table of tablesForRoot(catalog,currentRoot())) {
+        const role = descendingTable(table) ? "Descendants" : table.id === currentRoot() ? "Principal" : "Parent";
+        family.add(new Option(role + " · " + table.label,table.id));
+      }
+      family.value = [...family.options].some(o => o.value === previous) ? previous : currentRoot();
+      fillFilterFields();
+      filters.elements.archive.closest("label").hidden = currentRoot() !== "desordres";
+      const active = byId("view-active");
+      active.replaceChildren();
+      function chip(text, clear) {
+        const button = documentTarget.createElement("button");
+        button.type = "button";
+        button.textContent = text + " ×";
+        button.setAttribute("aria-label","Retirer le filtre " + text);
+        button.onclick = () => { clear(); picked.clear(); renderFilters(); void query(); };
+        active.append(button);
+      }
+      for (const [name,label] of [["archive","Désordres"],["commune","Commune"],["search","Résultat"]]) {
+        if (criteria[name] && !(name === "archive" && criteria[name] === "tous")) {
+          chip(label + " · " + criteria[name], () => {
+            criteria = {...criteria, [name]:name === "archive" ? "tous" : ""};
+            filters.elements[name].value = criteria[name];
+          });
+        }
+      }
+      (criteria.filters || []).forEach((item,index) => {
+        const table = definition(item.table);
+        const label = table.fields.find(f => f.id === item.field).label;
+        const scope = descendingTable(table) ? "Descendants seuls" : "Objets principaux";
+        chip([scope,table.label,label + " = " + item.value].join(" · "), () => {
+          criteria = {...criteria,filters:criteria.filters.filter((_,i) => i !== index)};
+        });
+      });
+    }
+    filters?.elements.family.addEventListener("change", () => {
+      filters.elements.column.value = ""; fillFilterFields();
+    });
+    filters?.elements.column.addEventListener("change", fillFilterFields);
+    filters?.elements.value.addEventListener("input", () => filters.elements.value.setCustomValidity(""));
+
     function fillFieldSelect() {
       fieldSelect.replaceChildren();
       availableFields(catalog, tableSelect.value, selectedFields).forEach((field) => {
+        const table = definition(tableSelect.value);
+        if (!usable(table,field)) return;
         const option = documentTarget.createElement("option");
         option.value = field.id;
-        option.textContent = field.label;
+        option.textContent = fieldTitle(table,field);
         fieldSelect.append(option);
       });
-      addButton.disabled = fieldSelect.children.length === 0;
+      addButton.disabled = fieldSelect.children.length === 0 || selectedFields.length >= 100;
     }
 
     function fillTableSelect(preferredTable = tableSelect.value) {
       const root = currentRoot();
-      rootSelect.value = root;
+      const contextual = catalog.roots.find(r => r.id === root && !r.selectable);
+      if (filters) {
+        rootSelect.querySelector("[data-counter]")?.remove();
+        if (contextual) {
+          const option = new Option(contextual.label + " · compteur", "");
+          option.disabled = true; option.hidden = true; option.dataset.counter = "";
+          rootSelect.prepend(option);
+        }
+      }
+      rootSelect.value = contextual ? "" : root;
 
       const tables = root
         ? tablesForRoot(catalog, root)
@@ -249,30 +361,21 @@
 
     function renderSelectedFields() {
       fieldList.replaceChildren();
-      if (filters) {
-        const select = filters.elements.column;
-        const previous = select.value;
-        select.replaceChildren(new Option("Choisir…", ""));
-        selectedFields.forEach((f,i) => {
-          const table = catalog.tables.find(t => t.id === f.table);
-          const field = table?.fields.find(c => c.id === f.field);
-          select.add(new Option((table?.label || f.table) + " · " + (field?.label || f.field),i));
-        });
-        select.value = [...select.options].some(o => o.value === previous) ? previous : "";
-        filters.elements.archive.closest("label").hidden = currentRoot() !== "desordres";
-      }
+      if (filters) { renderAxes(); renderFilters(); }
       selectedFields.forEach((selection, index) => {
         const tableDefinition = catalog.tables.find((item) => item.id === selection.table);
         const field = tableDefinition?.fields.find((item) => item.id === selection.field);
         const chip = documentTarget.createElement("span");
         chip.className = "data-view-field-chip";
-        chip.textContent = `${tableDefinition?.label || selection.table} — ${field?.label || selection.field}`;
+        const displayed = usable(tableDefinition,field);
+        chip.textContent = [tableDefinition?.label || selection.table,
+          displayed ? fieldTitle(tableDefinition,field) : (field?.label || selection.field) + " (hors synthèse)"].join(" — ");
         const remove = documentTarget.createElement("button");
         remove.type = "button";
         remove.textContent = "×";
         remove.setAttribute("aria-label", `Retirer ${chip.textContent}`);
         remove.addEventListener("click", () => {
-          if (filters) resetCriteria();
+          sort = null; descending = false;
           selectedFields = removeSelectedField(selectedFields, index);
           renderSelectedFields();
           fillTableSelect();
@@ -286,7 +389,7 @@
     function renderResult() {
       const rows = result.rows || [];
       tableHead.replaceChildren();
-      if (filters) tableHead.append(documentTarget.createElement("th"));
+      if (filters && !axes.length) tableHead.append(documentTarget.createElement("th"));
       (result.columns || []).forEach((column,index) => {
         const heading = documentTarget.createElement("th");
         heading.scope = "col";
@@ -304,7 +407,7 @@
       tableBody.replaceChildren();
       rows.forEach((row) => {
         const tableRow = documentTarget.createElement("tr");
-        if (filters) {
+        if (filters && !axes.length) {
           const cell = documentTarget.createElement("td");
           const checkbox = documentTarget.createElement("input");
           checkbox.type = "checkbox"; checkbox.checked = picked.has(row.id);
@@ -349,12 +452,12 @@
         });
         tableBody.append(tableRow);
       });
-      const hasFields = selectedFields.length > 0;
+      const hasFields = axes.length || effectiveFields().length;
       const hasRows = rows.length > 0;
       table.hidden = !hasFields || !hasRows;
       empty.hidden = hasFields && hasRows;
       empty.textContent = hasFields
-        ? "Aucune ligne dans la sélection Patrimoine actuelle."
+        ? "Aucune ligne pour ces critères."
         : "Ajoutez un champ pour construire la vue.";
       exportBar.hidden = !hasFields;
       const total = Number(result.total || 0);
@@ -368,10 +471,10 @@
       const entityClasses = new Set((result.columns || []).map(column => column.source_class));
       if (result.granularity) entityClasses.add(result.granularity);
       onDatasetChange({
-        selection: filters ? { ...criteria, sort, descending, selected_ids: [...picked],
+        selection: filters ? { ...criteria, axes, sort, descending, selected_ids: [...picked],
           ...(patrimoine && {patrimoine}) } : null,
         root: currentRoot(),
-        fields: selectedFields,
+        fields: effectiveFields(),
         heritageExclusions,
         columns: result.columns || [],
         entityClasses: [...entityClasses],
@@ -396,7 +499,7 @@
           ...(filters && {heritage_exclusions:activeDefinition.heritageExclusions}),
           ...(activeDefinition.patrimoine && {patrimoine:activeDefinition.patrimoine}),
           offset: requestedOffset,
-          ...(filters ? {...criteria, sort, descending} : {}),
+          ...(filters ? {...criteria, axes, sort, descending} : {}),
           page_size: filters ? 100 : PAGE_SIZE,
         }),
       })
@@ -447,7 +550,8 @@
       requestSequence += 1;
       const generation = requestSequence;
       onDatasetChange({fields:[],entityClasses:[]});
-      if (filters && initialized) preference?.save({root:currentRoot(),fields:selectedFields});
+      if (filters && initialized && catalog.roots.some(r => r.id === currentRoot() && r.selectable))
+        preference?.save({root:currentRoot(),fields:selectedFields,axes});
       result = { columns: [], rows: [] };
       nextOffset = 0;
       loaded = false;
@@ -455,7 +559,7 @@
       loadingRequest = null;
       tableBody.replaceChildren();
       scrollContainer.scrollTop = 0;
-      if (!selectedFields.length) {
+      if (!axes.length && !effectiveFields().length) {
         renderResult();
         return;
       }
@@ -471,7 +575,7 @@
       }
       activeDefinition = {
         root,
-        fields: selectedFields.map((field) => ({ ...field })),
+        fields: effectiveFields().map((field) => ({ ...field })),
         heritageExclusions,
         patrimoine,
       };
@@ -502,7 +606,7 @@
             catalogStale = false;
             rootSelect.replaceChildren();
             const groups = new Map();
-            catalog.roots.forEach((rootDefinition) => {
+            catalog.roots.filter(r => r.selectable).forEach((rootDefinition) => {
               const option = documentTarget.createElement("option");
               option.value = rootDefinition.id;
               option.textContent = rootDefinition.label;
@@ -524,9 +628,16 @@
               if (filters) {
                 chosenRoot = catalog.defaultRoot;
                 const saved = preference?.load();
-                if (catalog.roots.some(r => r.id === saved?.root) && Array.isArray(saved.fields)
+                if (catalog.roots.some(r => r.id === saved?.root && r.selectable) && Array.isArray(saved.fields)
                     && saved.fields.every(f => tablesForRoot(catalog,saved.root).some(t => t.id === f.table && t.fields.some(col => col.id === f.field)))) {
-                  chosenRoot = saved.root; selectedFields = saved.fields;
+                  chosenRoot = saved.root;
+                  const options = catalog.roots.find(r => r.id === chosenRoot).axes;
+                  for (const id of Array.isArray(saved.axes) ? saved.axes.slice(0,3) : []) {
+                    const axis = options.find(a => a.id === id);
+                    if (axis && !axes.some(k => axis.incompatible.includes(k))) axes.push(id);
+                  }
+                  selectedFields = saved.fields.filter(f => !descendingTable(definition(f.table))
+                    || definition(f.table).fields.find(c => c.id === f.field).aggregate);
                 }
               }
               initialized = true;
@@ -570,7 +681,12 @@
     }
 
     function resetCriteria() {
-      filters?.reset(); criteria = {}; sort = null; descending = false; picked.clear();
+      filters?.reset(); axes = []; criteria = {};
+      if (filters) {
+        filters.elements.family.value = ""; filters.elements.column.value = "";
+        filters.elements.value.setCustomValidity("");
+      }
+      sort = null; descending = false; picked.clear();
     }
     byId("data-view-perimeter-clear")?.addEventListener("click", () => {
       patrimoine = null; patrimoineLabel = ""; picked.clear(); renderPerimeter();
@@ -578,9 +694,18 @@
     });
     filters?.addEventListener("submit", event => {
       event.preventDefault(); picked.clear();
-      criteria = {search:filters.elements.search.value.trim(), commune:filters.elements.commune.value.trim(), archive:currentRoot() === "desordres" ? filters.elements.archive.value : "tous",
-        filter_column:filters.elements.column.value === "" ? null : Number(filters.elements.column.value),
-        filter_value:filters.elements.value.value};
+      const field = filters.elements.column.value;
+      const value = filters.elements.value.value;
+      const items = [...(criteria.filters || [])];
+      const message = (field && !value) || (value && !field) ? "Choisissez un champ et sa valeur."
+        : field && items.length >= 8 ? "Retirez un filtre avant d’en ajouter un autre." : "";
+      filters.elements.value.setCustomValidity(message);
+      if (message) { filters.reportValidity(); return; }
+      if (field) items.push({table:filters.elements.family.value,field,value});
+      criteria = {search:filters.elements.search.value.trim(), commune:filters.elements.commune.value.trim(),
+        archive:currentRoot() === "desordres" ? filters.elements.archive.value : "tous", filters:items};
+      filters.elements.column.value = ""; filters.elements.value.value = "";
+      renderFilters();
       void query();
     });
     if (filters) rootSelect.addEventListener("change", () => {
@@ -638,7 +763,7 @@
     renderResult();
     return {
       snapshot() {
-        return {root:currentRoot(), fields:selectedFields, criteria, sort, descending,
+        return {root:currentRoot(), fields:selectedFields, axes, criteria, sort, descending,
           picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop, patrimoine, patrimoineLabel};
       },
       async restore(saved) {
@@ -646,13 +771,13 @@
         await loadCatalog();
         if (!catalog.roots.some(r => r.id === saved.root) || !Array.isArray(saved.fields) ||
             !saved.fields.every(f => tablesForRoot(catalog,saved.root).some(t => t.id === f.table && t.fields.some(col => col.id === f.field)))) return;
-        chosenRoot=saved.root; selectedFields=saved.fields; criteria=saved.criteria || {};
+        chosenRoot=saved.root; selectedFields=saved.fields; axes=saved.axes || []; criteria=saved.criteria || {};
         sort=saved.sort; descending=saved.descending; picked=new Set(saved.picked);
         patrimoine=saved.patrimoine || null; patrimoineLabel=saved.patrimoineLabel || "";
         renderPerimeter();
         renderSelectedFields(); fillTableSelect(chosenRoot);
-        filters.elements.column.value=criteria.filter_column ?? "";
-        filters.elements.search.value=criteria.search || ""; filters.elements.value.value=criteria.filter_value || "";
+        filters.elements.column.value="";
+        filters.elements.search.value=criteria.search || ""; filters.elements.value.value="";
         filters.elements.commune.value=criteria.commune || "";
         filters.elements.archive.value=criteria.archive || "tous";
         await query(true);

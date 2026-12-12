@@ -1,4 +1,4 @@
-"""Constructeur de Vues. Une identité SQL par ligne, même en présence de N:N."""
+"""Vues par objet ou groupe. Chaque branche est réduite avant la jointure finale."""
 
 from collections import defaultdict
 from functools import cache
@@ -189,8 +189,6 @@ def view_sources(root, target):
             sources.add("digues")
         if family == "ah":
             sources.add("ah_stockage")
-    if {root, target} == {"prestations", "sites_terrestres"}:
-        sources.update(("ouvrages_particuliers", "cheminements", "vegetation"))
     return sources
 
 
@@ -345,7 +343,8 @@ def summarize(db, key, selections, source, navigate):
             else:
                 windows.append(f"count(*) OVER ({partition}) AS s{i}")
                 item = f"concat(coalesce(nullif(v{i}::text,''),'Non renseigné'),' (',s{i},')')"
-            expr = f"string_agg({item}, ' · ' ORDER BY v{i},id) FILTER (WHERE n{i}=1)"
+            order = f"k{i}" if mode == "units" else f"v{i},id"
+            expr = f"string_agg({item}, ' · ' ORDER BY {order}) FILTER (WHERE n{i}=1)"
         totals.append(f"{expr} AS c{i}")
     data = f"SELECT DISTINCT {', '.join(raw)} FROM {source} JOIN {table(db,key)} r ON r.id=l.id"
     if windows:
@@ -531,7 +530,7 @@ def view(db, req, *, export=False, spatial=False):
     if req.search:
         args["q"] = req.search
         searchable = ", ".join(["id::text", *(f"c{i}::text" for i in range(len(columns)))])
-        predicates.append(f"strpos(lower(concat_ws(' ', {searchable})),lower(%(q)s))>0")
+        predicates.append(f"strpos(lower(array_to_string(ARRAY[{searchable}], ' ')),lower(%(q)s))>0")
     order = f"c{req.sort} {'DESC' if req.descending else 'ASC'} NULLS LAST, " if req.sort is not None else ""
     filtered = " AND ".join(predicates) or "TRUE"
     # Une même photographie MVCC pour le total et la page, y compris quand la page est vide.

@@ -44,6 +44,10 @@
     )));
   }
 
+  function hasColumns(dataset) {
+    return Boolean(dataset.fields?.length || dataset.selection?.axes?.length);
+  }
+
   function buildExportPayload(dataset) {
     return {
       root: dataset?.root,
@@ -77,7 +81,7 @@
 
     function setDataset(nextDataset) {
       dataset = nextDataset || { columns: [], rows: [] };
-      const available = dataset.fields?.length > 0;
+      const available = hasColumns(dataset);
       button.disabled = !available;
       if (hideWhenUnavailable) button.hidden = !available;
       if (!available) status.textContent = "";
@@ -113,7 +117,7 @@
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        button.disabled = !(dataset.fields?.length > 0);
+        button.disabled = !(hasColumns(dataset));
       }
     }
 
@@ -133,7 +137,7 @@
 
     function setDataset(nextDataset) {
       dataset = nextDataset || { fields: [] };
-      button.disabled = !dataset.fields?.length;
+      button.disabled = !hasColumns(dataset);
       return !button.disabled;
     }
 
@@ -166,7 +170,7 @@
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        button.disabled = !dataset.fields?.length;
+        button.disabled = !hasColumns(dataset);
       }
     }
 

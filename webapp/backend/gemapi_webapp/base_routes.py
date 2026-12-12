@@ -117,9 +117,9 @@ def register_base_routes(app, read, verify_origin):
             result = base_reads.view(db, body, export=True)
         output = io.StringIO(newline="")
         writer = csv.writer(output, delimiter=";")
-        writer.writerow(["Identifiant racine", *(c["label"] for c in result["columns"])])
+        writer.writerow([*([] if body.axes else ["Identifiant racine"]), *(c["label"] for c in result["columns"])])
         for row in result["rows"]:
-            writer.writerow([row["id"], *map(csv_export_value, row["values"])])
+            writer.writerow([*([] if body.axes else [row["id"]]), *map(csv_export_value, row["values"])])
         with read(request):
             return download("\ufeff" + output.getvalue(), "text/csv; charset=utf-8", "gemapi-vue.csv")
 

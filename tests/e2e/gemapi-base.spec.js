@@ -126,7 +126,9 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await page.locator("#toggle-views").click();
   for (const [key,n] of [["observations",expected.observations],["photos",expected.photos]]) {
     const loaded = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root === key);
-    await page.locator("#data-view-root").selectOption(key);
+    await expect(page.locator(`#data-view-root option[value="${key}"]`)).toHaveCount(0);
+    await page.locator("#show-statistics").click();
+    await page.locator(`#family-statistics button[data-metric="${key}"]`).click();
     const result = await (await loaded).json();
     expect(result.total).toBe(n);
     await expect(page.locator("#data-view-result-body tr").nth(result.rows.length-1)).toBeAttached();

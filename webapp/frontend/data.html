@@ -46,11 +46,11 @@
           <section class="data-view-builder" aria-label="Construire une vue">
             <div class="data-view-builder-controls">
               <label>
-                Famille racine
+                Famille principale
                 <select id="data-view-root"></select>
               </label>
               <label>
-                Table
+                Table associée
                 <select id="data-view-table"></select>
               </label>
               <label>
@@ -59,8 +59,15 @@
               </label>
               <button id="data-view-add-field" type="button">Ajouter</button>
             </div>
+            <div class="view-axes" id="view-axes" role="group" aria-label="Regroupements facultatifs">
+              <strong>Regrouper par</strong>
+              <select aria-label="Regroupement 1"></select>
+              <select aria-label="Regroupement 2"></select>
+              <select aria-label="Regroupement 3"></select>
+              <span id="view-grain"></span>
+            </div>
             <div class="data-view-selected-fields" aria-label="Champs ajoutés">
-              <span>Colonnes ajoutées :</span>
+              <span>Champs sélectionnés</span>
               <div id="data-view-field-list"></div>
             </div>
           </section>
@@ -82,14 +89,16 @@
                 <button type="button" id="data-view-perimeter-clear">Retirer le périmètre patrimonial</button>
               </div>
               <form id="view-filters" class="data-view-builder-controls">
-                <label>Recherche <input name="search" maxlength="128" type="search"></label>
-                <label>Colonne <select name="column"></select></label>
+                <label>Recherche dans le résultat <input name="search" maxlength="128" type="search"></label>
+                <label>Filtrer sur <select name="family"></select></label>
+                <label>Champ du filtre <select name="column"></select></label>
+                <label>Valeur exacte <input name="value" maxlength="128"></label>
                 <label>Commune (INSEE) <input name="commune" list="view-communes" maxlength="5" pattern="[0-9A-Za-z]{5}" autocomplete="off"></label>
                 <datalist id="view-communes"></datalist>
-                <label>Valeur exacte <input name="value" maxlength="128"></label>
                 <label>État <select name="archive"><option value="tous">Tous</option><option value="actifs">Actifs</option><option value="archives">Archivés</option></select></label>
                 <button type="submit">Filtrer</button>
               </form>
+              <div id="view-active" aria-label="Filtres actifs" aria-live="polite"></div>
             </header>
             <div class="data-view-result-scroll data-grid-scroll">
               <table id="data-view-result-table" class="data-grid-table" hidden>

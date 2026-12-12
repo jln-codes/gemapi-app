@@ -112,7 +112,8 @@ def build_geopackage(
 
     columns = result.get("columns") or []
     rows = result.get("rows") or []
-    included_classes = set(entity_classes)
+    grouped = result.get("granularity") == "group"
+    included_classes = set() if grouped else set(entity_classes)
     entities: dict[tuple[str, str], dict[str, Any]] = {}
     for row in rows:
         for entity in row.get("entities") or []:
@@ -237,9 +238,7 @@ def build_geopackage(
                         raise DataGeoPackageError("Écriture d’un objet dans le GeoPackage impossible.")
                     feature = None
 
-            # Cette table non spatiale conserve une ligne par granularité de la
-            # vue. Elle maintient notamment les associations exactes
-            # Photo -> Observation -> Désordre, sans agréger les descendants.
+            # Même grain que le tableau affiché, sans identité fictive pour les groupes.
             row_layer = dataset.CreateLayer("vue_resultats", geom_type=ogr.wkbNone)
             if row_layer is None:
                 raise DataGeoPackageError("Création de la table des résultats impossible.")
@@ -247,7 +246,7 @@ def build_geopackage(
             row_layer.CreateField(ogr.FieldDefn("racine", ogr.OFTString))
             row_layer.CreateField(ogr.FieldDefn("granularite", ogr.OFTString))
             row_field_names: set[str] = {"ligne", "racine", "granularite"}
-            if include_unlocated:
+            if include_unlocated and not grouped:
                 row_layer.CreateField(ogr.FieldDefn("origine_localisation", ogr.OFTString))
                 row_field_names.add("origine_localisation")
             row_fields = [
@@ -274,7 +273,7 @@ def build_geopackage(
                     display_value = _display_value(value)
                     if display_value is not None:
                         feature.SetField(field_name, display_value)
-                if include_unlocated:
+                if include_unlocated and not grouped:
                     feature.SetField("origine_localisation", row["entities"][0]["origine_localisation"])
                 identities = {entity_class: [] for entity_class in identity_fields}
                 for entity in row.get("entities") or []:
