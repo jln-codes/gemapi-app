@@ -281,8 +281,14 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual([r["id"] for r in result["rows"]],[r[0] for r in expected])
             req = payload("systemes",("digues","id"),("digues","designation"), filter_column=0,filter_value=str(digues[0]))
             rows=c.post("/api/data/view-query",json=req).json()["rows"]
-            self.assertEqual([(r["id"],r["values"][0].split(" · ")) for r in rows],[(str(system),list(map(str,digues)))])
-            self.assertEqual({r["id"] for r in rows[0]["entities"] if r["class"]=="digues"},set(map(str,digues)))
+            self.assertEqual(len(rows), self.admin.execute("SELECT count(*) FROM systemes").fetchone()[0])
+            self.assertEqual([(r["id"],r["values"][0]) for r in rows if r["values"][0]],
+                             [(str(system),str(digues[0]))])
+            self.assertEqual([o["id"] for r in rows for o in r["entities"] if o["class"]=="digues"],[str(digues[0])])
+            unfiltered = c.post("/api/data/view-query",json={**req,"filter_value":""}).json()["rows"]
+            parent = next(r for r in unfiltered if r["id"] == str(system))
+            self.assertEqual(parent["values"][0].split(" · "), list(map(str,digues)))
+            self.assertEqual({r["id"] for r in parent["entities"] if r["class"]=="digues"},set(map(str,digues)))
             catalogue=c.get(f"/api/systemes-endiguement/{system}/desordres/catalogue").json()["items"]
             self.assertNotIn(str(unrelated),{r["id"] for r in catalogue})
             query=payload("desordres",("systemes","id"),filter_column=0,filter_value=str(system))

@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
-from .heritage import MANAGEMENT_PARENTS, HeritageTarget, descendant_ctes, descendant_predicate, descendant_sources, descendant_families
+from .heritage import ancestor_ctes, MANAGEMENT_PARENTS, HeritageTarget, descendant_ctes, descendant_predicate, descendant_sources, descendant_families
 from .prestation_quantity import readable_quantity
 
 from .map_reads import (ACTIVITY_FAMILIES, TREE_FAMILIES, DETAIL_FIELDS, DETAIL_REFERENCES, FAMILIES, LINKS, PARENTS, REFERENCE_FIELDS,
@@ -54,7 +54,12 @@ FIELDS = {key: list(dict.fromkeys([*INITIAL_COLUMNS.get(key, []), *FAMILIES[key]
 EXPORT_LIMIT = 10000
 
 
+class ViewFilter(DataViewFieldSelection):
+    value: str = Field(min_length=1, max_length=128)
+
+
 class ViewRequest(HeritageScope):
+    filters: list[ViewFilter] = Field(default_factory=list, max_length=8)
     patrimoine: HeritageTarget | None = None
     fields: list[DataViewFieldSelection] = Field(min_length=1, max_length=DATA_VIEW_MAX_FIELDS)
     offset: int = Field(default=0, ge=0)
@@ -278,27 +283,6 @@ def summary(db, scope):
             "effectifs": {r["famille"]: r["effectif"] for r in db.rows(" UNION ALL ".join(parts), args)}}
 
 
-def relation_condition(db, root, related, base="t", other="r"):
-    parts = []
-    for child, ancestor, origin, target in ((root, related, base, other), (related, root, other, base)):
-        for path in lineage(child, ancestor):
-            if len(path) == 1:
-                parts.append(f"{origin}.{path[0][0]}={target}.id")
-                continue
-            tables = ", ".join(f"{db.schema}.{parent} ancestor{i}"
-                               for i, (_, parent) in enumerate(path[:-1]))
-            conditions = [f"ancestor0.id={origin}.{path[0][0]}"]
-            conditions.extend(f"ancestor{i-1}.{fk}=ancestor{i}.id"
-                              for i, (fk, _) in enumerate(path[1:-1], 1))
-            conditions.append(f"ancestor{len(path)-2}.{path[-1][0]}={target}.id")
-            parts.append(f"EXISTS (SELECT FROM {tables} WHERE {' AND '.join(conditions)})")
-    for table, left, a, right, b in LINKS:
-        for src, dst, fk, target_fk in ((a, b, left, right), (b, a, right, left)):
-            if (root, related) == (src, dst):
-                parts.append(f"EXISTS (SELECT FROM {db.schema}.{table} link WHERE link.{fk}={base}.id AND link.{target_fk}={other}.id)")
-    return "(" + " OR ".join(parts) + ")" if parts else "FALSE"
-
-
 def table(db, key):
     if key == "ah":
         return db.ah_with_surfaces()
@@ -315,41 +299,128 @@ def view_column(family, field, alias):
     return f"{alias}.{field}"
 
 
+def branch_ctes(db, req, needed, predicates):
+    """Chaque FK de gestion mène à un seul parent. Filtrer avant de poursuivre la descente."""
+    root = req.root
+    yield f"link_{root} AS (SELECT gid,id FROM members)"
+    for key in needed[1:]:
+        paths = [f"SELECT l.gid,c.id FROM link_{parent} l JOIN {db.schema}.{key} c ON c.{fk}=l.id"
+                 for fk, parent in MANAGEMENT_PARENTS[key].items() if parent in needed]
+        sql = " UNION ALL ".join(paths)
+        if predicates.get(key):
+            sql = (f"SELECT p.gid,p.id FROM ({sql}) p JOIN {table(db,key)} r USING(id) "
+                   f"WHERE {' AND '.join(predicates[key])}")
+        yield f"link_{key} AS MATERIALIZED ({sql})"
+
+
+def summarize(db, key, selections, source, navigate):
+    """Dédupliquer par groupe et UUID avant les fenêtres par valeur ou unité."""
+    raw, windows, totals = ["l.gid", "r.id"], [], []
+    for i, field in selections:
+        value = view_column(key, field, "r")
+        raw.append(f"{value} AS v{i}")
+        mode = aggregation(key, field)
+        if mode == "count":
+            expr = "count(*)"
+        elif mode == "sum":
+            expr = f"sum(v{i})"
+        elif mode == "list":
+            expr = f"string_agg(coalesce(nullif(v{i}::text,''),'Non renseigné'), ' · ' ORDER BY id)"
+            if navigate and field == "designation":
+                totals.append(f"jsonb_agg(jsonb_build_array(id,v{i}) ORDER BY id) AS targets")
+        else:
+            identity = reference_key(key, field)
+            if mode == "units":
+                identity = "unite"
+            raw.append(f"{'r.'+identity if identity else value} AS k{i}")
+            partition = f"PARTITION BY gid,k{i}"
+            windows.append(f"row_number() OVER ({partition} ORDER BY id) AS n{i}")
+            if mode == "units":
+                valid = f"v{i} IS NOT NULL AND v{i}::text NOT IN ('NaN','Infinity','-Infinity')"
+                windows.extend([f"sum(v{i}) FILTER (WHERE {valid}) OVER ({partition}) AS s{i}",
+                                f"count(*) FILTER (WHERE NOT ({valid})) OVER ({partition}) AS u{i}"])
+                item = (f"concat(coalesce(s{i}::text,'Non renseigné'),' ',coalesce(nullif(k{i},''),'sans unité'),"
+                        f"CASE WHEN u{i}>0 AND s{i} IS NOT NULL THEN concat(' (+ ',u{i},' inconnue(s))') END)")
+            else:
+                windows.append(f"count(*) OVER ({partition}) AS s{i}")
+                item = f"concat(coalesce(nullif(v{i}::text,''),'Non renseigné'),' (',s{i},')')"
+            expr = f"string_agg({item}, ' · ' ORDER BY v{i},id) FILTER (WHERE n{i}=1)"
+        totals.append(f"{expr} AS c{i}")
+    data = f"SELECT DISTINCT {', '.join(raw)} FROM {source} JOIN {table(db,key)} r ON r.id=l.id"
+    if windows:
+        data = f"SELECT d.*, {', '.join(windows)} FROM ({data}) d"
+    return f"SELECT gid,{', '.join(totals)} FROM ({data}) vals GROUP BY gid"
+
+
+def predicates_for(req, args, descendants):
+    filters = list(req.filters)
+    if req.filter_column is not None:
+        if req.filter_column >= len(req.fields):
+            fail(422, "Colonne de filtre inconnue.")
+        if req.filter_value:
+            filters.append(ViewFilter(**req.fields[req.filter_column].model_dump(), value=req.filter_value))
+    predicates = defaultdict(list)
+    for i, item in enumerate(filters):
+        key = item.table
+        if (item.field not in FIELDS.get(key, ()) or not compatible(req.root, key)
+                or item.field == "effectif"):
+            fail(422, "Filtre de Vue incompatible.")
+        alias = "t" if key == req.root else "r" if key in descendants else "a_" + key
+        args[f"filter{i}"] = item.value
+        predicates[key].append(f"{view_column(key,item.field,alias)}::text=%(filter{i})s")
+    return predicates
+
+
 def view(db, req, *, export=False, spatial=False):
     root = req.root
     if root not in ROOTS:
-        fail(422, "Racine de consultation inconnue.")
+        fail(422, "Famille principale inconnue.")
     groups = defaultdict(list)
     columns = []
+    descendants = set(descendant_families(root)) - {root}
     for i, field in enumerate(req.fields):
         key, name = field.table, field.field
-        if name not in FIELDS.get(key, ()) or not compatible(root, key):
-            fail(422, "Colonne incompatible avec la racine.")
+        summary = key in descendants
+        if (name not in FIELDS.get(key, ()) or not compatible(root, key)
+                or (summary and not aggregation(key, name))):
+            fail(422, "Colonne incompatible avec cette Vue.")
         groups[key].append((i, name))
-        columns.append({"key": f"{key}.{name}", "label": f"{FAMILIES[key].title} · {label(name)}",
-                        "source_class": key, "source_field": name, "navigable": name == FAMILIES[key].label})
+        columns.append({"key": f"{key}.{name}", "label": f"{FAMILIES[key].title} · {field_label(key,name,summary)}",
+                        "source_class": key, "source_field": name, "navigable": name == "designation"})
 
     args = {"offset": 0 if export else req.offset, "limit": EXPORT_LIMIT + 1 if export else req.page_size}
-    joins, projections, where = [], [], []
+    predicates = predicates_for(req, args, descendants)
+    joins, projections, where = [], [], list(predicates[root])
     ctes = []
     if req.patrimoine:
         ctes = descendant_ctes(db, req.patrimoine, args, (root,))
         where.append(descendant_predicate(root))
     linked_labels = {}
+    ancestors = (groups.keys() | predicates.keys()) - descendants - {root}
+    if ancestors:
+        paths, _ = ancestor_ctes(db, root, f"SELECT id AS subject_id,id FROM {db.schema}.{root}")
+        ctes.extend(paths)
+    for key in sorted(ancestors):
+        alias = "a_" + key
+        joins.append(f"LEFT JOIN ancestor_{key} up_{key} ON up_{key}.subject_id=t.id "
+                     f"LEFT JOIN {table(db,key)} {alias} ON {alias}.id=up_{key}.id "
+                     f"AND {req.predicate(db,key,args,alias)}")
+        where.extend(predicates[key])
     for key, selections in groups.items():
-        if key == root:
-            projections.extend(f"{view_column(key,name,'t')} AS c{i}" for i, name in selections)
-        else:
-            # Chaque sous-requête agrège les identités liées avant de joindre une autre branche.
-            aggregate = ", ".join(f"string_agg({view_column(key,name,'r')}::text, ' · ' ORDER BY r.id) AS c{i}" for i, name in selections)
-            designation = FAMILIES[key].label
-            if not export and any(name == designation for _, name in selections):
-                linked_labels[key] = designation
-                aggregate += f", jsonb_agg(jsonb_build_array(r.id,{view_column(key,designation,'r')}) ORDER BY r.id) AS targets"
-                projections.append(f"rel_{key}.targets AS targets_{key}")
-            joins.append(f"LEFT JOIN LATERAL (SELECT {aggregate} FROM {table(db,key)} r WHERE "
-                         f"{relation_condition(db, root, key)} AND {req.predicate(db, key, args, 'r')}) rel_{key} ON true")
-            projections.extend(f"rel_{key}.c{i}" for i, _ in selections)
+        if key in descendants:
+            continue
+        alias = "t" if key == root else "a_" + key
+        for i, name in selections:
+            value = view_column(key,name,alias)
+            if key != root:
+                value = f"CASE WHEN {alias}.id IS NOT NULL THEN {value} END"
+                if name == "effectif":
+                    value = f"({alias}.id IS NOT NULL)::int"
+                if not export and name == "designation":
+                    linked_labels[key] = name
+                    projections.append(f"CASE WHEN {alias}.id IS NOT NULL THEN "
+                                       f"jsonb_build_array(jsonb_build_array({alias}.id,{value})) END AS targets_{key}")
+            projections.append(f"{value} AS c{i}")
     if req.selected_ids:
         where.append("t.id=ANY(%(selected)s)")
         args["selected"] = req.selected_ids
@@ -361,19 +432,8 @@ def view(db, req, *, export=False, spatial=False):
             fail(422, "Le filtre d’archivage concerne les désordres.")
         where.append(archive_predicate(req.archive))
     where.append(req.predicate(db, root, args))
-    if req.filter_column is not None and req.filter_column >= len(columns):
-        fail(422, "Colonne de filtre inconnue.")
     if req.sort is not None and req.sort >= len(columns):
         fail(422, "Colonne de tri inconnue.")
-    if req.filter_column is not None and req.filter_value:
-        col = req.fields[req.filter_column]
-        args["filter"] = req.filter_value
-        if col.table == root:
-            where.append(f"{view_column(root,col.field,'t')}::text=%(filter)s")
-        else:
-            where.append(f"EXISTS (SELECT FROM {table(db, col.table)} r WHERE "
-                         f"{relation_condition(db, root, col.table)} AND {req.predicate(db, col.table, args, 'r')} "
-                         f"AND {view_column(col.table,col.field,'r')}::text=%(filter)s)")
     geometry = "NULL"
     if spatial:
         column = FAMILIES[root].geom
@@ -389,8 +449,29 @@ def view(db, req, *, export=False, spatial=False):
         if root == "prestations":
             projections.append("t.origine_mesures AS measure_source")
         projections.append(f"ST_AsBinary({geometry}::geometry) AS wkb")
-    inner = (f"SELECT t.id, {', '.join(projections)} FROM {table(db,root)} t {' '.join(joins)} WHERE "
-             + (" AND ".join(where) or "TRUE"))
+    projections.extend(["t.id", "t.id AS gid"])
+    ctes.append(f"members AS MATERIALIZED (SELECT {', '.join(projections)} FROM {table(db,root)} t "
+                f"{' '.join(joins)} WHERE {' AND '.join(where)})")
+    needed = descendant_sources(root, groups.keys() | {root})
+    for key in needed[1:]:
+        if req.heritage_exclusions:
+            predicates[key].append(req.predicate(db,key,args,"r"))
+    ctes.extend(branch_ctes(db, req, needed, predicates))
+    projected, branches = ["base.*"], []
+    for key, selections in groups.items():
+        if key not in descendants:
+            continue
+        sql = summarize(db, key, selections, f"link_{key} l", not export)
+        branches.append(f"LEFT JOIN ({sql}) b_{key} USING(gid)")
+        for i, name in selections:
+            expr = f"b_{key}.c{i}"
+            if name == "effectif":
+                expr = f"coalesce({expr},0)"
+            projected.append(f"{expr} AS c{i}")
+            if not export and name == "designation":
+                linked_labels[key] = name
+                projected.append(f"b_{key}.targets AS targets_{key}")
+    inner = f"SELECT {', '.join(projected)} FROM members base {' '.join(branches)}"
     predicates = []
     if req.search:
         args["q"] = req.search
@@ -404,9 +485,9 @@ def view(db, req, *, export=False, spatial=False):
     db.db.execute("SET LOCAL jit = off")
     results = f"results AS MATERIALIZED (SELECT * FROM ({inner}) items WHERE {filtered})"
     rows = db.rows(f"""WITH {', '.join([*ctes, results])},
-        page AS (SELECT * FROM results ORDER BY {order}id OFFSET %(offset)s LIMIT %(limit)s)
+        page AS (SELECT * FROM results ORDER BY {order}gid OFFSET %(offset)s LIMIT %(limit)s)
         SELECT page.*, totals.total FROM (SELECT count(*) AS total FROM results) totals
-        LEFT JOIN page ON true ORDER BY {order}id""", args)
+        LEFT JOIN page ON true ORDER BY {order}gid""", args)
     total = rows[0]["total"]
     if export and total > EXPORT_LIMIT:
         fail(413, f"Export limité à {EXPORT_LIMIT} objets. Affinez les filtres.")
