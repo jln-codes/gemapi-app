@@ -57,8 +57,9 @@ def reset_body():
 DO $$ BEGIN
     IF (SELECT array_agg(relname::text ORDER BY relname::text COLLATE "C")
         FROM pg_class WHERE relnamespace='gemapi'::regnamespace AND relkind IN ('r','p','f')
-          AND relname NOT IN ('web_revisions','web_recus'))
+          AND relname NOT IN ('web_revisions','web_recus','web_imports'))
         IS DISTINCT FROM ARRAY[{expected}]
+        OR to_regclass('gemapi.web_imports') IS NULL
         OR Find_SRID('gemapi','communes','geom') <> 2154
     THEN RAISE EXCEPTION 'Structure incompatible avec la démonstration'; END IF;
 END $$;

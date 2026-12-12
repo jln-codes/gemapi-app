@@ -31,7 +31,7 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
 });
 
 test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
-  const data = { identite: {version_modele:904,srid:3947}, forms:{},records:{} };
+  const data = { identite: {version_modele:905,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
   const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
   const result = spatialDetail(section, data);
@@ -45,7 +45,7 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   const target = record("desordres", {digue_id:"t",geometry:shape(0)}, {reperage_metrique:measures});
   const axis = record("digues", {}, {});
   Object.assign(axis.state, {id:"t", revision:"v1"});
-  const data = {identite:{srid:2154,version_modele:904}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
+  const data = {identite:{srid:2154,version_modele:905}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
     records:{"digues/t":axis,"desordres/d":target}};
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
   const api = adapter({update:apply => apply(data)}, () => data);
@@ -62,7 +62,7 @@ test("Un cliché terrain reste figé après le dessin du support et une modifica
   parent.state.id = "d";
   parent.state.revision = "original";
   const data = {
-    identite:{srid:2154,version_modele:904}, forms:{
+    identite:{srid:2154,version_modele:905}, forms:{
       prestations:{droits:{creation:true,edition:true}, champs:[{name:"digue_id",reference:"digues",parent_unique:true}]},
       digues:{droits:{edition:true},champs:[]},
     }, operations:[],records:{"digues/d":parent},
@@ -80,7 +80,7 @@ test("Un cliché terrain reste figé après le dessin du support et une modifica
 
 test("Le déverrouillage d'un ancien dossier conserve les fiches et refuse une nouvelle intention", async () => {
   const old = record("troncons", {designation:"Fiche ancienne"}, {});
-  const data = {identite:{modele:"800",srid:2154}, forms:{troncons:{droits:{creation:true,edition:true},champs:[]}},
+  const data = {identite:{modele:"904",version_modele:904,srid:2154}, forms:{troncons:{droits:{creation:true,edition:true},champs:[]}},
     records:{"troncons/t":old},operations:[]};
   const api = adapter({update:apply => apply(data)},() => data);
   assert.equal(api.capabilities.get("troncons").edition,false);
@@ -90,7 +90,7 @@ test("Le déverrouillage d'un ancien dossier conserve les fiches et refuse une n
 });
 
 test("Album terrain : intentions, liens, originaux, tri et retrait en une écriture du coffre", async () => {
-  const data = {identite:{version_modele:904,srid:2154}, records:{}, operations:[], forms:{
+  const data = {identite:{version_modele:905,srid:2154}, records:{}, operations:[], forms:{
     prestations:{droits:{creation:true,edition:true}, champs:[]},
     photos:{droits:{creation:true, edition:true, suppression:true},
       champs:[{name:"prestation_id",reference:"prestations",parent_unique:true}]},

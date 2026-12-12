@@ -48,7 +48,7 @@ Les 110 fiches photo possèdent toutes leur UUID et leur clé relative. Cinq dé
 
 ## Vérification indépendante
 
-Le test crée deux bases sur un cluster PostgreSQL privé, une avec `gemapi` et PostGIS dans `public`, l’autre avec des schémas distincts. Il compare les lignes ordonnées par identifiant sur les 45 tables et 439 colonnes avec le témoin métier figé. Il comprend les dates d’écriture, les géométries, les mesures et les nomenclatures. Il exerce aussi le corps SQL du reset sur des données modifiées et reconstruit deux photothèques dans des répertoires isolés. Une sauvegarde coordonnée de la base au repos (`pg_dump -Fc`) et de la photothèque est restaurée dans une troisième base et un répertoire neufs avant comparaison des lignes et empreintes des fichiers.
+Le test crée deux bases sur un cluster PostgreSQL privé, une avec `gemapi` et PostGIS dans `public`, l’autre avec des schémas distincts. Il compare les lignes ordonnées par identifiant sur les 45 tables et 475 colonnes avec le témoin métier figé. Il comprend les dates d’écriture, les géométries, les mesures et les nomenclatures. Il exerce aussi le corps SQL du reset sur des données modifiées et reconstruit deux photothèques dans des répertoires isolés. Une sauvegarde coordonnée de la base au repos (`pg_dump -Fc`) et de la photothèque est restaurée dans une troisième base et un répertoire neufs avant comparaison des lignes et empreintes des fichiers.
 
 ```sh
 /usr/bin/python3 tests/model/test_demo_local.py --rapport audits/montagny-905.json
