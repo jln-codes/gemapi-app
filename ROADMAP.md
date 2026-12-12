@@ -9,6 +9,7 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 ## 1. Socle de reprise
 
 - La branche `development` installe le modèle PostgreSQL 0.9.5 (905) sur schéma neuf. Le catalogue contient 45 tables, 475 colonnes, 118 clés étrangères et quatre vues métier.
+- La démonstration [gemapi.dev](https://gemapi.dev) a été réinstallée le 12 décembre 2026 avec le kit 905 de `e130a5479efd0f0729da5cca725098d90d65c79c`. Carte, Base, Vues, Statistiques, prévalidation SIG, quatre compositions PDF et shell PWA ont passé les contrôles techniques du VPS. RECETTE-02 couvre les usages sur téléphone physique et le multiutilisateur. [Publication qualifiée](https://github.com/jln-codes/gemapi-app/actions/runs/49029755301)
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
 - [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 905](model/schema_v0.9.5.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 - Les rapports locaux `audits/GEMAPI-MODELE-SEMANTIQUE-01.md`, `audits/GEMAPI-MEDIAS-01.md`, `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
@@ -36,8 +37,8 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 | ID | Réserve | Destination |
 |---|---|---|
-| REC-02 | Épuré reste intermittent sur un cache froid. La qualification a reproduit une échéance Native à 60 s puis récupéré la tuile 14/8413/5851 avec les ressources déjà en cache. Vérifier plusieurs emprises sur l’instance candidate et le repli explicite des quatre rapports. | RECETTE-02 |
-| REC-08 | Le catalogue public Infoclimat et les référentiels Hub’Eau ont répondu localement. Un dépassement de délai TLS Hub’Eau a aussi été reproduit. Les mesures Infoclimat et le WCS AROME/ARPEGE restent à qualifier depuis une instance munie des accès et de l’IP autorisée. | RECETTE-02 |
+| REC-02 | Épuré et BD ORTHO ont été affichés sur le VPS 905. Épuré a encore atteint 60 s à froid au zoom 14. Les deux registres demandés avec orthophotos ont produit le repli signalé au premier essai, puis le fond réel à la reprise. Vérifier la constance des fonds sur les emprises de recette. | RECETTE-02 |
+| REC-08 | Le VPS 905 a renvoyé les mesures Hub’Eau, les cumuls Infoclimat et les grilles AROME et ARPEGE. Une première demande de pluie et de météo a dépassé le délai client de 105 s pendant une interruption de résolution sur le poste. La réserve porte sur la latence d’amorçage et la reprise de ces acquisitions. | RECETTE-02 |
 
 Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation éventuelle suppose de versionner le territoire, la source, les qualifications hydrauliques locales et les références de stations. L’acquisition et l’affichage Hub’Eau utilisent leur parcours indépendant.
 
