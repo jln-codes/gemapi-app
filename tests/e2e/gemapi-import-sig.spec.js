@@ -71,5 +71,5 @@ test("importe une table puis une digue, rapproche une réponse perdue et relit l
   await page.locator("#map-results button").filter({hasText:"Digue importée dans Chromium"}).click();
   await expect(page.locator("#map-read-detail")).toContainText("Système importé dans Chromium");
   await page.goto("/base?entity=digues&id="+result.identites[0]);
-  await expect(page.locator("#data-entity-detail[aria-busy=false] h1")).toHaveText("Digue importée dans Chromium",{timeout:45000});
+  await expect(page.locator("#data-entity-detail[aria-busy=false] h1")).toHaveText("Digues — Digue importée dans Chromium",{timeout:45000});
 });

@@ -165,6 +165,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   expect(stored.metadata.includes(secret)).toBe(false);
   expect(stored.metadata.includes(process.env.GEMAPI_TEST_PASSWORD)).toBe(false);
   await context.setOffline(false);
+  await expect(restored.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
   await expect(restored.locator("#field-access-controls")).toBeVisible({ timeout: 20000 });
   await unlock(restored, secret);
   await restored.locator("[data-synchronize-now]").click();
