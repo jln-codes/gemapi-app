@@ -19,6 +19,8 @@ L’enregistrement attend la transaction IndexedDB qui écrit le manifeste et le
 
 ## Configuration de l’instance
 
+Après remplacement de l’application sur la même origine, ouvrir Carte ou Base avec le profil de navigateur habituel. Le navigateur découvre la génération courante à l’ouverture, au retour du réseau et au premier plan. La notification **Mettre à jour** propose l’activation après préparation du shell complet. Enregistrer les saisies en cours avant de l’accepter, puis se reconnecter si le redémarrage a invalidé la session. Le serveur revalide les ressources sans version et refuse de fournir des octets d’une génération nouvelle sous l’identifiant d’une ancienne. L’activation remplace les anciennes caches du shell et garde les paquets de fonds, les dossiers chiffrés, les intentions et les originaux. Les contrôles d’identité et de génération continuent à s’appliquer lors du déverrouillage et du replay.
+
 | Paramètre privé de déploiement | Règle d’exploitation |
 |---|---|
 | `FIELD_INSTANCE_ID` | UUID distinct par déploiement, stable pour l’instance de travail. Créer hors du code, par exemple avec `uuidgen`. |

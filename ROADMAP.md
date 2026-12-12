@@ -30,48 +30,16 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
-Les diagnostics techniques indépendants et les correctifs proposés pour ENVIRONNEMENT-01 peuvent avancer séparément. Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
+Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 
-## 3. Anomalies ouvertes issues de la recette 902
+## 3. Réserves environnementales et techniques
 
-RECETTE-01 clôturée le 11 décembre 2026 avec réserves. Les observations nécessaires au diagnostic sont conservées ci-dessous en tant que contexte des anomalies ouvertes. Supprimer les observations et entrées résolues selon la règle de rétention ; ne pas conserver un bilan exhaustif. La qualification intégrale relève de RECETTE-02.
-
-| Domaine | Observation |
-|---|---|
-| Authentification | Fonctionnelle ; sur Ubuntu, ancien état navigateur : logo gemapi.dev et « Serveur inaccessible », mais navigation privée fonctionnelle |
-| Prestations | Rapport généré ; composition compacte et travaillée, métadonnées/carte/deux photos sur une page dans le cas testé |
-| Fonds IGN | Orthophotos conformes ; IGN Épuré vide dans un rapport de prestations, comportement intermittent déjà rencontré avec QGIS ; cartes IGN présentes dans le catalogue de désordres testé |
-| Cartouche | Bordure irrégulière dans le PDF selon observation humaine, source apparemment correcte |
-| Catalogue des désordres | Fonctionne après clic sur la désignation d'un SE ; les cases cochées ne suffisent pas. Carte jugée trop grande, pas de photos dans le catalogue testé ; couleurs plus cohérentes avec le thème de la webapp |
-| Progression PDF | Processus historique des désordres très différent du dialogue récent de prestations |
-| Services environnementaux | Infoclimat non configuré/invalide, aucune station et pourtant overlay gris ; Hub'Eau et Météo-France indisponibles ; messages et typographie hétérogènes |
-| PWA | Recette physique non effectuée dans cet environnement local ; pas de validation hors connexion/GPS réel/multiutilisateur distant |
-
-### Anomalies à conserver et traiter
-
-| ID | Anomalie et critère de correction | Destination |
+| ID | Réserve | Destination |
 |---|---|---|
-| REC-01 | Cache/service worker ancien après réinstallation : établir la cause, qualifier renouvellement des assets/session et conservation IndexedDB des dossiers terrain ; ne pas confondre purge des caches avec suppression des données | Prochain chantier technique |
-| REC-02 | IGN Épuré intermittent. En recette locale du renderer, dépassement du délai de 2,5 s sur la tuile 14/8413/5851 malgré la nouvelle tentative. Orthophotos rendues après un premier échec. Le PDF signale le repli vectoriel. Poursuivre le diagnostic côté renderer, réseau et cache sur une installation représentative. | Diagnostic indépendant |
-| REC-06 | Overlay de pluie sans station / calcul impossible | ENVIRONNEMENT-01 |
-| REC-07 | Messages de services environnementaux incohérents | ENVIRONNEMENT-01 |
-| REC-08 | Services externes indisponibles en recette locale : configuration et journaux à vérifier, causes Hub'Eau/Météo-France non établies | ENVIRONNEMENT-01 / recette réelle |
+| REC-02 | Épuré reste intermittent sur un cache froid. La qualification a reproduit une échéance Native à 60 s puis récupéré la tuile 14/8413/5851 avec les ressources déjà en cache. Vérifier plusieurs emprises sur l’instance candidate et le repli explicite des quatre rapports. | RECETTE-02 |
+| REC-08 | Le catalogue public Infoclimat et les référentiels Hub’Eau ont répondu localement. Un dépassement de délai TLS Hub’Eau a aussi été reproduit. Les mesures Infoclimat et le WCS AROME/ARPEGE restent à qualifier depuis une instance munie des accès et de l’IP autorisée. | RECETTE-02 |
 
-### ENVIRONNEMENT-01 — Correctifs proposés
-
-Cause de REC-06 localisée dans `webapp/backend/gemapi_webapp/rain_surface.py` : si `reason` est renseigné, une Feature couvrant le territoire, `mm=null`, est produite même sans site. `webapp/frontend/js/rain-surface.js` la remplit en gris `#acb4ba` (opacité 0,58). Supprimer ce polygone de repli, retourner une collection vide si le calcul est impossible (Thiessen sans station, IDW impossible), nettoyer toute ancienne couche, adapter la légende et invalider les anciens produits calculés (version de cache backend et mémos frontend). Ne pas confondre :
-- aucun pluviomètre / aucune donnée exploitable faute de configuration : aucune surface ;
-- stations existantes et complétude < 80 % : gouttes barrées et véritables cellules Thiessen grises ; pas de fausse pluie ;
-- complétude >= 80 % : cumul admissible et représentation normale, y compris 0 mm ;
-- IDW : conserver ses critères de calcul, notamment trois sites admissibles non alignés, sans polygone fictif si non réalisable.
-
-Activer Thiessen par défaut dès l'activation des pluviomètres ; ligne compacte Méthode + Période, sans titre redondant « Pluviométrie observée ». Ne pas réintroduire « Aucune » comme méthode de calcul. Garder la distinction entre couches de prévisions et observations.
-
-Uniformiser les états Infoclimat, Hub'Eau et Météo-France (et étudier les autres services utilisant la légende) : taille, alignement, indentation, vocabulaire bref, sans répéter le fournisseur. **Indisponibilités et erreurs : texte rouge foncé, fin fond rouge très léger semi-transparent, petite icône d'avertissement ; bordure discrète proposée.** Ne pas transformer les états informatifs en alertes rouges. Messages proposés : « Configuration manquante. », « Accès refusé. », « Service indisponible. », « Aucune donnée disponible. », « Données non actualisées. », « Chargement… ». Les états doivent correspondre à la cause réelle ; ne pas annoncer un cache ancien s'il n'existe pas. Déterminer le rendu des caches encore utilisables et des contrôles désactivés sans ajouter de complexité inutile.
-
-Configuration locale : `INFOCLIMAT_API_KEY`, `AROME_API_KEY`, `ARPEGE_API_KEY` (et éventuellement paramètres INFOCLIMAT, Mistral/Légifrance). Infoclimat exige aussi une IP de sortie autorisée. Hub'Eau public ne nécessite normalement pas de clé ; diagnostiquer sa panne indépendamment. Ne pas remplacer le .env de l'instance par le .env.vps complet ; reporter seulement les paramètres externes nécessaires sans afficher leurs valeurs. Vérifier les journaux et tester les API réelles avec configuration valide ; ne pas inventer la cause d'une indisponibilité.
-
-Dossier hydro différé : préserver la récupération et l'affichage Hub'Eau sans les bloquer sur le calcul du graphe TOPAGE. Étudier séparément la qualification des connexions amont/aval, son coût, les éventuels paramètres territoriaux et l'actualisation en arrière-plan uniquement quand le réseau de stations change ; aucune réactivation lourde sans étude.
+Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation éventuelle suppose de versionner le territoire, la source, les qualifications hydrauliques locales et les références de stations. L’acquisition et l’affichage Hub’Eau utilisent leur parcours indépendant.
 
 ## 4. Autres sujets ouverts à vérifier
 
