@@ -148,7 +148,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   await prefs.click();await expect(sync).not.toBeChecked();await expect(newTab).not.toBeChecked();
   await expect(page.locator("#url-content-mode")).toHaveValue("object");await sync.check();await page.keyboard.press("Escape");
   for(const resource of ["systemes","digues","parties_physiques","ah"]){
-    await page.locator("#toggle-heritage").click();
+    if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
     const tree=page.locator("#heritage-tree");
     const target=tree.locator('[data-object-resource="'+resource+'"]').first();
     await target.waitFor({state:"attached"});
@@ -157,10 +157,11 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
       for(let p=el.parentElement;p;p=p.parentElement)if(p.classList.contains("tree-node-children"))parents.unshift(p);
       for(const p of parents)if(p.hidden)p.parentElement.querySelector(":scope > .tree-row .tree-toggle").click();
     });
+    await expect(target).toBeVisible({timeout:30000});
     const id=await target.getAttribute("data-object-id");await target.click();
     await expect.poll(()=>new URL(page.url()).searchParams.get("id")).toBe(id);
     const got=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/base/rapports-desordres/compter"
-      && r.request().postDataJSON().filtres[resource]?.includes(id));
+      && r.request().postDataJSON().filtres[resource]?.includes(id),{timeout:30000});
     await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
     const response=await got;
     expect(response.status()).toBe(200);
