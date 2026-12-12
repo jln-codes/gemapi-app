@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers, QueryParams
+from starlette.staticfiles import NotModifiedResponse
 from starlette.concurrency import run_in_threadpool
 
 from .assistant_routes import OPEN_ASSISTANT, register_assistant
@@ -55,6 +57,34 @@ def calculate_frontend_build_id(frontend_directory: Path) -> str:
 
 # Le répertoire est parcouru une seule fois au chargement de l'application.
 BUILD_ID = calculate_frontend_build_id(FRONTEND_DIRECTORY)
+
+
+def require_build(version: str | None) -> None:
+    if version is not None and version != BUILD_ID:
+        raise HTTPException(409, "Version du shell indisponible.", headers={"Cache-Control": "no-cache"})
+
+
+class ShellFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        require_build(QueryParams(scope["query_string"]).get("v"))
+        return await super().get_response(path, scope)
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        versioned = "v" in QueryParams(scope["query_string"])
+        response = FileResponse(full_path, status_code=status_code, stat_result=stat_result,
+                                headers={"Cache-Control": "public, max-age=31536000, immutable" if versioned else "no-cache"})
+        # Deux images successives peuvent livrer des ressources de même taille et mtime.
+        resource_tag = response.headers["etag"].strip('"')
+        response.headers["etag"] = f'"{BUILD_ID}-{resource_tag}"'
+        del response.headers["last-modified"]
+        if self.is_not_modified(response.headers, Headers(scope=scope)):
+            return NotModifiedResponse(response.headers)
+        return response
+
+
+def shell_document(filename: str, version: str | None) -> FileResponse:
+    require_build(version)
+    return FileResponse(FRONTEND_DIRECTORY / filename, headers={"Cache-Control": "no-store"})
 
 
 def create_app() -> FastAPI:
@@ -102,8 +132,8 @@ def create_app() -> FastAPI:
         })
 
     @application.get("/carte", include_in_schema=False)
-    def map_page():
-        return FileResponse(FRONTEND_DIRECTORY / "map.html")
+    def map_page(v: str | None = None):
+        return shell_document("map.html", v)
 
     @application.get("/dev/lidar", include_in_schema=False)
     def lidar_prototype_page():
@@ -114,26 +144,25 @@ def create_app() -> FastAPI:
                             headers={"Cache-Control": "no-store"})
 
     @application.get("/base", include_in_schema=False)
-    def data_page():
-        return FileResponse(FRONTEND_DIRECTORY / "data.html")
+    def data_page(v: str | None = None):
+        return shell_document("data.html", v)
 
     @application.get("/manifest.webmanifest", include_in_schema=False)
     def web_manifest():
         return RedirectResponse("/branding/site.webmanifest")
 
     @application.get("/branding/site.webmanifest", include_in_schema=False)
-    def brand_manifest():
+    def brand_manifest(v: str | None = None):
+        require_build(v)
         return FileResponse(FRONTEND_DIRECTORY / "branding" / "site.webmanifest",
-                            media_type="application/manifest+json")
+                            media_type="application/manifest+json", headers={"Cache-Control": "no-cache"})
 
     @application.get("/service-worker.js", include_in_schema=False)
     def service_worker(v: str | None = None):
-        if v is not None and v != BUILD_ID:
-            raise HTTPException(409, "Version du service worker indisponible.",
-                                headers={"Cache-Control": "no-cache"})
-        return FileResponse(FRONTEND_DIRECTORY / "service-worker.js",
-                            media_type="application/javascript",
-                            headers={"Cache-Control": "no-cache"})
+        require_build(v)
+        script = (FRONTEND_DIRECTORY / "service-worker.js").read_bytes()
+        return Response(f'const GEMAPI_BUILD_ID = "{BUILD_ID}";\n'.encode() + script,
+                        media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
     @application.get("/api/config")
     def frontend_config():
@@ -157,8 +186,8 @@ def create_app() -> FastAPI:
     register_base_routes(application, read, auth.same_origin)
     register_reports(application, read, auth.same_origin, reports)
     register_edit_routes(application, auth)
-    application.mount("/branding", StaticFiles(directory=FRONTEND_DIRECTORY / "branding"), name="branding")
-    application.mount("/static", StaticFiles(directory=FRONTEND_DIRECTORY), name="static")
+    application.mount("/branding", ShellFiles(directory=FRONTEND_DIRECTORY / "branding"), name="branding")
+    application.mount("/static", ShellFiles(directory=FRONTEND_DIRECTORY), name="static")
     return application
 
 

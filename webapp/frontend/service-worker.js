@@ -1,5 +1,6 @@
-const buildId = new URL(self.location.href).searchParams.get("v") || "dev";
-importScripts("/static/js/storage-names.js", "/static/js/offline-basemap-store.js");
+const buildId = new URL(self.location.href).searchParams.get("v") ||
+  (typeof GEMAPI_BUILD_ID === "string" ? GEMAPI_BUILD_ID : "dev");
+importScripts(versionedShellUrl("/static/js/storage-names.js"), versionedShellUrl("/static/js/offline-basemap-store.js"));
 let localBasemapStore;
 const SHELL_CACHE = `gemapi-shell-${buildId}`;
 const NETWORK_TIMEOUT_MS = 10000;
@@ -61,6 +62,7 @@ const SHELL_URLS = [
   "/static/js/map-editing.js",
   "/static/js/base-editing.js",
   "/static/js/disorder-reports.js",
+  "/static/js/prestation-reports.js",
   "/static/js/disorder-urgency-style.js",
   "/static/js/entity-editor-shell.js",
   "/static/js/entity-form-session.js",
@@ -143,7 +145,9 @@ self.addEventListener("install", (event) => {
       const cache = await caches.open(SHELL_CACHE);
       // Laisser des connexions disponibles pour l'authentification et la fiche déjà ouverte.
       for (let offset = 0; offset < SHELL_URLS.length; offset += 4) {
-        await cache.addAll(SHELL_URLS.slice(offset, offset + 4).map(versionedShellUrl));
+        const batch = SHELL_URLS.slice(offset, offset + 4).map(pathname =>
+          new Request(new URL(versionedShellUrl(pathname), self.location.origin), { cache: "reload" }));
+        await cache.addAll(batch);
       }
     } catch (error) {
       await caches.delete(SHELL_CACHE);

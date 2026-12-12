@@ -27,7 +27,7 @@ function worker({ context = "context-A", available = true, revokeDuringRead = fa
   }) };
   vm.runInNewContext(source, { self, URL, Response, MessageChannel, setTimeout, clearTimeout, caches,
     importScripts(...urls) {
-      assert.deepEqual(urls, ["/static/js/storage-names.js", "/static/js/offline-basemap-store.js"]);
+      assert.deepEqual(urls, ["/static/js/storage-names.js?v=v1", "/static/js/offline-basemap-store.js?v=v1"]);
       self.OfflineBasemapStore = module;
     },
     fetch() { networkCalls++; throw new Error("The worker must not fetch local tiles."); } });

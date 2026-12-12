@@ -45,16 +45,31 @@ class PwaBackendTest(unittest.TestCase):
         response = route_endpoint("/service-worker.js")()
         self.assertEqual(response.media_type, "application/javascript")
         self.assertEqual(response.headers["cache-control"], "no-cache")
-        self.assertEqual(response.path, FRONTEND_DIRECTORY / "service-worker.js")
+        self.assertTrue(response.body.endswith((FRONTEND_DIRECTORY / "service-worker.js").read_bytes()))
+        self.assertTrue(response.body.startswith(f'const GEMAPI_BUILD_ID = "{BUILD_ID}";\n'.encode()))
 
     def test_versioned_worker_refuses_new_bytes_under_an_old_cache_identity(self):
         endpoint = route_endpoint("/service-worker.js")
-        self.assertEqual(endpoint(v=BUILD_ID).path, FRONTEND_DIRECTORY / "service-worker.js")
+        self.assertEqual(endpoint(v=BUILD_ID).body, endpoint().body)
         for stale in ("previous-build", ""):
             with self.subTest(version=stale), self.assertRaises(HTTPException) as failure:
                 endpoint(v=stale)
             self.assertEqual(failure.exception.status_code, 409)
             self.assertEqual(failure.exception.headers["Cache-Control"], "no-cache")
+
+    def test_shell_assets_revalidate_and_refuse_a_different_generation(self):
+        with TestClient(app) as client:
+            for path in ("/carte", "/base", "/branding/site.webmanifest", "/static/js/pwa.js", "/branding/logo-seul.png"):
+                with self.subTest(path=path):
+                    current = client.get(path, params={"v":BUILD_ID})
+                    self.assertEqual(current.status_code, 200)
+                    self.assertEqual(client.get(path, params={"v":"previous-build"}).status_code, 409)
+            path = "/static/js/pwa.js"
+            asset = client.get(path, headers={"If-Modified-Since":"Thu, 31 Dec 2099 00:00:00 GMT"})
+            self.assertEqual(asset.status_code, 200)
+            self.assertEqual(asset.headers["cache-control"], "no-cache")
+            self.assertIn(BUILD_ID, asset.headers["etag"])
+            self.assertEqual(client.get(path, headers={"If-None-Match":asset.headers["etag"]}).status_code, 304)
 
     def test_config_exposes_build_and_app_versions_without_cache(self):
         with patch.dict("os.environ", {
@@ -298,7 +313,7 @@ function createWorker(buildId) {
     skipWaiting() { state.skipWaiting += 1; },
   };
   vm.runInNewContext(source, {
-    self, caches: cachesApi, fetch: originFetch, URL,
+    self, caches: cachesApi, fetch: originFetch, URL, Request,
     importScripts() {}, // The synthetic route is covered separately; this test exercises shell generations.
     Response: { error: () => ({ generation: "error", path: "error" }) },
     AbortController, setTimeout, clearTimeout,
@@ -404,9 +419,9 @@ const serviceWorker = {
 };
 const context = {
   navigator: { serviceWorker },
-  document: { getElementById(id) { return id === "pwa-update-notice" ? notice : button; } },
+  document: { getElementById(id) { return id === "pwa-update-notice" ? notice : button; }, addEventListener() {} },
   fetch: async () => ({ ok: true, json: async () => ({ build_id: "v2" }) }),
-  window: { location: { reload() { reloads += 1; } } },
+  window: { location: { reload() { reloads += 1; } }, addEventListener() {} },
   console,
   setTimeout,
 };

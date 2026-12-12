@@ -31,6 +31,10 @@ jobs:
           python -m unittest discover -s tests/model -p test_axis_reference.py
       - name: Vérifier la suite frontend étendue
         run: node --test --test-concurrency=1 webapp/tests/test_*.js
+      - name: Vérifier les services environnementaux et le shell versionné
+        run: |
+          python -m pytest -q webapp/tests/test_pwa.py webapp/tests/test_rain_surface.py webapp/tests/test_infoclimat.py webapp/tests/test_weather.py webapp/tests/test_hydrometric_stations.py
+          python tests/model/qualify_base_browser.py gemapi-environnement.spec.js
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
           PYTHONPATH=tests/model python -m unittest test_heritage_scope test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision

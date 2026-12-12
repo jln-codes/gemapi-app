@@ -10,6 +10,7 @@
   let waitingWorker = null;
   let updateRequested = false;
   let pageReloaded = false;
+  let registering, watchedRegistration, checkedAt = 0;
 
   function offerUpdate(worker) {
     if (!navigator.serviceWorker.controller || !worker) {
@@ -45,14 +46,23 @@
 
     const registration = await navigator.serviceWorker.register(
       `/service-worker.js?v=${encodeURIComponent(config.build_id)}`,
-      { scope: "/" },
+      { scope: "/", updateViaCache: "none" },
     );
 
     offerUpdate(registration.waiting);
     watchInstallingWorker(registration);
-    registration.addEventListener("updatefound", () => {
-      watchInstallingWorker(registration);
-    });
+    if (registration !== watchedRegistration) {
+      watchedRegistration = registration;
+      registration.addEventListener("updatefound", () => watchInstallingWorker(registration));
+    }
+  }
+
+  function checkUpdate(force = false) {
+    if (registering || (!force && Date.now() - checkedAt < 10_000)) return;
+    checkedAt = Date.now();
+    registering = registerServiceWorker().catch(() => {
+      // Hors ligne, conserver le shell cohérent et réessayer au retour du réseau.
+    }).finally(() => { registering = null; });
   }
 
   updateButton?.addEventListener("click", () => {
@@ -72,7 +82,8 @@
     window.location.reload();
   });
 
-  registerServiceWorker().catch((error) => {
-    console.warn("Enregistrement du service worker impossible.", error);
-  });
+  window.addEventListener("online", () => checkUpdate(true));
+  window.addEventListener("pageshow", event => { if (event.persisted) checkUpdate(true); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+  checkUpdate(true);
 }());
