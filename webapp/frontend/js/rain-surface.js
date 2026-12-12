@@ -92,6 +92,11 @@
       legend.append(line);
     }
     function draw(data, stations) {
+      legend.replaceChildren();
+      if (!data.grid && !data.features.length) {
+        if (data.reason) note(data.reason);
+        return;
+      }
       const partial = data.sites.some(s=>s.partial);
       const color = value => value === null ? gray :
         (data.classes.find(c=>value<=c.max) || data.classes.at(-1)).color;
@@ -102,26 +107,25 @@
           const info=document.createElement("span"), p=f.properties;
           const site=data.sites[p.site];
           info.textContent = [site?.members.map(m=>m.name+" ("+m.valid+"/"+m.expected+" h)").join(" / "),
-            p.mm===null ? (data.reason || "Complétude < 80 %") : fmt.format(p.mm)+" mm",
+            p.mm===null ? "Complétude < 80 %" : fmt.format(p.mm)+" mm",
             p.partial && "Observations incomplètes"].filter(Boolean).join(" · ");
           poly.bindTooltip(info,{sticky:true}).bindPopup(info.cloneNode(true));
         }
       });
       layer.addTo(map);
-      legend.replaceChildren();
-      if(data.reason) note(data.reason);
       let lower=0;
       data.classes.forEach((c,i) => {
         row(c.color,(c.max===0 ? "0" : (i ? "> " : "")+fmt.format(lower)+" – "+fmt.format(c.max))+" mm");
         lower=c.max;
       });
-      row(gray,"Complétude < 80 %",true);
+      if (data.features.some(f => f.properties.mm === null)) row(gray,"Complétude < 80 %",true);
       if (partial) note("Inclut des cumuls incomplets admissibles.");
       if (data.grid) note("IDW · pixel ≈ "+fmt.format(data.grid.step_m)+" m · puissance 2");
       legend.append(attribution(stations.flatMap(s=>[s.license,...s.sources])));
     }
     async function render(days, payload) {
       if (!payload) { clear(); return; }
+      if (!payload.stations.length) { clear(); return; }
       const key=method.value+"/"+days;
       if (current===key) return;
       clear();
@@ -130,17 +134,24 @@
       const signal=controller.signal;
       try {
         if (!memo.has(key)) {
-          legend.textContent="Calcul de la surface…";
+          const progress = document.createElement("p");
+          EnvironmentStatus.show(progress, "chargement");
+          legend.replaceChildren(progress);
           const data=await read("/api/environnement/pluviometrie/surface?method="+method.value+"&days="+days,signal);
           if(signal.aborted) return;
           memo.set(key,data);
         }
         draw(memo.get(key),payload.stations);
       } catch(error) {
-        if(!signal.aborted) { current=null; legend.textContent=error.message; }
+        if (!signal.aborted) {
+          current = null;
+          const message = document.createElement("p");
+          EnvironmentStatus.show(message, EnvironmentStatus.failure(error));
+          legend.replaceChildren(message);
+        }
       }
     }
-    return {method,render,clear, invalidate(){ clear(); memo.clear(); }};
+    return {method,render,clear,invalidate() { clear(); memo.clear(); }};
   }
   window.RainSurface = {attach,attribution};
 })();

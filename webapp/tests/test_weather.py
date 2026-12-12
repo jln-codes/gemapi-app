@@ -737,6 +737,36 @@ class WeatherServiceTest(unittest.TestCase):
         )
         self.assertEqual(len(client.download_calls), 8)
 
+    def test_only_the_requested_transient_grid_is_retried_after_the_delay(self):
+        run = utc("2026-09-05T18:00:00Z")
+        client = FakeWeatherClient(run)
+        valid_time = run + timedelta(hours=24)
+        original = client.download_coverage
+        failed = True
+
+        def download(coverage_id, when, bbox, destination):
+            if when == valid_time and failed:
+                raise weather.WeatherServiceUnavailableError("délai", upstream_status=503)
+            original(coverage_id, when, bbox, destination)
+
+        def read():
+            return weather.fetch_precipitations(FakeConnection((2.45, 50.4, 2.75, 50.6)),
+                                                valid_time=valid_time, client=client, day_provider=lambda: date(2026, 9, 6))
+
+        with patch.object(client, "download_coverage", side_effect=download) as attempts, \
+             patch.object(weather.time, "monotonic", return_value=1000) as clock:
+            with self.assertRaises(weather.WeatherServiceUnavailableError):
+                read()
+            self.assertEqual(attempts.call_count, 4)
+            failed = False
+            with self.assertRaises(weather.WeatherServiceUnavailableError):
+                read()
+            self.assertEqual(attempts.call_count, 4)
+            clock.return_value += weather.GRID_RETRY_SECONDS
+            self.assertEqual(read()["valid_time"], "2026-09-06T18:00:00Z")
+            self.assertEqual(attempts.call_count, 5)
+            self.assertEqual(client.capabilities_calls, 1)
+
     def test_same_preload_is_scheduled_once_and_cache_contains_no_secret(self):
         deferred = DeferredExecutor()
         self.executor_patch.stop()

@@ -22,6 +22,10 @@ OPEN_ENVIRONMENT.update({("GET", HYDRO + path) for path in ("/sites", "/mesures"
 PRIVATE = {"Cache-Control": "private, no-store"}
 
 
+def unavailable(code, message, status=503):
+    return HTTPException(status, {"code": code, "message": message}, headers=PRIVATE)
+
+
 def provider_territory(db):
     for key, table in (("bassin", "bassin_hydrographique"), ("administratif", "contour_administratif")):
         rows = db.rows(f"SELECT id, ST_AsGeoJSON(ST_Transform(geom,4326))::jsonb AS shape FROM {db.schema}.{table}")
@@ -71,10 +75,15 @@ def register_environment_routes(app, auth):
             return territorial_service(auth, request, lambda territory: fetch(
                 bbox=weather.TerritoryBbox(*territory_bbox(territory)), **kwargs))
         except weather.InvalidWeatherStepError:
-            raise HTTPException(422, "Échéance indisponible.", headers=PRIVATE) from None
-        except (weather.WeatherConfigurationError, weather.WeatherServiceUnavailableError,
-                weather.WeatherDataUnavailableError):
-            raise HTTPException(503, "Prévisions Météo-France indisponibles.", headers=PRIVATE) from None
+            raise unavailable("aucune", "Échéance indisponible.", 422) from None
+        except weather.WeatherConfigurationError:
+            raise unavailable("configuration", "Configuration manquante.") from None
+        except weather.WeatherDataUnavailableError:
+            raise unavailable("aucune", "Aucune donnée disponible.") from None
+        except weather.WeatherServiceUnavailableError as error:
+            if error.upstream_status in (401, 403):
+                raise unavailable("authentification", "Accès refusé.") from None
+            raise unavailable("indisponible", "Service indisponible.") from None
 
     @app.get(WEATHER + "/echances")
     def carte_prevision_echeances(request: Request):
@@ -88,9 +97,9 @@ def register_environment_routes(app, auth):
         try:
             return territorial_service(auth, request, operation)
         except EnvironmentToolError:
-            raise HTTPException(422, "Site ou série indisponible dans le territoire.", headers=PRIVATE) from None
+            raise unavailable("aucune", "Site ou série indisponible dans le territoire.", 422) from None
         except VigicruesError:
-            raise HTTPException(503, "Service hydrométrique indisponible.", headers=PRIVATE) from None
+            raise unavailable("indisponible", "Service indisponible.") from None
 
     @app.get(HYDRO + "/sites")
     def carte_sites_hydrometriques(request: Request):

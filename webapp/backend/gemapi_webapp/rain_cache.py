@@ -14,6 +14,7 @@ from . import infoclimat as ic
 
 PROVIDER = "infoclimat"
 FIELD = "pluie_1h"
+AUTH_RECHECK_SECONDS = 48 * 3600
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS station (
@@ -193,7 +194,8 @@ class RainCache:
         with supplier_lock(self.root/"infoclimat.lock"), closing(self.connection()) as db:
             blocked = get(db, "auth_block")
             key_id = ic.fingerprint(key) if key else None
-            status = "configuration" if not key else "authentification" if blocked == key_id else "ok"
+            blocked_now = blocked == key_id and self.clock() < get(db, "auth_block_until", 0)
+            status = "configuration" if not key else "authentification" if blocked_now else "ok"
             if status == "ok" and self.clock() < get(db,"retry",0):
                 status = get(db,"error","indisponible")
             with db:
@@ -212,6 +214,8 @@ class RainCache:
                     if get(db, "failures", 0):
                         with db:
                             put(db, "failures", 0)
+                            put(db, "auth_block", None)
+                            put(db, "auth_block_until", 0)
             except ic.ProviderError as exc:
                 status = exc.code
                 with db:
@@ -221,6 +225,7 @@ class RainCache:
                     put(db, "retry", self.clock()+max(exc.retry, min(86400, 60*2**min(failures-1,11))))
                     if status == "authentification":
                         put(db, "auth_block", key_id)
+                        put(db, "auth_block_until", self.clock() + max(exc.retry, AUTH_RECHECK_SECONDS))
                 structure = get(db,"structure",[])
                 ids = ic.selection(ic.encoded(structure), ic.encoded(shape), margin, licenses)
             return self.snapshot(db, ids, licenses, status, end)

@@ -56,6 +56,7 @@ HTTP_REFUSAL_REASONS = {
 }
 HTTP_NO_RETRY_STATUSES = set(HTTP_REFUSAL_REASONS)
 HTTP_RETRY_DELAYS = (1, 2)
+GRID_RETRY_SECONDS = 300
 MAX_XML_BYTES = 25 * 1024 * 1024
 MAX_TIFF_BYTES = 50 * 1024 * 1024
 
@@ -140,6 +141,7 @@ class GridCacheEntry:
     status: str = "pending"
     payload: dict[str, Any] | None = None
     error: Exception | None = None
+    retry_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -946,6 +948,16 @@ def _build_grid_payload(
     }
 
 
+def _grid_error(entry: GridCacheEntry, error: Exception) -> None:
+    entry.status = "error"
+    entry.error = error
+    transient = isinstance(error, WeatherServiceUnavailableError) and (
+        error.upstream_status is None or error.upstream_status in HTTP_RETRY_STATUSES
+    )
+    entry.retry_at = time.monotonic() + GRID_RETRY_SECONDS if transient else None
+    _weather_condition.notify_all()
+
+
 def _load_preload_step(
     clients: WeatherClients,
     session: DailyWeatherSession,
@@ -995,9 +1007,7 @@ def _load_preload_step(
             except Exception as fallback_exc:
                 with _weather_condition:
                     if generation == _weather_generation:
-                        entry.status = "error"
-                        entry.error = fallback_exc
-                        _weather_condition.notify_all()
+                        _grid_error(entry, fallback_exc)
                 return
             with _weather_condition:
                 if generation != _weather_generation:
@@ -1016,9 +1026,7 @@ def _load_preload_step(
             return
         with _weather_condition:
             if generation == _weather_generation:
-                entry.status = "error"
-                entry.error = exc
-                _weather_condition.notify_all()
+                _grid_error(entry, exc)
         return
 
     with _weather_condition:
@@ -1071,9 +1079,7 @@ def _ensure_preload_started(
         with _weather_condition:
             for step in session.steps:
                 entry = _weather_cache[_cache_key(session, step, bbox)]
-                entry.status = "error"
-                entry.error = error
-            _weather_condition.notify_all()
+                _grid_error(entry, error)
         raise error from exc
 
 
@@ -1176,6 +1182,15 @@ def fetch_precipitations(
             if entry and entry.status == "ready" and entry.payload is not None:
                 return entry.payload
             if entry and entry.status == "error":
+                if entry.retry_at is not None and time.monotonic() >= entry.retry_at:
+                    entry.status = "pending"
+                    entry.retry_at = None
+                    try:
+                        _preload_executor.submit(_load_preload_step, clients, session, step, bbox, _weather_generation)
+                    except RuntimeError:
+                        _grid_error(entry, WeatherServiceUnavailableError("Chargement de l'échéance météo impossible."))
+                    else:
+                        continue
                 if entry.error is not None:
                     raise entry.error
                 raise WeatherServiceUnavailableError(

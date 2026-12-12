@@ -124,10 +124,10 @@
                     <small id="rain-period"></small>
                   </div>
                   <div id="rain-scale" aria-live="polite"></div>
-                  <small id="rain-status" role="status"></small>
+                  <p id="rain-status" class="environment-status" role="status"></p>
                 </div>
                 <div class="legend-live-external-group" data-capability="external-map-layers">
-                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><small id="hydro-status" role="status"></small>
+                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
                   <div class="legend-weather-item">
                     <div class="legend-weather-header">
                       <label><input type="checkbox" data-layer-toggle="precipitations"><i class="weather"></i>Prévisions Météo-France</label>
@@ -141,7 +141,7 @@
                         hidden
                       ></button>
                     </div>
-                    <p id="weather-status" role="status"></p>
+                    <p id="weather-status" class="environment-status" role="status"></p>
                     <div id="weather-legend" class="weather-legend" aria-label="Légende météo" hidden></div>
                   </div>
                 </div>
@@ -652,6 +652,7 @@
     <script src="/static/js/entity-navigation.js"></script>
     <script src="/static/js/sig-import.js"></script>
     <script src="/static/js/map-consultation.js"></script>
+    <script src="/static/js/environment-status.js"></script>
     <script src="/static/js/rain-surface.js"></script>
     <script src="/static/js/rain-map.js"></script>
     <script src="/static/js/environment-map.js"></script>

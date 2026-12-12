@@ -130,6 +130,10 @@ def test_cache_lifecycle(tmp_path,monkeypatch):
     assert read()["status"]=="authentification" and len(provider.calls)==n
     monkeypatch.setenv("INFOCLIMAT_LICENSES","1")
     assert [s["id"] for s in read()["stations"]]==["001"]
+    # Une IP réautorisée peut reprendre avec la clé d'origine après le délai.
+    clock.advance(86401)
+    provider.failure=None
+    assert read()["status"]=="ok" and len(provider.calls)>n
 
 
 def test_catalog_activity_and_license():

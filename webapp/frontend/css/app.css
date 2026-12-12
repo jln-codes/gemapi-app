@@ -4996,6 +4996,24 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .rain-raster { image-rendering: auto; }
 .rain-popup { max-width: 250px; }
 .rain-popup p { margin: .3rem 0; }
+.environment-status {
+  display: block;
+  box-sizing: border-box;
+  margin: .2rem 0 .35rem;
+  padding: .2rem .35rem;
+  font: inherit;
+  font-size: .78rem;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--text-muted, #475569);
+}
+.environment-status:empty { display: none; }
+.environment-status[data-warning] {
+  color: #861d1d;
+  background: rgb(185 28 28 / 7%);
+  border-radius: .2rem;
+}
+.environment-status[data-warning]::before { content: "⚠︎"; margin-inline-end: .3rem; }
 
 /* Base utilise l’arbre pour la navigation. Les tableaux disposent de toute la largeur. */
 .data-page .tree-row-actions { grid-template-columns: 1.65rem 2.5rem; gap: .25rem; }

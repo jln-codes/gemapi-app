@@ -57,8 +57,14 @@ def test_distribution_and_cache_key():
     assert product(series[::-1]) is a
     series[0]["periods"]["1"]["mm"]=3
     assert product(series) is not a
-    assert product([])["reason"]
     assert product(series[:1])["features"][0]["properties"]["mm"]==3
+
+
+@pytest.mark.parametrize("method", ["thiessen", "idw"])
+def test_absence_de_station_ne_produit_pas_de_surface(method):
+    empty = product([], method)
+    assert empty["reason"] and empty["classes"] == []
+    assert empty["features"] == [] and empty["grid"] is None
 
 
 def test_stable_cells_and_mixed_coincidence():
@@ -83,7 +89,8 @@ def test_idw_raster_mask_samples_and_common_scale():
     d=product(stations,"idw")
     assert d["classes"]==product(stations)["classes"]
     assert sorted(m["id"] for s in d["sites"] for m in s["members"])==["a","b","c"]
-    assert product(stations[:2],"idw")["reason"]
+    blocked=product(stations[:2],"idw")
+    assert blocked["reason"] and blocked["features"]==[] and blocked["grid"] is None
     assert not d["features"]
     grid=d["grid"]
     w,h=grid["width"],grid["height"]
@@ -125,7 +132,7 @@ def test_persistent_product_from_identical_source(tmp_path,monkeypatch,method):
     # Un ancien produit illisible doit rester inaccessible aux deux méthodes.
     shape=ic.encoded(SHAPE)
     sites=ic.encoded(rs.sites_from(data["stations"],1,method))
-    old_key=ic.fingerprint([2,method,shape,sites,data["end"],1])
+    old_key=ic.fingerprint([3,method,shape,sites,data["end"],1])
     with cache.connection() as db:
         db.execute("INSERT INTO product VALUES (?,?,?)",(old_key,data["end"],b"obsolete"))
     first=rs.surface(cache,territory,1,method)

@@ -13,7 +13,7 @@ from . import infoclimat as ic
 from .rain_classes import classify
 from .rain_raster import idw
 
-VERSION = 3
+VERSION = 4
 _calculation_lock = Lock()
 
 
@@ -131,22 +131,19 @@ def calculate(version, method, shape, observations, end, days):
         if qualified:
             values.append(statistics.mean(qualified))
     classes = classify(values)
-    boundary = ic.metric_shape(json.loads(shape))
     grid = None
     features = []
     reason = ""
-    if method == "idw":
+    if not sites and method == "thiessen":
+        reason = "Aucune donnée disponible."
+    elif method == "idw":
         hull = site_hull(sites) if len(sites) >= 3 else None
         if hull is None or hull.GetDimension() != 2:
             reason = "Interpolation indisponible · trois sites admissibles non alignés requis."
         else:
-            grid = idw(boundary, sites, hull, classes)
-    elif sites:
-        features = thiessen(boundary, sites)
+            grid = idw(ic.metric_shape(json.loads(shape)), sites, hull, classes)
     else:
-        reason = "Aucune station autorisée."
-    if reason:
-        features = [dict(type="Feature",geometry=json.loads(shape),properties={"mm":None,"partial":False})]
+        features = thiessen(ic.metric_shape(json.loads(shape)), sites)
     return dict(type="FeatureCollection",features=features,sites=sites,classes=classes,reason=reason,
                 method=method,end=end,days=days,grid=grid)
 

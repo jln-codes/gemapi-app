@@ -2,13 +2,7 @@
 (() => {
   "use strict";
   const api = "/api/environnement/pluviometrie";
-  const labels = {
-    configuration:"Configuration Infoclimat manquante ou invalide.",
-    authentification:"Authentification Infoclimat refusée.",
-    indisponible:"Service Infoclimat indisponible.",
-    avertissement:"Avertissement du fournisseur.",
-    reponse_partielle:"Acquisition partielle.",
-  };
+  const {show, failure} = EnvironmentStatus;
   const mm = new Intl.NumberFormat("fr-FR", {maximumFractionDigits:2});
   const day = value => value.slice(0,10).split("-").reverse().join("/");
   function interval(p) {
@@ -22,6 +16,7 @@
     let payload, controller, loading, enabled, timer, expires = 0;
     const surface = RainSurface.attach(map, read);
     const visible = () => toggle.checked;
+    const usable = p => ["complet", "partiel"].includes(p.state);
     const points = L.layerGroup();
     const icons = [false,true].map(ok => L.divIcon({className:"rain-marker"+(ok?"":" unavailable"),
       html:"<span></span>", iconSize:[24,24], iconAnchor:[12,12]}));
@@ -42,7 +37,7 @@
       add(mm.format(p.percent)+" % · "+p.valid+" / "+p.expected+" h");
       if (p.state === "partiel") add("Cumul incomplet admissible");
       if (p.state === "insuffisant") add("Cumul incomplet · couverture insuffisante");
-      if (payload.stale) add("Cache ancien ou acquisition indisponible");
+      if ((!navigator.onLine || payload.stale) && usable(p)) add("Données non actualisées.");
       if (s.anomaly) add("Qualité du lot : "+s.anomaly.replaceAll("_"," "));
       add("Dernière acquisition : "+(s.success ? s.success.replace("T"," ").replace("Z"," UTC") : "aucune"));
       box.append(RainSurface.attribution([s.license,...s.sources], true));
@@ -55,9 +50,10 @@
       if (!payload || !visible()) return;
       const n = duration.value;
       const selected = payload.stations;
-      const info = labels[payload.status] || (payload.status !== "ok" ? "Acquisition Infoclimat indisponible." : "");
-      status.textContent = [!navigator.onLine ? "Hors connexion." : "", info, payload.stale ? "Cache ancien ou incomplet." : "",
-        !selected.length && !info ? "Aucune station autorisée sur ce territoire." : ""].filter(Boolean).join(" ");
+      const current = selected.some(s => usable(s.periods[n]));
+      const state = !navigator.onLine || payload.stale ? (current ? "ancienne" : null) : null;
+      show(status, state || (payload.status === "ok" ? (selected.length ? null : "aucune")
+        : failure({code:payload.status === "reponse_partielle" ? "partielle" : payload.status})));
       if (selected.length) period.textContent = interval(selected[0].periods[n]);
       const atPosition = new Map();
       for (const station of selected) {
@@ -66,10 +62,10 @@
         atPosition.get(key).push(station);
       }
       for (const s of selected) {
-        const p = s.periods[n], usable = ["complet","partiel"].includes(p.state);
+        const p = s.periods[n];
         const [lon,lat] = s.coordinates;
         const marker = L.marker([lat,lon], {pane:LeafletLayerOrder.PANES.HYDROMETRY.name,
-          icon:icons[Number(usable)], title:s.name, alt:s.name});
+          icon:icons[Number(usable(p))], title:s.name, alt:s.name});
         marker.bindPopup(() => {
           const content = popup(s,p);
           for (const other of atPosition.get(s.coordinates.join(","))) {
@@ -100,18 +96,18 @@
         surface.clear();
         points.remove();
         clearTimeout(timer);
-        status.textContent = "";
+        show(status, null);
         return;
       }
       if (expires && Date.now() >= expires) { surface.invalidate(); payload = null; expires = 0; }
       if (!payload && !loading) {
         controller = new AbortController();
         const signal = controller.signal;
-        status.textContent = "Chargement des pluviomètres…";
+        show(status, "chargement");
         loading = read(api,signal).then(data => {
           if (!signal.aborted) payload = data;
         }).catch(error => {
-          if (!signal.aborted && visible()) status.textContent = navigator.onLine ? error.message : "Hors connexion · mesures indisponibles.";
+          if (!signal.aborted && visible()) show(status, failure(error));
         }).finally(() => { if (!signal.aborted) loading = null; });
       }
       await loading;
@@ -140,7 +136,10 @@
       control.dispatchEvent(new Event("change"));
     }
     toggle.addEventListener("change", () => {
-      if (toggle.checked && forecast.checked) disable(forecast);
+      if (toggle.checked) {
+        surface.method.value = "thiessen";
+        if (forecast.checked) disable(forecast);
+      }
       void refresh();
     });
     forecast.addEventListener("change", () => {
@@ -149,7 +148,10 @@
     duration.addEventListener("change", render);
     addEventListener("online", invalidate);
     addEventListener("offline", () => {
-      if (visible()) status.textContent = "Hors connexion · dernière lecture en mémoire.";
+      if (visible()) {
+        const cached = payload?.stations.some(s => usable(s.periods[duration.value]));
+        show(status, cached ? "ancienne" : "indisponible");
+      }
     });
     return {reset,invalidate};
   }
