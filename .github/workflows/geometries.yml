@@ -35,9 +35,9 @@ jobs:
         run: |
           PYTHONPATH=tests/model python -m unittest test_heritage_scope test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision
           python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js
-      - name: Qualifier les rapports de prestations et leur accès privé
+      - name: Qualifier les rapports métier et leur accès privé
         run: |
-          PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf
+          PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf test_disorder_reports
           python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js

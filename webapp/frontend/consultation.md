@@ -36,7 +36,7 @@ Dans Carte, la case reste disponible pour un objet sans géométrie. Cliquez sur
 
 Dans Vues, les exports reprennent les filtres, le tri et les colonnes. Cochez des lignes pour limiter l’export à ces objets. Le GeoPackage conserve les lignes sans géométrie dans la table vue_resultats.
 
-Dans Patrimoine, ouvrez la fiche d’un système, d’une digue, d’une partie physique ou d’un aménagement hydraulique avant de demander le catalogue depuis Outils. Les désordres y figurent selon leur rattachement au patrimoine. Leur fiche individuelle propose aussi le téléchargement PDF.
+Dans **Outils → Éditer un rapport**, choisissez **Prestations** ou **Désordres** et le type de document. Les fiches patrimoniales présélectionnent leur périmètre de surveillance. La fiche de désordre ouvre le dialogue sur son propre objet. L’urgence actuelle suit la dernière observation. « Jamais observé » désigne un désordre sans observation.
 
 Dans la légende de Carte, ouvrez **Statuts des prestations** pour choisir les interventions à dessiner. Les quatre statuts du référentiel et les valeurs absentes ou inconnues sont visibles par défaut lorsque la couche Prestations est activée. Le choix s’applique aux points, aux lignes et aux surfaces du périmètre patrimonial.
 

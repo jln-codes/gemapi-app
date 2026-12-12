@@ -1,6 +1,6 @@
 # Rapports de prestations dans Base
 
-Dans **Base → Outils → Éditer un rapport de prestations**, choisir **Fiches de prestations** ou **Rapport synthétique**. On peut rechercher et sélectionner plusieurs valeurs par critère. **Compter** vérifie le périmètre, **Générer le PDF** prépare le document, puis **Télécharger le PDF** remet le fichier. Le catalogue des désordres conserve son entrée distincte.
+Dans **Base → Outils → Éditer un rapport**, choisir **Prestations**, puis **Rapport détaillé** ou **Rapport synthétique**. On peut rechercher et sélectionner plusieurs valeurs par critère. Le comptage se met à jour avec les critères. **Générer le PDF** prépare le document, puis **Télécharger le PDF** remet le fichier. Le [contrat des rapports communs](GEMAPI-RAPPORTS.md) décrit le parcours de surveillance et les mécanismes partagés.
 
 ## Sélection et regroupement
 

@@ -61,5 +61,3 @@ def group_records(rows, criteria, values_for, totals_for):
         return nodes
 
     return visit(rows, 0)
-
-

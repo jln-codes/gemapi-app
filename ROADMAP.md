@@ -27,13 +27,11 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| SURVEILLANCE-01 | Désordres, observations, historique, galeries, catalogues |
-| RAPPORTS-02 | Charte et expérience documentaire communes |
 | IMPORT-01 | Import massif et initialisation du patrimoine |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
-Les diagnostics techniques indépendants et les correctifs proposés pour ENVIRONNEMENT-01 peuvent avancer séparément. SURVEILLANCE-01 et RAPPORTS-02 pourront utiliser les [fiches photographiques ordonnées](docs/GEMAPI-MUTATIONS.md#fiches-photographiques-et-originaux). Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
+Les diagnostics techniques indépendants et les correctifs proposés pour ENVIRONNEMENT-01 peuvent avancer séparément. Les intitulés, l'ordre fin et les versions prévisionnelles peuvent être ajustés explicitement.
 
 ## 3. Anomalies ouvertes issues de la recette 902
 
@@ -55,10 +53,7 @@ RECETTE-01 clôturée le 11 décembre 2026 avec réserves. Les observations néc
 | ID | Anomalie et critère de correction | Destination |
 |---|---|---|
 | REC-01 | Cache/service worker ancien après réinstallation : établir la cause, qualifier renouvellement des assets/session et conservation IndexedDB des dossiers terrain ; ne pas confondre purge des caches avec suppression des données | Prochain chantier technique |
-| REC-02 | IGN Épuré intermittent : diagnostiquer fournisseur, renderer, cache, réponse vide, timeout ; comparer orthophoto, froid/chaud et fonds réels ; ne pas livrer silencieusement une carte sans le fond demandé | Diagnostic indépendant |
-| REC-03 | Cartouche PDF mal bordé : comparer source et rendu, transparence, échelle et recadrage ; ne pas redessiner le logo sans raison | RAPPORTS-02 |
-| REC-04 | Catalogue des désordres : requiert un objet consulté et non les cases de périmètre ; limité à SE, digues, AH et parties physiques. Après premier message, commande signalée comme ne s'ouvrant plus : non reproduit/diagnostiqué. Généraliser la portée avec filiation et sélection explicite | SURVEILLANCE-01 |
-| REC-05 | Progression PDF, charte graphique, sélection et composition hétérogènes | RAPPORTS-02 |
+| REC-02 | IGN Épuré intermittent. En recette locale du renderer, dépassement du délai de 2,5 s sur la tuile 14/8413/5851 malgré la nouvelle tentative. Orthophotos rendues après un premier échec. Le PDF signale le repli vectoriel. Poursuivre le diagnostic côté renderer, réseau et cache sur une installation représentative. | Diagnostic indépendant |
 | REC-06 | Overlay de pluie sans station / calcul impossible | ENVIRONNEMENT-01 |
 | REC-07 | Messages de services environnementaux incohérents | ENVIRONNEMENT-01 |
 | REC-08 | Services externes indisponibles en recette locale : configuration et journaux à vérifier, causes Hub'Eau/Météo-France non établies | ENVIRONNEMENT-01 / recette réelle |
@@ -79,11 +74,7 @@ Configuration locale : `INFOCLIMAT_API_KEY`, `AROME_API_KEY`, `ARPEGE_API_KEY` (
 
 Dossier hydro différé : préserver la récupération et l'affichage Hub'Eau sans les bloquer sur le calcul du graphe TOPAGE. Étudier séparément la qualification des connexions amont/aval, son coût, les éventuels paramètres territoriaux et l'actualisation en arrière-plan uniquement quand le réseau de stations change ; aucune réactivation lourde sans étude.
 
-## 4. SURVEILLANCE-01 et RAPPORTS-02
-
-Chantier engagé sur le modèle 904. Réutiliser la chronologie, les albums et les mutations en place. Partager la règle de dernière observation entre Carte, Base et les rapports. Ouvrir un constructeur commun avec filiation de gestion, filtres explicites, génération asynchrone, fiches et registres cartographiques. Les regroupements sont réservés aux registres et limités à trois axes. Préserver la sélection et les calculs des prestations. Qualifier les quatre compositions et les fonds disponibles.
-
-## 5. Autres sujets ouverts à vérifier
+## 4. Autres sujets ouverts à vérifier
 
 - Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](docs/GEMAPI-READ-CONTRACTS-PROPOSAL.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
 
@@ -92,11 +83,11 @@ Quelques suites antérieurement différées restent à examiner, sans créer de 
 - Soumettre au responsable la dissociation des préférences de fiche et de visibilité entre cartes. Mesurer les relectures répétées entre `edition-validee` et SSE avant toute simplification. Conserver les protections de session et la reprise du dossier terrain.
 - Arbitrer séparément la recapture lors d’un changement de cible d’une prestation historique. Le [transfert patrimonial](docs/GEMAPI-MUTATIONS.md#transfert-patrimonial) concerne uniquement les sept familles secondaires.
 - Nettoyage de l'ancien éditeur SQL interactif retiré de l'interface : vérifier les appels et dépendances des modules résiduels `sql-tool.js`, `interactive_sql.py`, `sql_presets.py` et leurs routes/tests exclusifs. Conserver les protections et capacités de lecture utiles aux Vues, exports et assistant. Ne pas réintroduire l'éditeur SQL.
-- Étudier le logo institutionnel propre à une installation de production, stocké hors Git ; le logo fictif reste le défaut. À intégrer à RAPPORTS-02 ou au chantier de configuration pertinent, après arbitrage.
+- Étudier le logo institutionnel propre à une installation de production, stocké hors Git ; le logo fictif reste le défaut. À examiner dans le chantier de configuration pertinent après arbitrage.
 - Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
 
-## 6. IMPORT-01, RECETTE-02 et livraison
+## 5. IMPORT-01, RECETTE-02 et livraison
 
 ### IMPORT-01 — Importation SIG et initialisation du patrimoine
 
