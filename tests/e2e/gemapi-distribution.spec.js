@@ -1,13 +1,16 @@
 const {test, expect} = require("@playwright/test");
 
-test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, context, baseURL, request}) => {
+test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, context, baseURL}) => {
   test.skip(!process.env.GEMAPI_TEST_DISTRIBUTION, "Démonstration jetable du parcours de distribution requise.");
+  const photoId = "1152e948-40b5-5e58-98c1-e49578a17d46";
+  const photoPath = `/api/photos/${photoId}/content`;
   const initialTiles = [];
   page.on("request", item => {
     const path = new URL(item.url()).pathname;
     if (path.startsWith("/basemap/") && path.includes("/tiles/")) initialTiles.push(path);
   });
   await page.goto("/");
+  expect(await page.evaluate(async path => (await fetch(path)).status, photoPath)).toBe(401);
   await expect(page.getByLabel("Identifiant PostgreSQL")).toHaveValue("gemapi_demo_montagny_web");
   await page.getByRole("button", {name: "Se connecter"}).click();
   await page.waitForURL(url => url.pathname === "/carte");
@@ -32,9 +35,6 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
     expect(status).toBe(403);
   }
   const form = page.locator("#map-search");
-  const photoId = "1152e948-40b5-5e58-98c1-e49578a17d46";
-  const photoPath = `/api/photos/${photoId}/content`;
-  expect((await request.get(photoPath)).status()).toBe(401);
   await page.locator("#toggle-map-search").click();
   await form.locator("[name=family]").selectOption("photos");
   await form.locator("[name=q]").fill(photoId);
