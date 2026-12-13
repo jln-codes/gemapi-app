@@ -48,6 +48,7 @@ const parent = "da1449a0-5d93-541e-bed9-65321f37ebfd";
 test("Réouverture sans réseau, saisie liée, original, synchronisation et isolation du dossier chiffré", async ({
   page,
   context,
+  baseURL,
 }) => {
   test.setTimeout(220000);
   const suffix = require("node:crypto").randomUUID();
@@ -184,6 +185,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   });
   expect(await content.body()).toEqual(fs.readFileSync("demo/photos/photo_4x3.jpg"));
   const other = await context.newPage();
+  await closeTestSession({ context, baseURL });
   await login(other, "prestataire");
   await expect(restored.locator("#field-access-controls")).toBeVisible();
   await restored.locator("#field-code").fill(secret);

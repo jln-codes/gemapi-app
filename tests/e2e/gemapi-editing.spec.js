@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { closeTestSession } = require("./fixtures/close-test-session");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Cluster d'écriture jetable requis.");
 test.use({ trace: "off" });
 test.beforeEach(async ({ context, baseURL }) => {
@@ -198,6 +199,7 @@ test("Le formulaire rattache et restitue l’original d’une observation", asyn
 test("Une coupure conserve la saisie et l’original dans l’onglet du propriétaire", async ({
   context,
   page,
+  baseURL,
 }) => {
   await login(page, "gestion");
   await page.locator("#toggle-create-menu").click();
@@ -214,9 +216,11 @@ test("Une coupure conserve la saisie et l’original dans l’onglet du proprié
   });
   expect(await form.locator("[type=file]").evaluate((input) => input.files[0]?.name)).toBe("photo_4x3.jpg");
   const other = await context.newPage();
+  await closeTestSession({ context, baseURL });
   await login(other, "prestataire");
   await expect(form).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("Brouillon personnel interrompu");
+  await closeTestSession({ context, baseURL });
   await login(other, "gestion");
   await expect(form.locator("[name=designation]")).toHaveValue("Brouillon personnel interrompu", {
     timeout: 20000,
