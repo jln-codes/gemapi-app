@@ -256,12 +256,32 @@
         if (!form || (id && !record)) throw new Error("Cette fiche ne fait pas partie du dossier préparé.");
         if (record && ["observations", "prestations"].includes(key))
           record.state.photos = children(data, key, id);
+        if (record && key === "digues" && data.pointer) {
+          const segments = Object.values(data.records).filter(row => row.family === "troncons_virtuels"
+            && row.state.champs.digue_id === id && !row.removed).map(row => row.state)
+            .sort((a,b) => a.id.localeCompare(b.id));
+          const value = new TextEncoder().encode(segments.map(row => row.revision).join(""));
+          const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",value));
+          record.state.decoupage = {
+            revision:Array.from(hash,b => b.toString(16).padStart(2,"0")).join(""),
+            troncons:segments.map(row => ({id:row.id,...row.champs})),
+          };
+        }
         const champs = form.champs;
         return { champs, objet: record?.state, srid: data.identite.srid };
       },
-      mutation: (key, old, changes, extra) => vault.update((d) => intent(d, key, old, changes, extra)),
-      // Le parent, ses intentions filles et les octets sont chiffrés puis écrits ensemble.
-      saveBundle(family, old, changes, extra, photos) {
+      mutation: (key, old, changes, extra, draftId) =>
+        vault.update((d) => intent(d, key, old, changes, extra), [], draftId),
+      remove:(key,old) => vault.update(d => intent(d,key,old,{}, {},null,true)),
+      savePhoto(key,old,changes,extra,file,draftId) {
+        const media = original(file);
+        return vault.update(d => {
+          const child = !old || Object.keys(changes).length ? intent(d,key,old,changes,extra) : old;
+          return intent(d,key,child,{}, {},media);
+        }, [{id:media.ref,blob:file}],draftId);
+      },
+      // Le parent, ses intentions filles et les octets sont écrits ensemble.
+      saveBundle(family, old, changes, extra, photos, draftId) {
         const assets = [];
         return vault.update(d => {
           const state = !old || Object.keys(changes).length || extra.capture_parent
@@ -284,7 +304,7 @@
             }
           }
           return state;
-        }, assets);
+        }, assets, draftId);
       },
       async upload(key, state, slot, file) {
         const meta = original(file, slot);
@@ -381,7 +401,7 @@
               current.receipt = { id: response.id, revision: response.revision };
               const record = d.records[op.entity];
               if (record.state.revision === localRevision(op.op)) {
-                if (op.action === "delete") delete d.records[op.entity];
+                if (op.action === "delete") record.removed = true;
                 else record.state = response;
               }
             });
@@ -389,7 +409,7 @@
             const definite = [400, 401, 403, 404, 409, 413, 415, 422, 428].includes(error.status);
             await vault.update((d) => {
               const current = d.operations.find((x) => x.op === op.op);
-              current.status = definite ? "refusee" : "a_verifier";
+              current.status = definite && error.status !== 401 ? "refusee" : "a_verifier";
               current.message = error.message;
               current.http = error.status || null;
             });

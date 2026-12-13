@@ -39,6 +39,8 @@ const SHELL_URLS = [
   "/static/js/sig-import.js",
   "/static/js/field-vault.js",
   "/static/js/field-operations.js",
+  "/static/js/field-projection.js",
+  "/static/js/field-map.js",
   "/static/js/field-terrain.js",
   "/static/js/shell-session.js",
   "/static/js/change-feed.js",

@@ -32,11 +32,9 @@
     cancel.onclick = lock;
     dialog.oncancel = event => { if (pending) event.preventDefault(); };
     dialog.onclose = () => {
-      removeEventListener("gemapi:field-lock", lock);
       removeEventListener("gemapi:session", lock);
       dialog.remove();
     };
-    addEventListener("gemapi:field-lock", lock);
     addEventListener("gemapi:session", lock);
     document.body.append(dialog);
     dialog.showModal();
@@ -69,7 +67,7 @@
           get("[data-proposal]").textContent = select.value
             ? field.label + " · " + select.selectedOptions[0].textContent : "Aucun choix";
           status.textContent = same ? "Cet objet est déjà le parent." :
-            api.local ? "Le transfert sera conservé dans le dossier avant synchronisation."
+            api.local ? "Le transfert sera conservé localement avant synchronisation."
               : "La géométrie, les caractéristiques et le suivi seront conservés.";
         }
         select.onchange = preview;

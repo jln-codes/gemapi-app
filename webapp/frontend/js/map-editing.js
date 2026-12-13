@@ -36,6 +36,7 @@
         geometryEditor = null,
         restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
+      const draftId = held?.draftId || crypto.randomUUID();
       const columns = spec.champs;
       const geom = columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
@@ -74,12 +75,15 @@
           (key !== "desordres" || !PwaGeolocation.isStandalone()),
         vertexCoordinates: Boolean(id),
       };
-      if (descriptor.geometry?.coordinates && !api.local && !PwaGeolocation.isStandalone() &&
+      if (descriptor.geometry?.coordinates && !PwaGeolocation.isStandalone() &&
           inputs.some(field => field.name === "digue_id")) {
         Object.assign(descriptor.geometry, {reperageParent:"digue_id", metricAxis:true});
       }
       const close = () => {
-        if (discard()) onReturn(key, state?.id);
+        if (discard()) {
+          api.forget(owner,"carte",{key,id,creationId,draftId});
+          onReturn(key, state?.id);
+        }
       };
       const view = EntityFormView.create({
         descriptor,
@@ -92,7 +96,7 @@
       const changed = () => {
         if (!live() || restoring) return;
         editor.dirty = true;
-        if (api.local) editor.hold?.();
+        if (api.local || api.durable?.(key,id)) editor.hold?.();
       };
       const editor = {
         dirty: false,
@@ -168,7 +172,8 @@
                 return;
               editor.pending = true;
               try {
-                if (key === "photos") await api.removePhoto(state);
+                if (api.durable?.(key,state.id)) await api.remove(key,state);
+                else if (key === "photos") await api.removePhoto(state);
                 else await api.send("/api/edition/" + key + "/" + state.id, {
                   method: "DELETE",
                   headers: { "If-Match": '"' + state.revision + '"' },
@@ -214,6 +219,7 @@
         return api.preserve(owner, "carte", {
           key,
           id,
+          draftId,
           creationId,
           state,
           values,
@@ -258,7 +264,7 @@
             ? "Résultat à vérifier pour la fiche " + (state?.id || creationId)
             : "Saisie de cet onglet retrouvée. Vérifiez-la avant enregistrement.",
         );
-        api.forget(owner, "carte", held);
+        if (!api.durable?.(key,id)) api.forget(owner, "carte", held);
       }
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
@@ -285,7 +291,7 @@
           if (captureParent) {
             if (changes[geom.name]) throw new Error("Choisissez le dessin ou la capture du rattachement.");
             extras.capture_parent = true;
-            if (api.local) {
+            if (api.local || api.durable?.(key,id)) {
               const support = inputs.find(f => f.parent_unique && view.controls.get(f.name).value);
               if (!support) throw new Error("Choisissez le rattachement préparé avant la capture.");
               changes[support.name] = view.controls.get(support.name).value;
@@ -297,11 +303,17 @@
           editor.pending = true;
           view.sync({ pending: true });
           gallery?.busy(true);
-          if (api.local && gallery) {
-            state = await api.saveBundle(key, state, changes, extras, photos);
+          const bundled = gallery && (api.local || api.durable?.(key,id));
+          const upload = key === "photos" && view.controls.get("original").files[0];
+          if (upload && api.durable?.(key,id)) {
+            state = await api.savePhoto(key,state,changes,extras,upload,draftId);
+            if (!live()) return;
+            view.controls.get("original").value = "";
+          } else if (bundled) {
+            state = await api.saveBundle(key, state, changes, extras, photos, draftId);
             if (!live()) return;
           } else if (!state || Object.keys(changes).length || extras.capture_parent) {
-            state = await api.mutation(key, state, changes, extras);
+            state = await api.mutation(key, state, changes, extras, draftId);
             if (!live()) return;
             for (const f of inputs) initial.set(f.name, view.controls.get(f.name).value);
             captureParent = false;
@@ -315,15 +327,16 @@
             if (!live()) return;
             input.value = "";
           }
-          if (!api.local) await gallery?.save(photos, live);
+          if (!bundled) await gallery?.save(photos, live);
           if (!live()) return;
           editor.pending = editor.dirty = false;
+          api.forget(owner,"carte",{key,id,creationId,draftId});
           const saved = state.id;
           discard(true);
           onSave(key, saved);
         } catch (e) {
           if (!live()) return;
-          const uncertain = editor.pending && EntityFormSession.failureState(e).uncertain;
+          const uncertain = editor.pending && !api.durable?.(key,id) && EntityFormSession.failureState(e).uncertain;
           gallery?.busy(false);
           editor.uncertain = uncertain;
           editor.pending = false;

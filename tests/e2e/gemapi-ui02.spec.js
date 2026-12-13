@@ -79,7 +79,7 @@ test("vérification retardée, retour interne et alignement de l’icône",async
   await page.locator("#session-account").click();
 });
 
-test("familles de création, outils de présentation et dossier hors ligne",async({page,context,browserName})=>{
+test("familles de création, outils de présentation et préparation hors ligne",async({page,context,browserName})=>{
   test.setTimeout(420000);
   for(const role of ["gestion","prestataire","lecteur"]){
     await page.goto("/");await credentials(page,role);
@@ -96,16 +96,16 @@ test("familles de création, outils de présentation et dossier hors ligne",asyn
       ])));
       const interventions = {Interventions:["prestations"]};
       expect(groups).toEqual(role === "gestion" ? {
-        "Systèmes d’endiguement":["systemes","digues","troncons"],
+        "Systèmes d’endiguement":["systemes","digues","troncons_virtuels"],
         "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
         Hydrographie:["cours_eau"], "Sites terrestres":["sites_terrestres"],
-        "Éléments patrimoniaux":["vegetation","mobilier","cheminements"],
+        "Éléments patrimoniaux":["parties_physiques","structures_constitutives","vegetation","cheminements"],
         "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"],
         ...interventions, Suivi:["desordres","observations","photos"],
-      } : interventions);
+      } : {...interventions,Suivi:["photos"]});
       await list.locator("summary").first().focus();await page.keyboard.press("Enter");
       await expect(list.locator("details[open] [data-create-type]").first()).toBeVisible();
-      if (role === "gestion") await expect(list.getByRole("menuitem",{name:"Digue (avec son repère)"})).toBeVisible();
+      if (role === "gestion") await expect(list.getByRole("menuitem",{name:"Digue",exact:true})).toBeVisible();
       await capture(page,browserName,"creer-"+role);
       await page.keyboard.press("Escape");
     }
@@ -115,7 +115,7 @@ test("familles de création, outils de présentation et dossier hors ligne",asyn
         await page.locator("#toggle-map-legend").click();
         await expect(page.locator("#map-legend")).toBeVisible();
         await expect(page.getByRole("radiogroup",{name:"Fonds de carte disponibles"})).toBeVisible();
-        const checkbox=page.locator('[data-map-layer="troncons"]');
+        const checkbox=page.locator('[data-map-layer="troncons_virtuels"]');
         const checked=await checkbox.isChecked();await checkbox.setChecked(!checked);await checkbox.setChecked(checked);
         await capture(page,browserName,"legende-"+width);
         await page.locator("#toggle-map-legend").click();await capture(page,browserName,"carte-"+width);
@@ -125,8 +125,8 @@ test("familles de création, outils de présentation et dossier hors ligne",asyn
   }
   await credentials(page,"lecteur");
   await context.setOffline(true);await page.locator("#toggle-tools-menu").click();
-  await page.getByRole("menuitem",{name:"Dossier terrain…"}).click();
-  await expect(page.locator("#field-unlock")).toBeVisible();
+  await page.getByRole("menuitem",{name:"Préparer le hors ligne…"}).click();
+  await expect(page.locator("#field-limit")).toBeVisible();
   await expect(page.locator("#toggle-create-menu")).toBeDisabled();
 });
 
