@@ -53,7 +53,9 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
+      - name: Vérifier les actualisations SSE et le replay sur une grande branche isolée
+        run: python tests/model/qualify_base_browser.py gemapi-field-live.spec.js
       - name: Qualifier la saisie et la consultation dans les deux projections
         run: |
           python tests/model/qualify_base_browser.py gemapi-coordonnees.spec.js
-          python tests/model/qualify_crs.py --srid 3950 --coordinates
+          python tests/model/qualify_crs.py --srid 3950 --coordinates --browser

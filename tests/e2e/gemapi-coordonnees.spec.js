@@ -248,7 +248,7 @@ test("Lecture paginée de deux parties et d’un trou, zéro et dernière coordo
   await expect(mode(page, "lonlat")).toBeHidden();
   await expect(mode(page, "xy")).toBeHidden();
 });
-test("Dossier déverrouillé hors réseau : lecture projetée et saisie numérique dans le même coffre", async ({
+test("Carte hors réseau, lecture projetée et reprise de la saisie numérique", async ({
   page,
   context,
 }) => {
@@ -257,47 +257,26 @@ test("Dossier déverrouillé hors réseau : lecture projetée et saisie numériq
   const rec = await create(page, { type: "Point", coordinates: [3, 50] });
   await open(page, "desordres", rec.id);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  async function dossier() {
-    await page.locator("#toggle-tools-menu").click();
-    await page.getByRole("menuitem", { name: "Dossier terrain…" }).click();
-  }
-  async function unlock(code) {
-    await page.locator("#field-code").fill(code);
-    await page.locator("#field-unlock").click();
-    await expect(page.locator("#field-lock")).toBeVisible({ timeout: 30000 });
-  }
-  await dossier();
-  await page.locator("#field-enrol").click();
-  await expect(page.locator("#field-code-issued")).toHaveText(/\S+/);
-  const code = await page.locator("#field-code-issued").textContent();
-  await unlock(code);
-  await page.locator("#prepare-offline").click();
-  await expect(page.locator("#offline-status")).toContainText("Fiche et choix", { timeout: 30000 });
+  await require("./fixtures/prepare-field").prepare(page,["systemes","ah","sites_terrestres","cours_eau"]);
   await context.setOffline(true);
   try {
-    await page.goto("/carte");
-    await dossier();
-    await unlock(code);
-    const list = page.locator("#field-records");
-    await list.getByRole("button", { name: "Qualification coordonnées" }).click();
-    const detail = list.locator("[data-spatial-read]");
+    await page.goto("/carte?entity=desordres&id="+rec.id);
+    const detail = page.locator("#map-read-detail [data-spatial-read]").first();
+    await expect(detail).toBeAttached({timeout:15000});
     await detail.locator("summary").click();
     await expect(detail).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
-    await list.getByRole("button", { name: "Retour au dossier" }).click();
-    await list.getByRole("button", { name: "Modifier", exact: true }).click();
-    const local = page.locator("#terrain-local-edition");
+    await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
+    const local = form(page);
     await local.locator("[type=radio][value=xy]").check();
     await local.locator("[name=coordinate_start_1]").fill("700012.5");
-    await page.locator("#field-lock").click();
-    await unlock(code);
-    await list.getByRole("button", { name: /Reprendre le brouillon/ }).click();
+    await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
+    await page.reload();
     await expect(local.locator("[name=coordinate_start_1]")).toHaveValue("700012.5");
     await local.getByRole("button", { name: "Confirmer les coordonnées" }).click();
     await local.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.locator("[data-count=pending]")).toHaveText("1");
-    await list.getByRole("button", { name: "Qualification coordonnées" }).click();
-    await list.locator("[data-spatial-read] summary").click();
-    await expect(list).toContainText("X : 700012.500");
+    await detail.locator("summary").click();
+    await expect(detail).toContainText("X : 700012.500");
   } finally {
     if (!page.isClosed()) await context.setOffline(false);
   }

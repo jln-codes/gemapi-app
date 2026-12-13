@@ -77,6 +77,12 @@ def prepare_base_fiches_fixture():
 def main():
     try:
         Fixture.setUpClass()
+        if any(name.endswith("gemapi-field-live.spec.js") for name in sys.argv[1:]):
+            Fixture.admin.execute("""
+                INSERT INTO observations(digue_id,date_observation,designation)
+                SELECT (SELECT id FROM digues ORDER BY id LIMIT 1),CURRENT_DATE,'Visite témoin ' || n
+                FROM generate_series(1,360) n
+            """)
         if os.getenv("GEMAPI_TEST_CADRAGE"):
             prepare_camera_fixture()
         if os.getenv("GEMAPI_TEST_BASE_FICHES"):
