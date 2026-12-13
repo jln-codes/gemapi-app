@@ -24,7 +24,7 @@
       <button disabled>Se connecter</button>
       <button type="button" class="cancel-recovery" hidden>Annuler</button>
     </form>
-      <button type="button" class="local-field-entry" hidden>Ouvrir le dossier terrain local</button>
+      <button type="button" class="local-field-entry" hidden>Récupérer un ancien dossier</button>
     </div>`;
     const form = host.querySelector("form");
     const login = form.querySelector("#login"), password = form.querySelector("#password");
@@ -80,6 +80,7 @@
           password.focus();
           return;
         }
+        try { localStorage.removeItem("gemapi:projection-active"); } catch {}
         await connected();
         if (form.isConnected && document.querySelector("[data-technical-shell]"))
           status.textContent = "La session n’a pas pu être vérifiée.";
@@ -102,7 +103,7 @@
       return (await indexedDB.databases()).some(db => db.name?.startsWith("gemapi-terrain-v1-"));
     } catch { return false; }
   }
-  function localEntry(action, label = "Ouvrir le dossier terrain local") {
+  function localEntry(action, label = "Récupérer un ancien dossier") {
     const button = host.querySelector(".local-field-entry");
     if (button) { button.textContent = label; button.hidden = !action; button.onclick = action; }
   }
@@ -124,7 +125,7 @@
     host.innerHTML = `<div class="session-login-card">
       <p role="status">Vérification de la session…</p>
       <button type="button" hidden>Réessayer</button>
-      <button type="button" class="local-field-entry" hidden>Ouvrir le dossier terrain local</button>
+      <button type="button" class="local-field-entry" hidden>Récupérer un ancien dossier</button>
     </div>`;
     hasLocalFolder().then(exists => {
       if (attempt === generation && exists !== false)
@@ -137,6 +138,7 @@
       if (attempt !== generation) return;
       if (response.ok && identity?.context) return enter();
       if ([401,403].includes(response.status)) {
+        try { localStorage.removeItem("gemapi:projection-active"); } catch {}
         const local = host.querySelector(".local-field-entry").onclick;
         host.replaceChildren();
         show(() => { channel.postMessage("changed"); enter(); }, reason(identity, response.status));
@@ -145,6 +147,9 @@
       }
     } catch { /* La session n'est pas nécessairement expirée. */ }
     if (attempt !== generation) return;
+    try {
+      if (localStorage.getItem("gemapi:projection-active")) return location.replace("/carte");
+    } catch {}
     host.querySelector("[role=status]").textContent = navigator.onLine ?
       "Serveur indisponible. Impossible de vérifier la session." : "Hors connexion.";
     const retry = host.querySelector("button");

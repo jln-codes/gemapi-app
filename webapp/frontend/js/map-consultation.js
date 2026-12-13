@@ -82,6 +82,7 @@
   }
 
   function attach(map, incomingPosition, onFrameReady = () => {}) {
+    const field = FieldTerrain, editing = field.editor;
     let incomingTarget;
     try { incomingTarget = EntityNavigation.fromSearch(location.search); } catch { /* Lien incomplet. */ }
     let initialFrameDone = false, cameraRevision = 0;
@@ -113,8 +114,16 @@
         for (const delay of [0,250,700]) {
           if (signal?.aborted) throw cancelled();
           if (delay) await new Promise(done => setTimeout(done,delay));
+          if (field.local || field.pending(url)) return field.localRead(url,body);
           try { return await fetchPrivate(url,signal,binary,body); }
-          catch (err) { if (!err.capacity || delay === 700) throw err; }
+          catch (err) {
+            if (signal?.aborted) throw cancelled();
+            if ((err instanceof TypeError || err.unavailable) && field.prepared) {
+              dispatchEvent(new Event("gemapi:network-failure"));
+              return field.localRead(url,body);
+            }
+            if (!err.capacity || delay === 700) throw err;
+          }
         }
       });
       queue = run.catch(() => {});
@@ -140,6 +149,7 @@
         }
         const error = new Error(detail || "Lecture indisponible.");
         error.capacity = res.status === 503 && typeof detail === "string" && detail.startsWith("Capacité de connexion");
+        error.unavailable = [502,503,504].includes(res.status) && !error.capacity;
         throw error;
       }
       const data = binary ? await res.blob() : await res.json();
@@ -435,6 +445,7 @@
         entry.layer?.remove();
         return null;
       }
+      if (field.local) return entry.layer;
       const activeSources = () => entry.sources.filter(source => key !== "masque" || territoryLayers[source].checkbox.checked);
       const sources = activeSources(), selection = sources.join(",");
       const requests = sources.map(territoryGeometry);
@@ -574,7 +585,7 @@
     async function loadLayer(key) {
       const item = layers.get(key);
       const signal = begin(key);
-      if (!ready || !item?.toggle.checked) return;
+      if (!ready || !item?.toggle.checked || (field.local && key === "communes")) return;
       const b = map.getBounds();
       const box = [Math.max(-180,b.getWest()),Math.max(-89,b.getSouth()),Math.min(180,b.getEast()),Math.min(89,b.getNorth())];
       const params = filters(communes);
@@ -805,7 +816,7 @@
       if (["systemes","digues","parties_physiques","ah","ah_ouvrage","ah_stockage"].includes(family))
         dispatchEvent(new Event("gemapi:patrimoine-lidar"));
     }
-    const formEditor=MapEditing.mount({map,host,panel:editor,
+    const formEditor=MapEditing.mount({map,host,panel:editor,api:editing,
       onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
       onSave:(key,id)=>{
         invalidateRelief(key);
@@ -865,10 +876,10 @@
       map.invalidateSize(); paintSelection(); if (announce) publishSelection();
       if (data.localisable)
         view.extensions.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
-      if (GemapiEditing.canEdit(key, data.champs))
+      if (editing.canEdit(key, data.champs))
         view.extensions.prepend(button("Modifier",()=>perform(formEditor.open(key,id))));
-      if (HeritageTransfer.available(GemapiEditing,key))
-        view.extensions.prepend(button("Transférer", () => HeritageTransfer.open(GemapiEditing,key,id,data.libelle,() => {
+      if (HeritageTransfer.available(editing,key))
+        view.extensions.prepend(button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
           window.InterPageBus?.publish("edition-validee",{famille:key,id});
           perform(heritage.invalidate());
           void loadLayer(key);
@@ -981,7 +992,7 @@
       if (!account) return;
       identity = account; preferences.refresh(); BaseAccess.reset(account); map.getContainer().setAttribute("aria-busy","true");
       const signal = begin("démarrage");
-      await window.GemapiChanges?.beforeRead(account.context);
+      if (!account.local) await window.GemapiChanges?.beforeRead(account.context);
       if (signal.aborted) return;
       if (crypto.subtle) {
         const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(location.origin + "/" + account.login));
@@ -1007,8 +1018,10 @@
       searchButton.disabled = false;
       setPrivateTools(true);
       let permissions = new Map();
-      try { permissions = await GemapiEditing.permissions(); }
+      try { permissions = account.local ? editing.capabilities : await GemapiEditing.permissions(); }
       catch (error) { if (!signal.aborted) report(error); }
+      if (signal.aborted) return;
+      if (!account.local) await field.connect(account,items);
       if (signal.aborted) return;
       createList.replaceChildren();
       for (const [label, keys] of Object.entries(createGroups)) {
@@ -1049,13 +1062,13 @@
         if (catalogue.has(item?.famille)) perform(zoom(item.famille,item.id));
       });
       ready = true;
-      window.GemapiChanges?.ready(account.context);
+      if (!account.local) window.GemapiChanges?.ready(account.context);
       try {
         if (await formEditor.resume()) return;
         if (initialFrameDone || signal.aborted || cameraRevision) return;
         const back = history.state?.mapReturn;
         if (back) history.replaceState({...history.state,mapReturn:null},"");
-        if (back?.context === account.context) {
+        if (back && !account.local && back.context === account.context) {
           map.setView(back.center,back.zoom,{animate:false});
           if (catalogue.has(back.key)) await inspect(back.key,back.id,{announce:false});
           return;
@@ -1083,7 +1096,7 @@
       refresh();
       perform(heritage.invalidate());
       if (active && !formEditor.isOpen()) perform(inspect(active.famille,active.id));
-    });
+    }, draft => formEditor.open(draft.key,draft.id,draft));
     addEventListener("gemapi:modifications", ({detail}) => {
       if (!ready || detail.context !== identity?.context) return;
       const touched = new Set(detail.families);
@@ -1104,6 +1117,7 @@
       } else if (!formEditor.isOpen() && active)
         perform(inspect(active.famille, active.id, {announce:false}));
     });
+    addEventListener("gemapi:local-map", event => perform(start(event.detail).finally(onFrameReady)));
     addEventListener("gemapi:session", event => {
       const account = event.detail;
       perform(start(account).finally(() => {

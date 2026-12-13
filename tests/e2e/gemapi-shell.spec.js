@@ -217,7 +217,7 @@ test("Outils reste ancré lors du défilement et du redimensionnement de l’en-
   const trigger = page.locator("#toggle-tools-menu");
   const menu = page.locator("#tools-menu-list");
   await trigger.click();
-  await expect(menu.getByRole("menuitem", { name: "Dossier terrain…" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Préparer le hors ligne…" })).toBeVisible();
   const viewport = page.locator(".app-navigation-viewport");
   await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth; });
   async function aligned() {

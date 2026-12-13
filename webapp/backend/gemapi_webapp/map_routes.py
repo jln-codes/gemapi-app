@@ -1,10 +1,12 @@
 """Lectures privées de Carte sur la connexion du demandeur."""
 
 from contextlib import contextmanager
+import hashlib
 from io import BytesIO
 import json
 import os
 from pathlib import Path as FilePath
+from stat import S_ISREG
 from typing import Literal
 from uuid import UUID
 
@@ -211,7 +213,7 @@ def register_map_routes(app, auth):
     return contextmanager(reader)
 
 
-def photo_content(key, variant="original"):
+def photo_path(key):
     configured = os.getenv("MEDIA_ROOT")
     if not configured or os.getenv("MEDIA_BACKEND") != "filesystem":
         fail(404, "Photographie indisponible.")
@@ -219,19 +221,56 @@ def photo_content(key, variant="original"):
     relative = FilePath(key)
     if relative.is_absolute() or len(relative.parts) != 2 or relative.parts[0] != "photos":
         fail(404, "Photographie indisponible.")
-    root = (FilePath(configured) / "photos").resolve()
-    path = (root / relative.name).resolve()
+    try:
+        root = (FilePath(configured) / "photos").resolve()
+        path = (root / relative.name).resolve()
+    except (OSError, RuntimeError, ValueError):
+        fail(404, "Photographie indisponible.")
     types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
     if path.parent != root or path.suffix.lower() not in types:
         fail(404, "Photographie indisponible.")
+    return path, types[path.suffix.lower()]
+
+
+PHOTO_LIMIT = 16 * 1024 * 1024
+
+
+def photo_file_version(info):
+    change = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return '"' + hashlib.sha256(repr(change).encode()).hexdigest() + '"'
+
+
+@contextmanager
+def photo_original(key):
+    path, media_type = photo_path(key)
     try:
-        with path.open("rb") as stream:
-            data = stream.read(16 * 1024 * 1024 + 1)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not S_ISREG(info.st_mode):
+                fail(404, "Photographie indisponible.")
+            if info.st_size > PHOTO_LIMIT:
+                fail(413, "Photographie trop volumineuse.")
+            yield stream, info, media_type
     except OSError:
         fail(404, "Photographie indisponible.")
-    if len(data) > 16 * 1024 * 1024:
+
+
+def photo_original_metadata(key):
+    with photo_original(key) as (_, info, _):
+        return {"octets": info.st_size, "version": photo_file_version(info)}
+
+
+def photo_content(key, variant="original"):
+    original_headers = {}
+    with photo_original(key) as (stream, info, media_type):
+        data = stream.read(PHOTO_LIMIT + 1)
+        if variant == "original":
+            version = photo_file_version(info)
+            if version == photo_file_version(os.fstat(stream.fileno())):
+                original_headers["ETag"] = version
+    if len(data) > PHOTO_LIMIT:
         fail(413, "Photographie trop volumineuse.")
-    media_type = types[path.suffix.lower()]
     if variant != "original":
         size = (256, 256) if variant == "thumbnail" else (960, 960)
         try:
@@ -250,5 +289,5 @@ def photo_content(key, variant="original"):
     return Response(
         data,
         media_type=media_type,
-        headers={**PRIVATE, "X-Content-Type-Options": "nosniff"},
+        headers={**PRIVATE, **original_headers, "X-Content-Type-Options": "nosniff"},
     )

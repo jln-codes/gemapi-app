@@ -41,8 +41,8 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-environnement.spec.js
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
-          PYTHONPATH=tests/model python -m unittest test_heritage_scope test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision
-          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js
+          PYTHONPATH=tests/model python -m unittest test_heritage_scope test_field_perimeter test_field_photo_estimate test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision
+          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
       - name: Qualifier la traçabilité et l’import SIG
         run: |
           PYTHONPATH=tests/model python -m unittest test_trace_905 test_import_sig
@@ -53,7 +53,9 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
+      - name: Vérifier les actualisations SSE et le replay sur une grande branche isolée
+        run: python tests/model/qualify_base_browser.py gemapi-field-live.spec.js
       - name: Qualifier la saisie et la consultation dans les deux projections
         run: |
           python tests/model/qualify_base_browser.py gemapi-coordonnees.spec.js
-          python tests/model/qualify_crs.py --srid 3950 --coordinates
+          python tests/model/qualify_crs.py --srid 3950 --coordinates --browser

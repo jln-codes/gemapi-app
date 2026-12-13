@@ -1,563 +1,515 @@
-/* Le panneau et le formulaire de Carte sont partagés par la saisie en ligne et la saisie préparée. */
+/* Carte conserve son éditeur. Seules les lectures et la destination durable des saisies changent. */
 (() => {
   "use strict";
-  const api = GemapiEditing,
-    ops = FieldOperations,
-    $ = (s) => document.querySelector(s);
-  let display;
-  function mount(map, selection, refreshMap) {
-    const modal = $("#offline-consultation-modal"),
-      status = $("#offline-status"),
-      entry = $("#field-access-controls"),
-      actions = $("#field-actions"),
-      records = $("#field-records"),
-      operations = $("#offline-operations"),
-      code = $("#field-code"),
-      issued = $("#field-code-issued"),
-      editorHost = $("#field-editor");
-    const summary = operations.querySelector("[data-summary]"),
-      intentions = operations.querySelector("[data-intentions]"),
-      sync = operations.querySelector("[data-synchronize-now]");
-    let account,
-      vault,
-      data,
-      editor,
-      pendingCode,
-      generation = 0,
-      timer,
-      queue = Promise.resolve(),
-      busy = false,
-      editing = null;
-    const urls = new Set(),
-      originalFiles = new WeakMap();
-    const offline = () => !account || !navigator.onLine;
-    const text = (value, error = false) => {
-      status.textContent = value;
-      status.setAttribute("role", error ? "alert" : "status");
-    };
-    const run =
-      (fn) =>
-      async (...args) => {
-        const seq = generation;
-        try {
-          await fn(...args);
-        } catch (e) {
-          if (e.name === "VaultIntegrityError" && vault) doLock();
-          if (seq === generation || !vault) text(e.message, true);
-        }
-      };
-    function button(parent, name, action) {
-      parent.append(api.button(name, run(action)));
-    }
-    function touch() {
-      clearTimeout(timer);
-      if (vault) timer = setTimeout(doLock, 5 * 60 * 1000);
-    }
-    function wipe() {
-      editor?.discard(true);
-      editor = null;
-      editing = null;
-      document.querySelector("main").classList.remove("editor-open");
-      for (const url of urls) URL.revokeObjectURL(url);
-      urls.clear();
-      records.replaceChildren();
-      intentions.replaceChildren();
-      editorHost.replaceChildren();
-      editorHost.hidden = true;
-      $("#field-storage").textContent = "";
-      $("#field-code-issued").textContent = "";
-      issued.hidden = true;
-      code.value = "";
-      pendingCode = null;
-      for (const node of summary.querySelectorAll("[data-count]")) node.textContent = "0";
-      actions.hidden = operations.hidden = true;
-      entry.hidden = false;
-      $("#field-unlock").textContent = "Déverrouiller";
-      $("#field-enrol").hidden = !account;
-      sync.disabled = true;
-    }
-    function lock() {
-      const previous = vault;
-      editor?.hold();
-      generation++;
-      vault = null;
-      data = null;
-      clearTimeout(timer);
-      wipe();
-      const closing = queue;
-      queue = Promise.resolve();
-      text("Dossier verrouillé.");
-      closing.finally(() => previous?.close()).catch(() => {});
-    }
-    const preserveQueue = (work) => {
-      const active = vault,
-        seq = generation;
-      const next = queue.catch(() => {}).then(() => work(active));
-      queue = next;
-      next.then(
-        () => {
-          if (vault === active && seq === generation && editing) text("Brouillon conservé sur cet appareil.");
-        },
-        (e) => {
-          if (vault === active)
-            text(
-              "Écriture locale impossible. Gardez l’original et cette fenêtre ouverte. " + e.message,
-              true,
-            );
-        },
-      );
-      return next;
-    };
-    function prepareDraft(_owner, _surface, held) {
-      if (!vault) return;
-      const key = held.key + "/" + (held.id || held.creationId);
-      if (editing) editing.draftKey = key;
-      const snapshot = { ...held, initial: [...held.initial], uploads: {} };
-      const assets = [];
-      for (const [slot, file] of Object.entries(held.uploads)) {
-        let ref = originalFiles.get(file);
-        if (!ref) {
-          ref = crypto.randomUUID();
-          originalFiles.set(file, ref);
-        }
-        snapshot.uploads[slot] = { ref, nom: file.name, type: file.type };
-        assets.push({ id: ref, blob: file });
-      }
-      return preserveQueue((active) =>
-        active.update((d) => {
-          d.drafts[key] = snapshot;
-        }, assets),
-      );
-    }
-    async function render() {
-      const active = vault,
-        seq = generation;
-      if (!active) return;
-      const next = await active.read();
-      if (vault !== active || seq !== generation) return;
-      data = next;
-      touch();
-      const currentModel = ops.compatible(data);
-      records.hidden = false;
-      entry.hidden = true;
-      actions.hidden = operations.hidden = false;
-      $("#prepare-offline").hidden = !currentModel;
-      $("#prepare-offline").disabled = offline() || !currentModel;
-      sync.disabled = offline() || busy || !currentModel;
-      records.replaceChildren();
-      intentions.replaceChildren();
-      for (const row of Object.values(data.records)) {
-        if (row.removed) continue;
-        const line = document.createElement("div");
-        button(line, ops.label(row), () => currentModel ? view(row) : viewArchive(row, Object.values(row.medias || {})));
-        const rights = data.forms[row.family]?.droits;
-        if (currentModel && rights?.edition && (row.family !== "photos" ||
-            api.allowedPhoto(rights, row.state.champs.prestation_id ? "prestations" : "observations", "UPDATE")))
-          button(line, "Modifier", () => form(row.family, row.state.id));
-        records.append(line);
-      }
-      for (const [family, desc] of Object.entries(data.forms))
-        if (currentModel && desc.droits.creation) button(records, "Créer · " + desc.titre, () => form(family));
-      for (const [key, draft] of Object.entries(data.drafts)) {
-        const title = data.forms[draft.key]?.titre || draft.key;
-        if (currentModel) button(records, "Reprendre le brouillon · " + title, () => form(draft.key, draft.id, key));
-        else button(records, "Consulter le brouillon · " + title, () => viewArchive(draft, Object.values(draft.uploads || {})));
-      }
-      const counts = { pending: 0, syncing: 0, synced: 0, conflict: 0, failed: 0 };
-      let uncertain = false;
-      for (const op of data.operations) {
-        const name = {
-          attente: "En attente",
-          envoi: "Émission à vérifier",
-          a_verifier: "Résultat à vérifier",
-          confirmee: "Confirmée",
-          refusee: "Refusée",
-        }[op.status];
-        const row = document.createElement("div");
-        row.textContent =
-          name + " · " + (data.forms[op.family]?.titre || op.family) + " · " + op.id + (op.message ? " · " + op.message : "");
-        intentions.append(row);
-        if (!currentModel)
-          button(row, "Consulter l’intention conservée", () => viewArchive(op, op.media ? [op.media] : []));
-        if (currentModel && ["envoi", "a_verifier", "refusee"].includes(op.status) && !offline())
-          button(row, "Consulter l’état serveur", async () => {
-            ops.checkOwner(next.identite, await api.send("/api/terrain/identite"));
-            const current = (await api.loadForm(op.family, op.id)).objet;
-            if (active !== vault || seq !== generation) return;
-            const comparison = document.createElement("dl");
-            for (const [key, local] of Object.entries(op.champs)) {
-              const heading = document.createElement("dt"),
-                value = document.createElement("dd");
-              heading.textContent =
-                data.forms[op.family].champs.find((field) => field.name === key)?.label || key;
-              const describe = raw => DisplayDate.isField(key)
-                ? (DisplayDate.format(raw) ?? "—") : JSON.stringify(raw);
-              value.textContent =
-                "Terrain · " + describe(local) + " / Serveur · " + describe(current.champs[key]);
-              comparison.append(heading, value);
-            }
-            const note = document.createElement("p");
-            note.textContent =
-              "Révision actuelle · " +
-              current.revision +
-              ". Le rapprochement conserve l’intention et son original.";
-            row.querySelector("dl")?.remove();
-            comparison.append(note);
-            row.append(comparison);
-          });
-        if (currentModel && op.status === "refusee" && [401, 403].includes(op.http) && !offline())
-          button(intentions, "Réexaminer mes droits", async () => {
-            const active = vault;
-            ops.checkOwner(data.identite, await api.send("/api/terrain/identite"));
-            await active.update((d) => {
-              const found = d.operations.find((x) => x.op === op.op);
-              if (found.status === "refusee" && [401, 403].includes(found.http)) found.status = "attente";
-            });
-            await render();
-          });
-        counts[
-          {
-            attente: "pending",
-            envoi: "conflict",
-            a_verifier: "conflict",
-            confirmee: "synced",
-            refusee: "failed",
-          }[op.status]
-        ]++;
-        if (["envoi", "a_verifier"].includes(op.status)) uncertain = true;
-      }
-      for (const el of summary.querySelectorAll("[data-count]")) el.textContent = counts[el.dataset.count];
-      operations.querySelector("[data-summary-message]").textContent = uncertain
-        ? "Les émissions sans confirmation sont conservées pour rapprochement."
-        : "";
-    }
-    async function viewArchive(saved, originals) {
-      const active = vault, seq = generation;
-      records.replaceChildren();
-      const content = document.createElement("pre");
-      content.textContent = JSON.stringify(saved, null, 2);
-      records.append(content);
-      for (const file of originals) {
-        const blob = await active.file(file);
-        if (vault !== active || seq !== generation) return;
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        urls.add(link.href);
-        link.download = file.nom;
-        link.textContent = file.nom;
-        records.append(link);
-      }
-      button(records, "Retour au dossier", render);
-    }
-    async function view(record) {
-      const active = vault,
-        seq = generation;
-      records.replaceChildren();
-      const title = document.createElement("h3");
-      title.textContent = ops.label(record);
-      records.append(title);
-      const local = ops.adapter(active, () => data);
-      if (ops.compatible(data) && HeritageTransfer.available(local,record.family))
-        button(records, "Transférer", () => HeritageTransfer.open(local,record.family,record.state.id,
-          title.textContent, run(render)));
-      const list = document.createElement("dl");
-      records.append(list);
-      const technical = document.createElement("details");
-      const summary = document.createElement("summary");
-      summary.textContent = "Informations techniques";
-      const technicalFields = document.createElement("dl");
-      technical.append(summary, technicalFields);
-      const fields = data.forms[record.family].champs;
-      for (const field of fields) {
-        const value = record.state.champs[field.name];
-        const validation = EntityFormView.validationLabel(field.name, record.family);
-        if (value === undefined || (value === null && !validation) || field.types) continue;
-        const dt = document.createElement("dt"),
-          dd = document.createElement("dd");
-        dt.textContent = validation || field.label;
-        dd.textContent = validation ? EntityFormView.validationValue(value)
-          : data.forms[record.family].options[field.name]?.find((x) => x.id === String(value))?.label ||
-            (DisplayDate.isField(field.name) ? DisplayDate.format(value) : String(value));
-        (validation ? technicalFields : list).append(dt, dd);
-      }
-      if (technicalFields.childElementCount) records.append(technical);
-      const album = ["prestations", "observations"].includes(record.family);
-      if (album) for (const photo of ops.children(data, record.family, record.state.id)) {
-        const child = data.records["photos/" + photo.id];
-        button(records, "Photo " + photo.champs.ordre + " · " + ops.label(child), () => view(child));
-      }
-      for (const link of record.links?.items || []) {
-        if (album && link.famille === "photos") continue;
-        const row = document.createElement("p");
-        row.textContent = link.liens.join(", ") + " · " + link.libelle;
-        records.append(row);
-        const linked = data.records[link.famille + "/" + link.id];
-        if (linked) button(row, "Ouvrir la fiche préparée", () => view(linked));
-        else if (ops.compatible(data) && !offline()) button(row, "Préparer cette fiche", () => prepare(link));
-      }
-      if (record.links?.suite != null) {
-        const note = document.createElement("p");
-        note.textContent =
-          "Seuls les cinquante premiers liens sont préparés. Les autres fiches restent sélectionnables dans Carte en ligne.";
-        records.append(note);
-      }
-      const partial = data.forms[record.family].choix_partiels || [];
-      if (partial.length) {
-        const note = document.createElement("p");
-        note.textContent =
-          "Choix de formulaire partiellement préparés · " +
-          fields
-            .filter((f) => partial.includes(f.name))
-            .map((f) => f.label)
-            .concat(partial.filter((k) => !fields.some((f) => f.name === k)))
-            .join(", ");
-        records.append(note);
-      }
-      const detail = ops.spatialDetail(record, data);
-      EntityGeometryDraft.mountReadDetail(records,detail,() => vault === active && generation === seq && title.isConnected);
-      const g = detail.geometry;
-      if (g)
-        button(records, "Localiser la géométrie préparée", () => {
-          const layer = L.geoJSON(g).addTo(map);
-          if (layer.getBounds().isValid()) {
-            map.fire("gemapi:focus");
-            map.fitBounds(layer.getBounds());
-          }
-          modal.hidden = true;
-          const clear = () => layer.remove();
-          addEventListener("gemapi:field-lock", clear, { once: true });
-        });
-      for (const slot of record.absents || []) {
-        const message = document.createElement("p");
-        message.textContent = "Média indisponible à la préparation · " + slot;
-        records.append(message);
-      }
-      for (const item of Object.values(record.medias || {})) {
-        const file = await active.file(item);
-        if (seq !== generation) return;
-        const url = URL.createObjectURL(file);
-        urls.add(url);
-        const img = document.createElement("img");
-        img.alt = "Photographie préparée";
-        img.style.maxWidth = "100%";
-        img.src = url;
-        records.append(img);
-      }
-      button(records, "Retour au dossier", render);
-    }
-    async function form(family, id, draftKey) {
-      const active = vault,
-        seq = generation;
-      if (!editor.discard()) return;
-      const draft = draftKey && data.drafts[draftKey];
-      let held = null;
-      if (draft) {
-        held = { ...draft, uploads: {}, initial: new Map(draft.initial) };
-        for (const [slot, meta] of Object.entries(draft.uploads)) {
-          held.uploads[slot] = await active.file(meta);
-          originalFiles.set(held.uploads[slot], meta.ref);
-        }
-      }
-      if (generation !== seq) return;
-      editing = { family, id, draftKey };
-      records.hidden = operations.hidden = true;
-      actions.hidden = false;
-      $("#prepare-offline").hidden = true;
-      await editor.open(family, id, held);
-      if (generation === seq) text("Saisie sur cet appareil. Enregistrer ajoute une intention au dossier.");
-    }
-    async function returnFromForm(key, id) {
-      const active = vault;
-      if (!active) return;
-      const prior = editing;
-      editing = null;
-      await queue;
-      if (prior?.draftKey)
-        await active.update((d) => {
-          delete d.drafts[prior.draftKey];
-        });
-      if (vault !== active) return;
-      editorHost.hidden = true;
-      records.hidden = false;
-      document.querySelector("main").classList.remove("editor-open");
-      await render();
-      text("Dossier déverrouillé.");
-    }
-    async function activate(opened) {
-      const seq = generation;
-      vault = opened;
-      const restored = await opened.read();
-      if (seq !== generation || vault !== opened) return;
-      data = restored;
-      touch();
-      const adapter = ops.adapter(vault, () => data);
-      const local = {
-        ...adapter,
-        preserve: prepareDraft,
-        recover: () => null,
-        forget: () => {},
-      };
-      Object.defineProperty(local, "capabilities", { get: () => adapter.capabilities });
-      editor = MapEditing.mount({
-        map,
-        host: editorHost,
-        panel: modal,
-        formId: "terrain-local-edition",
-        api: local,
-        onSave: run(returnFromForm),
-        onReturn: run(returnFromForm),
-      });
-      await render();
-      text(ops.compatible(data) ? "Dossier personnel déverrouillé." :
-        "Dossier d’un modèle antérieur. Les fiches, brouillons et originaux sont consultables pour rapprochement.");
-      const persistent = await navigator.storage?.persisted?.();
-      if (vault === opened)
-        $("#field-storage").textContent = persistent
-          ? "Stockage persistant accordé."
-          : "Stockage géré par le navigateur. Gardez les originaux avant synchronisation.";
-    }
-    $("#field-enrol").onclick = run(async () => {
-      if (offline()) throw new Error("Connectez-vous en ligne pour créer le dossier.");
-      pendingCode = FieldVault.newCode();
-      issued.textContent = pendingCode;
-      issued.hidden = false;
-      text(
-        "Conservez ce code personnel en lieu sûr. Ressaisissez-le pour confirmer. Il sera nécessaire après fermeture.",
-      );
-      $("#field-unlock").textContent = "Confirmer mon code";
-      code.focus();
-    });
-    $("#field-unlock").onclick = run(async () => {
-      const seq = generation,
-        typed = code.value;
-      code.value = "";
-      if (!typed) throw new Error("Saisissez le code personnel du dossier.");
-      let first;
-      if (pendingCode) {
-        if (typed.trim() !== pendingCode) throw new Error("Le code de confirmation diffère du code remis.");
-        first = ops.initial(await api.send("/api/terrain/identite"));
-      }
-      const opened = await FieldVault.open(typed, first);
-      try {
-        const payload = await opened.read();
-        if (!offline() && ops.compatible(payload)) ops.checkOwner(payload.identite, await api.send("/api/terrain/identite"));
-        if (seq !== generation) {
-          await opened.close();
-          return;
-        }
-        pendingCode = null;
-        issued.textContent = "";
-        issued.hidden = true;
-        if (first) await navigator.storage?.persist?.();
-        await activate(opened);
-      } catch (e) {
-        await opened.close();
-        throw e;
-      }
-    });
-    async function prepare(selected) {
-      const active = vault,
-        seq = generation;
-      if (!ops.compatible(data)) throw new Error("Utilisez un dossier du modèle courant pour préparer de nouvelles fiches.");
-      if (!selected?.id) throw new Error("Ouvrez une fiche dans Carte, puis préparez-la depuis ce dossier.");
-      if (offline()) throw new Error("La préparation nécessite PostgreSQL.");
-      if (!navigator.serviceWorker?.controller)
-        throw new Error("Ouvrez Carte en ligne pour terminer la préparation du shell PWA.");
-      const pack = await api.send("/api/terrain/preparation/" + selected.famille + "/" + selected.id);
-      if (active !== vault || seq !== generation) return;
-      const assets = [], medias = new Map(), absents = [];
-      if (["photos","observations","prestations"].includes(selected.famille)) {
-        const photos = selected.famille === "photos" ? [pack.objet] : pack.objet.photos;
-        for (const photo of photos) {
-          if (photo.reference_fichier === false) continue;
-          const url = "/api/photos/" + photo.id + "/content";
-          const context = api.context(),
-            res = await fetch(url, {
-              cache: "no-store",
-              credentials: "same-origin",
-              headers: { "X-Gemapi-Context": context },
-            });
-          if (res.status === 404) {
-            absents.push(photo.id);
-            continue;
-          }
-          if (!res.ok || context !== api.context())
-            throw new Error("Préparation photographique interrompue.");
-          const blob = await res.blob(),
-            ref = crypto.randomUUID();
-          assets.push({ id: ref, blob });
-          medias.set(photo.id, { slot:"original", ref, type: blob.type, nom: photo.id });
-        }
-        const current = await api.loadForm(selected.famille, selected.id);
-        const signature = object => JSON.stringify(object.photos?.map(p => [p.id, p.revision]));
-        if (current.objet.revision !== pack.objet.revision || signature(current.objet) !== signature(pack.objet))
-          throw new Error(
-            "La fiche a changé pendant la préparation des photographies. Préparez-la à nouveau.",
-          );
-      }
-      if (active !== vault || seq !== generation) return;
-      await active.update((d) => {
-        ops.install(d, pack);
-        const saved = d.records[selected.famille + "/" + selected.id];
-        saved.medias = {};
-        saved.absents = absents;
-        for (const id of absents) d.records["photos/" + id].absents = ["original"];
-        for (const [id, file] of medias) d.records["photos/" + id].medias.original = file;
-      }, assets);
-      await render();
-      text("Fiche et choix de formulaire préparés.");
-    }
-    $("#prepare-offline").onclick = run(() => prepare(selection()));
-    sync.onclick = run(async () => {
-      if (busy || offline() || !vault) return;
-      const active = vault;
-      const previouslyConfirmed = data.operations.filter((op) => op.status === "confirmee").length;
-      busy = true;
-      sync.disabled = true;
-      try {
-        await queue;
-        await ops.synchronize(active);
-        if (vault === active) text("Vérifiez le résultat de chaque intention.");
-      } finally {
-        busy = false;
-        if (vault === active) {
-          await render();
-          if (
-            vault === active &&
-            data.operations.filter((op) => op.status === "confirmee").length > previouslyConfirmed
-          ) {
-            refreshMap();
-            window.InterPageBus?.publish("edition-validee", { terrain: true });
-          }
-        }
-      }
-    });
-    const doLock = () => {
-      lock();
-      dispatchEvent(new Event("gemapi:field-lock"));
-    };
-    $("#field-lock").onclick = doLock;
-    $("#close-offline-consultation-modal").onclick = () => {
-      doLock();
-      modal.hidden = true;
-    };
-    display = () => {
-      modal.hidden = false;
-      if (!vault) text("Dossier verrouillé.");
-      touch();
-    };
-    modal.addEventListener("input", touch);
-    modal.addEventListener("pointerdown", touch);
-    addEventListener("pagehide", doLock);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) doLock();
-    });
-    addEventListener("gemapi:session", (event) => {
-      if (account?.context !== event.detail?.context && (account || event.detail)) doLock();
-      account = event.detail;
-      $("#field-enrol").hidden = !account;
-    });
-    wipe();
+  const api = GemapiEditing, ops = FieldOperations, $ = s => document.querySelector(s);
+  const marker = "gemapi:projection-active";
+  const modal = $("#offline-consultation-modal"), state = $("#field-state"), status = $("#offline-status");
+  const selection = $("#field-selection"), limit = $("#field-limit"), estimate = $("#estimate-offline");
+  const download = $("#prepare-offline"), summary = $("#field-estimate"), retry = $("[data-synchronize-now]");
+  const bytes = n => n == null ? "inconnu" : new Intl.NumberFormat("fr-FR").format(n) + " octets";
+  const notify = new BroadcastChannel("gemapi-projection");
+  let session, current, repaint, selected, resume, plan, timer, incomplete = "", busy = false;
+  let disconnected = false, queued = false, writing;
+  const unreachable = error => error instanceof TypeError ||
+    ([502,503,504].includes(error.status) && !error.message.startsWith("Capacité"));
+  const live = s => !!s && session === s;
+  const online = s => live(s) && !disconnected && !!s.context && s.context === api.context();
+  function remember(s) {
+    try {
+      if (s) localStorage.setItem(marker,JSON.stringify({identity:s.identity,login:s.login}));
+      else localStorage.removeItem(marker);
+    } catch { status.textContent = "Le navigateur ne permet pas de mémoriser le périmètre."; }
   }
-  window.FieldTerrain = { mount, show: () => display?.() };
+  function reset() {
+    clearTimeout(timer);
+    session?.store.close();
+    session = current = plan = null;
+    busy = queued = disconnected = false;
+    incomplete = "";
+    writing = null;
+    close();
+    selection.replaceChildren();
+    summary.textContent = status.textContent = "";
+    render();
+  }
+  async function reload(s) {
+    const data = await s.store.read();
+    if (!live(s)) return;
+    current = data;
+    s.map = FieldMap.create(data,s.store);
+    s.editor = ops.adapter(s.store, () => data);
+    render();
+  }
+  async function connect(account, catalogue) {
+    const context = account.context;
+    const valid = () => api.context() === context;
+    try {
+      const identity = await api.send("/api/terrain/identite");
+      if (!valid()) return;
+      const store = await FieldProjection.open(identity);
+      if (!valid()) return store.close();
+      const s = session = {store,identity,context,catalogue,login:account.login};
+      if (await store.readActive() && live(s)) {
+        await reload(s);
+        if (!live(s)) return;
+        remember(s);
+        schedule();
+      } else if (live(s)) remember(null);
+      render();
+      if (live(s) && !modal.hidden) await show(s);
+    } catch (error) {
+      if (valid()) status.textContent = error.message;
+    }
+  }
+  async function offline() {
+    if (!session) {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(marker)); } catch {}
+      if (!saved) return false;
+      const store = await FieldProjection.open(saved.identity);
+      if (session || api.context() || localStorage.getItem(marker) !== JSON.stringify(saved)) {
+        store.close();
+        return false;
+      }
+      const s = session = {...saved,store};
+      disconnected = true;
+      await reload(s);
+      if (!live(s)) return false;
+      s.catalogue = current.pointer.catalogue;
+      dispatchEvent(new CustomEvent("gemapi:local-map",{detail:{login:s.login,local:true}}));
+    }
+    if (!current) return false;
+    if (!disconnected) {
+      disconnected = true;
+      repaint?.();
+    }
+    render();
+    return true;
+  }
+  function restored() {
+    if (!disconnected || !session?.context || api.context() !== session.context) return;
+    disconnected = false;
+    render();
+    schedule();
+    repaint?.();
+  }
+  function render() {
+    const operations = current?.operations || [];
+    const count = status => operations.filter(op => op.status === status).length;
+    const conflict = operations.filter(op => op.status==="refusee" && op.http===409).length;
+    const failed = count("refusee")-conflict, pending = count("attente")+count("a_verifier");
+    const counts = {pending, syncing:count("envoi"), synced:count("confirmee"), conflict, failed};
+    for (const [key,value] of Object.entries(counts)) $('[data-count="'+key+'"]').textContent = value;
+    const mode = disconnected ? (navigator.onLine ? "Serveur indisponible" : "Hors connexion") : "En ligne";
+    state.hidden = !current;
+    state.toggleAttribute("data-alert",Boolean(failed || conflict || incomplete));
+    const draft = writing ? "Sauvegarde du brouillon…" : Object.keys(current?.drafts || {}).length && "Brouillon conservé";
+    state.textContent = [mode,draft,busy && "Synchronisation en cours",pending && pending+" en attente",
+      conflict && conflict+" conflit(s)",failed && failed+" refus",incomplete && "Actualisation incomplète"].filter(Boolean).join(" · ");
+    $("#field-storage").textContent = current ? "Dernière actualisation le " +
+      new Date(current.pointer.date).toLocaleString("fr-FR")+" · "+current.pointer.manifest.estimation.fiches+" fiches" : "Aucun périmètre préparé.";
+    $("[data-summary-message]").textContent = incomplete;
+    const list = $("[data-intentions]");
+    list.replaceChildren();
+    for (const op of operations.filter(o => o.status!=="confirmee")) {
+      const row = document.createElement("details"), title = document.createElement("summary");
+      title.textContent = current.forms[op.family]?.titre+" · "+(op.message || "En attente de confirmation");
+      const content = document.createElement("pre");
+      content.textContent = JSON.stringify(op.champs,null,2);
+      row.append(title,content);
+      if (!disconnected && op.status==="refusee") row.append(api.compareLink(op.family,op.id));
+      list.append(row);
+    }
+    for (const draft of Object.values(current?.drafts || {}))
+      list.append(api.button("Reprendre le brouillon · "+current.forms[draft.key].titre,run(async () => {
+        close();
+        await resume(draft);
+      })));
+    retry.disabled = !current || !online(session) || busy;
+    estimate.disabled = !online(session) || busy;
+    download.disabled = !plan || !online(session) || busy;
+  }
+  function run(action) {
+    return async () => {
+      const s = session;
+      try { await action(s); }
+      catch (error) {
+        if (s === session) status.textContent = error.name === "QuotaExceededError"
+          ? "Stockage insuffisant. La préparation précédente est conservée." : error.message;
+      }
+    };
+  }
+  function request(s) {
+    return async json => {
+      if (!online(s)) throw new Error("Connexion nécessaire.");
+      for (const delay of [0,300,900]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve,delay));
+        if (!online(s)) throw new Error("Session modifiée.");
+        try { return await api.send("/api/terrain/perimetre",{method:"POST",json}); }
+        catch (e) { if (delay===900 || e.status!==503 || !e.message.startsWith("Capacité")) throw e; }
+      }
+    };
+  }
+  function workflow(s, incremental) {
+    return {incremental, catalogue:s.catalogue, isCurrent:() => online(s),
+      onProgress:({saved,total}) => {
+        if (live(s) && !incremental) status.textContent = saved+" / "+total+" fiches";
+      },
+      async readOriginal({id}) {
+        const response = await fetch("/api/photos/"+id+"/content",{cache:"no-store",
+          headers:{"X-Gemapi-Context":s.context}});
+        if (!response.ok) throw new Error("Original indisponible. Préparation interrompue.");
+        return {version:response.headers.get("ETag"),blob:await response.blob()};
+      },
+    };
+  }
+  function schedule(wait=400) {
+    if (!online(session)) return;
+    if (busy) { queued = true; return; }
+    if (!current) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => synchronize(session),wait);
+  }
+  async function synchronize(s, manual=false) {
+    if (!online(s) || busy || !current) return;
+    busy = true;
+    render();
+    try {
+      await navigator.locks.request("gemapi-projection:"+s.identity.proprietaire, async () => {
+        if (!online(s)) return;
+        await reload(s);
+        if (!online(s)) return;
+        if (manual) await s.store.update(d => {
+          for (const op of d.operations)
+            if (op.status==="refusee" && [401,403].includes(op.http)) op.status = "attente";
+        });
+        if (current.operations.some(op => op.status!=="confirmee")) {
+          await ops.synchronize(s.store);
+          if (!online(s)) return;
+          await reload(s);
+          if (online(s)) notify.postMessage(s.identity.proprietaire);
+        }
+        if (!online(s)) return;
+        const previous = current.pointer;
+        const read = request(s);
+        const info = await read({choix:previous.choix});
+        if (!online(s)) return;
+        if (info.empreinte !== previous.manifest.empreinte || manual) {
+          const next = await s.store.estimate(previous.choix,previous.photoLimit,read,() => online(s));
+          await s.store.prepare(next,read,workflow(s,true));
+          await reload(s);
+          if (!online(s)) return;
+          notify.postMessage(s.identity.proprietaire);
+          repaint?.();
+        }
+        incomplete = "";
+      });
+    } catch (error) {
+      if (!live(s)) return;
+      incomplete = error.message;
+      if (unreachable(error)) dispatchEvent(new Event("gemapi:network-failure"));
+      else if (error.name !== "QuotaExceededError" && ([409,503].includes(error.status) || !error.status))
+        queued = true;
+      await reload(s).catch(() => {});
+    } finally {
+      if (live(s)) {
+        busy = false;
+        render();
+        if (queued) { queued=false; schedule(incomplete ? 5000 : 500); }
+      }
+    }
+  }
+  function invalidate() {
+    plan = null;
+    download.disabled = true;
+    summary.textContent = "";
+  }
+  function close() {
+    modal.hidden = true;
+    $("#field-code").value = "";
+    $("#field-legacy").open = false;
+    for (const a of $("#field-archive").querySelectorAll("a")) URL.revokeObjectURL(a.href);
+    $("#field-archive").replaceChildren();
+  }
+  async function show(s) {
+    modal.hidden = false;
+    invalidate();
+    render();
+    $("#field-legacy").hidden = await SessionLogin.hasLocalFolder() === false;
+    if (!live(s) || !online(s)) return;
+    status.textContent = "Chargement du patrimoine…";
+    const tree = await api.send("/api/systemes-endiguement");
+    // L’arbre en ligne se limite aux rivières déjà référencées.
+    tree.cours_eau = [];
+    let offset = 0;
+    while (online(s) && offset !== null) {
+      const page = await api.send("/api/consultation/recherche?famille=cours_eau&limite=100&offset="+offset);
+      tree.cours_eau.push(...page.items);
+      offset = page.suite;
+    }
+    if (!online(s)) return;
+    selection.replaceChildren();
+    const previous = current?.pointer.choix || [];
+    const focus = selected?.();
+    limit.value = current?.pointer.photoLimit ?? 0;
+    for (const [family,slot] of Object.entries({systemes:"systemes",ah:"amenagements_hydrauliques",
+      cours_eau:"cours_eau",sites_terrestres:"sites_terrestres",digues:"digues",ah_sections:"sections",
+      ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages"})) {
+      const items = tree[slot] || (family==="digues" ? tree.systemes : tree.amenagements_hydrauliques)
+        .flatMap(row => row[slot] || []);
+      if (!items.length) continue;
+      const group = document.createElement("details"), heading = document.createElement("summary");
+      heading.textContent = s.catalogue.find(item => item.famille===family).titre+" ("+items.length+")";
+      group.append(heading);
+      for (const item of items) {
+        const label = document.createElement("label"), input = document.createElement("input");
+        input.type = "checkbox"; input.name = family; input.value = item.id;
+        input.checked = (previous.length ? previous : [focus]).some(x => x?.famille===family && x.id===item.id);
+        if (input.checked) group.open = true;
+        label.append(input,item.libelle || item.designation || item.nom || item.id.slice(0,8));
+        group.append(label);
+      }
+      selection.append(group);
+    }
+    status.textContent = "";
+  }
+  state.onclick = run(show);
+  selection.onchange = limit.oninput = invalidate;
+  $("#close-offline-consultation-modal").onclick = close;
+  retry.onclick = () => synchronize(session,true);
+  estimate.onclick = run(async s => {
+    invalidate();
+    if (!limit.reportValidity()) return;
+    const choice = [...selection.querySelectorAll("input:checked")].map(el => ({famille:el.name,id:el.value}));
+    if (choice.length > 128) throw new Error("Sélectionnez au maximum 128 branches simultanées.");
+    if (!choice.length) throw new Error("Sélectionnez un ou plusieurs patrimoines.");
+    status.textContent = "Estimation…";
+    const token = selectionEpoch;
+    const next = await s.store.estimate(choice,limit.valueAsNumber,request(s),() => online(s));
+    if (token !== selectionEpoch || !online(s)) return;
+    plan = next;
+    const e = next.manifest.estimation;
+    summary.textContent = [e.fiches+" fiches · "+bytes(e.octets_donnees), e.photos+" photos · "+bytes(e.octets_photos),
+      "Total estimé · "+bytes(e.octets_total), "Déjà téléchargé · "+bytes(next.cached),
+      "Espace disponible · "+bytes(next.available)].join("\n");
+    status.textContent = "";
+    render();
+  });
+  let selectionEpoch = 0;
+  modal.addEventListener("input",() => selectionEpoch++);
+  download.onclick = run(async s => {
+    if (!online(s) || busy || !plan) return;
+    const next = plan;
+    busy = true;
+    invalidate();
+    render();
+    try {
+      if (next.available != null && next.available < next.manifest.estimation.octets_total-next.cached)
+        throw new Error("Espace disponible insuffisant.");
+      await s.store.prepare(next,request(s),workflow(s,false));
+      await reload(s);
+      if (!online(s)) return;
+      remember(s);
+      notify.postMessage(s.identity.proprietaire);
+      status.textContent = "Préparation terminée.";
+      incomplete = "";
+    } finally {
+      if (live(s)) {
+        busy = false;
+        render();
+        if (queued) { queued = false; schedule(); }
+      }
+    }
+  });
+
+  function localRead(url,body) {
+    if (!session?.map) throw new Error("Donnée non préparée pour le hors ligne.");
+    return session.map.read(url,body);
+  }
+  async function send(url,options) {
+    const read = () => url.includes("/options/") ? session.editor.send(url) : localRead(url);
+    if (disconnected) {
+      if (options?.method) throw new Error("Cette opération nécessite une connexion.");
+      return read();
+    }
+    try { return await api.send(url,options); }
+    catch (error) {
+      if (!unreachable(error) || !current || options?.method) throw error;
+      dispatchEvent(new Event("gemapi:network-failure"));
+      return read();
+    }
+  }
+  function durable(family,id) {
+    return !!current?.forms[family] && (!id || !!current.records[family+"/"+id]);
+  }
+  async function save(method, family, old, ...args) {
+    if (!durable(family,old?.id)) {
+      if (disconnected) throw new Error("Cette fiche n’a pas été préparée.");
+      return api[method](family,old,...args);
+    }
+    const s = session;
+    // Une sélection en ligne peut désigner un parent hors périmètre. Lire sa
+    // révision sans étendre les branches préparées ni conserver le parent.
+    const extraParents = new Map();
+    if (online(s) && method !== "upload" && method !== "remove") {
+      const fields = args[0];
+      for (const {name,reference} of current.forms[family].champs) {
+        const id = fields[name];
+        if (!id || !current.forms[reference] || current.records[reference+"/"+id]) continue;
+        const {objet} = await api.loadForm(reference,id);
+        if (!online(s)) throw new Error("Session modifiée pendant la vérification du parent.");
+        extraParents.set(reference+"/"+id,{family:reference,state:objet,medias:{}});
+      }
+    }
+    const writer = extraParents.size ? ops.adapter({
+      update:(apply,...rest) => s.store.update(data => {
+        for (const [key,row] of extraParents) data.records[key] ||= row;
+        return apply(data);
+      },...rest),
+    },() => current) : s.editor;
+    const value = await writer[method](family,old,...args);
+    await reload(s);
+    if (live(s)) {
+      notify.postMessage(s.identity.proprietaire);
+      schedule(50);
+    }
+    return value;
+  }
+  const editor = {
+    ...api, send, durable,
+    get local() { return disconnected; },
+    get capabilities() { return disconnected && current ? session.editor.capabilities : api.capabilities; },
+    owner:() => current?.identite.proprietaire || api.owner(),
+    canEdit(key,fields) {
+      if (!disconnected) return api.canEdit(key,fields);
+      const rights = editor.capabilities.get(key);
+      return rights?.edition && (key!=="photos" || api.allowedPhoto(rights,fields.prestation_id ? "prestations":"observations","UPDATE"));
+    },
+    attachOptions:(input,url,live,error) => api.attachOptions(input,url,live,error,send),
+    async loadForm(key,id) {
+      if (!disconnected && !current?.records[key+"/"+id]?.state.revision.startsWith("local:")) {
+        try { return await api.loadForm(key,id); }
+        catch (error) {
+          if (!unreachable(error) || !current) throw error;
+          dispatchEvent(new Event("gemapi:network-failure"));
+        }
+      }
+      return session.editor.loadForm(key,id);
+    },
+    mutation:(...args) => save("mutation",...args),
+    remove:(...args) => save("remove",...args),
+    savePhoto:(...args) => save("savePhoto",...args),
+    saveBundle:(...args) => save("saveBundle",...args),
+    upload:(...args) => save("upload",...args),
+    preserve(owner,surface,draft) {
+      if (!current) return api.preserve(owner,surface,draft);
+      if (owner !== current.identite.proprietaire) return;
+      const s = session;
+      current.drafts[draft.draftId] = draft;
+      writing = draft;
+      render();
+      s.store.draft(draft.draftId,draft).then(() => {
+        if (live(s) && writing === draft) {
+          writing = null;
+          render();
+        }
+      }).catch(() => {
+        if (live(s)) {
+          writing = null;
+          delete current.drafts[draft.draftId];
+          incomplete = "Brouillon non sauvegardé. Gardez cette fenêtre ouverte.";
+          render();
+        }
+      });
+    },
+    recover(owner,surface) {
+      return (current && Object.values(current.drafts).find(d => !d.uncertain)) || api.recover(owner,surface);
+    },
+    forget(owner,surface,draft) {
+      if (!current) return api.forget(owner,surface,draft);
+      if (owner !== current.identite.proprietaire) return;
+      delete current.drafts[draft.draftId];
+      session.store.draft(draft.draftId).catch(() => {});
+      render();
+    },
+  };
+  // Transition en lecture seule. La reprise garde les identifiants et les dépendances.
+  $("#field-unlock").onclick = run(async s => {
+    const vault = await FieldVault.open($("#field-code").value);
+    $("#field-code").value = "";
+    try {
+      const data = await vault.read();
+      const assets = [], archive = $("#field-archive");
+      const refs = new Map();
+      for (const op of data.operations) if (op.media) refs.set(op.media.ref,op.media);
+      for (const draft of Object.values(data.drafts))
+        for (const meta of Object.values(draft.uploads || {})) refs.set(meta.ref,meta);
+      for (const row of Object.values(data.records))
+        for (const meta of Object.values(row.medias || {})) refs.set(meta.ref,meta);
+      for (const [id,meta] of refs) assets.push({id,blob:await vault.file(meta)});
+      if (session !== s || modal.hidden) return;
+      function link(blob,name) {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.textContent = "Récupérer "+name;
+        archive.append(a);
+      }
+      archive.replaceChildren();
+      link(new Blob([JSON.stringify(data)],{type:"application/json"}),"dossier-historique.json");
+      for (const {id,blob} of assets) link(blob,id+"-"+blob.name);
+      if (!ops.compatible(data)) throw new Error("Modèle antérieur, rapprochement manuel uniquement.");
+      if (!current || !online(s)) throw new Error("Préparez le patrimoine avec le compte d’origine pour reprendre les intentions.");
+      ops.checkOwner(s.identity,data.identite);
+      archive.append(api.button("Récupérer les saisies compatibles",run(async () => {
+        if (!online(s)) throw new Error("Reconnectez le compte d’origine.");
+        ops.checkOwner(data.identite,await api.send("/api/terrain/identite"));
+        await s.store.update(d => {
+          const known = new Set(d.operations.map(op => op.op));
+          const pending = new Set(d.operations.filter(op => op.status !== "confirmee").map(op => op.entity));
+          for (const op of data.operations) {
+            if (known.has(op.op)) continue;
+            if (op.status !== "confirmee") {
+              if (pending.has(op.entity) || !op.recu || !data.records[op.entity])
+                throw new Error("Une intention nécessite un rapprochement manuel. Utilisez l’archive.");
+              d.records[op.entity] = data.records[op.entity];
+            }
+            d.operations.push(op);
+          }
+          for (const [id,draft] of Object.entries(data.drafts)) {
+            const uploads = Object.fromEntries(Object.entries(draft.uploads || {}).map(([slot,meta]) =>
+              [slot, assets.find(a => a.id===meta.ref).blob]));
+            d.drafts[id] ||= {...draft,draftId:id,initial:new Map(draft.initial),uploads};
+          }
+        },assets);
+        await reload(s);
+        status.textContent = "Saisies récupérées. Le dossier d’origine est conservé.";
+        schedule();
+      })));
+    } finally { vault.close(); }
+  });
+  notify.onmessage = async ({data}) => {
+    const s = session;
+    if (s?.identity.proprietaire !== data) return;
+    await reload(s);
+    if (live(s)) repaint?.();
+  };
+  addEventListener("gemapi:session",reset);
+  addEventListener("gemapi:modifications",event => {
+    if (event.detail.context === session?.context) schedule();
+  });
+  addEventListener("gemapi:field-forget",() => remember(null));
+  document.addEventListener("visibilitychange",() => { if (!document.hidden) schedule(); });
+  window.FieldTerrain = {
+    mount(map,selection,refresh,open) { selected=selection; repaint=refresh; resume=open; },
+    show:run(show), editor, offline, restored, connect, localRead,
+    get local() { return disconnected && !!current; },
+    get prepared() { return !!current; },
+    pending(url) {
+      if (!current) return false;
+      const path = new URL(url,location.origin).pathname;
+      return current.operations.some(op => op.status!=="confirmee" &&
+        (path.endsWith("/"+op.id) || path.includes("/"+op.id+"/")));
+    },
+  };
 })();

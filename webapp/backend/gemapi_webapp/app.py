@@ -64,6 +64,15 @@ def require_build(version: str | None) -> None:
         raise HTTPException(409, "Version du shell indisponible.", headers={"Cache-Control": "no-cache"})
 
 
+class ShellAsset(FileResponse):
+    """Seul l’ETag versionné autorise à compléter un téléchargement interrompu."""
+
+    def _should_use_range(self, http_if_range: str) -> bool:
+        # Starlette consulte normalement aussi Last-Modified, volontairement
+        # absent ici car deux générations peuvent avoir le même horodatage.
+        return http_if_range == self.headers["etag"]
+
+
 class ShellFiles(StaticFiles):
     async def get_response(self, path, scope):
         require_build(QueryParams(scope["query_string"]).get("v"))
@@ -71,7 +80,7 @@ class ShellFiles(StaticFiles):
 
     def file_response(self, full_path, stat_result, scope, status_code=200):
         versioned = "v" in QueryParams(scope["query_string"])
-        response = FileResponse(full_path, status_code=status_code, stat_result=stat_result,
+        response = ShellAsset(full_path, status_code=status_code, stat_result=stat_result,
                                 headers={"Cache-Control": "public, max-age=31536000, immutable" if versioned else "no-cache"})
         # Deux images successives peuvent livrer des ressources de même taille et mtime.
         resource_tag = response.headers["etag"].strip('"')

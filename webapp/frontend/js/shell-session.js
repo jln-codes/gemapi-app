@@ -1,4 +1,4 @@
-// La session PostgreSQL gouverne les échanges réseau. Le dossier personnel se déverrouille localement.
+// La session PostgreSQL gouverne les échanges réseau. La projection reste locale pendant une coupure.
 (() => {
   "use strict";
   const button = document.querySelector("#session-account");
@@ -64,7 +64,7 @@
     }
     if (state === "checking") return;
     if (state === "anonymous" || choice === "login" || !isMap) showLogin(state);
-    if (!requestLocal && state === "offline" && isMap && fieldAvailable && choice === "auto") {
+    if (!requestLocal && state === "offline" && isMap && (fieldAvailable || window.FieldTerrain?.local) && choice === "auto") {
       showWorkspace();
       return;
     }
@@ -112,7 +112,17 @@
     window.BusinessRuntime?.stop();
     window.dispatchEvent(new CustomEvent("gemapi:session", {detail:null}));
   }
-  function unavailable() {
+  async function unavailable() {
+    const capture = generation;
+    if (isMap && choice === "auto" && await FieldTerrain.offline().catch(() => false)) {
+      if (generation !== capture) return;
+      showAccountAction("offline");
+      showWorkspace();
+      clearTimeout(retry);
+      if (navigator.onLine && !document.hidden) retry = setTimeout(refresh,3000);
+      return;
+    }
+    if (generation !== capture) return;
     if (button.dataset.state !== "offline") clear("offline");
     else showAccountAction("offline");
     if (navigator.onLine && !document.hidden) retry = setTimeout(refresh, 3000);
@@ -137,6 +147,7 @@
       if (!next?.context) {
         if ([401,403].includes(res.status)) {
           sessionMessage = SessionLogin.reason(body, res.status);
+          dispatchEvent(new Event("gemapi:field-forget"));
           rememberFieldSession(false);
           if (button.dataset.state !== "anonymous") clear("anonymous");
           else showAccountAction("anonymous");
@@ -145,6 +156,7 @@
       }
       sessionMessage = "";
       if (next.context !== identity?.context) {
+        if (isMap) dispatchEvent(new Event("gemapi:field-forget"));
         clear();
         identity = next;
         rememberFieldSession(true);
@@ -160,7 +172,10 @@
           history.replaceState(history.state, "", location.pathname + location.search);
           FieldTerrain.show();
         }
-      } else showAccountAction("authenticated");
+      } else {
+        window.FieldTerrain?.restored();
+        showAccountAction("authenticated");
+      }
       activityInterval = Number(res.headers.get("X-Gemapi-Activity-Interval")) || 30000;
     } catch {
       if (captured === generation) unavailable();
@@ -181,13 +196,13 @@
   }
   button.addEventListener("click", async () => {
     if (button.disabled || signingOut) return;
-    if (!identity) {
+    if (!identity || button.dataset.state==="offline") {
       choice = "login";
       showLogin(button.dataset.state);
       void present(button.dataset.state);
       return;
     }
-    // Interroger les protections déjà enregistrées par les éditeurs et le coffre
+    // Interroger les protections déjà enregistrées par les éditeurs
     // avant de révoquer la session. L’écran de connexion reste dans le même onglet.
     if (!dispatchEvent(new Event("beforeunload", {cancelable:true})) &&
         !confirm("Des modifications ne sont pas enregistrées. Se déconnecter ?")) return;
@@ -197,6 +212,8 @@
     try {
       const res = await submit("logout");
       if (res.ok) {
+        dispatchEvent(new Event("gemapi:field-forget"));
+        try { localStorage.removeItem("gemapi:projection-active"); } catch {}
         rememberFieldSession(false);
         requestLocal = false;
         choice = "login";
@@ -213,12 +230,6 @@
     }
   });
   channel.onmessage = () => { choice = "auto"; clear(); void refresh(); };
-  addEventListener("gemapi:field-lock", () => queueMicrotask(() => {
-    if (choice === "field" && document.querySelector("#offline-consultation-modal")?.hidden) {
-      choice = "login";
-      void present(button.dataset.state);
-    }
-  }));
   addEventListener("pagehide", () => {
     clear();
     SessionLogin.hide();
@@ -230,6 +241,7 @@
     generation++; // Une réponse en vol avant la coupure ne peut pas rouvrir le shell.
     unavailable();
   });
+  addEventListener("gemapi:network-failure",unavailable);
   addEventListener("online", refresh);
   addEventListener("DOMContentLoaded", refresh);
   addEventListener("pageshow", event => { if (event.persisted) void refresh(); });

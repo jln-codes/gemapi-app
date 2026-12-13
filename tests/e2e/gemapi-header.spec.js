@@ -79,7 +79,6 @@ for (const [view, width, height] of [
 ]) {
   test("structure " + view + " " + width, async ({ page, context }) => {
     test.setTimeout(180000);
-    let code;
     const name = "apres-" + view + "-" + width;
     await page.setViewportSize({ width, height });
     if (width === 390)
@@ -113,14 +112,11 @@ for (const [view, width, height] of [
       await page.locator("#toggle-map-search").click();
     }
     if (view === "carte") {
-      await page.locator("#toggle-tools-menu").click();
-      await page.getByRole("menuitem", { name: "Dossier terrain…" }).click();
-      await page.locator("#field-enrol").click();
-      code = await page.locator("#field-code-issued").textContent();
-      await page.locator("#field-code").fill(code);
-      await page.locator("#field-unlock").click();
-      await expect(page.locator("#field-lock")).toBeVisible();
+      await require("./fixtures/prepare-field").panel(page);
+      await expect(page.locator("#field-limit")).toHaveValue("0");
+      await expect(page.locator("#field-code")).toBeHidden();
       await page.locator("#close-offline-consultation-modal").click();
+      expect(await layout(page)).toEqual(original);
     }
     await page.getByRole("button", {name:/Se déconnecter$/}).click();
     await expect(priv).toBeDisabled();
@@ -135,25 +131,12 @@ for (const [view, width, height] of [
     await expectLoginOnly(page);
     await capture(page, name + "-hors-ligne");
     if (view === "carte") {
-      await page.getByRole("button",{name:"Ouvrir le dossier terrain local"}).click();
-      await expect(page.locator("[data-session-icon=database-off]")).toBeVisible();
-      await expect(page.locator("#field-code")).toBeVisible();
-      await capture(page, name + "-dossier-verrouille");
+      await expect(page.locator("#field-state")).toBeHidden();
+      await expect(page.locator("#field-selection")).toBeEmpty();
       if (baseTab) {
         await expectLoginOnly(baseTab);
-        await expect(baseTab.locator("#app-workspace")).toBeHidden();
-        await capture(baseTab, "apres-base-dossier-carte-verrouille");
-      }
-      await page.locator("#field-code").fill(code);
-      await page.locator("#field-unlock").click();
-      await expect(page.locator("#field-lock")).toBeVisible();
-      expect(await layout(page)).toEqual(original);
-      await expect(page.locator("[data-synchronize-now]")).toBeDisabled();
-      await capture(page, name + "-dossier-deverrouille");
-      if (baseTab) {
         await expect(baseTab.locator("#show-statistics")).toBeDisabled();
         await expect(baseTab.locator("#app-workspace")).toBeHidden();
-        await capture(baseTab, "apres-base-dossier-carte-deverrouille");
       }
     }
   });
@@ -195,7 +178,7 @@ test("une vérification obsolète ne rouvre pas la session après déconnexion",
     await delayed;
     await route.fulfill({response});
   }, {times:1});
-  await page.evaluate(() => dispatchEvent(new Event("pageshow")));
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
   expect(await captured).toBe(200);
   const lateResponse = page.waitForResponse(r => new URL(r.url()).pathname === "/api/auth/me" && r.status() === 200);
   try {
@@ -213,7 +196,7 @@ test("serveur indisponible en session terrain puis retour de PostgreSQL", async 
   await expect(account.locator('[data-session-icon="database"]')).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(true);
   await page.route("**/api/auth/me", route => route.fulfill({status:503}));
-  await page.evaluate(() => dispatchEvent(new Event("pageshow")));
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
   await expect(account).toHaveAttribute("title", "Se connecter");
   await expect(account.locator('[data-session-icon="database-off"]')).toBeVisible();
   await account.click();

@@ -70,7 +70,11 @@
       cache: "no-store",
       signal: lifetime.signal,
     });
-    const result = await response.json();
+    // Une passerelle HTTP indisponible peut renvoyer du HTML ou un corps vide.
+    const result = await response.json().catch(error => {
+      if (![502,503,504].includes(response.status)) throw error;
+      return {detail:"Serveur indisponible."};
+    });
     if (account !== identity) throw stop();
     if (!response.ok) {
       if (response.status === 401 || result.detail === "La session a changé.")

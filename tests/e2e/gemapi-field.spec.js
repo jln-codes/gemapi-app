@@ -31,21 +31,20 @@ async function openRecord(page, family, id) {
   expect((await response).status()).toBe(200);
   await expect(page.locator("#map-read-detail")).toBeVisible({ timeout: 25000 });
 }
-async function dossier(page) {
-  await page.locator("#toggle-tools-menu").click();
-  await page.getByRole("menuitem", { name: "Dossier terrain…" }).click();
-}
-async function unlock(page, code) {
-  await page.locator("#field-code").fill(code);
-  await page.locator("#field-unlock").click();
-  await expect(page.locator("#field-lock")).toBeVisible({timeout: 20000});
+const {prepare,panel} = require("./fixtures/prepare-field");
+const roots = ["systemes","ah","cours_eau","sites_terrestres"];
+async function createFromMap(page,family) {
+  await page.locator("#toggle-create-menu").click();
+  const entry = page.locator('[data-create-type="'+family+'"]');
+  await entry.evaluate(button => button.closest("details").open = true);
+  await entry.click();
 }
 async function owner(page) {
   const me = await (await page.request.get("/api/auth/me")).json();
   return { "X-Gemapi-Context": me.context };
 }
 const parent = "da1449a0-5d93-541e-bed9-65321f37ebfd";
-test("Réouverture sans réseau, saisie liée, original, synchronisation et isolation du dossier chiffré", async ({
+test("Réouverture sans réseau, saisie liée, original, synchronisation et isolation des projections", async ({
   page,
   context,
   baseURL,
@@ -60,37 +59,18 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await expect(consultation.getByText("10/01/2026", {exact:true})).toBeVisible();
   await expect(consultation.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  await dossier(page);
-  await page.locator("#field-enrol").click();
-  const secret = await page.locator("#field-code-issued").textContent();
-  await unlock(page, secret);
-  await page.locator("#prepare-offline").click();
-  await expect(page.locator("#offline-status")).toHaveText("Fiche et choix de formulaire préparés.", {
-    timeout: 20000,
-  });
-  await page.locator("#field-lock").click();
+  await prepare(page,roots,1);
   await context.setOffline(true);
   await page.close();
   const field = await context.newPage();
   await field.setViewportSize({ width: 390, height: 844 });
-  await field.goto("/carte");
-  await dossier(field);
-  await field.locator("#field-code").fill("0000-0000-0000-0000-0000-0000-0000-0000");
-  await field.locator("#field-unlock").click();
-  await expect(field.locator("#offline-status")).toContainText("Aucun dossier");
-  await unlock(field, secret);
-  await expect(field.locator("#toggle-create-menu")).toBeDisabled();
-  const storedSheet = field.locator("#field-records");
-  await storedSheet.getByRole("button", {name:"Érosion constatée", exact:true}).click();
+  await field.goto("/carte?entity=observations&id="+parent);
+  await expect(field.locator("#toggle-create-menu")).toBeEnabled();
+  const storedSheet = field.locator("#map-read-detail");
   await expect(storedSheet.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await storedSheet.getByText("Informations techniques", {exact:true}).click();
-  await expect(storedSheet.locator("details").getByText("Oui", {exact:true})).toBeVisible();
-  await storedSheet.getByRole("button", {name:"Retour au dossier"}).click();
-  await field
-    .locator("#field-records")
-    .getByRole("button", { name: "Créer · Observations", exact: true })
-    .click();
-  const form = field.locator("#terrain-local-edition");
+  await expect(storedSheet.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
+  await createFromMap(field,"observations");
+  const form = field.locator("#terrain-edition");
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await expect(form.locator("[name=urgence_id] option[value='']")).toHaveCount(0);
   await form.locator("[name=designation]").fill(observationTitle);
@@ -101,37 +81,27 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await expect.poll(() => target.locator("option").count()).toBeGreaterThan(1);
   await target.selectOption({ index: 1 });
   const selectedParent = await target.inputValue();
-  await expect(field.locator("#offline-status")).toContainText("Brouillon conservé");
-  await field.locator("#field-lock").click();
-  await unlock(field, secret);
-  await field.getByRole("button", {name:/Reprendre le brouillon/}).click();
+  await expect(field.locator("#field-state")).toContainText("Brouillon conservé");
+  await field.reload();
   await expect(form.getByLabel("Famille patrimoniale")).toHaveValue("desordre_id");
   await expect(target).toHaveValue(selectedParent);
   await form.getByRole("button", { name: "Enregistrer" }).click();
   await expect(field.locator("[data-count=pending]")).toHaveText("1");
-  await field
-    .locator("#field-records")
-    .getByRole("button", { name: /Créer · Photo/ })
-    .click();
+  await createFromMap(field,"photos");
   await form.locator("[name=designation]").fill(photoTitle);
   await form.locator("[name=famille_patrimoniale]").selectOption("observation_id");
   const observation = form.locator("[name=observation_id]");
   await form.locator('[name=observation_id] + input[type=search]').fill(observationTitle);
   await observation.selectOption({ label: observationTitle });
   await form.locator("[type=file]").setInputFiles("demo/photos/photo_4x3.jpg");
-  await expect(field.locator("#offline-status")).toContainText("Brouillon conservé");
-  await field.locator("#field-lock").click();
-  await expect(form).toHaveCount(0);
+  await field.waitForFunction(async () => {
+    const store = await FieldProjection.open(JSON.parse(localStorage.getItem("gemapi:projection-active")).identity);
+    try {return Object.values((await store.read()).drafts).some(d => d.uploads.original?.size);} finally {store.close();}
+  });
   await field.close();
   const restored = await context.newPage();
   await restored.goto("/carte");
-  await dossier(restored);
-  await unlock(restored, secret);
-  await restored
-    .locator("#field-records")
-    .getByRole("button", { name: /Reprendre le brouillon/ })
-    .click();
-  const photoForm = restored.locator("#terrain-local-edition");
+  const photoForm = restored.locator("#terrain-edition");
   await expect(photoForm.locator("[name=designation]")).toHaveValue(photoTitle);
   expect(await photoForm.locator("[type=file]").evaluate((i) => i.files[0].size)).toBe(
     fs.statSync("demo/photos/photo_4x3.jpg").size,
@@ -139,13 +109,13 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await photoForm.getByRole("button", { name: "Enregistrer" }).click();
   await expect(restored.locator("[data-count=pending]")).toHaveText("3");
   const stored = await restored.evaluate(async () => {
-    const listing = (await indexedDB.databases()).filter((x) => x.name?.startsWith("gemapi-terrain-v1-"));
+    const listing = (await indexedDB.databases()).filter((x) => x.name==="gemapi-field-projection-905");
     const db = await new Promise((resolve) => {
       const r = indexedDB.open(listing[0].name);
       r.onsuccess = () => resolve(r.result);
     });
     const entries = await Promise.all(
-      ["metadata", "photoMedia"].map(
+      ["journal", "captures"].map(
         (name) =>
           new Promise((resolve) => {
             const r = db.transaction(name).objectStore(name).getAll();
@@ -157,22 +127,14 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
     return {
       metadata: JSON.stringify(entries),
       files: entries[1].length,
-      encrypted: entries.flat().every((row) => row.sealed?.ciphertext instanceof ArrayBuffer),
     };
   });
-  expect(stored.encrypted).toBe(true);
   expect(stored.files).toBeGreaterThan(0);
-  expect(stored.metadata.includes("privé")).toBe(false);
-  expect(stored.metadata.includes(secret)).toBe(false);
+  expect(stored.metadata.includes(photoTitle)).toBe(true);
   expect(stored.metadata.includes(process.env.GEMAPI_TEST_PASSWORD)).toBe(false);
   await context.setOffline(false);
   await expect(restored.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
-  await expect(restored.locator("#field-access-controls")).toBeVisible({ timeout: 20000 });
-  await unlock(restored, secret);
-  await restored.locator("[data-synchronize-now]").click();
-  await expect(restored.locator("[data-count=synced]")).toHaveText("3", { timeout: 20000 });
-  await restored.locator("[data-synchronize-now]").click();
-  await expect(restored.locator("[data-count=synced]")).toHaveText("3");
+  await expect(restored.locator("[data-count=synced]")).toHaveText("3", { timeout: 60000 });
   const result = await restored.request.get(
     "/api/consultation/recherche?famille=photos&q=" + encodeURIComponent(photoTitle),
     { headers: await owner(restored) },
@@ -187,11 +149,8 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   const other = await context.newPage();
   await closeTestSession({ context, baseURL });
   await login(other, "prestataire");
-  await expect(restored.locator("#field-access-controls")).toBeVisible();
-  await restored.locator("#field-code").fill(secret);
-  await restored.locator("#field-unlock").click();
-  await expect(restored.locator("#offline-status")).toContainText("diffère");
-  await expect(restored.locator("#field-records")).toBeEmpty();
+  await expect(restored.locator("#field-state")).toBeHidden();
+  await expect(restored.locator("[data-count=synced]")).toHaveText("0");
 });
 
 test("Le replay conserve l’intention après perte du reçu ou conflit web et garde le contenu verrouillé si son intégrité est incertaine", async ({
@@ -318,19 +277,13 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
   );
   await openRecord(page, "desordres", base.id);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await dossier(page);
-  await page.locator("#field-enrol").click();
-  const code = await page.locator("#field-code-issued").textContent();
-  await unlock(page, code);
-  await page.locator("#prepare-offline").click();
-  await expect(page.locator("#offline-status")).toContainText("Fiche et choix", { timeout: 20000 });
+  await prepare(page,roots);
   const previous = await owner(page);
   await context.setOffline(true);
-  await page.reload();
-  await dossier(page);
-  await unlock(page, code);
-  await page.locator("#field-records").getByRole("button", { name: "Modifier", exact: true }).click();
-  const form = page.locator("#terrain-local-edition");
+  await page.goto("/carte?entity=desordres&id="+base.id);
+  await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
+  const form = page.locator("#terrain-edition");
+  await expect(form).toBeVisible({timeout:15000});
   await form.locator("[name=designation]").fill("Brouillon GPS personnel");
   await form.locator("[name=geometry_type]").selectOption("LineString");
   const gps = page.locator("[data-gps-owner=desordres]").filter({has:page.locator("[data-gps=pause]:visible")});
@@ -343,11 +296,8 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
     receive({coords:{longitude:2.6,latitude:50.2,accuracy:3},timestamp:now-6000});
     receive({coords:{longitude:2.6003,latitude:50.2,accuracy:3},timestamp:now});
   });
-  // Même verrouillage que celui déclenché par la mise en arrière-plan.
-  await page.locator("#field-lock").evaluate(button => button.click());
-  await expect(form).toHaveCount(0);
-  await unlock(page, code);
-  await page.getByRole("button",{name:/Reprendre le brouillon/}).click();
+  await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
+  await page.reload();
   await expect(gps.locator("[data-gps=pause]")).toHaveText("Reprendre");
   await gps.locator("[data-gps=finish]").click();
   await page.locator(".gps-geometry-tracking--floating [data-gps=confirm]").click();
@@ -369,18 +319,12 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
   const other = await context.newPage();
   await login(other, "lecteur");
   await page.goto("/carte");
-  await dossier(page);
-  await page.locator("#field-code").fill(code);
-  await page.locator("#field-unlock").click();
-  await expect(page.locator("#offline-status")).toContainText("diffère");
+  await expect(page.locator("#field-state")).toBeHidden();
+  await expect(page.locator("[data-count=pending]")).toHaveText("0");
   await closeTestSession({ context, baseURL });
   await login(other, "gestion");
   await page.goto("/carte");
-  await dossier(page);
-  await unlock(page, code);
-  await expect(page.locator("[data-count=pending]")).toHaveText("1");
-  await page.locator("[data-synchronize-now]").click();
-  await expect(page.locator("[data-count=synced]")).toHaveText("1", { timeout: 20000 });
+  await expect(page.locator("[data-count=synced]")).toHaveText("1", { timeout: 60000 });
   const result = await page.evaluate((id) => GemapiEditing.loadForm("desordres", id), base.id);
   expect(result.objet.champs.designation).toBe("Brouillon GPS personnel");
   expect(result.objet.champs.geometry.type).toBe("Point");
@@ -481,12 +425,13 @@ test("Fermeture du processus Chromium et récupération après un quota IndexedD
     await login(page, "gestion");
     await openRecord(page, "observations", parent);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await dossier(page);
-    await page.locator("#field-enrol").click();
-    code = await page.locator("#field-code-issued").textContent();
-    await unlock(page, code);
-    await page.locator("#prepare-offline").click();
-    await expect(page.locator("#offline-status")).toContainText("Fiche et choix", { timeout: 20000 });
+    await prepare(page,["digues"]);
+    code = await page.evaluate(async () => {
+      const code = FieldVault.newCode();
+      const v = await FieldVault.open(code,FieldOperations.initial(await GemapiEditing.send("/api/terrain/identite")));
+      await v.close();
+      return code;
+    });
     const me = await owner(page);
     await field.request.post("/api/auth/logout", {
       headers: { ...me, Origin: baseURL, "X-Gemapi-CSRF": "1" },
@@ -496,9 +441,8 @@ test("Fermeture du processus Chromium et récupération après un quota IndexedD
     await field.setOffline(true);
     page = field.pages()[0];
     await page.goto("/carte");
-    await dossier(page);
-    await unlock(page, code);
-    await expect(page.locator("#field-records button").first()).toBeVisible();
+    await expect(page.locator("#field-state")).toContainText("Hors connexion");
+    await expect(page.locator("#toggle-create-menu")).toBeEnabled();
     const result = await page.evaluate(async (code) => {
       const v = await FieldVault.open(code),
         original = LocalProjection.createStore;
@@ -649,24 +593,23 @@ for (const version of [800, 901, 902, 903, 904]) test(`Une intention du dossier 
     return {code, operation};
   }, {base64: photo.toString("base64"), version});
 
-  await dossier(page);
-  await unlock(page, fixture.code);
-  await expect(page.locator("#offline-status")).toContainText("modèle antérieur");
-  await expect(page.locator("[data-synchronize-now]")).toBeDisabled();
-  await expect(page.locator("#prepare-offline")).toBeHidden();
-  await page.getByRole("button", {name: "Consulter l’intention conservée"}).click();
-  const records = page.locator("#field-records");
-  await expect(records.locator("pre")).toBeVisible();
-  expect(JSON.parse(await records.locator("pre").textContent())).toEqual(fixture.operation);
-  const original = records.getByRole("link", {name: "original-ancien.jpg"});
-  await expect(original).toHaveAttribute("download", "original-ancien.jpg");
+  await panel(page);
+  await page.locator("#field-legacy summary").click();
+  await page.locator("#field-code").fill(fixture.code);
+  await page.locator("#field-unlock").click();
+  const archive = page.locator("#field-archive a").first();
+  await expect(archive).toBeVisible();
+  expect(await archive.evaluate(async a => (await (await fetch(a.href)).json()).operations)).toEqual([fixture.operation]);
+  await expect(page.locator("#field-archive button")).toHaveCount(0);
+  const original = page.locator("#field-archive a").last();
+  await expect(original).toHaveAttribute("download", /original-ancien.jpg$/);
   const digest = await original.evaluate(async link => {
     const response = await fetch(link.href);
     const bytes = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
     return Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("");
   });
   expect(digest).toBe(require("node:crypto").createHash("sha256").update(photo).digest("hex"));
-  await page.locator("#field-lock").click();
+  await page.locator("#close-offline-consultation-modal").click();
   const result = await page.evaluate(async code => {
     const vault = await FieldVault.open(code);
     let calls = 0, message;
@@ -758,26 +701,18 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
 test("Transfert hors ligne depuis la fiche préparée et reprise sous la même identité", async ({page,context}) => {
   await login(page,"gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
-  const {code,old} = await page.evaluate(async () => {
-    const api = GemapiEditing;
-    const {items} = await api.send("/api/consultation/recherche?famille=parties_physiques&q=&limite=1");
-    const pack = await api.send("/api/terrain/preparation/parties_physiques/"+items[0].id);
-    const code = FieldVault.newCode();
-    const vault = await FieldVault.open(code,FieldOperations.initial(pack.identite));
-    await vault.update(data => FieldOperations.install(data,pack));
-    await vault.close();
-    return {code,old:pack.objet};
+  const old = await page.evaluate(async () => {
+    const {items} = await GemapiEditing.send("/api/consultation/recherche?famille=parties_physiques&q=&limite=1");
+    return (await GemapiEditing.loadForm("parties_physiques",items[0].id)).objet;
   });
+  await prepare(page,["digues","ah"]);
   const parents = ["digue_id","ah_ouvrage_id","ah_section_id"];
   const original = parents.find(key => old.champs[key]);
   const next = parents.find(key => key !== original);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
-  await page.reload();
-  await dossier(page);
-  await unlock(page,code);
-  await page.locator("#field-records button").first().click();
-  await page.locator("#field-records").getByRole("button",{name:"Transférer"}).click();
+  await page.goto("/carte?entity=parties_physiques&id="+old.id);
+  await page.locator("#map-read-detail").getByRole("button",{name:"Transférer"}).click();
   const dialog = page.locator(".heritage-transfer");
   await expect(dialog.locator("[name=family]")).toHaveValue(original);
   await dialog.locator("[name=family]").selectOption(next);
@@ -788,14 +723,9 @@ test("Transfert hors ligne depuis la fiche préparée et reprise sous la même i
   const proposed = await choice.inputValue();
   await dialog.locator("[data-confirm]").click();
   await expect(page.locator("[data-count=pending]")).toHaveText("1");
-  await page.locator("#field-lock").click();
   await context.setOffline(false);
-  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
-  await unlock(page,code);
   const read = () => page.evaluate(async id => (await GemapiEditing.loadForm("parties_physiques",id)).objet,old.id);
-  expect((await read()).revision).toBe(old.revision);
-  await page.locator("[data-synchronize-now]").click();
-  await expect(page.locator("[data-count=synced]")).toHaveText("1",{timeout:20000});
+  await expect(page.locator("[data-count=synced]")).toHaveText("1",{timeout:60000});
   const saved = await read();
   expect(saved.champs[original]).toBeNull();
   expect(saved.champs[next]).toBe(proposed);

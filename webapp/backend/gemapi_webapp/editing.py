@@ -146,7 +146,10 @@ def option_query(db, ref, query, offset, selected, *, proof):
     )
 
 
-def snapshot(db, key, identifier, lock=False):
+ROW_REVISION = "encode(sha256(pg_catalog.record_send(t) || pg_catalog.xidsend(t.xmin)),'hex')"
+
+
+def snapshot_columns(key):
     names = fields(key)
     projection = [
         f"ST_AsGeoJSON(ST_Transform(t.{n},4326),15)::json AS {n}" if n in GEOMETRY else "t." + n
@@ -157,9 +160,13 @@ def snapshot(db, key, identifier, lock=False):
     if key == "prestations":
         projection.extend(("t.origine_mesures", "t.capture_le"))
     metadata = "t.modifie_par, t.date_modification"
+    return (f"{','.join(projection)}, t.id, {metadata}, "
+            f"{ROW_REVISION} AS revision")
+
+
+def snapshot(db, key, identifier, lock=False):
     row = db.rows(
-        f"""SELECT {','.join(projection)}, t.id, {metadata},
-        encode(sha256(pg_catalog.record_send(t) || pg_catalog.xidsend(t.xmin)),'hex') AS revision
+        f"""SELECT {snapshot_columns(key)}
         FROM {db.schema}.{key} t WHERE t.id=%s {'FOR UPDATE OF t' if lock else ''}""",
         (identifier,),
     )
@@ -169,8 +176,6 @@ def snapshot(db, key, identifier, lock=False):
     extra = {}
     if key in photo_records.PARENT_COLUMNS:
         extra["photos"] = photo_records.children(db, key, identifier)
-    if key == "photos":
-        extra["reference_fichier"] = state.pop("reference_fichier")
     if key == "digues":
         # Même ordre de verrouillage pour le contrôle puis la réinsertion des UUID.
         extra["decoupage"] = db.rows(f"""
@@ -181,6 +186,14 @@ def snapshot(db, key, identifier, lock=False):
                   FROM {db.schema}.troncons_virtuels v WHERE digue_id=%s ORDER BY id
                   {'FOR UPDATE OF v' if lock else ''}) intervals
         """, (identifier,))[0]
+    return snapshot_row(key, state, extra)
+
+
+def snapshot_row(key, state, extra=None):
+    state = dict(state)
+    extra = dict(extra or {})
+    if key == "photos":
+        extra["reference_fichier"] = state.pop("reference_fichier")
     capture = {k: state.pop(k) for k in ("origine_mesures", "capture_le")} if key == "prestations" else {}
     return {
         **capture, **extra,
