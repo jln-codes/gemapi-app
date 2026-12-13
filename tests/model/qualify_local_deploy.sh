@@ -16,7 +16,7 @@ chmod 755 "$sock"
 if [ "$mode" = tcp ]; then chmod 700 "$sock"; fi
 git clone -q --no-hardlinks . "$clone"
 # Inclure les sources de la candidate lors d’une recette avant commit.
-cp scripts/{install-demo.sh,install_demo.py,local_postgres.py,demo_runtime.py,demo_env.py,demo_reset.py,demo_images.py,demo_distribution.py,demo_update.py} "$clone/scripts/"
+cp scripts/{install-demo.sh,install_demo.py,proxy.py,local_postgres.py,demo_runtime.py,demo_env.py,demo_reset.py,demo_images.py,demo_distribution.py,demo_update.py} "$clone/scripts/"
 cp .env.example "$clone/"
 cp docker/compose.ghcr.yaml docker/compose.demo-*.yaml "$clone/docker/"
 cp demo/data/import_demo.py "$clone/demo/data/"

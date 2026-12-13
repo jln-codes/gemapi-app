@@ -1,6 +1,7 @@
 """Installer, vérifier et démarrer une instance de production explicitement préparée par le DBA."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 from uuid import UUID
@@ -8,6 +9,7 @@ from uuid import UUID
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
+import proxy
 from qgis_bundle import bundle
 from production import ROOT, Target, run, verify_hba
 from model.install import install, permissions, trusted_path
@@ -19,10 +21,21 @@ def compose_start(args, target):
             "--env-file", str(args.env_file.resolve()), "-f", str(ROOT / "compose.yaml")]
     for override in args.override:
         base += ["-f", str(override.resolve())]
-    config = subprocess.run([*base, "config", "--format", "json"], capture_output=True, check=True)
+    environment = os.environ.copy()
+    if args.proxy:
+        from demo_env import assignments
+        from local_postgres import docker_environment
+        environment = docker_environment(ROOT)
+        origin = assignments(args.env_file.read_text())[0].get("AUTH_ORIGIN", "")
+        environment.update(proxy.settings(args.proxy, origin))
+        base += ["-f", str(ROOT / "docker/compose.proxy.yaml")]
+    config = subprocess.run([*base, "config", "--format", "json"], env=environment, capture_output=True, check=True)
     services = json.loads(config.stdout)["services"]
     app = services["app"]
     env = app["environment"]
+    if args.proxy and (env["AUTH_ORIGIN"] != origin or any(services[key].get("ports")
+                                                          for key in ("app", "basemap", "caddy"))):
+        raise ValueError("Origine ou publication de ports incompatible avec le frontal externe.")
     if (env.get("AUTH_DEPLOYMENT") != "production" or env.get("AUTH_DEMO_PREFILL") != "0"
             or any(env.get(k) for k in ("AUTH_DEMO_LOGIN", "AUTH_DEMO_PASSWORD"))
             or env.get("FIELD_INSTANCE_ID") != target.instance
@@ -38,7 +51,7 @@ def compose_start(args, target):
     if any("gemapi-demo" in str(m) or ".env.demo" in str(m) for svc in services.values()
            for m in svc.get("volumes", [])):
         raise ValueError("Montage de démonstration interdit.")
-    subprocess.run([*base, "up", "-d", "--no-build"], check=True)
+    subprocess.run([*base, "up", "-d", "--no-build"], env=environment, check=True)
 
 
 def main():
@@ -52,6 +65,7 @@ def main():
     start = ops.add_parser("start")
     start.add_argument("--env-file", type=Path, required=True)
     start.add_argument("--override", type=Path, action="append", default=[])
+    start.add_argument("--proxy", type=Path, help="Fiche TOML du frontal HTTPS externe")
     args = parser.parse_args()
     target = Target.load(args.target)
     with target.connect() as db:

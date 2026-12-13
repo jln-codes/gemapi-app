@@ -1,0 +1,31 @@
+{
+	servers {
+		trusted_proxies static {$GEMAPI_EDGE_ADDRESS}
+		trusted_proxies_strict
+	}
+}
+
+(headers) {
+	header_up -Forwarded
+	header_up -X-Real-IP
+	header_up X-Forwarded-For {client_ip}
+	header_up X-Forwarded-Proto https
+	header_up X-Forwarded-Host {$GEMAPI_SITE_HOST}
+}
+
+:8080 {
+	@denied not remote_ip {$GEMAPI_EDGE_ADDRESS}
+	@other not host {$GEMAPI_SITE_HOST}
+	@private path /internal /internal/* /basemap/internal /basemap/internal/*
+	route {
+		respond @denied 403
+		respond @other 421
+		respond @private 404
+		reverse_proxy /basemap/* basemap:8788 {
+			import headers
+		}
+		reverse_proxy gemapi-http:8000 {
+			import headers
+		}
+	}
+}

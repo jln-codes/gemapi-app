@@ -21,6 +21,7 @@ import demo_distribution
 import demo_env
 import demo_images
 import demo_update
+import proxy
 import local_postgres as local_pg
 from demo_runtime import photo_plan, verify_http
 
@@ -296,6 +297,12 @@ def verified_compose(env_file, config, images=None):
             env.update(images)
             for filename in [*config["COMPOSE_FILE"].split(":"), demo_images.OVERRIDE]:
                 command.extend(["-f", str(ROOT / filename)])
+        proxy_file = PRIVATE / "proxy.toml"
+        if proxy_file.exists():
+            if not images or "docker/compose.demo-public.yaml" not in config["COMPOSE_FILE"].split(":"):
+                raise ValueError("Le frontal externe exige une démonstration HTTPS distribuée.")
+            env.update(proxy.settings(proxy_file, config["AUTH_ORIGIN"]))
+            command.extend(["-f", str(ROOT / "docker/compose.proxy.yaml")])
 
         def compose(*arguments, **kwargs):
             return subprocess.run([*command, *arguments], cwd=ROOT, env=env, check=True, **kwargs)
@@ -556,8 +563,9 @@ def dispatch(options):
     if args.tls_project and not public:
         raise ValueError("La reprise des volumes TLS nécessite le mode public.")
     if public:
-        if public != "https://gemapi.dev" or not (ROOT / demo_distribution.MANIFEST).is_file():
-            raise ValueError("Le mode public nécessite le kit autonome et l’origine https://gemapi.dev.")
+        proxy.https_host(public)
+        if not (ROOT / demo_distribution.MANIFEST).is_file():
+            raise ValueError("Le mode public nécessite le kit autonome.")
         manifest = demo_distribution.load(ROOT, demo_images.REGISTRY, verify_files=False)
         if not demo_distribution.PUBLIC_FILES <= manifest["files"].keys():
             raise ValueError("Le kit ne contient pas les fichiers de déploiement public.")
@@ -655,8 +663,7 @@ def main():
     cli.add_argument("--db-port", type=port, help="Port PostgreSQL vu depuis Docker (défaut : 5432)")
     cli.add_argument("--ca", help="Fichier PEM de l’autorité PostgreSQL si elle est privée")
     cli.add_argument("--tls-project", help="Réutiliser les deux volumes TLS existants de ce projet Compose public")
-    cli.add_argument("--public-origin", choices=("https://gemapi.dev",),
-                     help="Installer la démonstration publique HTTPS du kit autonome sur le cluster Ubuntu")
+    cli.add_argument("--public-origin", help="Origine HTTPS publique du kit sur le cluster Ubuntu")
     cli.add_argument("--web-port", type=port, help="Port HTTP sur la boucle locale (défaut : 8080)")
     cli.add_argument("--env-file", choices=(".env", ".env.demo"), help="Configuration privée à utiliser (défaut : .env)")
     cli.add_argument("--recover-env", type=Path, metavar="FICHIER",

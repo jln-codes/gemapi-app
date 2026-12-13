@@ -1,0 +1,37 @@
+services:
+  app:
+    restart: unless-stopped
+    environment:
+      GEMAPI_PUBLIC_ORIGIN: ${AUTH_ORIGIN:?}
+      FORWARDED_ALLOW_IPS: ${GEMAPI_CADDY_ADDRESS:?}
+    networks:
+      default: {}
+      web:
+        aliases: [gemapi-http]
+  basemap:
+    restart: unless-stopped
+  caddy:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      GEMAPI_SITE_HOST: ${GEMAPI_SITE_HOST:?}
+      GEMAPI_EDGE_ADDRESS: ${GEMAPI_EDGE_ADDRESS:?}
+    volumes: !override
+      - ./docker/caddy/Caddyfile.proxy:/etc/caddy/Caddyfile:ro
+    networks:
+      default: {}
+      web:
+        ipv4_address: ${GEMAPI_CADDY_ADDRESS:?}
+      edge:
+        aliases: ["${GEMAPI_EDGE_NETWORK:?}-http"]
+
+networks:
+  edge:
+    external: true
+    name: ${GEMAPI_EDGE_NETWORK:?}
+  web:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${GEMAPI_BACKEND_NETWORK:?}
+          ip_range: ${GEMAPI_WEB_POOL:?}

@@ -16,6 +16,7 @@ DATA_SQL = tuple(f"demo/sql/{name}.sql" for name in (
     "14_patrimoine", "15_prestations", "16_suivi",
 ))
 PUBLIC_FILES = {"docker/compose.demo-public.yaml", "docker/caddy/Caddyfile.public"}
+PROXY_FILES = {"scripts/proxy.py", "docker/compose.proxy.yaml", "docker/caddy/Caddyfile.proxy"}
 FILES = frozenset((
     ".env.example", "LICENSE", "NOTICE", "compose.yaml", "demo/data/SOURCES.md",
     "demo/data/import_demo.py", "docs/GEMAPI-DISTRIBUTION.md", "model/install.py",
@@ -52,7 +53,9 @@ def validate_manifest(manifest, registry):
     files = manifest["files"]
     if not FILES <= files.keys() or sum(bool(PHOTO.fullmatch(p)) for p in files) != 5:
         raise ValueError("Inventaire du kit incomplet.")
-    if any((path not in FILES and not PHOTO.fullmatch(path))
+    if PROXY_FILES.intersection(files) and not PROXY_FILES.issubset(files):
+        raise ValueError("Support du proxy externe incomplet.")
+    if any((path not in FILES and path not in PROXY_FILES and not PHOTO.fullmatch(path))
            or not re.fullmatch(r"[0-9a-f]{64}", digest) for path, digest in files.items()):
         raise ValueError("Inventaire ou empreinte de fichier invalide.")
     return manifest

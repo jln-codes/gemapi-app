@@ -18,7 +18,7 @@ def build(root, revision, images, output):
                    cwd=root, stdout=subprocess.DEVNULL, check=True)
     photos = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", revision, "demo/photos"],
                                      cwd=root, text=True).splitlines()
-    names = sorted(distribution.FILES | set(photos))
+    names = sorted(distribution.FILES | distribution.PROXY_FILES | set(photos))
     manifest = {"format": 2, "revision": revision, "sql_model": distribution.MODEL,
                 "images": images, "files": dict.fromkeys(names, "0" * 64)}
     distribution.validate_manifest(manifest, demo_images.REGISTRY)
