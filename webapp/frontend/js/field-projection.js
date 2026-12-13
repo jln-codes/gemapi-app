@@ -23,9 +23,13 @@
   }
 
   function database() {
-    const opening = indexedDB.open(NAME, 1);
+    const opening = indexedDB.open(NAME, 2);
     opening.onupgradeneeded = () => {
       const db = opening.result;
+      db.createObjectStore("journal");
+      db.createObjectStore("brouillons");
+      db.createObjectStore("captures");
+      if (db.objectStoreNames.contains("active")) return;
       db.createObjectStore("active");
       for (const name of STORES) db.createObjectStore(name);
     };
@@ -83,6 +87,82 @@
       return result(tx.objectStore("references").getAll(IDBKeyRange.bound(prefix, [...prefix, []], false, true)));
     }
 
+    // La génération de lecture et les intentions ont des cycles de vie distincts.
+    // Les captures ne figurent jamais parmi les magasins nettoyés à l’activation.
+    async function snapshot(tx, pointer) {
+      const prefix = range(owner, pointer.generation);
+      const rows = tx.objectStore("fiches"), refs = tx.objectStore("references");
+      const [keys, values, names, options] = await Promise.all([
+        result(rows.getAllKeys(prefix)), result(rows.getAll(prefix)),
+        result(refs.getAllKeys(prefix)), result(refs.getAll(prefix)),
+      ]);
+      const records = {}, catalogues = {};
+      keys.forEach(([, , family, id], i) => {
+        records[family + "/" + id] = {family, state:values[i], medias:{}};
+      });
+      names.forEach(([, , target], i) => (catalogues[target] ||= []).push(options[i]));
+      const forms = pointer.manifest.formulaires;
+      for (const form of Object.values(forms)) {
+        form.options = {};
+        for (const {name, reference} of form.champs)
+          if (reference) form.options[name] = catalogues[reference] || [];
+      }
+      return {forms, records, pointer};
+    }
+
+    // Démarrer l’écriture avant le retour de l’événement input, même lors d’une fermeture immédiate.
+    function draft(id, value) {
+      const tx = db.transaction("brouillons","readwrite");
+      const store = tx.objectStore("brouillons");
+      if (value) store.put(value,[owner,id]);
+      else store.delete([owner,id]);
+      return completed(tx);
+    }
+
+    async function access(change, assets = [], draftId) {
+      const tx = db.transaction(["active","fiches","references","journal","captures","brouillons"], change ? "readwrite" : "readonly");
+      const done = completed(tx);
+      try {
+        const drafts = tx.objectStore("brouillons");
+        const [pointer, journal, held] = await Promise.all([
+          result(tx.objectStore("active").get(owner)), result(tx.objectStore("journal").get(owner)),
+          result(drafts.getAll(IDBKeyRange.bound([owner],[owner,[]],false,true))),
+        ]);
+        if (!matches(identity, pointer?.manifest?.identite)) throw new Error("Préparez le périmètre en ligne.");
+        const data = await snapshot(tx, pointer);
+        data.identite = identity;
+        data.operations = journal?.operations || [];
+        data.drafts = Object.fromEntries(held.map(item => [item.draftId,item]));
+        Object.assign(data.records, journal?.records);
+        if (!change) return data;
+        const value = change(data);
+        if (draftId) drafts.delete([owner,draftId]);
+        const records = {};
+        for (const op of data.operations) {
+          if (data.records[op.entity] && (op.status !== "confirmee" ||
+              journal?.records[op.entity])) {
+            records[op.entity] = data.records[op.entity];
+          }
+        }
+        for (const [id,item] of Object.entries(data.drafts))
+          if (!held.includes(item)) drafts.put(item,[owner,id]);
+        tx.objectStore("journal").put({records, operations:data.operations}, owner);
+        for (const {id, blob} of assets) tx.objectStore("captures").put(blob, [owner,id]);
+        await done;
+        return value;
+      } catch (error) {
+        try { tx.abort(); } catch {}
+        await done.catch(() => {});
+        throw error;
+      }
+    }
+
+    async function file(meta) {
+      const blob = await result(db.transaction("captures").objectStore("captures").get([owner,meta.ref]));
+      if (!blob) throw new Error("Original local indisponible.");
+      return blob;
+    }
+
     async function removeStaging(generation) {
       const tx = db.transaction(STORES, "readwrite");
       const done = completed(tx);
@@ -114,25 +194,45 @@
       return {choice, photoLimit, manifest, available, cached};
     }
 
-    async function prepare(plan, request, { isCurrent, readOriginal, onProgress = () => {} }) {
+    async function prepare(plan, request, { isCurrent, readOriginal, onProgress = () => {}, catalogue, incremental = false }) {
       const {choice, manifest} = plan;
       verifyManifest(manifest, isCurrent);
       const previous = await readActive();
-      const confirmation = await request({choix: choice, photos_par_album: plan.photoLimit});
+      const confirmation = incremental ? manifest : await request({choix: choice, photos_par_album: plan.photoLimit});
       verifyManifest(confirmation, isCurrent);
       if (confirmation.empreinte !== manifest.empreinte ||
           JSON.stringify(confirmation.estimation) !== JSON.stringify(manifest.estimation))
         throw new Error("Le périmètre a changé depuis l’estimation. Actualisez le bilan.");
       const generation = crypto.randomUUID();
+      const reuse = incremental && previous;
+      const before = await result(db.transaction("journal").objectStore("journal").get(owner));
+      const settled = new Set((before?.operations || []).filter(op => op.status === "confirmee").map(op => op.op));
       let saved = 0;
       const total = Object.values(manifest.effectifs).reduce((a, b) => a + b, 0);
       let activated = false;
       try {
         for (const [family, expected] of Object.entries(manifest.effectifs)) {
           let count = 0, after;
+          const previousRows = new Map();
+          if (reuse && expected && previous.manifest.effectifs[family]) {
+            const prefix = [owner, previous.generation, family];
+            const stored = await result(db.transaction("fiches").objectStore("fiches")
+              .getAll(IDBKeyRange.bound(prefix, [...prefix, []], false, true)));
+            if (manifest.marques?.[family] && manifest.marques[family] === previous.manifest.marques?.[family]
+                && stored.length === expected) {
+              const tx = db.transaction("fiches","readwrite");
+              const done = completed(tx);
+              for (const row of stored) tx.objectStore("fiches").add(row,[owner,generation,family,row.id]);
+              await done;
+              saved += expected;
+              continue;
+            }
+            for (const row of stored) previousRows.set(row.id, row);
+          }
           while (count < expected) {
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
-            const page = await request({choix: choice, famille: family, empreinte: manifest.empreinte, apres: after});
+            const page = await request({choix: choice, famille: family, empreinte: manifest.empreinte, apres: after,
+              ...(previousRows.size && {revisions_seules:true})});
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
             if (!Array.isArray(page?.items) || !page.items.length || page.empreinte !== manifest.empreinte ||
                 count + page.items.length > expected) {
@@ -147,6 +247,24 @@
             const finishing = (count + page.items.length === expected);
             if ((finishing && page.suite !== null) || (!finishing && page.suite !== last))
               throw new Error("Pagination du périmètre incomplète.");
+            if (previousRows.size) {
+              const changed = page.items.filter(row => previousRows.get(row.id)?.revision !== row.revision);
+              let cursor;
+              while (changed.length) {
+                const details = await request({choix:choice, famille:family, empreinte:manifest.empreinte,
+                  objets:changed.map(row => row.id), apres:cursor});
+                if (details.empreinte !== manifest.empreinte || !details.items?.length)
+                  throw new Error("Actualisation des fiches incomplète.");
+                for (const row of details.items) {
+                  const expectedRow = changed.shift();
+                  if (row.id !== expectedRow?.id || row.revision !== expectedRow.revision)
+                    throw new Error("Révision de fiche incohérente.");
+                  previousRows.set(row.id, row);
+                }
+                cursor = details.suite;
+              }
+              page.items = page.items.map(row => previousRows.get(row.id));
+            }
             const tx = db.transaction("fiches", "readwrite");
             const done = completed(tx);
             const store = tx.objectStore("fiches");
@@ -167,10 +285,13 @@
           }
         }
         for (const [target, field] of catalogues) {
+          const stable = reuse && previous.manifest.revisions?.some(old => old.famille === target &&
+            manifest.revisions.some(next => next.famille === target && old.revision === next.revision));
+          const cachedRows = stable ? await references(target) : null;
           let offset = 0;
           while (offset !== null) {
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
-            const page = await request({choix:choice, ...field, empreinte:manifest.empreinte, offset});
+            const page = cachedRows ? {items:cachedRows, suite:null, empreinte:manifest.empreinte} : await request({choix:choice, ...field, empreinte:manifest.empreinte, offset});
             if (!isCurrent() || page?.empreinte !== manifest.empreinte || !Array.isArray(page.items) ||
                 (page.suite !== null && (!Number.isSafeInteger(page.suite) || page.suite <= offset || !page.items.length)))
               throw new Error("Référentiel du périmètre incomplet.");
@@ -201,14 +322,26 @@
         if (!isCurrent() || !matches(identity, current?.identite) || current.empreinte !== manifest.empreinte)
           throw new Error("Le périmètre a changé avant son activation.");
 
-        const tx = db.transaction(["active", ...STORES], "readwrite");
+        const tx = db.transaction(["active", "journal", ...STORES], "readwrite");
         const done = completed(tx);
         const active = tx.objectStore("active");
         const getPrevious = active.get(owner);
         let accepted = false;
         getPrevious.onsuccess = () => {
           if (!isCurrent() || getPrevious.result?.generation !== previous?.generation) return;
-          active.put({ generation, manifest, choix: choice, date: Date.now() }, owner);
+          active.put({ generation, manifest, choix: choice, date: Date.now(), photoLimit:plan.photoLimit,
+            catalogue:catalogue || previous?.catalogue }, owner);
+          const journal = tx.objectStore("journal");
+          const pending = journal.get(owner);
+          pending.onsuccess = () => {
+            const local = pending.result;
+            if (!local) return;
+            for (const key of Object.keys(local.records)) {
+              if (!local.operations.some(op => op.entity === key && !settled.has(op.op)))
+                delete local.records[key];
+            }
+            journal.put(local, owner);
+          };
           if (previous) {
             for (const name of STORES)
               tx.objectStore(name).delete(range(owner, previous.generation));
@@ -224,7 +357,7 @@
       }
     }
 
-    return {readActive, get, original, references, estimate, prepare, close: () => db.close()};
+    return {draft, read:() => access(), update:access, file, readActive, get, original, references, estimate, prepare, close: () => db.close()};
   }
 
   window.FieldProjection = {open};

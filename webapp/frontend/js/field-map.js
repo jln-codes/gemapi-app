@@ -1,0 +1,167 @@
+/* Adaptation des fiches de la projection aux lectures de Carte. */
+(() => {
+  "use strict";
+  const {label, spatialDetail} = FieldOperations;
+  const absent = () => new Error("Donnée non préparée pour le hors ligne.");
+  const key = record => record.family + "/" + record.state.id;
+  const link = record => ({famille:record.family, id:record.state.id, libelle:label(record)});
+
+  // Paramétrage métrique dans le SCR de stockage, en conservant les sommets intermédiaires.
+  function axis(record, srid) {
+    const source = record?.state.champs.geom;
+    const definition = EntityGeometryDraft.projectedCRS[srid];
+    if (!definition || source?.type !== "LineString") throw absent();
+    const points = source.coordinates.map(xy => proj4("EPSG:4326", definition, xy));
+    const distances = [0];
+    for (let i=1; i<points.length; i++) {
+      const [x,y] = points[i-1];
+      distances.push(distances[i-1] + Math.hypot(points[i][0]-x, points[i][1]-y));
+    }
+    const length = distances.at(-1);
+    function at(m) {
+      if (!(length > 0 && m >= 0 && m <= length + 1e-6)) throw new Error("Distance hors de l’axe préparé.");
+      if (m >= length) return source.coordinates.at(-1);
+      const i = distances.findIndex(d => d > m);
+      const ratio = (m-distances[i-1]) / (distances[i]-distances[i-1]);
+      return proj4(definition,"EPSG:4326",points[i-1].map((x,j) => x + ratio*(points[i][j]-x)));
+    }
+    return {
+      section(start,end) {
+        return {type:"LineString",coordinates:[at(start),...source.coordinates.filter((_,i) =>
+          distances[i] > start && distances[i] < end),at(end)]};
+      },
+      position(query) {
+        const signature = record.state.revision;
+        if (query.has("signature") && query.get("signature") !== signature)
+          throw new Error("L’axe a changé. Relisez la digue.");
+        const positions = [];
+        for (const suffix of ["","_fin"]) if (query.has("distance"+suffix)) {
+          const m = Number(query.get("distance"+suffix));
+          positions.push({type:"Point",coordinates:at(query.get("origine"+suffix)==="fin" ? length-m : m)});
+        }
+        return {longueur:length, signature, digue_id:record.state.id, points:positions};
+      },
+    };
+  }
+  function create(data, store) {
+    const rows = Object.values(data.records).filter(row => !row.removed && !row.detached);
+    const parents = new Map(), children = new Map();
+    const {manifest,catalogue} = data.pointer;
+    for (const row of rows) {
+      for (const [field, family] of Object.entries(manifest.parents[row.family])) {
+        const parent = data.records[family+"/"+row.state.champs[field]];
+        if (!parent || parent.removed) continue;
+        parents.set(row,parent);
+        if (!children.has(parent)) children.set(parent,[]);
+        children.get(parent).push(row);
+      }
+    }
+    for (const list of children.values()) {
+      list.sort((a,b) => a.family.localeCompare(b.family) ||
+        (a.family === "photos" && a.state.champs.ordre - b.state.champs.ordre) ||
+        (a.family === "observations" && String(b.state.champs.date_observation || "").localeCompare(
+          String(a.state.champs.date_observation || ""))) ||
+        (a.family === "observations" ? b.state.id.localeCompare(a.state.id) : a.state.id.localeCompare(b.state.id)));
+    }
+    function descendants(row) {
+      return (children.get(row) || []).flatMap(child => [child, ...descendants(child)]);
+    }
+    function ancestry(row) {
+      const path = [];
+      while ((row = parents.get(row))) path.unshift(row);
+      return path;
+    }
+    function hierarchy() {
+      const slots = {ah:"amenagements_hydrauliques",ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages",ah_sections:"sections"};
+      const tree = {systemes:[],amenagements_hydrauliques:[],cours_eau:[],sites_terrestres:[]};
+      function append(parent,row) {
+        const node = {...link(row), digues:[]};
+        (parent[slots[row.family] || row.family] ||= []).push(node);
+        for (const child of children.get(row) || []) append(node,child);
+      }
+      for (const row of rows) if (!parents.has(row) && !Object.keys(manifest.parents[row.family]).length)
+        append(tree,row);
+      return tree;
+    }
+    function details(row) {
+      const view = spatialDetail(row,data);
+      const champs = {...row.state.champs};
+      if (row.family === "troncons_virtuels" && parents.has(row)) {
+        view.geometry = axis(parents.get(row),data.identite.srid).section(+champs.debut_m,+champs.fin_m);
+        view.origine = "calculée";
+      }
+      for (const f of data.forms[row.family].champs) {
+        if (f.types) delete champs[f.name];
+        if (!f.reference || !champs[f.name]) continue;
+        const ref = data.records[f.reference+"/"+champs[f.name]];
+        const text = ref ? label(ref) : data.forms[row.family].options[f.name]?.find(o => o.id === champs[f.name])?.label;
+        if (text) champs[f.name.replace(/_id$/,"")] = text;
+      }
+      if (row.family === "desordres") {
+        const latest = (children.get(row) || []).find(r => r.family === "observations");
+        const observation = latest?.state.champs;
+        const urgence = observation && data.forms.observations.options.urgence_id?.find(
+          item => item.id === observation.urgence_id)?.label;
+        champs.urgence_recente = latest ? urgence || "Non renseignée" : "Sans observation";
+        view.derniere_observation = latest ? {id:latest.state.id,urgence,
+          date_observation:observation.date_observation,designation:observation.designation} : null;
+        champs.derniere_observation_id = latest?.state.id;
+        champs.dernier_niveau_urgence_id = latest?.state.champs.urgence_id;
+      }
+      return {...view,...link(row),champs,localisable:!!view.geometry || children.has(row),
+        parent:parents.has(row) ? link(parents.get(row)) : null};
+    }
+    function features(list) {
+      return list.flatMap(row => {
+        const item = details(row);
+        return item.geometry ? [{type:"Feature",id:item.id,geometry:item.geometry,properties:{...link(row),...item.champs}}] : [];
+      });
+    }
+    async function read(url, body) {
+      const {pathname:path,searchParams:q} = new URL(url,location.origin);
+      const parts = path.split("/");
+      if (path === "/api/consultation/catalogue-carte") return catalogue;
+      if (path === "/api/systemes-endiguement") return hierarchy();
+      if (q.has("commune")) throw new Error("Le filtre communal nécessite une connexion.");
+      if (path === "/api/consultation/recherche") {
+        const text = (q.get("q") || "").toLocaleLowerCase();
+        return {items:rows.filter(r => (!q.get("famille") || q.get("famille")===r.family) &&
+          (r.family!=="desordres" || !r.state.champs.date_fin || q.has("archives")) &&
+          label(r).toLocaleLowerCase().includes(text)).map(link),suite:null};
+      }
+      if (path === "/api/consultation/emprise-initiale") return bounds(rows);
+      if (path.startsWith("/api/photos/") && parts[4]==="content") {
+        const media = data.records["photos/"+parts[3]]?.medias.original;
+        if (media) return store.file(media);
+        const file = await store.original(parts[3]);
+        if (!file) throw new Error("Original non téléchargé.");
+        return file.blob;
+      }
+      if (parts[2]==="edition" && parts[5]==="axe")
+        return axis(data.records["digues/"+parts[4]],data.identite.srid).position(q);
+      const layer = catalogue.find(s => s.couche === path || path === "/api/consultation/couches/"+s.famille);
+      if (layer) {
+        const excluded = body ? JSON.parse(body).heritage_exclusions : {};
+        const visible = row => !excluded[row.family]?.includes(row.state.id) &&
+          (row.family !== "desordres" || !row.state.champs.date_fin || q.get("archives")==="true");
+        const filtered = rows.filter(row => row.family === layer.famille && visible(row) && ancestry(row).every(visible));
+        return {features:features(filtered),suite:null};
+      }
+      const spec = catalogue.find(s => path.startsWith(s.fiche) && path.slice(s.fiche.length).length===36);
+      const row = data.records[spec ? spec.famille+"/"+parts.at(-1) : parts[3]+"/"+parts[4]];
+      if (!row || row.removed) throw absent();
+      if (spec) return details(row);
+      if (parts[5]==="relations") return {chemin:ancestry(row).map(link),suite:null,
+        items:(children.get(row)||[]).map(child => ({...link(child),liens:["Rattachement direct"]}))};
+      if (parts[5]==="descendants") return {features:features(descendants(row))};
+      if (parts[5]==="emprise") return bounds([row,...descendants(row)]);
+      throw absent();
+    }
+    function bounds(list) {
+      const box = L.geoJSON(features(list)).getBounds();
+      return {bbox:box.isValid() ? [box.getWest(),box.getSouth(),box.getEast(),box.getNorth()] : null};
+    }
+    return {read, hierarchy};
+  }
+  window.FieldMap = {create};
+})();
