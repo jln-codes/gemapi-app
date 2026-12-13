@@ -46,6 +46,15 @@ Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation �
 
 ## 4. Autres sujets ouverts à vérifier
 
+### GEMAPI-ASSOCIATIONS-01 — Convergence Désordres–Prestations (à instruire)
+
+- Attendre les conclusions de l’audit SQLite `GEMAPI-ASSOCIATIONS-01A` de gemapi-qgis et le handover métier définitif avant tout développement. PostgreSQL 905 ne contient pas cette association ; le migrateur historique de digues-app traitait `desordreIds` et `prestationIds` vers `prestations_objets`.
+- Contrat envisagé : lien opérationnel facultatif N:N, table associative unique (nom provisoire `desordres_prestations`), sans modification des parents patrimoniaux obligatoires, des géométries, de la validation ou de l’état des désordres. Aucun lien déduit spatialement. Les autres associations multiples entre prestations et patrimoine sont différées.
+- Audit PostgreSQL à instruire : récupération des liens SIRS (dont références asymétriques), identité/unicité, suppression, traçabilité, révisions et droits SQL, édition et consultation bidirectionnelles Web/PWA, sélection multiple, projection locale REC-12 et replay/conflicts, Vues et rapports sans multiplication des effectifs ni des mesures. Conserver les règles de suspension du kit QGIS PostgreSQL. Contrat métier commun avec SQLite, sans imposer de schéma physique commun ni de numéro de modèle identique.
+- Aucun changement de modèle, API, interface ou distribution autorisé à ce stade. Priorité et version à arbitrer après l’audit, sans interrompre RECETTE-02.
+
+### Autres arbitrages
+
 - Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](docs/GEMAPI-READ-CONTRACTS-PROPOSAL.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
 - Import SIG, évolution non prioritaire. Prévoir un sélecteur dédié permettant d’attribuer à un lot un parent patrimonial commun lorsque la couche source ne fournit pas son rattachement. Proposer uniquement des parents existants et compatibles, respecter la filiation et conserver la prévalidation suivie d’une confirmation explicite. Ce sélecteur est spécifique aux rattachements patrimoniaux.
 
