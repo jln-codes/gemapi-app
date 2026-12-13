@@ -20,6 +20,7 @@
   let retry;
   let lastActivity = 0;
   let activityInterval = 30000;
+  let sessionMessage = "";
   const options = {credentials: "same-origin", cache: "no-store"};
 
   function rememberFieldSession(available) {
@@ -36,16 +37,19 @@
     delete screen.dataset.sessionScreen;
     dispatchEvent(new Event("resize"));
   }
-  function showLogin() {
+  function showLogin(state) {
     if (screen.dataset.sessionScreen !== "login") {
       for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
       screen.dataset.sessionScreen = "login";
     }
+    const message = state === "offline"
+      ? (navigator.onLine ? "Serveur indisponible." : "Hors connexion.")
+      : sessionMessage;
     SessionLogin.show(async () => {
       channel.postMessage("changed");
       generation++;
       await refresh();
-    });
+    }, message);
   }
   function fieldEntry() {
     if (!isMap) { location.assign("/carte#terrain-local"); return; }
@@ -59,7 +63,7 @@
       return;
     }
     if (state === "checking") return;
-    if (state === "anonymous" || choice === "login" || !isMap) showLogin();
+    if (state === "anonymous" || choice === "login" || !isMap) showLogin(state);
     if (!requestLocal && state === "offline" && isMap && fieldAvailable && choice === "auto") {
       showWorkspace();
       return;
@@ -74,7 +78,7 @@
     } else if (isMap && state === "offline" && choice === "auto" && folder) {
       showWorkspace();
     } else {
-      showLogin();
+      showLogin(state);
       if (folder !== false) SessionLogin.localEntry(fieldEntry);
       else if (isMap && fieldAvailable && state === "offline")
         SessionLogin.localEntry(() => { choice = "auto"; showWorkspace(); }, "Revenir à la carte hors ligne");
@@ -127,16 +131,19 @@
   async function readIdentity(captured) {
     try {
       const res = await fetch("/api/auth/me", {...options, signal:AbortSignal.timeout(15000)});
-      const next = res.ok ? await res.json() : null;
+      const body = res.ok || res.status === 401 ? await res.json() : null;
+      const next = res.ok ? body : null;
       if (captured !== generation) return;
       if (!next?.context) {
         if ([401,403].includes(res.status)) {
+          sessionMessage = SessionLogin.reason(body, res.status);
           rememberFieldSession(false);
           if (button.dataset.state !== "anonymous") clear("anonymous");
           else showAccountAction("anonymous");
         } else unavailable();
         return;
       }
+      sessionMessage = "";
       if (next.context !== identity?.context) {
         clear();
         identity = next;
@@ -176,7 +183,7 @@
     if (button.disabled || signingOut) return;
     if (!identity) {
       choice = "login";
-      showLogin();
+      showLogin(button.dataset.state);
       void present(button.dataset.state);
       return;
     }

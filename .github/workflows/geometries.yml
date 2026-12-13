@@ -31,6 +31,10 @@ jobs:
           python -m unittest discover -s tests/model -p test_axis_reference.py
       - name: Vérifier la suite frontend étendue
         run: node --test --test-concurrency=1 webapp/tests/test_*.js
+      - name: Qualifier la reprise et la récupération des sessions individuelles
+        run: |
+          python -m pytest -q webapp/tests/test_session_registry.py webapp/tests/test_auth_http.py tests/model/test_production_deploy.py::Production::test_session_recovery
+          python tests/model/qualify_base_browser.py gemapi-session-recovery.spec.js
       - name: Vérifier les services environnementaux et le shell versionné
         run: |
           python -m pytest -q webapp/tests/test_pwa.py webapp/tests/test_rain_surface.py webapp/tests/test_infoclimat.py webapp/tests/test_weather.py webapp/tests/test_hydrometric_stations.py

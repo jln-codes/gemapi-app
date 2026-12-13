@@ -129,6 +129,104 @@ srid = 2154
                       application_name="gemapi-qgis",autocommit=True)
         return psycopg.connect(**(params|options))
 
+    def test_session_recovery(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from gemapi_webapp import session_database
+        self.install("install")
+        self.account("create","personne","--profile","patrimoine","--limit","6",secret=self.password)
+        os.environ.update(AUTH_PER_ACCOUNT="3", AUTH_MAX_SESSIONS="3", AUTH_CONNECTION_BUDGET="4",
+                          AUTH_ATTEMPTS_PER_MINUTE="30")
+        origin = {"Origin":ORIGIN,"X-Gemapi-CSRF":"1"}
+        client = self.enterContext(TestClient(create_app(),base_url=ORIGIN))
+        cookies = []
+        def login(password=None, **extra):
+            return client.post("/api/auth/login",headers=origin,
+                               json=dict(login="personne", password=password or self.password, **extra))
+
+        def pids():
+            return {r[0] for r in self.admin.execute(
+                "SELECT pid FROM pg_stat_activity WHERE usename='personne' AND application_name='gemapi-web'")}
+
+        def count(n):
+            for _ in range(100):
+                if len(pids()) == n:
+                    return
+                time.sleep(.01)
+            self.assertEqual(len(pids()), n)
+
+        for i in range(3):
+            client.cookies.clear()
+            self.assertEqual(login().status_code, 200)
+            count(i+1)
+            cookies.append(dict(client.cookies))
+        initial = pids()
+        identity = client.get("/api/auth/me").json()
+        self.assertEqual(login("faux").status_code, 401)
+        self.assertEqual(client.get("/api/auth/me").json(), identity)
+        self.assertEqual(initial, pids())
+        self.admin.execute("ALTER ROLE personne CONNECTION LIMIT 3")
+        self.assertEqual(login().status_code, 503)
+        self.assertEqual(client.get("/api/auth/me").json(), identity)
+        self.assertEqual(initial, pids())
+        self.admin.execute("ALTER ROLE personne CONNECTION LIMIT 6")
+
+        opened = session_database.open_individual
+        peaks = []
+        ready, release = Event(), Event()
+        def measure(*args):
+            result = opened(*args)
+            peaks.append(len(pids()))
+            if len(peaks) == 3:
+                ready.set()
+                if not release.wait(10):
+                    result[0].close()
+                    self.fail("Délai de libération de l'authentification")
+            return result
+        with patch.object(session_database, "open_individual", side_effect=measure):
+            replaced = login()
+            self.assertEqual(replaced.status_code, 200)
+            self.assertNotEqual(replaced.json()["context"], identity["context"])
+            count(3)
+            self.assertEqual(len(initial & pids()), 2)
+            client.cookies.clear()
+            current = pids()
+            self.assertEqual(login("faux").status_code, 401)
+            proposal = login()
+            self.assertEqual(proposal.status_code, 409)
+            self.assertEqual(proposal.headers["cache-control"], "no-store")
+            self.assertFalse(client.cookies)
+            proof = proposal.json()["confirmation"]
+            count(3)
+            self.assertEqual(current, pids())
+            self.assertEqual(login("faux",confirmation=proof).status_code, 401)
+            self.assertEqual(current, pids())
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(login, confirmation=proof)
+                try:
+                    self.assertTrue(ready.wait(10))
+                    self.assertEqual(login(confirmation=proof).status_code, 503)
+                    count(4)
+                finally:
+                    release.set()
+                self.assertEqual(pending.result().status_code, 200)
+            count(3)
+            self.assertEqual(len(current & pids()), 2)
+            self.assertEqual(peaks, [4,4,4])
+        client.cookies.clear()
+        self.assertEqual(login(confirmation=proof).status_code, 409)
+        count(3)
+        for cookie, status in zip(cookies, (401,200,401)):
+            client.cookies.clear()
+            client.cookies.update(cookie)
+            self.assertEqual(client.get("/api/auth/me").status_code, status)
+        self.admin.execute("ALTER ROLE personne NOLOGIN")
+        client.cookies.clear()
+        client.cookies.update(cookies[1])
+        self.assertEqual(client.get("/api/auth/me").status_code, 403)
+        self.assertTrue(client.get("/api/auth/me").json()["session_lost"])
+        count(2)
+
     def test_installer_privileges(self):
         self.admin.execute("""
             CREATE ROLE installateur LOGIN;

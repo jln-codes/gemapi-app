@@ -62,6 +62,15 @@ class SecurityHTTP(TestCase):
                 self.assertEqual(res.headers['cache-control'], 'no-store')
         self.assertEqual(self.post(json=self.body).status_code, 429)
 
+    def test_strict_confirmation_and_shared_attempt_limit(self):
+        for invalid in ("", "a" * 42, "a" * 44, "é" * 43, 42, None):
+            res = self.post(json={**self.body, "confirmation":invalid})
+            self.assertEqual(res.status_code, 400)
+        with patch.object(db, "open_individual", side_effect=db.BadCredentials):
+            for _ in range(3):
+                self.assertEqual(self.post(json=self.body).status_code, 401)
+            self.assertEqual(self.post(json={**self.body, "confirmation":"a"*43}).status_code, 429)
+
     def test_no_production_prefill(self):
         self.assertEqual(self.client.post('/api/auth/demo', headers=self.headers).json(), {})
         with patch.dict(os.environ, {'AUTH_DEMO_PREFILL':'1','AUTH_DEPLOYMENT':'production'}):
