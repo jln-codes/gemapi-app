@@ -4,12 +4,14 @@ import hashlib
 import json
 from uuid import UUID
 
+from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import editing, field_scope
 from .heritage import HeritageTarget, MANAGEMENT_PARENTS
 from .map_reads import FAMILIES, fail
+from .map_routes import photo_original_metadata
 
 SELECTABLE = frozenset(MANAGEMENT_PARENTS) - {
     "troncons_virtuels", "prestations", "desordres", "observations", "photos",
@@ -28,6 +30,7 @@ class PerimeterRequest(BaseModel):
     offset: int = Field(default=0, ge=0, le=2**31 - 1)
     revisions_seules: bool = False
     objets: list[UUID] = Field(default_factory=list, max_length=PAGE_ROWS)
+    photos_par_album: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
 
 def scope_ctes(db, choice):
@@ -68,6 +71,8 @@ def scope_ctes(db, choice):
 def load(db, body):
     if any(target.famille not in SELECTABLE for target in body.choix):
         fail(422, "Sélectionnez une branche patrimoniale.")
+    if body.famille is not None and body.photos_par_album is not None:
+        fail(422, "Le plafond de photographies s’applique à l’estimation du périmètre.")
     if body.famille is None and (body.empreinte or body.apres or body.champ or body.offset
                                  or body.revisions_seules or body.objets):
         fail(422, "Page du périmètre incomplète.")
@@ -99,13 +104,16 @@ def load(db, body):
         counts = db.rows(f"{ctes} {totals}", args)
         if sum(row["selection"] for row in counts) != len(choice):
             fail(404, "Une branche du périmètre n’est plus disponible.")
-        return {"identite": context, "empreinte": version, "revisions": revisions,
+        result = {"identite": context, "empreinte": version, "revisions": revisions,
                 "effectifs": {row["famille"]: row["effectif"] for row in counts},
                 "formulaires": {
                     name: {"champs": editing.describe(db, name), "droits": rights[name],
                            "titre": FAMILIES[name].title}
                     for name in MANAGEMENT_PARENTS
                 }}
+        if body.photos_par_album is not None:
+            result["estimation"] = estimate(db, ctes, args, counts, body.photos_par_album)
+        return result
 
     family = body.famille
     args.update(apres=body.apres, limite=PAGE_ROWS + 1)
@@ -135,3 +143,43 @@ def load(db, body):
         items.append(encoded)
     return {"empreinte": version, "items": items,
             "suite": items[-1]["id"] if len(rows) > len(items) else None}
+
+
+def estimate(db, ctes, args, counts, limit):
+    """Mesurer la représentation JSON et les fichiers existants sans les lire."""
+    projections = [
+        f"SELECT coalesce(sum(octet_length(row_to_json(candidate)::text)),0) AS octets FROM "
+        f"(SELECT {editing.snapshot_columns(name)} FROM {db.schema}.{name} t "
+        f"JOIN scope_{name} USING (id)) candidate"
+        for name, count in ((row["famille"], row["effectif"]) for row in counts) if count
+    ]
+    data_bytes = sum(row[0] for row in db.db.execute(f"{ctes} {' UNION ALL '.join(projections)}", args)) if projections else 0
+    selected = []
+    albums = {}
+    if limit:
+        photos = db.rows(f"""
+            {ctes} SELECT p.id, p.prestation_id, p.observation_id, p.storage_key
+            FROM {db.schema}.photos p JOIN scope_photos USING (id) WHERE p.storage_key IS NOT NULL
+            ORDER BY p.prestation_id, p.observation_id, p.date_photo DESC NULLS LAST, p.id
+        """, args)
+        for row in photos:
+            album = row["prestation_id"], row["observation_id"]
+            if albums.get(album, 0) >= limit:
+                continue
+            try:
+                original = photo_original_metadata(row["storage_key"])
+            except HTTPException as error:
+                if error.status_code in (404, 413):
+                    continue
+                raise
+            selected.append({"id": row["id"], **original})
+            albums[album] = albums.get(album, 0) + 1
+    photo_bytes = sum(item["octets"] for item in selected)
+    return {
+        "fiches": sum(row["effectif"] for row in counts),
+        "photos": len(selected),
+        "octets_donnees": data_bytes,
+        "octets_photos": photo_bytes,
+        "octets_total": data_bytes + photo_bytes,
+        "originaux": selected,
+    }

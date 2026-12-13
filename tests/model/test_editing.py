@@ -262,7 +262,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                         edit = {name: "Qualification web"}
                     result = self.save(c, key, edit, created)
                     self.assertNotEqual(result["revision"], created["revision"])
-                    self.assertEqual(result["auteur"], None if key == "troncons_virtuels" else "patrimoine")
+                    self.assertEqual(result["auteur"], "patrimoine")
                     self.assertEqual(self.template(c, key, result["id"])["revision"], result["revision"])
                     if key == "digues":
                         response = c.delete(path(key)+"/"+result["id"],
