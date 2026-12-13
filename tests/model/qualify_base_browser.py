@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from urllib.request import urlopen
+from uuid import uuid4
 
 from PIL import Image, ImageOps
 from psycopg import sql
@@ -111,8 +112,20 @@ def main():
                 from osgeo import ogr
                 from test_import_sig import gpkg, LINE
                 witness = Path(folder) / "import.gpkg"
-                gpkg(witness, [("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium"},None)]),
-                               ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium"},LINE)])])
+                system = uuid4()
+                waters = Fixture.admin.execute(
+                    "SELECT designation,type_ecoulement,direction,source,ST_AsText(ST_Transform(geom,4326)) "
+                    "FROM cours_eau ORDER BY id"
+                )
+                gpkg(witness, [
+                    ("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium","id":system},None)]),
+                    ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium",
+                                                 "parent":system,"parent_absent":uuid4()},LINE)]),
+                    ("cours_eau",ogr.wkbMultiLineString,[
+                        ({"designation":name,"type_ecoulement":kind,"direction":direction,"source":source},wkt)
+                        for name,kind,direction,source,wkt in waters
+                    ]),
+                ])
                 env["GEMAPI_TEST_SIG"] = str(witness)
             if os.getenv("GEMAPI_TEST_QUANTITES"):
                 env["GEMAPI_TEST_QUANTITE_ID"] = str(Fixture.admin.execute(

@@ -37,8 +37,7 @@ FALSE = {"0", "false", "non"}
 
 class Mapping(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    colonne: str | None = Field(default=None, max_length=128)
-    constante: str | None = Field(default=None, max_length=4096)
+    colonne: str = Field(min_length=1, max_length=128)
     par_libelle: bool = False
 
 
@@ -139,14 +138,13 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
         for name, mapping in mapped.items():
             if name not in descriptors:
                 raise TerritoireImportError("La correspondance vise un champ protégé ou inconnu.")
-            if mapping.colonne is not None and (mapping.constante is not None or mapping.colonne not in columns):
-                raise TerritoireImportError("Choisissez une colonne existante ou une constante pour chaque champ.")
+            if mapping.colonne not in columns:
+                raise TerritoireImportError("Choisissez une colonne existante pour chaque correspondance.")
             if mapping.par_libelle and not descriptors[name]["reference"]:
                 raise TerritoireImportError("La résolution par libellé concerne les références explicites.")
-        if any(field["required"] and "default" not in field and name not in mapped
-               for name, field in descriptors.items()):
-            missing = [name for name,field in descriptors.items()
-                       if field["required"] and "default" not in field and name not in mapped]
+        missing = [field["label"] for name,field in descriptors.items()
+                   if field["required"] and "default" not in field and name not in mapped]
+        if missing:
             raise TerritoireImportError("Correspondances obligatoires manquantes : " + ", ".join(missing))
         source_srid = layer_crs(layer) if geom else None
         transform = transform_layer(layer,srid,osr) if geom else None
@@ -158,13 +156,13 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
             record = {}
             for name, mapping in mapped.items():
                 field = descriptors[name]
-                value = feature.GetField(columns[mapping.colonne]) if mapping.colonne is not None else mapping.constante
+                value = feature.GetField(columns[mapping.colonne])
                 try:
                     record[name] = scalar(value,"text" if mapping.par_libelle else field["type"])
                     if record[name] is None and field["required"]:
-                        reject(line,f"{name} · valeur obligatoire.")
+                        reject(line,"Valeur obligatoire.",name)
                 except (TypeError, ValueError, OverflowError):
-                    reject(line,f"{name} · valeur invalide pour le champ.")
+                    reject(line,"Valeur invalide pour le champ.",name)
             if geom:
                 shape = feature.GetGeometryRef()
                 if shape:
@@ -174,7 +172,7 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
                 try:
                     record[geom] = project_feature(feature,shapes,transform,ogr)
                 except (TerritoireImportError,RuntimeError) as error:
-                    reject(line,str(error) if isinstance(error,TerritoireImportError) else "Géométrie illisible.")
+                    reject(line,str(error) if isinstance(error,TerritoireImportError) else "Géométrie illisible.",geom)
             rows.append(record)
     if not total:
         raise TerritoireImportError("La couche est vide.")
@@ -207,7 +205,7 @@ def resolve_references(db, selection, descriptors, rows, reject):
                 continue
             candidates = matches[value]
             if len(candidates) != 1:
-                reject(line,f"{name} · référence {'absente' if not candidates else 'ambiguë'}.")
+                reject(line,"Référence absente." if not candidates else "Référence ambiguë.",name)
             else:
                 row[name] = candidates[0]
 
@@ -223,7 +221,10 @@ def _recordset(db,key):
 
 
 def _check_constraints(db,key,rows,reject,invalid):
-    checks = db.rows("""SELECT conname, pg_get_expr(conbin,conrelid) AS expression
+    checks = db.rows("""SELECT conname, pg_get_expr(conbin,conrelid) AS expression,
+                              ARRAY(SELECT attname::text FROM pg_attribute
+                                    WHERE attrelid=conrelid AND attnum=ANY(conkey)
+                                    ORDER BY attnum) AS champs
                         FROM pg_constraint WHERE contype='c' AND conrelid=%s::regclass
                         ORDER BY conname""",(table(db,key),))
     if not checks:
@@ -236,9 +237,10 @@ def _check_constraints(db,key,rows,reject,invalid):
     results = db.rows(f"SELECT id::text AS id,array_remove(ARRAY[{values}],NULL) AS violations "
                       f"FROM {_recordset(db,key)} t",
                       (*[c["conname"] for c in checks],Jsonb(encoded)))
+    constraint_fields = {check["conname"]:check["champs"] for check in checks}
     for row in results:
         for constraint in row["violations"]:
-            reject(positions[row["id"]],f"Contrainte métier « {constraint} ».")
+            reject(positions[row["id"]],f"Contrainte métier « {constraint} ».",*constraint_fields[constraint])
 
 
 def _check_troncons(db,rows,reject,invalid):
@@ -261,9 +263,9 @@ def _check_troncons(db,rows,reject,invalid):
     """,(Jsonb(candidates),))
     for row in results:
         if row["hors_tracé"]:
-            reject(positions[row["id"]],"Le tronçon dépasse la longueur du tracé.")
+            reject(positions[row["id"]],"Le tronçon dépasse la longueur du tracé.","fin_m")
         if row["chevauchement"]:
-            reject(positions[row["id"]],"Chevauchement de tronçons sur la même digue.")
+            reject(positions[row["id"]],"Chevauchement de tronçons sur la même digue.","debut_m","fin_m")
 
 
 def validate(db,payload,selection,format_source="gpkg"):
@@ -275,10 +277,15 @@ def validate(db,payload,selection,format_source="gpkg"):
                        if field["name"] in selection.champs and field["reference"])}
     pinned = revision(db,observed)
 
-    def reject(line,message):
+    error_count = 0
+
+    def reject(line,message,*names):
+        nonlocal error_count
+        error_count += 1
         invalid.add(line)
         if len(errors) < 100:
-            errors.append({"ligne":line,"message":message})
+            labels = ("Géométrie" if name == geom else descriptors.get(name,{}).get("label") for name in names)
+            errors.append({"ligne":line,"champ":", ".join(filter(None,labels)) or None,"message":message})
 
     source_layer = selection.couche
     if format_source == "zip":
@@ -306,15 +313,17 @@ def validate(db,payload,selection,format_source="gpkg"):
             name = (row.get("nom") or "").strip()
             row.update(insee=code,nom=name)
             counts[code] += 1
-            if not name or not re.fullmatch(r"[0-9]{5}|2[AB][0-9]{3}",code):
-                reject(line,"Code INSEE ou nom de commune invalide.")
+            if not re.fullmatch(r"[0-9]{5}|2[AB][0-9]{3}",code):
+                reject(line,"Code INSEE invalide.","insee")
+            if not name:
+                reject(line,"Nom de commune obligatoire.","nom")
     current_territory = None
     if territory:
         current_territory = territory_state(db,table(db,key),key=="communes")
         if key == "communes":
             for line,row in enumerate(rows,1):
                 if counts[row["insee"]] > 1:
-                    reject(line,"Code INSEE en double.")
+                    reject(line,"Code INSEE en double.","insee")
             if not invalid and commune_removal_blocked(db,table(db,key),counts.keys()):
                 fail(422,"Des tables référencent les communes. Le retrait doit être examiné par le DBA.")
         elif len(rows) != 1:
@@ -325,19 +334,30 @@ def validate(db,payload,selection,format_source="gpkg"):
                                            "WHERE id=ANY(%s::uuid[])",(list(counts),))}
         for line,row in enumerate(rows,1):
             if counts[row["id"]]>1 or row["id"] in existing:
-                reject(line,"UUID en double ou déjà présent dans la cible.")
+                reject(line,"UUID en double ou déjà présent dans la cible.","id")
         _check_constraints(db,key,rows,reject,invalid)
         if key == "troncons_virtuels":
             _check_troncons(db,rows,reject,invalid)
-    preview = [{name:val for name,val in row.items() if name!=geom} for row in rows[:8]]
+    preview_fields = [field for field in fields if field["name"] != "id" and (
+        field["name"] in selection.champs or format_source == "zip" and key == "communes"
+    )]
+    preview = []
+    if preview_fields:
+        for line,row in enumerate(rows,1):
+            if line not in invalid:
+                preview.append({"ligne":line,"valeurs":[row[field["name"]] for field in preview_fields]})
+                if len(preview) == 8:
+                    break
+    valid_count = len(rows)-len(invalid)
     if revision(db,observed) != pinned:
         conflict("La cible ou un référentiel a changé pendant la prévalidation.")
     return {
         "famille":key, "couche":source_layer, "scr":db.crs.srid, "scr_source":source_crs, "entites":len(rows),
-        "admissibles":len(rows)-len(invalid), "erreurs":errors, "apercu":preview,
+        "admissibles":valid_count, "nombre_erreurs":error_count, "erreurs":errors,
+        "apercu":{"colonnes":[field["label"] for field in preview_fields],"lignes":preview},
         "remplacement":current_territory, "champs":list(selection.champs),
-        "avertissements":[f"Géométries reprojetées vers EPSG:{db.crs.srid}."]
-        if source_crs and source_crs != f"EPSG:{db.crs.srid}" else [],
+        "avertissements":[{"message":f"Reprojection vers EPSG:{db.crs.srid}","effectif":valid_count}]
+        if valid_count and source_crs and source_crs != f"EPSG:{db.crs.srid}" else [],
     }, rows, pinned
 
 

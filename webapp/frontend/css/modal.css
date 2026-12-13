@@ -370,4 +370,8 @@ dialog.prestation-report {
 #sig-import { grid-template-rows: auto minmax(0, 1fr) auto; }
 #sig-import [data-sig-mapping] small { display: block; font-weight: normal; }
 #sig-import [data-sig-preview] { overflow-wrap: anywhere; }
-#sig-import [data-sig-mapping] :is(select, input[type="text"]) { max-width: 20rem; }
+#sig-import [data-sig-preview] h3 { font-size: inherit; margin-bottom: .25rem; }
+#sig-import [data-sig-preview] ul { margin-top: 0; }
+#sig-import [data-sig-preview] summary { cursor: pointer; }
+#sig-import .sig-preview-scroll { overflow-x: auto; margin-top: .5rem; }
+#sig-import [data-sig-mapping] select { max-width: 20rem; }

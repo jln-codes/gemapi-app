@@ -75,7 +75,7 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                 key=target["famille"]
                 with self.subTest(key=key):
                     fields=client.get(API+"/cibles/"+key).json()
-                    values, mapping = {}, {}
+                    values = {}
                     for field in fields["champs"]:
                         name=field["name"]
                         if name=="id":
@@ -89,12 +89,12 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                         elif field.get("reference") and name!="cours_eau_id":
                             reference=field["reference"]
                             if reference in parents and name in {"digue_id","systeme_endiguement_id","ah_id"}:
-                                mapping[name]={"constante":str(parents[reference])}
+                                values[name]=parents[reference]
                             elif field["required"] and "default" not in field:
-                                mapping[name]={"constante":str(self.admin.execute(f"SELECT id FROM {reference} ORDER BY id LIMIT 1").fetchone()[0])}
+                                values[name]=self.admin.execute(f"SELECT id FROM {reference} ORDER BY id LIMIT 1").fetchone()[0]
                         elif field["required"] and "default" not in field:
                             values[name]="Témoin" if field["type"]=="text" else 1
-                    mapping.update({name:{"colonne":name} for name in values})
+                    mapping = {name:{"colonne":name} for name in values}
                     types=fields["types"]
                     if not fields["geometrie"]:
                         kind,wkt=ogr.wkbNone,None
@@ -121,6 +121,10 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                     if fields["geometrie"]:
                         self.assertEqual(self.admin.execute(f"SELECT ST_SRID({fields['geometrie']}) FROM {key} WHERE id=%s",
                                                             (identifier,)).fetchone()[0],2154)
+                    if key == "parties_physiques":
+                        self.assertNotIn("cote_id",mapping)
+                        self.assertEqual(self.admin.execute("SELECT cote_id FROM parties_physiques WHERE id=%s",
+                                                            (identifier,)).fetchone()[0],"RefCote:99")
                     self.assertEqual(self.admin.execute("SELECT importe_par,famille FROM web_imports WHERE operation=%s",
                                                         (prepared["operation"],)).fetchone(),("patrimoine",key))
 
@@ -132,15 +136,35 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             key="systemes"
             title="Même libellé à résoudre"
             uuid_a=uuid4()
-            self.admin.execute("INSERT INTO systemes(id,designation) VALUES (%s,%s),(%s,%s)",(uuid_a,title,uuid4(),title))
-            file=self.upload(client,[("objets",ogr.wkbLineString,[({"nom":"Témoin","cible":title},LINE)])])
+            other, unique = uuid4(), uuid4()
+            self.admin.execute("INSERT INTO systemes(id,designation) VALUES (%s,%s),(%s,%s),(%s,%s)",
+                               (uuid_a,title,other,title,unique,"Rattachement par libellé exact"))
+            file=self.upload(client,[("objets",ogr.wkbLineString,[({
+                "nom":"Témoin","cible":title,"parent_absent":uuid4(),"parent_valide":uuid_a,
+                "parent_libelle":"Rattachement par libellé exact","parent_inconnu":None,
+            },LINE)])])
             fields={"designation":{"colonne":"nom"},"systeme_endiguement_id":{"colonne":"cible","par_libelle":True}}
             result=self.preview(client,file["source"],"digues",fields)
             self.assertIn("ambiguë",str(result["erreurs"]))
-            self.preview(client,file["source"],"digues",{"cree_par":{"constante":"usurpé"}},expected=422)
-            fields["systeme_endiguement_id"]={"constante":str(uuid4())}
-            self.assertIn("absente",str(self.preview(client,file["source"],"digues",fields)["erreurs"]))
-            fields["systeme_endiguement_id"]={"constante":str(uuid_a)}
+            self.preview(client,file["source"],"digues",{"cree_par":{"colonne":"nom"}},expected=422)
+            for invalid in ({"constante":"Témoin"},{"constante":None},{"colonne":None},{},{"colonne":"absente"}):
+                with self.subTest(mapping=invalid):
+                    self.preview(client,file["source"],"digues",{"designation":invalid},expected=422)
+            fields["systeme_endiguement_id"]={"colonne":"parent_absent"}
+            result = self.preview(client,file["source"],"digues",fields)
+            self.assertEqual(result["nombre_erreurs"],1)
+            self.assertEqual(result["erreurs"],[
+                {"ligne":1,"champ":"Systèmes d’endiguement","message":"Référence absente."},
+            ])
+            fields["systeme_endiguement_id"]={"colonne":"parent_inconnu"}
+            result = self.preview(client,file["source"],"digues",fields)
+            self.assertEqual(result["erreurs"],[
+                {"ligne":1,"champ":"Systèmes d’endiguement","message":"Valeur obligatoire."},
+            ])
+            fields["systeme_endiguement_id"]={"colonne":"parent_libelle","par_libelle":True}
+            result = self.preview(client,file["source"],"digues",fields)
+            self.assertIn(str(unique),result["apercu"]["lignes"][0]["valeurs"])
+            fields["systeme_endiguement_id"]={"colonne":"parent_valide"}
             prepared=self.preview(client,file["source"],"digues",fields)
             self.admin.execute("UPDATE systemes SET commentaire='modification concurrente' WHERE id=%s",(uuid_a,))
             self.confirm(client,prepared,409)
@@ -152,15 +176,18 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             digue=self.confirm(client,good)["identites"][0]
             section = self.admin.execute("SELECT id FROM ah_sections LIMIT 1").fetchone()[0]
             ref = self.admin.execute("SELECT id FROM types_partie_physique LIMIT 1").fetchone()[0]
-            parents = {"designation":{"colonne":"nom"},"type_partie_id":{"constante":str(ref)}}
+            file=self.upload(client,[("objets",ogr.wkbLineString,[({
+                "nom":"Témoin","type":ref,"digue":digue,"section":section,
+            },LINE)])])
+            parents = {"designation":{"colonne":"nom"},"type_partie_id":{"colonne":"type"}}
             rejected = self.preview(client,file["source"],"parties_physiques",parents)
             self.assertIn("Contrainte métier",str(rejected["erreurs"]))
-            parents.update(digue_id={"constante":digue},ah_section_id={"constante":str(section)})
+            parents.update(digue_id={"colonne":"digue"},ah_section_id={"colonne":"section"})
             rejected = self.preview(client,file["source"],"parties_physiques",parents)
             self.assertIn("Contrainte métier",str(rejected["erreurs"]))
-            file=self.upload(client,[("objets",ogr.wkbNone,[({"fin":"999999"},None)])])
+            file=self.upload(client,[("objets",ogr.wkbNone,[({"digue":digue,"debut":0,"fin":"999999"},None)])])
             result=self.preview(client,file["source"],"troncons_virtuels",{
-                "digue_id":{"constante":digue},"debut_m":{"constante":"0"},"fin_m":{"colonne":"fin"}})
+                "digue_id":{"colonne":"digue"},"debut_m":{"colonne":"debut"},"fin_m":{"colonne":"fin"}})
             self.assertIn("dépasse",str(result["erreurs"]))
 
     def test_collision_et_rollback_transactionnel(self):
@@ -191,10 +218,28 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                 "designation":{"colonne":"nom"},"commentaire":{"colonne":"detail"},
             })
             self.assertEqual(prepared["admissibles"],2,prepared)
+            self.assertEqual(prepared["avertissements"],[])
+            self.assertEqual(prepared["apercu"]["lignes"],[
+                {"ligne":1,"valeurs":["Avec texte vide",""]},
+                {"ligne":2,"valeurs":["Avec texte inconnu",None]},
+            ])
             ids = self.confirm(client,prepared)["identites"]
             actual = self.admin.execute("SELECT distinct commentaire,version FROM systemes WHERE id=ANY(%s::uuid[])",
                                         (ids,)).fetchall()
             self.assertEqual(set(actual),{("",1),(None,1)})
+
+    def test_bilan_compte_toutes_les_erreurs(self):
+        with self.login("patrimoine") as client:
+            file = self.upload(client,[("objets",ogr.wkbNone,[({"uid":"invalide","nom":"Témoin"},None)]*105)])
+            result = self.preview(client,file["source"],"systemes",{
+                "id":{"colonne":"uid"},"designation":{"colonne":"nom"},
+            })
+            self.assertEqual((result["entites"],result["admissibles"],result["nombre_erreurs"]),(105,0,105))
+            self.assertEqual(len(result["erreurs"]),100)
+            self.assertEqual(result["erreurs"][-1],{
+                "ligne":100,"champ":"UUID source","message":"Valeur invalide pour le champ.",
+            })
+            self.assertNotIn("operation",result)
 
     def test_zip_territorial_et_geometries_rejetees(self):
         root = Path(self.temp.name)

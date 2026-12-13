@@ -112,31 +112,24 @@
         mode.setAttribute("aria-label","Source pour " + field.label);
         const keep = field.default !== undefined ? "Défaut · " + (field.default_label || field.default) : "Non mappé";
         mode.add(new Option(keep,""));
-        mode.add(new Option("Valeur constante","@constant"));
-        if (!field.required) mode.add(new Option("Valeur inconnue (NULL)","@null"));
         for (const column of names)
           mode.add(new Option(column,"col:" + column));
         const matched = names.filter(column => column.toLowerCase()===name);
         if (matched.length === 1 && name !== "id") mode.value = "col:" + matched[0];
         line(row,"td","").append(mode);
         const details = line(row,"td","");
-        const constant = document.createElement("input");
-        constant.setAttribute("aria-label","Constante pour " + field.label);
-        constant.maxLength = 4096;
-        details.append(constant);
         const exact = document.createElement("input");
         exact.type = "checkbox";
         const resolution = document.createElement("label");
         resolution.append(exact," Résoudre par libellé exact");
         if (field.reference) details.append(resolution);
         const update = () => {
-          constant.hidden = mode.value !== "@constant";
-          resolution.hidden = !mode.value || mode.value === "@null";
+          resolution.hidden = !mode.value;
           clearPlan();
         };
         mode.addEventListener("change",update);
         details.addEventListener("input",clearPlan);
-        fields.set(name,{mode,constant,exact});
+        fields.set(name,{mode,exact});
         update();
       }
     }
@@ -188,15 +181,64 @@
     layer.onchange = family.onchange = choose;
     get("zip-layer").oninput = clearPlan;
 
+    function showPreview(data) {
+      status.textContent = data.admissibles + (data.admissibles === 1 ? " ligne admissible sur " : " lignes admissibles sur ") +
+        data.entites + (data.nombre_erreurs ? " · " + data.nombre_erreurs +
+          (data.nombre_erreurs === 1 ? " erreur bloquante" : " erreurs bloquantes") : "");
+      if (data.remplacement)
+        line(preview,"p","Entités actuellement présentes dans la cible · " + data.remplacement.effectif);
+      if (data.avertissements.length) {
+        line(preview,"h3","Avertissements");
+        const warnings = line(preview,"ul","");
+        for (const {message,effectif} of data.avertissements)
+          line(warnings,"li",message + " · " + effectif + (effectif === 1 ? " objet" : " objets"));
+      }
+      if (data.erreurs.length) {
+        line(preview,"h3","Erreurs bloquantes");
+        const errors = line(preview,"ul","");
+        const groups = new Map();
+        for (const {ligne,champ,message} of data.erreurs) {
+          const diagnostic = [champ,message].filter(Boolean).join(" · ");
+          if (!groups.has(diagnostic)) groups.set(diagnostic,[]);
+          groups.get(diagnostic).push(ligne);
+        }
+        for (const [diagnostic,lines] of groups) {
+          const location = (lines.length === 1 ? "Ligne " : "Lignes ") + lines.join(", ");
+          line(errors,"li",location + " · " + diagnostic);
+        }
+        if (data.nombre_erreurs > data.erreurs.length)
+          line(preview,"p","Seuls les " + data.erreurs.length + " premiers diagnostics sont affichés.");
+      }
+      const {colonnes,lignes} = data.apercu;
+      if (lignes.length) {
+        const details = line(preview,"details","");
+        line(details,"summary","Aperçu des données");
+        const scroll = line(details,"div","");
+        scroll.className = "sig-preview-scroll";
+        const table = line(scroll,"table","");
+        table.className = "data-grid-table";
+        const head = line(table.createTHead(),"tr","");
+        for (const label of ["Ligne",...colonnes])
+          line(head,"th",label).scope = "col";
+        const body = table.createTBody();
+        for (const {ligne,valeurs} of lignes) {
+          const row = line(body,"tr","");
+          line(row,"th",ligne).scope = "row";
+          for (const value of valeurs)
+            line(row,"td",value === "" ? "Vide" : value === null ? "Inconnu" :
+              value === true ? "Oui" : value === false ? "Non" : value);
+        }
+      }
+      preview.scrollIntoView({block:"nearest"});
+    }
+
     validate.onclick = () => void task(async current => {
       clearPlan();
       status.textContent = "Prévalidation en cours…";
       const champs = {};
-      for (const [name,{mode,constant,exact}] of fields) {
+      for (const [name,{mode,exact}] of fields) {
         if (!mode.value) continue;
-        const values = mode.value.startsWith("col:") ? {colonne:mode.value.slice(4)}
-          : {constante:mode.value === "@null" ? null : constant.value};
-        champs[name] = {...values,par_libelle:mode.value !== "@null" && exact.checked};
+        champs[name] = {colonne:mode.value.slice(4),par_libelle:exact.checked};
       }
       const couche = zip.hidden ? layer.value : get("zip-layer").value.trim();
       const data = await read(api + "/source/" + source.source + "/prevalider", {
@@ -204,12 +246,7 @@
       });
       if (!current()) return;
       operation = data.operation || null;
-      status.textContent = data.admissibles + " lignes admissibles sur " + data.entites +
-        (data.remplacement ? " · remplacement de " + data.remplacement.effectif + " entités" : "");
-      for (const warning of data.avertissements) line(preview,"li",warning);
-      for (const entry of data.erreurs) line(preview,"li","Ligne " + entry.ligne + " · " + entry.message);
-      for (const record of data.apercu) line(preview,"li",Object.entries(record)
-        .map(([k,v])=>k + " = " + (v === "" ? "vide" : v ?? "inconnu")).join(" · "));
+      showPreview(data);
     });
 
     function success(result) {
