@@ -52,3 +52,12 @@ Chaque instruction d’écriture qui touche des lignes incrémente le compteur d
 À l’ouverture, le navigateur attend le premier vecteur avant ses lectures et conserve les deltas reçus pendant leur chargement. Si le proxy retarde l’ouverture du flux de plus de trois secondes, la vue démarre et réconcilie ses familles au premier vecteur reçu. Le canal BroadcastChannel existant continue de transporter les interactions entre onglets du même contexte. Une fiche ouverte en édition conserve ses valeurs. Le lien de relecture ouvre l’état enregistré dans un autre onglet et la validation contrôle toujours la révision.
 
 `web_revisions`, `web_recus` et la table de sérialisation des tracés sont créées par le constructeur et sauvegardées avec le schéma. Les compteurs occupent une ligne par famille. Les reçus appartiennent au rôle individuel et à l’identité de dossier. Leur conservation est permanente dans cette version afin de permettre les reprises différées. Une restauration opérationnelle exige une nouvelle génération de données. Le retrait des photographies et des fichiers stockés nécessite un rapprochement entre PostgreSQL et le volume médias.
+
+
+## Préparation groupée REC-12
+
+Le contrat serveur de préparation groupée sur PostgreSQL 905 est en cours de raccordement à Carte. Le parcours du dossier personnel décrit ci-dessus reste celui disponible dans l’interface.
+
+Le POST authentifié `/api/terrain/perimetre` reçoit le tableau `choix` de couples `famille` et `id`. Le serveur déduit le périmètre de la filiation de gestion, ajoute ses ancêtres utiles et retourne les effectifs par famille et l’empreinte de préparation. Les pages suivantes désignent une `famille`, la même sélection et l’`empreinte`. Le champ `suite` de la page devient `apres` dans la requête suivante. Une différence de droits, de contexte terrain ou de révisions déclenche un HTTP 409. Le consommateur doit alors conserver la projection complète précédente. Il valide les effectifs attendus et attend la dernière page avant d’activer une nouvelle projection.
+
+Le mode `revisions_seules` fournit les identités et révisions par famille. Le paramètre `objets` limite une page aux UUID demandés et présents dans le périmètre. Un sélecteur de formulaire peut être lu avec `famille`, `champ` et `offset` sous la même empreinte. Les références et les métadonnées des photographies transitent séparément des fichiers. Les sources hydrographiques descriptives ne deviennent pas des parents de gestion.

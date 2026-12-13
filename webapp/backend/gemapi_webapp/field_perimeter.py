@@ -1,0 +1,137 @@
+"""Lecture paginée de la filiation de gestion pour la projection de Carte."""
+
+import hashlib
+import json
+from uuid import UUID
+
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import editing, field_scope
+from .heritage import HeritageTarget, MANAGEMENT_PARENTS
+from .map_reads import FAMILIES, fail
+
+SELECTABLE = frozenset(MANAGEMENT_PARENTS) - {
+    "troncons_virtuels", "prestations", "desordres", "observations", "photos",
+}
+PAGE_ROWS = 64
+PAGE_BYTES = 8 * 1024 * 1024
+
+
+class PerimeterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    choix: list[HeritageTarget] = Field(min_length=1, max_length=128)
+    empreinte: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    famille: str | None = None
+    apres: UUID | None = None
+    champ: str | None = Field(default=None, max_length=64)
+    offset: int = Field(default=0, ge=0, le=2**31 - 1)
+    revisions_seules: bool = False
+    objets: list[UUID] = Field(default_factory=list, max_length=PAGE_ROWS)
+
+
+def scope_ctes(db, choice):
+    """Descendre de la sélection, puis remonter les seuls parents nécessaires.
+
+    Les ancêtres ajoutés en remontant n'élargissent jamais le périmètre à leurs
+    autres descendants. Les liens descriptifs restent des attributs des fiches.
+    """
+    args = {}
+    statements = []
+    families = tuple(MANAGEMENT_PARENTS)
+    for family, parents in MANAGEMENT_PARENTS.items():
+        ids = sorted({target.id for target in choice if target.famille == family})
+        args[family] = ids
+        statements.append(
+            f"selected_{family} AS (SELECT id FROM {db.schema}.{family} "
+            f"WHERE id=ANY(%({family})s::uuid[]))"
+        )
+        branches = [f"SELECT id FROM selected_{family}"]
+        branches.extend(
+            f"SELECT child.id FROM down_{parent} link JOIN {db.schema}.{family} child ON child.{key}=link.id"
+            for key, parent in parents.items()
+        )
+        statements.append(f"down_{family} AS ({' UNION '.join(branches)})")
+
+    for family in reversed(families):
+        branches = [f"SELECT id FROM down_{family}"]
+        branches.extend(
+            f"SELECT child.{key} FROM scope_{child} link JOIN {db.schema}.{child} child USING (id) "
+            f"WHERE child.{key} IS NOT NULL"
+            for child, parents in MANAGEMENT_PARENTS.items()
+            for key, parent in parents.items() if parent == family
+        )
+        statements.append(f"scope_{family} AS ({' UNION '.join(branches)})")
+    return "WITH " + ", ".join(statements), args
+
+
+def load(db, body):
+    if any(target.famille not in SELECTABLE for target in body.choix):
+        fail(422, "Sélectionnez une branche patrimoniale.")
+    if body.famille is None and (body.empreinte or body.apres or body.champ or body.offset
+                                 or body.revisions_seules or body.objets):
+        fail(422, "Page du périmètre incomplète.")
+    if body.famille is not None and (body.famille not in MANAGEMENT_PARENTS or not body.empreinte):
+        fail(422, "Famille ou empreinte de périmètre invalide.")
+    if (body.champ and (body.apres or body.revisions_seules or body.objets)) or (not body.champ and body.offset):
+        fail(422, "Pagination du périmètre invalide.")
+    context = field_scope.identity(db)
+    revisions = db.rows(f"SELECT famille, revision::text FROM {db.schema}.web_revisions ORDER BY famille")
+    rights = editing.capabilities(db)
+    choice = sorted({(t.famille, str(t.id)) for t in body.choix})
+    version = hashlib.sha256(json.dumps([context, revisions, rights, choice], sort_keys=True).encode()).hexdigest()
+    if body.empreinte and body.empreinte != version:
+        fail(409, "Le périmètre a changé pendant la préparation. Recommencez le téléchargement.")
+
+    if body.champ:
+        descriptor = editing.describe(db, body.famille)
+        rows = editing.options(db, body.famille, body.champ, "", body.offset, None, descriptor=descriptor)
+        return {"empreinte": version, "items": rows[:50],
+                "suite": body.offset + 50 if len(rows) > 50 else None}
+
+    ctes, args = scope_ctes(db, body.choix)
+    if body.famille is None:
+        totals = " UNION ALL ".join(
+            f"SELECT '{name}' AS famille, (SELECT count(*) FROM scope_{name}) AS effectif, "
+            f"(SELECT count(*) FROM selected_{name}) AS selection"
+            for name in MANAGEMENT_PARENTS
+        )
+        counts = db.rows(f"{ctes} {totals}", args)
+        if sum(row["selection"] for row in counts) != len(choice):
+            fail(404, "Une branche du périmètre n’est plus disponible.")
+        return {"identite": context, "empreinte": version, "revisions": revisions,
+                "effectifs": {row["famille"]: row["effectif"] for row in counts},
+                "formulaires": {
+                    name: {"champs": editing.describe(db, name), "droits": rights[name],
+                           "titre": FAMILIES[name].title}
+                    for name in MANAGEMENT_PARENTS
+                }}
+
+    family = body.famille
+    args.update(apres=body.apres, limite=PAGE_ROWS + 1)
+    selected = ""
+    if body.objets:
+        args["objets"] = body.objets
+        selected = " AND id=ANY(%(objets)s::uuid[])"
+    ctes += (f", page AS (SELECT id FROM scope_{family} "
+             f"WHERE (%(apres)s::uuid IS NULL OR id>%(apres)s){selected} ORDER BY id LIMIT %(limite)s)")
+    columns = f"t.id, {editing.ROW_REVISION} AS revision" if body.revisions_seules else editing.snapshot_columns(family)
+    rows = db.rows(
+        f"{ctes} SELECT {columns} "
+        f"FROM {db.schema}.{family} t JOIN page ON t.id=page.id ORDER BY t.id", args,
+    )
+    items = []
+    size = 0
+    for row in rows[:PAGE_ROWS]:
+        item = row if body.revisions_seules else editing.snapshot_row(family, row)
+        # Le budget concerne la page transférée. Les familles et les UUID
+        # n'imposent aucun plafond sur la taille du périmètre assemblé.
+        encoded = jsonable_encoder(item)
+        size += len(json.dumps(encoded, ensure_ascii=False, separators=(",", ":")).encode())
+        if size > PAGE_BYTES:
+            if not items:
+                fail(413, "Une fiche dépasse la taille maximale d’une page de préparation.")
+            break
+        items.append(encoded)
+    return {"empreinte": version, "items": items,
+            "suite": items[-1]["id"] if len(rows) > len(items) else None}

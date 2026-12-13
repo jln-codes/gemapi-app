@@ -41,7 +41,7 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-environnement.spec.js
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
-          PYTHONPATH=tests/model python -m unittest test_heritage_scope test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision
+          PYTHONPATH=tests/model python -m unittest test_heritage_scope test_field_perimeter test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision
           python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js
       - name: Qualifier la traçabilité et l’import SIG
         run: |

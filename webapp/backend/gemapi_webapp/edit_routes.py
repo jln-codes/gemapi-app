@@ -12,12 +12,14 @@ from typing import Literal
 import psycopg
 from fastapi import Depends, Path, Query, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .territorial_routes import register_territorial_routes
 from .sig_routes import register_sig_routes
 from .edit_media import register_media_routes
-from . import axis_reference, editing, field_scope, photo_records
+from . import axis_reference, editing, field_perimeter, field_scope, photo_records
 from .map_reads import FAMILIES, MapReader, fail
 from .protected_routes import PROTECTED_ROUTES
 
@@ -125,6 +127,26 @@ def register_edit_routes(app, auth):
         with access(request, True) as db:
             return field_scope.prepare(db, famille, id)
 
+
+    @app.post("/api/terrain/perimetre")
+    async def edition_terrain_perimetre(request: Request):
+        origin(request)
+        payload = bytearray()
+        async for chunk in request.stream():
+            if len(payload) + len(chunk) > 32 * 1024:
+                fail(413, "Sélection de périmètre trop volumineuse.")
+            payload.extend(chunk)
+        try:
+            selection = field_perimeter.PerimeterRequest.model_validate_json(payload)
+        except ValidationError:
+            fail(422, "Sélection de périmètre invalide.")
+
+        def read():
+            with access(request, True) as db:
+                return field_perimeter.load(db, selection)
+
+        return JSONResponse(jsonable_encoder(await run_in_threadpool(read)),
+                            headers={"Cache-Control": "private, no-store"})
 
     @app.get("/api/edition/capacites")
     def edition_capacites(request: Request):
