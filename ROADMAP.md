@@ -55,6 +55,8 @@ Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation �
 
 ### Autres arbitrages
 
+- Nomenclature des désordres : ajouter le type `EMB` — Embâcle au prochain chantier de modèle, en convergence métier avec gemapi-qgis. Vérifier la catégorie de rattachement (proposition : `ENT`, gêne à la gestion), réserver une identité stable sans collision et préserver les références existantes. Aucune modification du modèle 905 à ce stade.
+
 - Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](docs/GEMAPI-READ-CONTRACTS-PROPOSAL.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
 - Import SIG, évolution non prioritaire. Prévoir un sélecteur dédié permettant d’attribuer à un lot un parent patrimonial commun lorsque la couche source ne fournit pas son rattachement. Proposer uniquement des parents existants et compatibles, respecter la filiation et conserver la prévalidation suivie d’une confirmation explicite. Ce sélecteur est spécifique aux rattachements patrimoniaux.
 
