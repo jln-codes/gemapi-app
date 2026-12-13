@@ -71,6 +71,20 @@ class PwaBackendTest(unittest.TestCase):
             self.assertIn(BUILD_ID, asset.headers["etag"])
             self.assertEqual(client.get(path, headers={"If-None-Match":asset.headers["etag"]}).status_code, 304)
 
+    def test_interrupted_shell_asset_resumes_only_in_the_same_build(self):
+        with TestClient(app) as client:
+            path = "/static/js/field-map.js"
+            asset = client.get(path)
+            headers = {"Range": "bytes=7-", "If-Range": asset.headers["etag"]}
+            partial = client.get(path, headers=headers)
+            self.assertEqual(partial.status_code, 206)
+            self.assertEqual(partial.content, asset.content[7:])
+            for validator in ('"previous-build"', "Thu, 31 Dec 2099 00:00:00 GMT"):
+                with self.subTest(validator=validator):
+                    complete = client.get(path, headers={**headers, "If-Range": validator})
+                    self.assertEqual(complete.status_code, 200)
+                    self.assertEqual(complete.content, asset.content)
+
     def test_config_exposes_build_and_app_versions_without_cache(self):
         with patch.dict("os.environ", {
             "BASEMAP_TILEJSON_URL": "https://example.test/internal.json",
