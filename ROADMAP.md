@@ -39,6 +39,7 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 |---|---|---|
 | REC-02 | Épuré et BD ORTHO ont été affichés sur le VPS 905. Épuré a encore atteint 60 s à froid au zoom 14. Les deux registres demandés avec orthophotos ont produit le repli signalé au premier essai, puis le fond réel à la reprise. Vérifier la constance des fonds sur les emprises de recette. | RECETTE-02 |
 | REC-08 | Le VPS 905 a renvoyé les mesures Hub’Eau, les cumuls Infoclimat et les grilles AROME et ARPEGE. Une première demande de pluie et de météo a dépassé le délai client de 105 s pendant une interruption de résolution sur le poste. La réserve porte sur la latence d’amorçage et la reprise de ces acquisitions. | RECETTE-02 |
+| REC-11 | **Bloquante** sur la version déployée. Reprise par cookie et récupération au plafond personnel qualifiées localement sur development. [Contrat de session](docs/GEMAPI-AUTH.md) | Validation du gestionnaire avant publication et recette PWA physique |
 
 Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation éventuelle suppose de versionner le territoire, la source, les qualifications hydrauliques locales et les références de stations. L’acquisition et l’affichage Hub’Eau utilisent leur parcours indépendant.
 

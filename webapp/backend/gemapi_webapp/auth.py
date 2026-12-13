@@ -3,6 +3,7 @@ import json
 import logging
 import multiprocessing
 import os
+import re
 import threading
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
@@ -14,7 +15,7 @@ from gemapi.compatibility import MODEL_VERSION
 from starlette.concurrency import run_in_threadpool
 
 from . import session_database as database
-from .sessions import Capacity, NoSession, RateLimited, Sessions, WrongContext
+from .sessions import Capacity, NoSession, RateLimited, RecoveryRequired, Sessions, WrongContext
 
 log = logging.getLogger("uvicorn.error")
 
@@ -106,7 +107,10 @@ class Authentication:
             headers = dict(NO_STORE)
             if status == 429:
                 headers["Retry-After"] = "60"
-            return JSONResponse({"detail": message}, status_code=status, headers=headers)
+            body = {"detail": message}
+            if request.url.path == "/api/auth/me" and isinstance(exc, NoSession) and self.token(request):
+                body["session_lost"] = True
+            return JSONResponse(body, status_code=status, headers=headers)
 
         for kind in errors:
             app.add_exception_handler(kind, error_response)
@@ -117,9 +121,16 @@ class Authentication:
             credentials = await login_body(request)
             username = credentials["login"]
             self.sessions.attempt(request.client.host if request.client else "", username)
-            token, identity = await run_in_threadpool(
-                self.sessions.login, username, credentials.pop("password"), self.token(request),
-                self.demo and username == self.demo_login)
+            try:
+                token, identity = await run_in_threadpool(
+                    self.sessions.login, username, credentials.pop("password"), self.token(request),
+                    self.demo and username == self.demo_login, credentials.get("confirmation"))
+            except RecoveryRequired as proposal:
+                return JSONResponse({
+                    "detail": "Nombre maximal de sessions atteint pour ce compte.",
+                    "confirmation": proposal.confirmation,
+                    "idle_seconds": proposal.idle_seconds,
+                }, status_code=409, headers=NO_STORE)
             log.info("GEMAPI session ouverte")
             response = JSONResponse(identity, headers=NO_STORE)
             response.set_cookie(self.cookie, token, httponly=True, secure=self.secure, samesite="strict",
@@ -168,7 +179,10 @@ async def login_body(request):
         body.extend(chunk)
     try:
         data = json.loads(body)
-        if not isinstance(data, dict) or set(data) != {"login", "password"}:
+        if not isinstance(data, dict) or set(data) - {"confirmation"} != {"login", "password"}:
+            raise ValueError
+        if "confirmation" in data and (not isinstance(data["confirmation"], str)
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", data["confirmation"])):
             raise ValueError
         for key, limit in (("login", 63), ("password", 4096)):
             value = data[key]

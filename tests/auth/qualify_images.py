@@ -299,7 +299,9 @@ class Fixture:
         siblings = [self.browser() for _ in range(2)]
         for other in siblings:
             other.login("lecteur", self.password)
-        self.browser().login("lecteur", self.password, 503)
+        proposal = self.browser().login("lecteur", self.password, 409)
+        assert proposal["confirmation"] and "context" not in proposal
+        assert self.count() == 3
         fourth = self.browser()
         fourth.login("editeur", self.password)
         self.browser().login("gestion", self.password, 503)

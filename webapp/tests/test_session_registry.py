@@ -28,6 +28,8 @@ class RegistryTest(TestCase):
     def test_rotation_and_isolation(self):
         a, old = self.login()
         b, other = self.login('bob')
+        with self.assertRaises(sessions.WrongContext):
+            self.login('alice', old=b)
         new, identity = self.login(old=a)
         self.assertNotIn(new, str(identity))
         self.assertNotEqual(old, identity)
@@ -97,6 +99,92 @@ class RegistryTest(TestCase):
             self.store.login('public', 'unused', None, demo=True)
         self.login()
         self.login()
+
+    def test_exact_target_activity_expiry_and_replay(self):
+        self.store.per_login = 1
+        token, alice = self.login()
+        bob, _ = self.login("bob")
+
+        def propose():
+            with self.assertRaises(sessions.RecoveryRequired) as result:
+                self.login()
+            return result.exception.confirmation
+
+        def confirm(value, name="alice"):
+            return self.store.login(name, "unused", None, confirmation=value)
+
+        proof = propose()
+        with self.assertRaises(sessions.WrongContext):
+            confirm(proof, "bob")
+        with self.store.transaction(bob):
+            pass
+        with self.store.transaction(token, activity=True):
+            pass
+        with self.assertRaises(sessions.WrongContext):
+            confirm(proof)
+        proof = propose()
+        self.now += 60
+        with self.assertRaises(sessions.WrongContext):
+            confirm(proof)
+        self.assertTrue(self.store.context_active(alice["context"]))
+        proof = propose()
+        new, _ = confirm(proof)
+        with self.assertRaises(sessions.WrongContext):
+            confirm(proof)
+        self.assertFalse(self.store.context_active(alice["context"]))
+        with self.store.transaction(new):
+            pass
+        self.assertEqual(len(self.store.active), 2)
+
+    def test_one_recovery_even_with_several_handshake_slots(self):
+        self.store.per_login = self.store.limit = 1
+        self.store.budget = 2
+        token, _ = self.login()
+        with self.assertRaises(sessions.RecoveryRequired) as proposal:
+            self.login()
+        confirmation = proposal.exception.confirmation
+        started, finish = Event(), Event()
+        def open_sql(*args):
+            started.set()
+            self.assertTrue(finish.wait(5))
+            return self.connect()
+        self.open.side_effect = open_sql
+        with ThreadPoolExecutor() as pool:
+            pending = pool.submit(self.store.login, "alice", "unused", None, confirmation=confirmation)
+            self.assertTrue(started.wait(2))
+            try:
+                with self.assertRaises(sessions.Capacity):
+                    self.login(old=token)
+                with self.assertRaises(sessions.Capacity):
+                    self.login("bob")
+                with self.store.transaction(token):
+                    pass
+            finally:
+                finish.set()
+            new, _ = pending.result()
+        self.assertFalse(self.store.pending)
+        self.assertEqual(len(self.store.active), 1)
+        with self.store.transaction(new):
+            pass
+        self.store.budget = 1
+        with self.assertRaises(sessions.Capacity):
+            self.login(old=new)
+        self.assertEqual(self.open.call_count, 3)
+
+    def test_confirmation_does_not_interrupt_transaction_or_follow_another_session(self):
+        self.store.per_login = 1
+        token, _ = self.login()
+        with self.assertRaises(sessions.RecoveryRequired) as proposal:
+            self.login()
+        proof = proposal.exception.confirmation
+        with self.store.transaction(token):
+            with self.assertRaises(sessions.Capacity):
+                self.store.login("alice", "unused", None, confirmation=proof)
+        new, _ = self.login(old=token)
+        with self.assertRaises(sessions.WrongContext):
+            self.store.login("alice", "unused", None, confirmation=proof)
+        with self.store.transaction(new):
+            pass
 
     def test_attempts_are_bounded(self):
         self.store.per_minute = 1

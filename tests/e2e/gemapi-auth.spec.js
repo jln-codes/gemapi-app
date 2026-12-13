@@ -29,6 +29,10 @@ test("changement de compte, navigation et déconnexion depuis Base", async ({pag
   expect(Boolean(session && session.httpOnly && session.secure === secure &&
     session.sameSite === "Strict" && session.path === "/")).toBe(true);
   const tab = await context.newPage();
+  await tab.goto("/");
+  await expect(tab.getByRole("button", {name:/Se déconnecter$/})).toBeVisible({timeout:30000});
+  await tab.getByRole("button", {name:/Se déconnecter$/}).click();
+  await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
   await connect(tab, "gestion");
   await expect(tab.locator("#map")).toHaveAttribute("aria-busy", "false", {timeout:30000});
   await page.bringToFront();
