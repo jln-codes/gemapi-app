@@ -73,3 +73,7 @@ La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreS
 ## Qualification des rapports de prestations
 
 Le banc `python tests/model/qualify_prestation_reports.py audits/rapports-01-nouvelle-recette` reconstruit Montagny sous PostgreSQL/PostGIS jetable, produit les fiches et synthèses PDF et mesure une charge de 500 prestations supplémentaires sur sa copie locale. Il demande l’environnement Python de la webapp, PostgreSQL, PostGIS et un dossier de résultats neuf. [Contrats et recette manuelle](../docs/GEMAPI-RAPPORTS-PRESTATIONS.md)
+
+### Frontal externe
+
+`proxy.py` valide le nom HTTPS et les adresses privées de la fiche du frontal. `install_demo.py` lit `.gemapi-demo/proxy.toml` et `install_production.py start --proxy FICHIER` applique le même contrat. `build-demo-kit.py` et `demo_distribution.py` embarquent et contrôlent les trois fichiers du [mode externe](../docs/GEMAPI-DISTRIBUTION.md#frontal-https-externe).

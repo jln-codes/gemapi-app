@@ -75,3 +75,5 @@ La [recette INIT-06B](../audits/GEMAPI-INIT-06B-IMPLEMENTATION.md) couvre le soc
 
 
 Les requêtes simultanées d’une même session attendent sa connexion individuelle pendant `AUTH_SESSION_WAIT_SECONDS` secondes (8 par défaut). Le serveur renvoie HTTP 503 à l’expiration de cette attente. Le serveur fixe un plafond SQL de 15 secondes par instruction. La session web désactive la compilation JIT des requêtes interactives. Les onglets de consultation reçoivent les révisions des familles par SSE. Une session individuelle déjà ouverte fournit le canal PostgreSQL LISTEN commun au processus.
+
+En [mode frontal externe](GEMAPI-DISTRIBUTION.md#frontal-https-externe), Caddy vérifie l’adresse du pair et le nom du site. Uvicorn accepte les en-têtes de transfert du seul Caddy de l’instance. Les contrôles applicatifs d’origine exacte et CSRF restent obligatoires.

@@ -8,6 +8,8 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 
 ## 1. Socle de reprise
 
+- DEPLOY-PROXY-01 en cours. Qualifier deux origines HTTPS isolées avant publication et bascule. Conserver Montagny sur gemapi.dev et préparer une production vierge EPSG:3950.
+
 - La branche `development` installe le modèle PostgreSQL 0.9.5 (905) sur schéma neuf. Le catalogue contient 45 tables, 475 colonnes, 118 clés étrangères et quatre vues métier.
 - La démonstration [gemapi.dev](https://gemapi.dev) exécute depuis le 13 décembre 2026 le kit 905 de `a158694d9f1ab7082361a91322a4539f892d8466` avec les correctifs REC-09 et REC-10. La mise à jour en place a conservé la base, les médias et les identités terrain. RECETTE-02 couvre les usages sur téléphone physique et le multiutilisateur. [Publication qualifiée](https://github.com/jln-codes/gemapi-app/actions/runs/49047189167)
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.

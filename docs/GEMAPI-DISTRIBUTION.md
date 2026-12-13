@@ -92,3 +92,100 @@ Les deux méthodes classent les mêmes cumuls admissibles par quantiles arrondis
 ## Installations 800 existantes
 
 Utiliser le kit correspondant à l’installation pour sa maintenance. Le constructeur 904 attend une destination neuve. Conserver ensemble la sauvegarde PostgreSQL, les médias et la configuration de l’installation 800.
+
+## Frontal HTTPS externe
+
+Choisir un mode par installation. Le mode local publie uniquement la boucle locale.
+Le mode HTTPS autonome du kit laisse Caddy gérer les certificats sur 80 et 443.
+Pour partager un serveur ou intégrer un frontal institutionnel, utiliser la surcharge
+`docker/compose.proxy.yaml` en dernier, via les installateurs ci-dessous. Elle
+retire tous les ports publiés. Le Caddy de chaque instance garde le routage
+de l’application et des fonds, et refuse les chemins internes.
+
+### Contrat du frontal
+
+Réserver un nom DNS par instance, en minuscules, HTTPS sur le port standard,
+sans chemin. Terminer TLS et rediriger HTTP sur le frontal. Refuser les hôtes
+inconnus et les divergences SNI/Host. Acheminer uniquement les requêtes HTTPS
+de ce site vers son Caddy interne en HTTP sur 8080, avec Host d'origine.
+Remplacer les en-têtes client transmis par l'appelant. Fournir l'adresse
+réelle dans X-Forwarded-For, avec un seul saut de confiance. Préserver
+cookies, Origin, en-têtes applicatifs, téléversements, téléchargements et
+flux SSE sans mise en tampon. Ne pas mettre en cache les réponses privées.
+
+Prévoir des plages RFC 1918 libres, sans chevauchement avec les réseaux locaux,
+VPN et Docker. Exemple pour une instance, avec Docker Compose acceptant
+`!override` et `!reset` (2.24.4 ou ultérieur).
+
+```sh
+docker network create --subnet=10.60.1.0/29 --ip-range=10.60.1.4/30 site-a
+```
+
+Connecter uniquement le frontal (IP fixe 10.60.1.2) et le Caddy du site à ce
+réseau. Le frontal peut être de toute technologie capable de joindre ce réseau
+privé depuis l'adresse configurée. Exemple de fiche `proxy.toml` privée.
+
+```toml
+network = "site-a"
+front = "10.60.1.2"
+backend = "10.60.11.0/29"
+```
+
+Le réseau backend interne est créé par Compose. Caddy utilise l'adresse .2 du
+/29 et le pool dynamique commence à .4 pour laisser fonctionner les contrôles
+temporaires. Seul Caddy peut transmettre l'adresse du client à Uvicorn.
+Exemple de configuration pour un frontal Caddy indépendant ayant ses propres
+volumes de certificats et les seuls ports publics 80 et 443 du serveur.
+
+```caddyfile
+{
+    servers {
+        strict_sni_host on
+    }
+}
+sig.exemple.fr {
+    reverse_proxy site-a-http:8080 {
+        header_up -Forwarded
+        header_up -X-Real-IP
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto https
+    }
+}
+```
+
+### Démarrage et maintenance
+
+- **Production** — Utiliser les sources du SHA publié, la fiche DBA et les
+  deux images vérifiées de la même distribution. Fixer `AUTH_ORIGIN=https://sig.exemple.fr`,
+  `AUTH_DEPLOYMENT=production`, `AUTH_DEMO_PREFILL=0`, les deux UUID neufs,
+  la destination et le groupe SQL dans le fichier privé. Exemple sur socket
+  avec un fichier de montage local et les références d'images par digest.
+  Conserver cette commande à chaque démarrage.
+
+```sh
+python3 scripts/install_production.py --target /srv/site-a/cible.toml start \
+  --env-file /srv/site-a/production.env --override docker/compose.ghcr.yaml \
+  --override /srv/site-a/socket.yaml --proxy /srv/site-a/proxy.toml
+```
+
+- **Démonstration** — Placer la fiche dans `.gemapi-demo/proxy.toml` (répertoire
+  privé 700, fichier 600) avant de lancer le kit HTTPS. Le premier démarrage
+  utilise `--public-origin https://sig.exemple.fr` et le cluster dédié.
+  Pour une instance existante, conserver son chemin et son origine. Mettre
+  le kit à jour selon la procédure normale, puis relancer `bash scripts/install-demo.sh`.
+  Un simple `--start-local` permet d'abord de libérer les ports pour le frontal,
+  avant la vérification HTTPS complète. Ne pas lancer Compose directement
+  avec le seul .env de démonstration, qui décrit le mode autonome.
+- **Ajouter une instance** — Répéter avec un autre réseau, une autre origine,
+  des répertoires, projet, rôles, base, socket, médias et caches propres.
+  Vérifier séparément les licences et quotas avant de configurer les fournisseurs.
+  Recharger le frontal après validation, sans redémarrer les autres installations.
+- **Mettre à jour** — Sauvegarder ensemble SQL, médias, état privé,
+  certificats et références d'images. Vérifier la compatibilité puis ne changer
+  que la distribution concernée. Contrôler HTTPS, santé, cookie, droits,
+  authentification, SSE, dossiers terrain et médias sur les deux origines.
+  Pour revenir en arrière, reprendre les fichiers et digests sauvegardés du
+  même projet, sans réinitialisation. Pour rétablir l'ancien frontal autonome,
+  libérer les ports et rendre ses volumes TLS à leur seul propriétaire avant
+  de relancer le kit précédent. Prévoir l'indisponibilité des autres domaines
+  si le frontal commun doit être arrêté.
