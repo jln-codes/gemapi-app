@@ -94,6 +94,10 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
                 self.assertTrue({str(identifier) for identifier, in inserted}.issubset(ids))
                 print(f"REC-12: manifeste et {len(ids)} observations paginées en {monotonic()-t:.3f}s")
 
+                self.admin.execute("UPDATE sites_terrestres SET designation=designation")
+                outside = self.perimeter(client, choice)
+                self.assertNotEqual(manifest["revisions"], outside["revisions"])
+                self.assertEqual(manifest["empreinte"], outside["empreinte"])
                 with patch.object(field_perimeter, "PAGE_BYTES", 1):
                     self.perimeter(client, choice, status=413, famille="observations",
                                    empreinte=manifest["empreinte"])

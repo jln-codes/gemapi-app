@@ -84,7 +84,17 @@ def load(db, body):
     revisions = db.rows(f"SELECT famille, revision::text FROM {db.schema}.web_revisions ORDER BY famille")
     rights = editing.capabilities(db)
     choice = sorted({(t.famille, str(t.id)) for t in body.choix})
-    version = hashlib.sha256(json.dumps([context, revisions, rights, choice], sort_keys=True).encode()).hexdigest()
+    ctes, args = scope_ctes(db, body.choix)
+    # Une écriture hors périmètre ne doit pas invalider une visite en préparation.
+    # Les UUID couvrent les entrées/sorties, xmin change même à contenu identique.
+    signatures = " UNION ALL ".join(
+        f"SELECT '{name}' AS famille, md5(string_agg(t.id::text || ':' || t.xmin::text, ',' ORDER BY t.id)) AS marque "
+        f"FROM scope_{name} s JOIN {db.schema}.{name} t USING(id)"
+        for name in MANAGEMENT_PARENTS
+    )
+    scoped = db.rows(f"{ctes} {signatures} ORDER BY famille", args)
+    catalogues = [r for r in revisions if r["famille"] not in MANAGEMENT_PARENTS]
+    version = hashlib.sha256(json.dumps([context, scoped, catalogues, rights, choice], sort_keys=True).encode()).hexdigest()
     if body.empreinte and body.empreinte != version:
         fail(409, "Le périmètre a changé pendant la préparation. Recommencez le téléchargement.")
 
@@ -94,7 +104,6 @@ def load(db, body):
         return {"empreinte": version, "items": rows[:50],
                 "suite": body.offset + 50 if len(rows) > 50 else None}
 
-    ctes, args = scope_ctes(db, body.choix)
     if body.famille is None:
         totals = " UNION ALL ".join(
             f"SELECT '{name}' AS famille, (SELECT count(*) FROM scope_{name}) AS effectif, "
@@ -106,6 +115,8 @@ def load(db, body):
             fail(404, "Une branche du périmètre n’est plus disponible.")
         result = {"identite": context, "empreinte": version, "revisions": revisions,
                 "effectifs": {row["famille"]: row["effectif"] for row in counts},
+                "parents": MANAGEMENT_PARENTS,
+                "marques": {r["famille"]: r["marque"] for r in scoped},
                 "formulaires": {
                     name: {"champs": editing.describe(db, name), "droits": rights[name],
                            "titre": FAMILIES[name].title}
