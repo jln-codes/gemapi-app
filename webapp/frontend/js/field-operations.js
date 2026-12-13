@@ -272,6 +272,7 @@
       },
       mutation: (key, old, changes, extra, draftId) =>
         vault.update((d) => intent(d, key, old, changes, extra), [], draftId),
+      remove:(key,old) => vault.update(d => intent(d,key,old,{}, {},null,true)),
       savePhoto(key,old,changes,extra,file,draftId) {
         const media = original(file);
         return vault.update(d => {

@@ -62,3 +62,25 @@ body[data-ai-read="false"] :is(#toggle-ai, #ai-panel),
 body[data-exports-read="false"] :is(.data-export-bar, #sql-export-csv, #desordre-pdf, .disorder-report-action, [data-tool-action="disorder-catalogue"], [data-tool-action="print-map"]),
 body[data-offline-prepare="false"] #prepare-offline,
 body[data-offline-write="false"] [data-requires="offline.write"] { display: none !important; }
+
+#field-state {
+  position: absolute;
+  z-index: 750;
+  left: 50%;
+  bottom: 1.65rem;
+  transform: translateX(-50%);
+  max-width: 90%;
+  width: max-content;
+  padding: .3rem .7rem;
+  border: 1px solid var(--app-border-soft);
+  border-radius: 1rem;
+  background: white;
+  color: var(--app-green-dark);
+  font-size: .8rem;
+}
+#field-state[data-alert] { color: #842419; background: #fff3ef; }
+#field-selection { max-height: 32vh; overflow: auto; }
+#field-selection summary { cursor: pointer; font-weight: 600; padding: .35rem; }
+#field-selection label { padding: .2rem .4rem; }
+#field-estimate { font-variant-numeric: tabular-nums; white-space: pre-line; }
+#field-archive a { display: block; overflow-wrap: anywhere; }

@@ -464,6 +464,7 @@
           </div>
         </form>
       </div>
+      <button type="button" id="field-state" hidden aria-live="polite"></button>
       <div
         id="offline-consultation-modal"
         class="territoire-modal"
@@ -475,33 +476,38 @@
         <div class="territoire-dialog offline-consultation-dialog">
           <div class="editor-title">
             <div>
-              <strong id="offline-consultation-modal-title">Dossier terrain</strong>
+              <strong id="offline-consultation-modal-title">Préparer le hors ligne</strong>
             </div>
             <button id="close-offline-consultation-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
           </div>
           <section class="offline-consultation-section" aria-labelledby="offline-scope-title">
             <h2 id="offline-scope-title">Périmètre local</h2>
-            <div id="field-access-controls">
-              <label>Code personnel du dossier <input type="password" autocomplete="off" autocapitalize="none" spellcheck="false" id="field-code"></label>
-              <button type="button" id="field-unlock">Déverrouiller</button>
-              <button type="button" id="field-enrol" hidden>Créer mon dossier</button>
-              <output id="field-code-issued" hidden></output>
+            <p id="field-storage"></p>
+            <div id="field-selection" class="territoire-choices"></div>
+            <label>Photos récentes par album
+              <input id="field-limit" type="number" value="0" min="0" max="2147483647" step="1" required>
+            </label>
+            <small>Zéro conserve toutes les fiches sans télécharger les originaux historiques. Les nouvelles prises de vue sont toujours conservées.</small>
+            <p id="field-estimate"></p>
+            <div class="editor-actions offline-consultation-actions">
+              <button id="estimate-offline" type="button">Estimer</button>
+              <button id="prepare-offline" type="button" disabled>Télécharger</button>
             </div>
-            <div class="editor-actions offline-consultation-actions" id="field-actions" hidden>
-              <button id="prepare-offline" type="button">Préparer la fiche sélectionnée</button>
-              <button id="field-lock" type="button">Verrouiller</button>
-            </div>
-            <p id="offline-status" role="status" aria-live="polite">Dossier verrouillé.</p>
-            <small id="field-storage"></small>
-            <div id="field-records"></div>
-            <div id="field-editor" hidden></div>
+            <p id="offline-status" role="status" aria-live="polite"></p>
+            <small>Les données sont accessibles depuis ce profil navigateur. Protégez votre appareil. Préparez séparément les fonds cartographiques dans Outils.</small>
+            <details id="field-legacy" hidden>
+              <summary>Récupérer un ancien dossier chiffré</summary>
+              <label>Ancien code personnel <input type="password" autocomplete="off" id="field-code"></label>
+              <button type="button" id="field-unlock">Lire le dossier</button>
+              <div id="field-archive"></div>
+            </details>
           </section>
           <section id="offline-operations" class="offline-consultation-section" aria-labelledby="offline-sync-title">
             <h2 id="offline-sync-title">Synchronisation</h2>
             <div class="offline-sync-summary" data-summary role="status" aria-live="polite">
               <span><strong data-count="pending">0</strong> en attente</span>
               <span><strong data-count="syncing">0</strong> en cours</span>
-              <span><strong data-count="synced">0</strong> synchronisées pendant cette session</span>
+              <span><strong data-count="synced">0</strong> confirmées</span>
               <span><strong data-count="conflict">0</strong> conflits</span>
               <span><strong data-count="failed">0</strong> erreurs</span>
             </div>
@@ -646,6 +652,8 @@
     <script src="/static/js/map-editing.js"></script>
     <script src="/static/js/field-vault.js"></script>
     <script src="/static/js/field-operations.js"></script>
+    <script src="/static/js/field-projection.js"></script>
+    <script src="/static/js/field-map.js"></script>
     <script src="/static/js/field-terrain.js"></script>
     <script src="/static/js/base-access.js"></script>
     <script src="/static/js/disorder-reports.js"></script>

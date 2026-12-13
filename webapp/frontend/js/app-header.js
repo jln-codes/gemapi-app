@@ -112,7 +112,7 @@ ${technical ? "" : `
           <button type="button" role="menuitem" data-tool-action="print-map"
             data-capability="desktop-map-tools">Imprimer la carte…</button>
           <button type="button" role="menuitem" data-tool-action="offline-consultation"
-            ${technical ? "" : 'data-capability="field-map-tools"'} aria-haspopup="dialog">Dossier terrain…</button>
+            ${technical ? "" : 'data-capability="field-map-tools"'} aria-haspopup="dialog">Préparer le hors ligne…</button>
           <button type="button" role="menuitem" data-tool-action="offline-basemaps"
             aria-haspopup="dialog">Préparer les fonds hors ligne…</button>
           <button type="button" role="menuitem"

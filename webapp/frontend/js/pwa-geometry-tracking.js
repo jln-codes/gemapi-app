@@ -181,7 +181,7 @@
     let centeredOnFirstPoint = false, drawnGeometry = null, baselineGeometry = null;
     let editing = false, previousDoubleClickZoom = false;
     const drafts = root.PwaGeometryDrafts;
-    // Le formulaire GEMAPI contrôle sa session (ou son coffre déverrouillé)
+    // Le formulaire GEMAPI contrôle sa session ou sa projection locale
     // via canStart et conserve le relevé dans son propre instantané.
     const runtime = formManaged ? null : root.BusinessRuntime;
     const store = !formManaged && drafts?.createStore({ indexedDB: root.indexedDB, runtime });

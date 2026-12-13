@@ -3,7 +3,6 @@
   "use strict";
   const {label, spatialDetail} = FieldOperations;
   const absent = () => new Error("Donnée non préparée pour le hors ligne.");
-  const key = record => record.family + "/" + record.state.id;
   const link = record => ({famille:record.family, id:record.state.id, libelle:label(record)});
 
   // Paramétrage métrique dans le SCR de stockage, en conservant les sommets intermédiaires.
