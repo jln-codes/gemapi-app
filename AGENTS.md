@@ -26,6 +26,8 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 
 ## Architecture et données
 
+- **Aucune rétrocompatibilité n’est nécessaire à ce stade du développement.** Les versions candidates obsolètes sont remplacées. Toute introduction d’un mécanisme de rétrocompatibilité, de conversion entre versions intermédiaires ou de maintenance d’anciens formats exige la validation explicite de l’utilisateur. Lorsque la rétrocompatibilité deviendra nécessaire, remplacer cette règle par une exigence explicite qui en précise le périmètre.
+
 - Le dépôt maintient une seule définition SQL du modèle PostgreSQL/PostGIS de gemapi-app, utilisée par la webapp et sa démonstration. Le plugin QGIS PostgreSQL et le générateur QGZ sont des composants complémentaires qui se raccordent à ce modèle.
 - Avant toute évolution du modèle métier ou des permissions PostgreSQL, analyser les impacts sur le SQL, le diagramme Mermaid, la documentation du modèle, les données de démonstration et les parcours web et PWA. Adapter et qualifier les éléments concernés avant de valider l’évolution web. Documenter les incompatibilités identifiées dans le plugin ou le QGZ et les traiter dans le périmètre de la distribution du kit QGIS.
 - Chaque instance utilise une seule destination PostgreSQL/PostGIS et un seul schéma applicatif configurés au déploiement. La démonstration permanente sur gemapi.dev et chaque production utilisent le même code avec des configurations indépendantes.
