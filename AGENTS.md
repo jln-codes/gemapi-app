@@ -1,5 +1,17 @@
 # AGENTS.md — Contrat de travail pour le dépôt principal de GEMAPI
 
+## Rétrocompatibilité
+
+**Aucune rétrocompatibilité n’est nécessaire à ce stade du développement.**
+
+Maintenir une seule implémentation active du modèle courant et remplacer les versions candidates obsolètes. Ne pas introduire de mécanismes de compatibilité avec les versions antérieures, notamment de conversion entre versions intermédiaires ou de maintenance d’anciens formats, sans autorisation explicite de l’utilisateur.
+
+Les mécanismes existants devenus inutiles doivent être identifiés et supprimés.
+
+Lorsque la rétrocompatibilité deviendra nécessaire, cette règle sera remplacée par une exigence explicite définissant son périmètre et les versions et formats à prendre en charge.
+
+Cette règle ne concerne pas la conservation de l’historique Git ni les migrations de données expressément autorisées.
+
 ## Règles prioritaires — Indépendance architecturale de gemapi-app
 
 - gemapi-app est une application web métier centralisée qui repose sur PostgreSQL/PostGIS, FastAPI, une interface web de bureau et une PWA de terrain. Concevoir son architecture, son modèle de données et ses fonctionnalités indépendamment de QGIS, QField, SQLite et SpatiaLite. Toute évolution du modèle PostgreSQL, de ses contraintes, relations, vues ou permissions, ou de l’architecture applicative doit avoir une justification propre à gemapi-app. Les besoins et limitations techniques de QGIS ou QField ne suffisent jamais à la justifier.
@@ -25,8 +37,6 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 - Ne copier que des sources et ressources redistribuables revues. Écarter fichiers privés, secrets, configurations d’exploitation, identifiants de connexion, données ou photos réelles, sorties de tests et historiques locaux. Préserver les fichiers préexistants indépendants du chantier.
 
 ## Architecture et données
-
-- **Aucune rétrocompatibilité n’est nécessaire à ce stade du développement.** Les versions candidates obsolètes sont remplacées. Toute introduction d’un mécanisme de rétrocompatibilité, de conversion entre versions intermédiaires ou de maintenance d’anciens formats exige la validation explicite de l’utilisateur. Lorsque la rétrocompatibilité deviendra nécessaire, remplacer cette règle par une exigence explicite qui en précise le périmètre.
 
 - Le dépôt maintient une seule définition SQL du modèle PostgreSQL/PostGIS de gemapi-app, utilisée par la webapp et sa démonstration. Le plugin QGIS PostgreSQL et le générateur QGZ sont des composants complémentaires qui se raccordent à ce modèle.
 - Avant toute évolution du modèle métier ou des permissions PostgreSQL, analyser les impacts sur le SQL, le diagramme Mermaid, la documentation du modèle, les données de démonstration et les parcours web et PWA. Adapter et qualifier les éléments concernés avant de valider l’évolution web. Documenter les incompatibilités identifiées dans le plugin ou le QGZ et les traiter dans le périmètre de la distribution du kit QGIS.
