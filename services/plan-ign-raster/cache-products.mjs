@@ -54,19 +54,3 @@ export function parseCacheProducts(document) {
 export async function loadCacheProducts(filename) {
   return parseCacheProducts(JSON.parse(await readFile(filename, 'utf8')));
 }
-
-// The older basemap file still carries its cache declaration for backend
-// validation. Refuse drift until that declaration is removed in a coordinated
-// contract change; the technical registry is the storage authority.
-export function assertBasemapProductCompatibility(basemaps, cacheProducts, legacyMinFreeBytes) {
-  if (legacyMinFreeBytes !== cacheProducts.minFreeBytes) {
-    throw new Error('Basemap cache disk reserve differs from cartographic product registry');
-  }
-  for (const [id, oldPolicy] of basemaps) {
-    const product = cacheProducts.products.get(id);
-    if (!product || product.scope !== 'global' || Object.entries(oldPolicy).some(
-      ([key, value]) => product[key] !== value)) {
-      throw new Error(`Basemap cache policy differs from cartographic product ${id}`);
-    }
-  }
-}

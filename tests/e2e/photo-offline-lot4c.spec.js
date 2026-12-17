@@ -5,7 +5,6 @@ const { photoQualityPolicy } = require('./fixtures/photo-quality-policy');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGNkYPjPQAgwEVQx7BUBAC5SAQ9y7SbzAAAAAElFTkSuQmCC', 'base64');
 async function setup(page) {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/photo-file.js' });
   await page.evaluate(() => { window.module = { exports: {} }; });

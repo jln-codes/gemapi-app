@@ -6,7 +6,6 @@ const { tmpdir } = require('node:os');
 
 test('queue IndexedDB courante : ordre, réouverture, exclusivité et périmètre protégé', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async () => {
     const name = `operations-${crypto.randomUUID()}`;

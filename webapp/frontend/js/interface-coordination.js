@@ -19,8 +19,6 @@
   });
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
   const INTERFACES = new Set(["map", "data"]);
   const PRESENCE_EVENT = "interface-presence";
@@ -44,7 +42,7 @@
 
   function readOpenInNewTabPreference(storage = browserStorage()) {
     try {
-      return storageNames.read(storage, OPEN_IN_NEW_TAB_PREFERENCE_KEY) !== "false";
+      return storage?.getItem(OPEN_IN_NEW_TAB_PREFERENCE_KEY) !== "false";
     } catch (_error) {
       return true;
     }
@@ -149,7 +147,7 @@
     function refreshOpenInNewTabPreference() {
       if (storage) {
         try {
-          openInNewTabEnabled = storageNames.read(storage, OPEN_IN_NEW_TAB_PREFERENCE_KEY) !== "false";
+          openInNewTabEnabled = storage?.getItem(OPEN_IN_NEW_TAB_PREFERENCE_KEY) !== "false";
         } catch (_error) {
           // Conserver l’état en mémoire lorsque le stockage devient indisponible.
         }

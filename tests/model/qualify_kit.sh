@@ -104,7 +104,6 @@ PYTEST
         if [ "$staged" = "$GEMAPI_TEST_NEXT_KIT" ]; then
             cmp "$staged/docs/GEMAPI-DISTRIBUTION.md" docs/GEMAPI-DISTRIBUTION.md
             (cd "$GEMAPI_BROWSER_CHECKOUT" && GEMAPI_E2E_URL="http://127.0.0.1:$webport" \
-                GEMAPI_TEST_PREVIOUS_FRONTEND="$clone/webapp/frontend" \
                 node_modules/.bin/playwright test gemapi-rename.spec.js --reporter=line)
         fi
         for service in app basemap; do

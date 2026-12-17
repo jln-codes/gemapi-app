@@ -315,7 +315,6 @@ async function operations(page) { return page.evaluate(() => OfflineRuntime.stor
 
 test('projection périmée : lot atomique, intention intacte et seconde écriture inutile évitée', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async () => {
     const store = LocalProjection.createStore({ name: `stale-batch-${crypto.randomUUID()}` });

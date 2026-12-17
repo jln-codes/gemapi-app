@@ -1,9 +1,12 @@
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from gemapi_webapp.app import app, create_app
+from gemapi_webapp.cartographic_cache_catalog import DEFAULT_PRODUCTS_PATH, load_cache_products
 from gemapi_webapp.basemap_catalog import (
     BasemapCatalogError,
     load_basemap_catalog,
@@ -40,16 +43,6 @@ def definition(identifier: str, order: int, **changes):
             "min_zoom": 0,
             "max_zoom": 18,
         },
-        "cache": {
-            "id": identifier,
-            "policy": "persistent-reconstructible",
-            "http_max_age_seconds": 3600,
-            "directory": identifier,
-            "resources": False,
-            "resource_max_age_seconds": 0,
-            "eviction": "lru",
-            "retain_on_error": True,
-        },
     }
     data.update(changes)
     return data
@@ -75,12 +68,9 @@ class BasemapCatalogTest(unittest.TestCase):
             [item.id for item in catalog.basemaps],
             ["ign-epure", "ign-plan", "ign-ortho"],
         )
-        self.assertEqual(
-            [item.cache.id for item in catalog.basemaps],
-            ["ign-epure", "ign-plan", "ign-ortho"],
-        )
+        products = {p.id: p for p in load_cache_products().products}
         self.assertEqual(catalog.resolved_default().id, "ign-epure")
-        self.assertEqual([item.cache.directory for item in catalog.basemaps],
+        self.assertEqual([products[item.id].directory for item in catalog.basemaps],
                          ["ign/epure", "ign/plan", "ign/ortho"])
         epure = catalog.basemaps[0]
         self.assertEqual((epure.native_max_zoom, epure.display_max_zoom), (18, 19))
@@ -138,7 +128,6 @@ class BasemapCatalogTest(unittest.TestCase):
     def test_default_falls_back_to_first_enabled_entry(self):
         catalog = parse_basemap_catalog({
             "contract_version": 1,
-            "min_free_bytes": 1024,
             "basemaps": [
                 definition("disabled-default", 10, enabled=False, default=True),
                 definition("second", 30),
@@ -149,23 +138,35 @@ class BasemapCatalogTest(unittest.TestCase):
         self.assertEqual(catalog.resolved_default().id, "first")
         self.assertEqual(catalog.public_payload()["default_basemap_id"], "first")
 
+    def test_products_are_the_only_source_of_cache_policy(self):
+        with self.assertRaises(BasemapCatalogError):
+            parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+                                   "basemaps": [definition("first", 10)]})
+        with TemporaryDirectory() as folder:
+            filename = Path(folder) / "products.json"
+            for change in (
+                {"id": "missing"}, {"id": "ign-epure"}, {"policy": "planned-reconstructible"},
+                {"tile_max_age_seconds": -1}, {"tile_max_age_seconds": 0},
+                {"tile_max_age_seconds": 900}, {"resource_max_age_seconds": 31_536_001},
+                {"resources": "invalid"}, {"directory": "../outside"}, {"directory": "ign/epure/child"},
+            ):
+                registry = json.loads(DEFAULT_PRODUCTS_PATH.read_text())
+                registry["products"][1].update(change)
+                filename.write_text(json.dumps(registry))
+                with self.subTest(change=change), patch.dict("os.environ", {
+                    "CARTOGRAPHIC_CACHE_PRODUCTS_FILE": str(filename)
+                }), self.assertRaises(BasemapCatalogError):
+                    load_basemap_catalog()
+
     def test_invalid_contracts_are_rejected(self):
         invalid = [
             [definition("same", 10), definition("same", 20)],
             [definition("first", 10), definition("second", 10)],
-            [definition("first", 10), definition("second", 20, cache=definition("first", 1)["cache"])],
+            [definition("first", 10), definition("second", 20, cache={})],
             [definition("first", 10, native_max_zoom=18, display_max_zoom=17)],
             [definition("first", 10, native_max_zoom=18, display_max_zoom=20)],
             [definition("first", 10, public_tilejson_url="javascript:alert(1)")],
             [definition("first", 10, default=True), definition("second", 20, default=True)],
-            [definition("first", 10, cache={**definition("first", 10)["cache"],
-                                             "tile_max_age_seconds": -1})],
-            [definition("first", 10, cache={**definition("first", 10)["cache"],
-                                             "resources": "invalid"})],
-            [definition("first", 10, cache={**definition("first", 10)["cache"],
-                                             "directory": "../outside"})],
-            [definition("first", 10), definition("second", 20, cache={
-                **definition("second", 20)["cache"], "directory": "first/child"})],
             [definition("first", 10, offline={
                 "required": True,
                 "status": "available",
@@ -190,7 +191,7 @@ class BasemapCatalogTest(unittest.TestCase):
         ]
         for basemaps in invalid:
             with self.subTest(basemaps=basemaps), self.assertRaises(BasemapCatalogError):
-                parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+                parse_basemap_catalog({"contract_version": 1,
                                        "basemaps": basemaps})
 
     def test_enabled_wmts_requires_a_public_tilejson_delivery(self):
@@ -207,26 +208,25 @@ class BasemapCatalogTest(unittest.TestCase):
                                    for z in range(19)],
             "wmts_publication": "review-required",
             "cache_generation": "test",
-            "cache": {**item["cache"], "tile_max_age_seconds": 3600},
         })
         with self.assertRaises(BasemapCatalogError):
-            parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+            parse_basemap_catalog({"contract_version": 1,
                                    "basemaps": [item]})
 
         item["public_tilejson_url"] = "/basemap/wmts.json"
         with self.assertRaises(BasemapCatalogError):
-            parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+            parse_basemap_catalog({"contract_version": 1,
                                    "basemaps": [item]})
 
         item["enabled"] = False
-        catalog = parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+        catalog = parse_basemap_catalog({"contract_version": 1,
                                          "basemaps": [item]})
         self.assertEqual(catalog.available(), ())
         self.assertIsNone(catalog.public_payload()["default_basemap_id"])
 
         item["enabled"] = True
         item["wmts_publication"] = "authorized"
-        catalog = parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+        catalog = parse_basemap_catalog({"contract_version": 1,
                                          "basemaps": [item]})
         self.assertEqual(catalog.public_payload()["basemaps"][0]["id"], "wmts")
         self.assertNotIn("provider_layer", catalog.public_payload()["basemaps"][0])
@@ -234,11 +234,10 @@ class BasemapCatalogTest(unittest.TestCase):
         for changed in (
             {"wmts_matrix_limits": item["wmts_matrix_limits"][:-1]},
             {"public_tilejson_url": "/basemap/other.json"},
-            {"cache": {**item["cache"], "tile_max_age_seconds": 900}},
             {"provider_endpoint": "https://provider.example.test/wmts?LAYER=other"},
         ):
             with self.subTest(changed=changed), self.assertRaises(BasemapCatalogError):
-                parse_basemap_catalog({"contract_version": 1, "min_free_bytes": 1024,
+                parse_basemap_catalog({"contract_version": 1,
                                        "basemaps": [{**item, **changed}]})
 
     def test_discovery_endpoint_is_public_and_not_cached(self):

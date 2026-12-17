@@ -41,8 +41,8 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-session-recovery.spec.js
       - name: Vérifier les services environnementaux et le shell versionné
         run: |
-          python -m pytest -q webapp/tests/test_pwa.py webapp/tests/test_rain_surface.py webapp/tests/test_infoclimat.py webapp/tests/test_weather.py webapp/tests/test_hydrometric_stations.py
-          python tests/model/qualify_base_browser.py gemapi-environnement.spec.js
+          python -m pytest -q webapp/tests/test_pwa.py webapp/tests/test_basemap_catalog.py webapp/tests/test_rain_surface.py webapp/tests/test_infoclimat.py webapp/tests/test_weather.py webapp/tests/test_hydrometric_stations.py
+          python tests/model/qualify_base_browser.py gemapi-environnement.spec.js gemapi-rename.spec.js gemapi-photo-offline-date.spec.js
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
           PYTHONPATH=tests/model python -m unittest test_heritage_scope test_field_perimeter test_field_photo_estimate test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision

@@ -7,7 +7,6 @@ const { join } = require('node:path');
 
 test('schéma v5 courant : create sans version, édition, claim atomique, épinglage et abandon', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async () => {
     const name = crypto.randomUUID(), parent = crypto.randomUUID(), id = crypto.randomUUID();

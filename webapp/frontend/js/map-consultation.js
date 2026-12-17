@@ -998,14 +998,6 @@
         const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(location.origin + "/" + account.login));
         if (signal.aborted) return;
         preferenceKey = "gemapi:carte:couches:" + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2,"0")).join("");
-        try {
-          const prefs = JSON.parse(localStorage.getItem(preferenceKey) || "{}");
-          const obsolete = ["prestations.Point","prestations.LineString","prestations.Polygon"].filter(k => Object.hasOwn(prefs,k));
-          if (obsolete.length) {
-            for (const key of obsolete) delete prefs[key];
-            localStorage.setItem(preferenceKey,JSON.stringify(prefs));
-          }
-        } catch { /* Stockage facultatif. */ }
       }
       const items = await read("/api/consultation/catalogue-carte",signal);
       for (const spec of items) {

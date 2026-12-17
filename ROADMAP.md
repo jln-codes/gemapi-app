@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 13 décembre 2026 — socle PostgreSQL 905.**
+**État au 17 décembre 2026 — socle PostgreSQL 905.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -27,6 +27,8 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
+| RETROCOMPAT-02 | Unifier les API de rapports et leurs consommateurs avant de retirer les adaptateurs PDF historiques. |
+| CODE-MORT-01 | Vérifier les dépendances des anciens contrats de ressources, requêtes et gestionnaires différés avant retrait. |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
@@ -70,8 +72,6 @@ Quelques suites antérieurement différées restent à examiner, sans créer de 
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
 
 ## 5. RECETTE-02 et livraison
-
-REC-09 et REC-10 sont clôturées le 13 décembre 2026 après qualification ciblée de l’importateur. [Contrat de l’import SIG](docs/GEMAPI-IMPORT-SIG.md)
 
 Les modes de mise à jour ou de remplacement du patrimoine par import et la conversion de lignes source en bornes de tronçons virtuels restent soumis à arbitrage. Les reprises historiques institutionnelles relèvent d’une opération administrative externe. RECETTE-02 doit également éprouver l’import de création sur un volume représentatif de l’instance cible.
 

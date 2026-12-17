@@ -5,7 +5,6 @@ const { photoQualityPolicy } = require('./fixtures/photo-quality-policy');
 
 test('metadata : politique photo atomique, monotone, isolée et conservée hors du nettoyage du scope', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async policies => {
     const name = `photo-policy-${crypto.randomUUID()}`;
@@ -233,7 +232,6 @@ test('messages offline cohérents avec la projection locale et sa reprise', asyn
 
 test('IndexedDB réel : schéma courant, versions, atomicité, concurrence et réouverture', async ({ page, context }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async () => {
     const name = `projection-test-${crypto.randomUUID()}`;
@@ -303,7 +301,6 @@ test('abort/quota : aucun curseur fantôme ; refus IndexedDB sans casser la cons
   try {
     const page = await context.newPage();
     await page.goto('/api/config');
-    await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
     await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
     const result = await page.evaluate(async () => {
       const store = LocalProjection.createStore({ name: `abort-${crypto.randomUUID()}` });

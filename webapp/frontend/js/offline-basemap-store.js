@@ -4,12 +4,10 @@
   root.OfflineBasemapStore = api;
 })(typeof self !== "undefined" ? self : globalThis, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
-  const DB_NAME = storageNames.basemaps;
+  const DB_NAME = "gemapi-dev-basemap-packages";
   const DB_VERSION = 2;
-  const CACHE_PREFIX = storageNames.tileCachePrefix(DB_NAME);
+  const CACHE_PREFIX = "gemapi-basemap-package-";
   const LOCAL_PREFIX = "/__offline-basemaps/";
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -19,9 +17,9 @@
   const MIME = Object.freeze({ webp: "image/webp", png: "image/png", jpeg: "image/jpeg" });
   const STATES = new Set(["preparing", "downloading", "interrupted", "incomplete", "ready", "error", "obsolete", "deleting"]);
 
-  function cacheName(id, prefix = CACHE_PREFIX) {
+  function cacheName(id) {
     if (!UUID.test(id)) throw new TypeError("Identifiant de paquet invalide.");
-    return prefix + id.toLowerCase();
+    return CACHE_PREFIX + id.toLowerCase();
   }
 
   function parseTileKey(value) {
@@ -92,19 +90,21 @@
     });
   }
 
-  async function openDatabase(indexedDB) {
-    const name = await storageNames.databaseName(indexedDB, DB_NAME);
+  function openDatabase(indexedDB) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(name, DB_VERSION);
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = (event) => {
-        const db = request.result;
-        if (event.oldVersion === 0) {
-          db.createObjectStore("packages", { keyPath: "id" });
-          db.createObjectStore("pointers", { keyPath: "key" });
-          db.createObjectStore("catalogues", { keyPath: "contextKey" });
+        if (event.oldVersion !== 0) {
+          request.transaction.abort();
+          reject(new Error("Schéma cartographique local incompatible. Stockage conservé."));
+          return;
         }
-        if (!db.objectStoreNames.contains("lidarPlans")) db.createObjectStore("lidarPlans", { keyPath: "key" });
-        if (!db.objectStoreNames.contains("lidarBlocks")) db.createObjectStore("lidarBlocks", { keyPath: "key" });
+        const db = request.result;
+        db.createObjectStore("packages", { keyPath: "id" });
+        db.createObjectStore("pointers", { keyPath: "key" });
+        db.createObjectStore("catalogues", { keyPath: "contextKey" });
+        db.createObjectStore("lidarPlans", { keyPath: "key" });
+        db.createObjectStore("lidarBlocks", { keyPath: "key" });
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -183,7 +183,7 @@
         tx.onabort = () => reject(tx.error || new Error("Transaction annulée."));
       });
     }
-    return { one, all, write, remove, removePackage, mutate, databaseName: async () => (await db()).name };
+    return { one, all, write, remove, removePackage, mutate };
   }
 
   function pointerKey(manifest) {
@@ -196,8 +196,6 @@
       throw new Error("Cache Storage ou origine indisponible.");
     }
     const records = persistence || createPersistence(indexedDB);
-    const prefix = async () => storageNames.tileCachePrefix(records.databaseName ? await records.databaseName() : DB_NAME);
-    const tileCache = async id => cacheName(id, await prefix());
     const checkContext = (manifest, contextKey) => {
       if (!manifest || manifest.contextKey !== contextKey) throw new Error("Paquet absent de ce contexte.");
       return manifest;
@@ -244,7 +242,7 @@
       }
       const bytes = await response.arrayBuffer();
       if (!imageBytes(bytes, manifest.format)) throw new Error("Image de tuile invalide.");
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       await cache.put(url, new Response(bytes, { headers: { "Content-Type": MIME[manifest.format],
         "Content-Length": String(bytes.byteLength), "Cache-Control": "no-store" } }));
@@ -252,7 +250,7 @@
     }
     async function inspect(id, contextKey, { activate = false } = {}) {
       const manifest = await get(id, contextKey);
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       let count = 0, bytes = 0;
       for (const key of manifest.expectedKeys) {
         const response = await cache.match(localTileUrl(origin, id, key));
@@ -274,7 +272,7 @@
       const manifest = await get(id, contextKey);
       const tile = parseTileKey(key);
       if (!manifest.expectedKeys.includes(tile.key)) return null;
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       const response = await cache.match(url);
       if (!response) return null;
@@ -317,7 +315,7 @@
       const manifest = await get(id, contextKey);
       const tile = parseTileKey(key);
       if (manifest.state !== "ready" || !manifest.expectedKeys.includes(tile.key)) return null;
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       const response = await cache.match(url);
       if (response && response.headers.get("content-type") === MIME[manifest.format] &&
@@ -328,7 +326,7 @@
     }
     async function remove(id, contextKey) {
       const manifest = await records.mutate(id, (old) => ({ ...checkContext(old, contextKey), state: "deleting", updatedAt: now() }));
-      await cacheStorage.delete(await tileCache(id));
+      await cacheStorage.delete(cacheName(id));
       await records.removePackage(id, pointerKey(manifest));
     }
     async function recover(contextKey) {
@@ -336,7 +334,7 @@
       const rows = allPackages.filter((row) => row.contextKey === contextKey);
       for (const row of rows) {
         if (row.state === "deleting") {
-          await cacheStorage.delete(await tileCache(row.id));
+          await cacheStorage.delete(cacheName(row.id));
           await records.removePackage(row.id, pointerKey(row));
         } else if (row.state === "downloading" && row.leaseUntil <= now()) {
           await records.mutate(row.id, (old) => ({ ...checkContext(old, contextKey),
@@ -347,10 +345,9 @@
         }
       }
       if (typeof cacheStorage.keys === "function") {
-        const namespace = await prefix();
-        const known = new Set((await records.all("packages")).map((row) => cacheName(row.id, namespace)));
+        const known = new Set((await records.all("packages")).map((row) => cacheName(row.id)));
         for (const name of await cacheStorage.keys()) {
-          if (name.startsWith(namespace) && !known.has(name)) await cacheStorage.delete(name);
+          if (name.startsWith(CACHE_PREFIX) && !known.has(name)) await cacheStorage.delete(name);
         }
       }
       return list(contextKey);

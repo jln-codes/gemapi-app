@@ -73,7 +73,7 @@
           open.onclick = () => root.OfflineRuntime.showDetail("observations", operation.resourceId);
           item.append(open);
         }
-        if (photoState) {
+        if (photoState && photoState.reason !== "incompatible") {
           const open = document.createElement("button"); open.type = "button"; open.textContent = "Ouvrir la Photo locale";
           open.onclick = async () => {
             const parent = (await root.OfflineRuntime.store.read("observations", operation.changes.observation_id))?.payload
@@ -104,7 +104,7 @@
         }
         const photoUnknown = operation.resource === "photos" && operation.attempts > 0
           && !(operation.action === "update-localisation" && ["conflict", "failed"].includes(operation.status));
-        if (!photoUnknown && (["conflict", "failed"].includes(operation.status)
+        if (!photoUnknown && photoState?.reason !== "incompatible" && (["conflict", "failed"].includes(operation.status)
             || (["create", "update-localisation"].includes(operation.action) && !operation.attempts && operation.status === "pending"))) {
           const discard = document.createElement("button"); discard.type = "button"; discard.textContent = "Abandonner cette intention";
           discard.onclick = async () => {
@@ -144,6 +144,7 @@
   const FIELDS = Object.freeze({ desordres: ["designation", "commentaire", "lieu_dit"], observations:
     ["designation", "date", "evolution", "suite_apporter_id", "suite", "urgence_id", "nombre_desordres"] });
   const photoReasonLabel = reason => ({ "media-required": "Fichier à ajouter",
+    incompatible: "Format du brouillon incompatible, données conservées",
     "parent-pending": "Observation en attente", "parent-syncing": "Observation en cours de synchronisation",
     "parent-confirmed": "Observation confirmée — intégration locale en attente",
     "parent-conflict": "Observation en conflit", "parent-failed": "Observation en échec",
@@ -231,8 +232,9 @@
     async function runPhoto(operation, force) {
       if (["conflict", "failed"].includes(operation.status) || (!force && operation.retryAt > now())) return;
       try {
-        if (operation.status === "confirmed") { await finishPhoto(operation, operation.response); return; }
         const eligibility = await store.photoEligibility(operation.operationId);
+        if (eligibility.reason === "incompatible") return;
+        if (operation.status === "confirmed") { await finishPhoto(operation, operation.response); return; }
         if (!eligibility.eligible) return;
         await catchUp();
         let media = await store.readPhotoMedia(operation.mediaLocalRef);

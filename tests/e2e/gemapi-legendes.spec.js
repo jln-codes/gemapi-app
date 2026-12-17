@@ -76,7 +76,9 @@ test("Prestations dessinées par statut et par périmètre patrimonial",async({p
     }));
   });
   const retained = await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionStorage.testPreference)));
-  expect(retained).toEqual({"territoire.masque.opacite":73});
+  expect(retained).toEqual({
+    "prestations.Point":false,"prestations.LineString":true,"prestations.Polygon":false,"territoire.masque.opacite":73,
+  });
   await page.locator('[data-map-layer="prestations"]').check();
   await page.getByText("Statuts des prestations",{exact:true}).click();
   const options=page.locator("details").filter({has:page.locator("summary",{hasText:/^Statuts des prestations$/})}).last();
@@ -86,6 +88,8 @@ test("Prestations dessinées par statut et par périmètre patrimonial",async({p
   for (const label of [...statuses,"Statut absent ou inconnu"]) await expect(options.getByLabel(label)).toBeChecked();
   await capture(page,"legende-prestations");
   for (const label of ["Planifié","Statut absent ou inconnu"]) await options.getByLabel(label).uncheck();
+  const saved = await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionStorage.testPreference)));
+  expect(saved).toMatchObject({...retained,prestations:true,"prestations.Planifié":false});
   const visible = rows=>ids(rows.filter(f=>statuses.includes(f.properties.statut) && f.properties.statut!=="Planifié"));
   await expect.poll(()=>drawn(page,"prestations")).toEqual(visible(features));
   const limited=await excludeFirstSystem(page,"prestations");

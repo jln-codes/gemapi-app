@@ -91,7 +91,7 @@ class Int2BrowserPostgresTest(unittest.TestCase):
         for index, (identifier, minimum, maximum) in enumerate([
                 ('test-standard', 0, 18), ('test-detail', 0, 19), ('test-aerial', 6, 19)]):
             block = epure.replace('ign-epure', identifier).replace('PLAN.IGN Épuré', identifier)
-            block = block.replace('ign/epure', identifier).replace('© IGN — PLAN.IGN', 'Synthetic INT-2')
+            block = block.replace('© IGN — PLAN.IGN', 'Synthetic INT-2')
             block = block.replace('/basemap/plan-ign.json', f'/basemap/{identifier}.json')
             block = block.replace('order = 10', f'order = {10 + index}')
             block = block.replace('default = true', f'default = {str(index == 0).lower()}')
@@ -100,7 +100,7 @@ class Int2BrowserPostgresTest(unittest.TestCase):
             block = block.replace('display_max_zoom = 19', f'display_max_zoom = {maximum + 1}')
             block = block.replace('"planned"', '"available"').replace('"review-required"', '"authorized"')
             chunks.append('[[basemaps]]' + block)
-        catalog.write_text('contract_version = 1\nmin_free_bytes = 1048576\n' + ''.join(chunks))
+        catalog.write_text('contract_version = 1\n' + ''.join(chunks))
         # The cache owner consumes the product registry, not the display TOML.
         # Reuse the official product contract with these three synthetic IDs.
         products = directory / 'cartographic_caches.json'

@@ -7,7 +7,6 @@ const { join } = require('node:path');
 
 async function loadForm(page, name) {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   await page.evaluate(dbName => {
     window.OfflineRuntime = { store: LocalProjection.createStore({ name: dbName }) };
@@ -20,7 +19,7 @@ async function loadForm(page, name) {
   await page.addScriptTag({ path: 'webapp/frontend/js/photo-offline.js' });
 }
 
-test('nouvelle Photo : aujourd’hui ; date existante et date absente historique restaurées', async ({ page }) => {
+test('nouvelle Photo : aujourd’hui ; date existante restaurée et ancien format conservé sans conversion', async ({ page }) => {
   await loadForm(page, randomUUID());
   const observation = { id: randomUUID(), version: 1, designation: 'Observation terrain' };
   const today = await page.evaluate(() => {
@@ -49,7 +48,10 @@ test('nouvelle Photo : aujourd’hui ; date existante et date absente historique
   // A pre-date intent is distinct from an intent whose date was explicitly cleared.
   const legacy = await page.evaluate(async obs => {
     const store = OfflineRuntime.store;
+    const blob = new Blob(["original non synchronisé"], {type:"image/jpeg"});
     const operation = await store.enqueuePhotoCreate({ operationId: crypto.randomUUID(),
+      media: {blob, size:blob.size, mimeType:blob.type, sha256:"a".repeat(64), validationVersion:1,
+        policyVersion:1, policyContractVersion:2, policyParametersVersion:2, profile:"standard"},
       changes: { id: crypto.randomUUID(), observation_id: obs.id, libelle: 'Ancien format' }, observation: obs });
     const db = await store.open(), tx = db.transaction('operations', 'readwrite');
     const read = tx.objectStore('operations').get(operation.operationId);
@@ -58,8 +60,21 @@ test('nouvelle Photo : aujourd’hui ; date existante et date absente historique
     return (await store.listOperations()).find(row => row.operationId === operation.operationId);
   }, observation);
   expect(legacy.changes).not.toHaveProperty('date');
-  await page.evaluate(({ obs, operation }) => PhotoOffline.open(obs, operation), { obs: observation, operation: legacy });
-  await expect(dialog.locator('[name=date]')).toHaveValue(today);
+  await expect(page.evaluate(({ obs, operation }) => PhotoOffline.open(obs, operation),
+    { obs: observation, operation: legacy })).rejects.toThrow(/incompatible/);
+  await expect(dialog).not.toBeVisible();
+  const result = await page.evaluate(async id => ({
+    eligibility: await OfflineRuntime.store.photoEligibility(id),
+    operation: (await OfflineRuntime.store.listOperations()).find(row => row.operationId === id),
+  }), legacy.operationId);
+  expect(result.eligibility).toMatchObject({eligible:false, reason:"incompatible"});
+  expect(result.operation).toEqual(legacy);
+  await expect(page.evaluate(op => OfflineRuntime.store.editPhotoCreate(op.operationId,
+    {...op.changes, date:null}), legacy)).rejects.toThrow(/incompatible/);
+  await expect(page.evaluate(id => OfflineRuntime.store.beginPhotoUpload(id),
+    legacy.operationId)).rejects.toThrow(/incompatible/);
+  expect(await page.evaluate(async ref => (await OfflineRuntime.store.readPhotoMedia(ref)).blob.text(),
+    legacy.mediaLocalRef)).toBe("original non synchronisé");
 });
 
 test('date null : édition du libellé et redémarrage complet ne la remplacent pas', async ({ baseURL }) => {

@@ -21,7 +21,6 @@ function trunk(id) {
 // Real IndexedDB transactions, including close/reopen and scope replacement.
 test('schéma courant : trois Photos dépendantes, UUID et intentions durables, édition et pinning', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const ids = { db: randomUUID(), observation: randomUUID(), trunk: randomUUID(), photos: [randomUUID(), randomUUID(), randomUUID()] };
   const result = await page.evaluate(async ({ db, observation, trunk, photos }) => {
@@ -78,7 +77,6 @@ test('schéma courant : trois Photos dépendantes, UUID et intentions durables, 
 
 test('schéma courant : états du parent local, intégration autoritaire et abandon atomique', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async () => {
     const trunk = crypto.randomUUID(), observation = crypto.randomUUID();

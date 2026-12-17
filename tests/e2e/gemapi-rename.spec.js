@@ -1,23 +1,16 @@
 const {test, expect} = require("@playwright/test");
-const {existsSync} = require("node:fs");
-const path = require("node:path");
 
-test("mise à jour sur la même origine avec coffre, photo, intention, préférences, tuile et brouillon GPS", async ({page}) => {
-  const previous = process.env.GEMAPI_TEST_PREVIOUS_FRONTEND;
-  test.skip(!previous, "Indiquer le frontend de la version de départ pour la recette inter-version.");
-  const scripts = ["local-projection.js", "field-vault.js", "offline-basemap-store.js",
-    "pwa-settings.js", "heritage-selection-sync.js", "pwa-geometry-drafts.js"];
-  const previousStorageNames = path.join(previous, "js", "storage-names.js");
-  const hasPreviousStorageNames = existsSync(previousStorageNames);
-  const hasPreviousGpsDrafts = existsSync(path.join(previous, "js", "pwa-geometry-drafts.js"));
-  await page.route("**/recette-renommage", route => route.fulfill({contentType:"text/html",body:"<!doctype html><title>Recette locale</title>"}));
-  await page.goto("/recette-renommage");
-  if (hasPreviousStorageNames) await page.addScriptTag({path: previousStorageNames});
-  for (const script of scripts) {
-    if (script !== "pwa-geometry-drafts.js" || hasPreviousGpsDrafts)
-      await page.addScriptTag({path: path.join(previous, "js", script)});
-  }
-  const id = "00000000-0000-4000-8000-000000000100";
+const scripts = ["local-projection", "field-vault", "offline-basemap-store",
+  "pwa-settings", "heritage-selection-sync", "pwa-geometry-drafts"];
+const id = "00000000-0000-4000-8000-000000000100";
+async function load(page) {
+  await page.route("**/recette-stockage", route => route.fulfill({contentType:"text/html", body:"<!doctype html>"}));
+  await page.goto("/recette-stockage");
+  for (const script of scripts) await page.addScriptTag({url:"/static/js/"+script+".js"});
+}
+
+test("profil neuf puis réouverture des stockages GEMAPI sur la même origine", async ({page}) => {
+  await load(page);
   const {code, databases} = await page.evaluate(async id => {
     HeritageSelectionSync.writePreference(false);
     PwaMapSettings.saveSettings({tracking:{distanceMeters:17}});
@@ -34,17 +27,15 @@ test("mise à jour sur la même origine avec coffre, photo, intention, préfére
     bytes.set([137,80,78,71,13,10,26,10]);
     await store.putTile(id,"recette","0/0/0",new Response(bytes,{headers:{"content-type":"image/png"}}));
     await store.inspect(id,"recette",{activate:true});
-    if (globalThis.PwaGeometryDrafts) {
-      const runtime = {context: {key: id}, isActive: () => true, key: name => name + ":" + id};
-      const drafts = PwaGeometryDrafts.createStore({indexedDB, runtime});
-      await drafts.write("observation:create:new", {trackId: id, revision: 1});
-    }
+    const runtime = {context: {key: id}, isActive: () => true, key: name => name + ":" + id};
+    const drafts = PwaGeometryDrafts.createStore({indexedDB, runtime});
+    await drafts.write("desordres:create:new", {schemaVersion:2, key:"desordres:create:new",
+      trackId:id, revision:1, phase:"paused", contextKey:id, territoryKey:"recette", type:"LineString",
+      geometryRevision:0, baselineGeometry:null, points:[{longitude:2,latitude:46,timestamp:123,accuracy:4}]});
     return {code, databases: (await indexedDB.databases()).map(item => item.name).sort()};
   },id);
-  await page.reload();
-  for (const script of ["storage-names.js", ...scripts])
-    await page.addScriptTag({url:"/static/js/"+script});
-  const result = await page.evaluate(async ({code,id,hasPreviousGpsDrafts}) => {
+  await load(page);
+  const result = await page.evaluate(async ({code,id}) => {
     const vault = await FieldVault.open(code);
     const dossier = await vault.read();
     const file = await vault.file({ref:id,nom:"photo.jpg",type:"image/jpeg"});
@@ -53,18 +44,100 @@ test("mise à jour sur la même origine avec coffre, photo, intention, préfére
     await store.recover("recette");
     const tile = await store.resolve(id,"recette","0/0/0");
     const runtime = {context: {key: id}, isActive: () => true, key: name => name + ":" + id};
-    const draft = hasPreviousGpsDrafts
-      ? await PwaGeometryDrafts.createStore({indexedDB, runtime}).read("observation:create:new") : null;
+    const draft = await PwaGeometryDrafts.createStore({indexedDB, runtime}).read("desordres:create:new");
+    if (!PwaGeometryDrafts.validDraft(draft,{contextKey:id,resource:"desordres",mode:"create"}))
+      throw new Error("Brouillon GPS illisible");
+    const current = PwaGeometryDrafts.createStore({indexedDB, runtime});
+    const other = PwaGeometryDrafts.createStore({indexedDB, runtime:{...runtime,key:name=>name+":other"}});
+    if (await other.read(draft.key)) throw new Error("Brouillon visible hors contexte");
+    await current.write(draft.key,{...draft, revision:2});
+    const stale = await current.remove(draft.key,id,1).catch(error=>error.code);
+    if (stale!=="GPS_DRAFT_CONFLICT" || (await current.read(draft.key)).revision!==2)
+      throw new Error("Révision GPS écrasée");
+    await current.remove(draft.key,id,2);
+    if (await current.read(draft.key)) throw new Error("Abandon GPS impossible");
     return {intentions:dossier.intentions, photo:await file.text(), tile:[...new Uint8Array(await tile.arrayBuffer())], draft,
       distance:PwaMapSettings.loadSettings().tracking.distanceMeters, selection:HeritageSelectionSync.readPreference(),
       databases:(await indexedDB.databases()).map(item=>item.name).sort()};
-  }, {id,code,hasPreviousGpsDrafts});
+  }, {id,code});
   expect(result.intentions).toEqual(["observation à transmettre"]);
   expect(result.photo).toBe("original fictif");
   expect(result.tile.slice(0,8)).toEqual([137,80,78,71,13,10,26,10]);
   expect(result.distance).toBe(17);
   expect(result.selection).toBe(false);
-  expect(result.databases).toEqual(databases);
-  expect(result.databases).toContain(hasPreviousStorageNames ? "gemapi-dev-basemap-packages" : "digues-app-basemap-packages");
-  if (hasPreviousGpsDrafts) expect(result.draft).toEqual({trackId: id, revision: 1});
+  expect(result.databases).toEqual([...databases,"gemapi-dev-gps-drafts:other"].sort());
+  expect(result.databases).toContain("gemapi-dev-basemap-packages");
+  expect(result.draft).toMatchObject({trackId:id, revision:1, points:[{timestamp:123}]});
+});
+
+for (const enumeration of [true,false]) {
+  test("stockages historiques isolés, énumération " + (enumeration ? "disponible" : "absente"), async ({page}) => {
+    await load(page);
+    const result = await page.evaluate(async ({id,enumeration}) => {
+      const inventory = indexedDB.databases.bind(indexedDB);
+      if (!enumeration) Object.defineProperty(indexedDB,"databases",{value:undefined});
+      const names = ["digues-app-field-projection","digues-app-basemap-packages","digues-app-gps-drafts:"+id];
+      const key = "desordres:create:new";
+      const legacy = {schemaVersion:1,phase:"preview",trackId:id,revision:1,points:[{longitude:3}]};
+      function seed(name, store = "witness") {
+        return new Promise((resolve,reject) => {
+          const request = indexedDB.open(name,1);
+          request.onupgradeneeded = () => request.result.createObjectStore(store).put(legacy,key);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+      const old = await Promise.all(names.map(name => seed(name)));
+      const cache = await caches.open("digues-basemap-package-"+id);
+      await cache.put("/tile", new Response("original"));
+      localStorage.setItem("digues-app:heritage-selection-sync-enabled","false");
+      const store = LocalProjection.createStore();
+      await store.open();
+      await store.close();
+      await OfflineBasemapStore.createStore().recover("recette");
+      const runtime = {context:{key:id},isActive:()=>true,key:name=>name+":"+id};
+      const gps = PwaGeometryDrafts.createStore({indexedDB,runtime});
+      const fresh = await gps.read(key);
+      const db = await seed("gemapi-dev-gps-drafts:other","tracks");
+      db.close();
+      const mixed = PwaGeometryDrafts.createStore({indexedDB,runtime:{...runtime,key:name=>name+":other"}});
+      const blocked = await Promise.allSettled([mixed.remove(key,id,1),mixed.write(key,{...legacy,schemaVersion:2,phase:"paused",baselineGeometry:null,revision:2})]);
+      const retained = await Promise.all(old.map(db => new Promise(resolve => {
+        const read = db.transaction("witness").objectStore("witness").get(key);
+        read.onsuccess = () => { resolve(read.result); db.close(); };
+      })));
+      return {untouched:retained.every(row=>JSON.stringify(row)===JSON.stringify(legacy)),
+        oldTile:await (await caches.match("/tile")).text(), names:(await inventory()).map(row=>row.name),
+        preference:HeritageSelectionSync.readPreference(), fresh:fresh===undefined,
+        blocked:blocked.map(row=>row.reason?.code), incompatible:await mixed.read(key)};
+    },{id,enumeration});
+    expect(result.names).toEqual(expect.arrayContaining(["gemapi-dev-field-projection",
+      "gemapi-dev-basemap-packages","gemapi-dev-gps-drafts:"+id]));
+    expect(result).toMatchObject({untouched:true, oldTile:"original", preference:true, fresh:true,
+      blocked:["GPS_DRAFT_CONFLICT","GPS_DRAFT_CONFLICT"], incompatible:{schemaVersion:1,phase:"preview",revision:1}});
+  });
+}
+
+test("le cache v1 incompatible reste à sa version avec ses données", async ({page}) => {
+  await load(page);
+  const result = await page.evaluate(async () => {
+    const open = () => new Promise((resolve,reject) => {
+      const request = indexedDB.open(OfflineBasemapStore.DB_NAME);
+      request.onupgradeneeded = () => request.result.createObjectStore("packages").put("témoin","a");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    (await open()).close();
+    let message;
+    try { await OfflineBasemapStore.createStore().recover("recette"); }
+    catch (error) { message = error.message; }
+    const db = await open();
+    const value = await new Promise(resolve => {
+      const read = db.transaction("packages").objectStore("packages").get("a");
+      read.onsuccess = () => resolve(read.result);
+    });
+    db.close();
+    return {version:db.version,message,value};
+  });
+  expect(result).toEqual({version:1,message:expect.stringMatching(/incompatible/),value:"témoin"});
 });

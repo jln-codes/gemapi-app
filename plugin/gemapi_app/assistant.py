@@ -306,24 +306,12 @@ KEY_PATH_SETTING = "gemapi_app/mistral_key_path"
 
 
 def configured_key_path(settings):
-    """Migrate an existing experimental path, storing only the path, never its contents."""
-    current = str(settings.value(KEY_PATH_SETTING, "") or "")
-    if current:
-        return current
-    for old_setting in ("sig_prestations/mistral_key_path", "sig_prestations_dystopic/mistral_key_path"):
-        previous = str(settings.value(old_setting, "") or "")
-        if previous and Path(previous).expanduser().is_file():
-            settings.setValue(KEY_PATH_SETTING, previous)
-            return previous
-    # A removed experimental checkout must not shadow the standard checkout key.
-    return ""
+    return str(settings.value(KEY_PATH_SETTING, "") or "")
 
 
 def read_api_key(configured_path="", repository_root=None):
     """Explicit profile setting, environment path, then this checkout only; never cwd."""
-    explicit = (configured_path or os.environ.get("GEMAPI_APP_MISTRAL_KEY_PATH", "") or
-                os.environ.get("SIG_PRESTATIONS_MISTRAL_KEY_PATH", "") or
-                os.environ.get("DYSTOPIC_MISTRAL_KEY_PATH", ""))
+    explicit = configured_path or os.environ.get("GEMAPI_APP_MISTRAL_KEY_PATH", "")
     path = (Path(explicit).expanduser() if explicit else
             (repository_root or Path(__file__).resolve().parents[2]) / "MISTRAL_API_KEY.txt")
     try:

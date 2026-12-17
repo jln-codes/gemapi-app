@@ -18,6 +18,8 @@ Sur `main`, le workflow qualifie le kit de la révision. Après la publication r
 
 ## Images précompilées
 
+Distribuer ensemble les deux catalogues de la révision sous `webapp/backend/gemapi_webapp/`. Le fichier `basemaps.toml` décrit les fonds, leur diffusion et leurs droits. Le registre `cartographic_caches.json` définit seul les politiques de cache, les répertoires, les durées, la capacité et la réserve disque. Chaque fond utilise le produit de même identifiant. Le registre comprend aussi les produits techniques comme le LiDAR.
+
 Le mode distribué nécessite Git, Bash, Python 3.11+, Docker Engine avec Compose prenant en charge `!reset` (utiliser Compose 2.24.4+), une machine linux/amd64 et les prérequis PostgreSQL/PostGIS du parcours choisi. Les dépendances système et les bibliothèques de l’application et du renderer sont installées sur le runner de construction. Le poste doit pouvoir télécharger depuis GHCR et Docker Hub. Les fonds publics nécessitent l’accès à leur fournisseur.
 
 Après publication des deux packages, définir `REVISION` avec le SHA Git complet de la qualification de **main**. Sur un nouveau poste :

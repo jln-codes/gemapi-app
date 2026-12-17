@@ -4,19 +4,15 @@
   else root.PwaGeometryDrafts = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
   // Separate from the field projection and, in particular, its operations store.
   function createStore({ indexedDB, runtime }) {
     if (!runtime?.context?.key || !runtime.isActive?.()) return null;
     const databaseName = runtime.key("gemapi-dev-gps-drafts");
-    let selectedName;
     async function open() {
       if (!indexedDB) throw new Error("IndexedDB indisponible.");
-      const physicalName = await (selectedName ||= storageNames.databaseName(indexedDB, databaseName));
       return new Promise((resolve, reject) => {
-        const request = indexedDB.open(physicalName, 1);
+        const request = indexedDB.open(databaseName, 1);
         let blocked = false;
         request.onupgradeneeded = () => request.result.createObjectStore("tracks");
         request.onsuccess = () => {
@@ -42,6 +38,12 @@
           request.onsuccess = () => {
             result = request.result;
             if (mode === "readonly") return;
+            if ((result !== undefined && !currentFormat(result))
+                || (value !== undefined && !currentFormat(value))) {
+              conflict = new Error("Format du relevé GPS incompatible. Acquisition conservée.");
+              tx.abort();
+              return;
+            }
             if (expectedRecord !== undefined) {
               let unchanged = false;
               try { unchanged = JSON.stringify(result) === JSON.stringify(expectedRecord); }
@@ -87,20 +89,23 @@
     return `${resource}:${mode}:${mode === "create" ? "new" : id}`;
   }
 
+  function currentFormat(draft) {
+    return draft?.schemaVersion === 2 && Object.hasOwn(draft, "baselineGeometry")
+      && ["recording", "paused", "adjusting", "error"].includes(draft.phase);
+  }
+
   function validDraft(draft, context) {
-    const baseValid = [1, 2].includes(draft?.schemaVersion) && draft?.contextKey === context.contextKey
+    const baseValid = currentFormat(draft) && draft?.contextKey === context.contextKey
       && draft?.key === draftKey(context) && typeof draft.trackId === "string"
       && Number.isSafeInteger(draft.revision) && draft.revision > 0
       && typeof draft.territoryKey === "string"
       && ["LineString", "Polygon"].includes(draft.type)
-      && (draft.schemaVersion === 1 ? ["recording", "paused", "preview", "error"]
-        : ["recording", "paused", "adjusting", "error"]).includes(draft.phase)
       && Array.isArray(draft.points) && draft.points.length <= 10000
       && draft.points.every(point => Number.isFinite(point?.longitude)
         && Number.isFinite(point?.latitude) && Number.isFinite(point?.timestamp)
         && Math.abs(point.longitude) <= 180 && Math.abs(point.latitude) <= 90
         && Number.isFinite(point?.accuracy));
-    if (!baseValid || draft.schemaVersion === 1) return baseValid;
+    if (!baseValid) return false;
     if (!Number.isSafeInteger(draft.geometryRevision) || draft.geometryRevision < 0) return false;
     // An editable candidate is allowed to be topologically invalid. Structural
     // corruption is preserved for explicit recovery/abandon, never discarded.
@@ -123,5 +128,5 @@
         ["raw", "corrected"].includes(choice) && candidate(geometry));
   }
 
-  return { createStore, draftKey, validDraft };
+  return { createStore, draftKey, currentFormat, validDraft };
 });

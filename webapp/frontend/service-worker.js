@@ -1,6 +1,6 @@
 const buildId = new URL(self.location.href).searchParams.get("v") ||
   (typeof GEMAPI_BUILD_ID === "string" ? GEMAPI_BUILD_ID : "dev");
-importScripts(versionedShellUrl("/static/js/storage-names.js"), versionedShellUrl("/static/js/offline-basemap-store.js"));
+importScripts(versionedShellUrl("/static/js/offline-basemap-store.js"));
 let localBasemapStore;
 const SHELL_CACHE = `gemapi-shell-${buildId}`;
 const NETWORK_TIMEOUT_MS = 10000;
@@ -85,7 +85,6 @@ const SHELL_URLS = [
   "/static/js/map-print.js",
   "/static/js/basemap.js",
   "/static/js/basemap-selector.js",
-  "/static/js/storage-names.js",
   "/static/js/offline-basemap-store.js",
   "/static/js/offline-basemap-download.js",
   "/static/js/offline-basemap-ui.js",

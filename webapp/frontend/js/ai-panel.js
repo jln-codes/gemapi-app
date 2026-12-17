@@ -6,8 +6,6 @@
   root.AiPanel = aiPanel;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
   const AI_MEMORY_STORAGE_KEY = globalThis.BusinessRuntime?.key("gemapi-ai-memory-v1") || "gemapi-ai-memory-v1";
   const AI_RECENT_MESSAGES_FALLBACK_MAX = 24;
@@ -34,7 +32,7 @@
       return normalizedMemory(null);
     }
     try {
-      return normalizedMemory(JSON.parse(storageNames.read(storage, AI_MEMORY_STORAGE_KEY)));
+      return normalizedMemory(JSON.parse(storage?.getItem(AI_MEMORY_STORAGE_KEY)));
     } catch (_error) {
       return normalizedMemory(null);
     }

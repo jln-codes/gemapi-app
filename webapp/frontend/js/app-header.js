@@ -20,8 +20,6 @@
   });
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
   const INTERFACES = new Set(["map", "data"]);
   const NETWORK_STATUSES = new Set(["unknown", "checking", "online", "offline"]);
@@ -177,7 +175,7 @@ ${technical ? "" : `
     const tabKey = "gemapi-dev:interface-open-new-tab-enabled";
     const urlKey = () => getAccount() && "gemapi:base:vues:" + encodeURIComponent(getAccount().login) + ":url";
     function read(key) {
-      try { return key && storageNames.read(localStorage, key); } catch { return null; }
+      try { return key && localStorage?.getItem(key); } catch { return null; }
     }
     function save(key, value) {
       if (!key) return;

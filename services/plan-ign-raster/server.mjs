@@ -4,8 +4,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_CACHE_GENERATION, validateGeneration } from './cache-identity.mjs';
-import { loadCachePolicies } from './cache-policy.mjs';
-import { assertBasemapProductCompatibility, loadCacheProducts } from './cache-products.mjs';
+import { loadBasemapCatalog } from './basemap-catalog.mjs';
+import { loadCacheProducts } from './cache-products.mjs';
 import { cacheStats, createCacheRegistry } from './cache-registry.mjs';
 import { RasterCache } from './raster-cache.mjs';
 import { PlanIgnTileService, parseTilePath } from './tile-service.mjs';
@@ -313,9 +313,8 @@ async function main() {
     path.resolve(here, '../../webapp/backend/gemapi_webapp/basemaps.toml');
   const productsFile = process.env.CARTOGRAPHIC_CACHE_PRODUCTS_FILE ||
     path.resolve(here, '../../webapp/backend/gemapi_webapp/cartographic_caches.json');
-  const basemaps = await loadCachePolicies(catalogueFile);
   const policies = await loadCacheProducts(productsFile);
-  assertBasemapProductCompatibility(basemaps.basemaps, policies, basemaps.minFreeBytes);
+  const basemaps = await loadBasemapCatalog(catalogueFile, policies.products);
   const caches = createCacheRegistry(cacheRoot, policies,
     { activeGenerations: { 'ign-epure': { resources: generation } } });
   const cacheSettings = new CacheSettings({ cacheRoot, catalogue: policies, registry: caches });

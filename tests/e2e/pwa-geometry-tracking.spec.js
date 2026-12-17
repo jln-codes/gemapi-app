@@ -514,7 +514,7 @@ test("stockage GPS : isolation utilisateur/base et protection contre un autre on
     const runtime = identity => ({ context: { key: identity }, isActive: () => true,
       assertActive() {}, key: name => `${name}:${identity}` });
     const key = "desordres:create:new";
-    const record = { trackId: "first", revision: 1,
+    const record = { schemaVersion: 2, phase: "paused", baselineGeometry: null, trackId: "first", revision: 1,
       points: [{ longitude: 2, latitude: 48 }] };
     const first = PwaGeometryDrafts.createStore({ indexedDB, runtime: runtime("user-a:base-a") });
     const otherUser = PwaGeometryDrafts.createStore({ indexedDB, runtime: runtime("user-b:base-a") });
@@ -531,14 +531,14 @@ test("stockage GPS : isolation utilisateur/base et protection contre un autre on
       staleRemovalRefused, otherUser: await otherUser.read(key),
       otherBase: await otherBase.read(key) };
     await first.remove(key, "first", 2);
-    await first.write(key, { trackId: "broken", revision: 1, points: [] });
+    await first.write(key, { schemaVersion: 2, phase: "paused", baselineGeometry: null, trackId: "broken", revision: 1, points: [] });
     const invalid = await first.read(key);
     await first.removeInvalid(key, invalid);
     result.invalidRemoved = await first.read(key) === undefined;
     return result;
   });
   expect(result).toEqual({ refused: true, staleRemovalRefused: true, invalidRemoved: true,
-    first: { trackId: "first", revision: 2, points: [{ longitude: 2, latitude: 48 }] },
+    first: { schemaVersion: 2, phase: "paused", baselineGeometry: null, trackId: "first", revision: 2, points: [{ longitude: 2, latitude: 48 }] },
     otherUser: undefined, otherBase: undefined });
 });
 

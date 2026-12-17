@@ -63,7 +63,6 @@ test('Tronçon : cinq champs partiels, intention durable et réouverture après 
 
 test('update jamais tenté : correction canonique renouvelle Operation-Id sans rebase', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async ({ observationId, parentId }) => {
     const store = LocalProjection.createStore({ name: crypto.randomUUID() });
@@ -89,7 +88,6 @@ test('update jamais tenté : correction canonique renouvelle Operation-Id sans r
 
 test('Désordre : champs spécifiques ; autres familles : champs spécifiques refusés même à null', async ({ page }) => {
   await page.goto('/api/config');
-  await page.addScriptTag({ path: 'webapp/frontend/js/storage-names.js' });
   await page.addScriptTag({ path: 'webapp/frontend/js/local-projection.js' });
   const result = await page.evaluate(async ({ observationId, parentId }) => {
     const store = LocalProjection.createStore({ name: crypto.randomUUID() });
