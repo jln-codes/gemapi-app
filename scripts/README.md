@@ -1,16 +1,14 @@
 # Catalogue des scripts
 
+Lancer les commandes depuis la racine du clone. Les scripts d’installation
+modifient l’instance désignée. Conserver les résultats de diagnostic dans
+`audits/`. Les suites de qualification résident dans `tests/` et `webapp/tests/`.
+
 ## Contrôle du contenu publiable
 
 Depuis la racine du clone, exécuter `python3 scripts/check_public_content.py` après indexation et avant le commit. Le contrôle utilise Git et la bibliothèque standard de Python. Il lit les fichiers de l’index, y compris les ajouts forcés, ou ceux d’une révision avec `--revision SHA`. Il vérifie les exclusions, les noms sensibles, les signatures de secrets et les ressources approuvées par empreinte dans `scripts/ressources-publiables.sha256`. Les contrôles automatiques complètent la revue des sources et de leur provenance.
 
-Pendant HYGIENE-02, la CI et le contrôle avant commit utilisent `--baseline f3fe9eb0c40852a17eab4839ee886da55ad2d891` pour signaler les ressources héritées ignorées ou non approuvées. Cette référence ne couvre que les entrées dont le chemin, le mode et le contenu concordent. La retirer des commandes de contrôle une fois la dette traitée. Exécuter les tests avec `python3 -m unittest discover -s tests -p test_public_content.py`.
-
-## Recette de la rupture d’historique
-
-Le workflow historique `.github/workflows/rebaseline.yml` reste désactivé dans GitHub Actions. Son script `.github/ghcr/publish-rebaseline.sh` est conservé avec ses contrôles d’origine et de digest pour documenter REBASELINE-01. La chaîne actuelle de construction, qualification et publication des images et du kit s’exécute sur `main`. [Contrat historique](../docs/GEMAPI-REBASELINE.md) · [Chaîne de publication](../docs/GEMAPI-DEPLOY.md)
-
-Les commandes ci-dessous se lancent depuis la racine du clone. Les scripts d’installation modifient une installation identifiée. Les sondes météo et les captures produisent des éléments de diagnostic à conserver dans `audits/`. Les suites de qualification restent dans `tests/` et `webapp/tests/`.
+Exécuter les tests avec `python3 -m unittest discover -s tests -p test_public_content.py`.
 
 ## Installation et exploitation locale
 
@@ -24,7 +22,7 @@ Les commandes ci-dessous se lancent depuis la racine du clone. Les scripts d’i
 | `export_montagny.py` | `python3 scripts/export_montagny.py CHEMIN/montagny-908.sqlite --output demo/sql --verifier`. Python avec mod_spatialite et bases authentifiées. | Compare les sept lots de la démonstration 905 au produit fictif de référence. Sans `--verifier`, écrit les sources SQL. |
 | `demo_images.py` | Auxiliaire de `install-demo.sh --ghcr`. Vérifie la révision du clone, récupère les deux images amd64 et vérifie leurs labels OCI. | Enregistre les digests ensemble dans `.gemapi-demo/images.json` et les transmet aux commandes Compose du pilote. |
 | `prepare_qgis_demo.py` | `python3 scripts/prepare_qgis_demo.py alice --port-tunnel 55432` depuis la démo installée. | Émet un login SQL individuel et un service libpq privé dont les transactions sont en lecture seule par défaut. L’extension encadre les écritures. Profil Patrimoine par défaut. |
-| `qgis_bundle.py` | Sur le poste SIG doté de PyQGIS et du clone de la livraison, `/usr/bin/python3 scripts/qgis_bundle.py --montagny UUID_INSTANCE DOSSIER`. La commande de production utilise le même constructeur après vérification SQL. | Produit le ZIP nommé par l’instance et le SCR, son manifeste et son empreinte. [Accès QGIS à la démo](../docs/GEMAPI-DISTRIBUTION.md#accès-qgis-pour-le-modèle-901) |
+| `qgis_bundle.py` | Sur le poste SIG doté de PyQGIS et du clone de la livraison, `/usr/bin/python3 scripts/qgis_bundle.py --montagny UUID_INSTANCE DOSSIER`. La commande de production utilise le même constructeur après vérification SQL. | Produit le ZIP nommé par l’instance et le SCR, son manifeste et son empreinte. [Accès QGIS à la démo](../docs/GEMAPI-DISTRIBUTION.md#accès-qgis-postgresql) |
 | `build-demo-kit.py` | `python3 scripts/build-demo-kit.py SHA APP@DIGEST BASEMAP@DIGEST SORTIE` sur le poste de publication. | Joint les données de Montagny PostgreSQL 905 et produit l’archive du commit et son empreinte SHA-256 selon l’inventaire explicite de `demo_distribution.py`. |
 | `demo_distribution.py` et `demo_update.py` | Modules de l’installateur pour le manifeste, les contrôles d’intégrité et `--update-kit INSTALLATION` lancé depuis le nouveau kit. | Remplacent les seuls fichiers distribués et conservent un journal de reprise jusqu’à la vérification finale. |
 | `demo_env.py` | Module de l’installateur, appelé à la préparation et à la reprise. Lit le format littéral documenté dans `.env.example`. | La lecture littérale et l’écriture privée atomique sont réutilisables. Les valeurs techniques protégées et les règles de récupération sont propres à la démonstration. |

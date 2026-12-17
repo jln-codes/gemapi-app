@@ -62,7 +62,7 @@ Pour l’exploitation, rapprocher le répertoire privé de la **même instance**
 python -m gemapi_webapp.inspect_photo_storage --schema NOM_SCHEMA --medias /var/lib/gemapi/media
 ```
 
-Le détachement conserve les octets. Les sauvegardes englobent SQL et médias. Les brouillons en mémoire restent liés à l’onglet du détenteur durant le fonctionnement du backend et de PostgreSQL. La fermeture complète de l’onglet, le redémarrage et la restauration relèvent des garanties distinctes d’INIT-09.
+Le détachement conserve les octets. Les sauvegardes englobent SQL et médias. Les brouillons en mémoire restent liés à l’onglet du détenteur. La conservation locale des intentions et des originaux suit le [contrat terrain](GEMAPI-TERRAIN.md).
 
 ## Localisation numérique et bornage sur la digue
 

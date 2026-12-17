@@ -111,23 +111,17 @@ class PublicContentTest(unittest.TestCase):
         self.assertIn("signature de secret", result.stderr)
         self.assertNotIn(token.decode(), result.stderr + result.stdout)
 
-    def test_revision_and_baseline_compare_exact_entries(self):
+    def test_revision_uses_committed_content(self):
         self.minimal_ignore()
         path = "model/ancien.pdf"
         self.stage(path, b"%PDF-ancien", ignored=True)
-        self.git("commit", "-qm", "État avant la mise en place du contrôle")
-        baseline = self.git("rev-parse", "HEAD").decode().strip()
-        self.assertEqual(self.guard("--revision", baseline).returncode, 1)
-        inherited = self.guard("--revision", baseline, "--baseline", baseline)
-        self.assertEqual(inherited.returncode, 0, inherited.stderr)
-        self.assertIn("Écart préexistant", inherited.stdout)
-        self.stage(path, b"%PDF-modifie", ignored=True)
-        self.stage("model/nouveau.pdf", b"%PDF-ancien", ignored=True)
-        result = self.guard("--baseline", baseline)
+        self.git("commit", "-qm", "Révision contenant une ressource interdite")
+        self.git("rm", "--cached", "--", path)
+        staged = self.guard()
+        self.assertEqual(staged.returncode, 0, staged.stderr)
+        result = self.guard("--revision", "HEAD")
         self.assertEqual(result.returncode, 1)
         self.assertIn(path, result.stderr)
-        self.assertIn("model/nouveau.pdf", result.stderr)
-        self.assertEqual(self.guard("--revision", baseline, "--baseline", baseline).returncode, 0)
 
 
 if __name__ == "__main__":

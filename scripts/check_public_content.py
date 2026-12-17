@@ -34,7 +34,6 @@ SECRET = re.compile(
     rb"|\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}"
     rb"|AKIA[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{32,})\b"
 )
-BASELINE_RULES = {"chemin ignoré", "ressource sans approbation"}
 
 
 def git(*args, root=ROOT, **kwargs):
@@ -179,25 +178,18 @@ def check(entries):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", help="révision Git à vérifier à la place de l’index")
-    parser.add_argument("--baseline", help="révision antérieure de référence pour la dette préexistante")
     args = parser.parse_args()
     try:
         entries = snapshot(args.revision)
         issues = check(entries)
-        baseline = snapshot(args.baseline) if args.baseline else {}
-        inherited = {(path, rule) for path, rule in issues
-                     if rule in BASELINE_RULES and (path, "ressource sans approbation") in issues
-                     and path in entries and entries[path] == baseline.get(path)}
-        for path, rule in sorted(inherited):
-            print(f"Écart préexistant · {path!r} · {rule}")
-        for path, rule in sorted(issues - inherited):
+        for path, rule in sorted(issues):
             print(f"Interdit · {path!r} · {rule}", file=sys.stderr)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Contrôle impossible · {error}", file=sys.stderr)
         return 2
-    if issues - inherited:
+    if issues:
         return 1
-    print(f"Contenu publiable · {len(entries)} entrées contrôlées, {len({path for path, _ in inherited})} écart(s) préexistant(s).")
+    print(f"Contenu publiable · {len(entries)} entrées contrôlées.")
     return 0
 
 

@@ -71,4 +71,4 @@ gemapi-qgis est un projet indépendant qui repose sur SQLite/SpatiaLite et QGIS.
 
 Le socle web dérivé de Digues App relève de la licence Apache 2.0. L’extension QGIS GEMAPI-App est diffusée sous GPL-2.0-or-later pour ses apports originaux. Les composants tiers conservent leurs licences et attributions. [Licence du socle](LICENSE) · [Mentions](NOTICE) · [Licence incluse dans le ZIP du plugin](plugin/gemapi_app/LICENSE)
 
-[Packages Python, stockages et mise à jour d’une installation](docs/GEMAPI-NOMENCLATURE.md)
+[Backend Python et contrat de consultation](webapp/README.md)

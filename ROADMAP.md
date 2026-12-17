@@ -12,7 +12,6 @@ Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail resta
 - Les deux instances HTTPS exécutent la [distribution qualifiée 1b9ced9](https://github.com/jln-codes/gemapi-app/actions/runs/49095761645) du 13 décembre 2026 derrière un [frontal commun](docs/GEMAPI-DISTRIBUTION.md#frontal-https-externe). [Montagny](https://gemapi.dev) conserve sa base, ses médias et ses identités terrain. La [production privée](https://digues-app.fr) a été initialisée vierge en EPSG:3950. RECETTE-02 reste à mener sur téléphone physique et en situation multiutilisateur.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
 - [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 905](model/schema_v0.9.5.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
-- Les rapports locaux `audits/GEMAPI-MODELE-SEMANTIQUE-01.md`, `audits/GEMAPI-MEDIAS-01.md`, `audits/GEMAPI-APP-CONVERGENCE-03.md`, `audits/GEMAPI-STATISTIQUES-01.md` et `audits/GEMAPI-RAPPORTS-01.md` et leurs preuves ne sont pas nécessairement versionnés. Les récupérer depuis les postes de travail si nécessaire ; ne pas supposer qu'ils sont disponibles après un clone. Conserver les PDF témoins de la recette 902 hors Git si disponibles. Pas de secrets, de journaux sensibles ni de données réelles dans le dépôt.
 
 ### Règles d'architecture non négociables
 
@@ -30,7 +29,6 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 |---|---|
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
-| GEMAPI-HYGIENE-02 | Revoir les documents et ressources hérités, traiter les écarts du contrôle de contenu et activer le contrôle strict sans référence temporaire. |
 
 Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 
@@ -59,7 +57,7 @@ Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation �
 
 - Nomenclature des désordres : ajouter le type `EMB` — Embâcle au prochain chantier de modèle, en convergence métier avec gemapi-qgis. Vérifier la catégorie de rattachement (proposition : `ENT`, gêne à la gestion), réserver une identité stable sans collision et préserver les références existantes. Aucune modification du modèle 905 à ce stade.
 
-- Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](docs/GEMAPI-READ-CONTRACTS-PROPOSAL.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
+- Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](webapp/README.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
 - Import SIG, évolution non prioritaire. Prévoir un sélecteur dédié permettant d’attribuer à un lot un parent patrimonial commun lorsque la couche source ne fournit pas son rattachement. Proposer uniquement des parents existants et compatibles, respecter la filiation et conserver la prévalidation suivie d’une confirmation explicite. Ce sélecteur est spécifique aux rattachements patrimoniaux.
 
 Quelques suites antérieurement différées restent à examiner, sans créer de chantier supplémentaire ni présumer qu'elles sont encore nécessaires :

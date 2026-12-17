@@ -1,6 +1,6 @@
 # GEMAPI-App pour QGIS PostgreSQL 901
 
-Le projet QGIS ouvre le même schéma métier que la webapp avec les identifiants PostgreSQL individuels de l’utilisateur. Le projet fourni dans le dépôt sert à la qualification locale de Montagny. Dans Base → Outils, le téléchargement réunit le projet de l’instance, l’extension et les notices. Son admission nécessite le modèle 901 et un kit dont les empreintes sont vérifiées par la webapp.
+Le projet QGIS ouvre le même schéma métier que la webapp avec les identifiants PostgreSQL individuels de l’utilisateur. Le projet fourni dans le dépôt sert à la qualification locale de Montagny. Le téléchargement dans Base est suspendu. Le kit de référence 901 regroupe le projet, l’extension et les notices. Sa qualification sur le modèle courant 905 reste à mener.
 
 ## Projet et connexion
 

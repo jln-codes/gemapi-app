@@ -1,4 +1,4 @@
-# DEPLOY-PRODUCTION-01 — Installer une production et remettre les accès
+# Installer une production et remettre les accès
 
 PostgreSQL authentifie la personne avec le même login et le même mot de passe dans la webapp et QGIS. Chaque session web dispose de sa connexion SCRAM. Les groupes **Consultation**, **Prestations** et **Patrimoine** sont les trois profils `NOLOGIN` du modèle. Chaque login reçoit directement un seul profil et hérite des droits des profils inférieurs. La colonne `modifie_par` conserve le `session_user`. [Rôles métier](../model/roles.md) · [Sessions web et terrain](GEMAPI-AUTH.md)
 
@@ -68,7 +68,7 @@ python3 scripts/install_production.py --target /srv/gemapi/cible.toml install
 python3 scripts/install_production.py --target /srv/gemapi/cible.toml check
 ```
 
-L'installation applique le DDL et les permissions 904 dans la même transaction sous le propriétaire prévu. Elle refuse un schéma occupé. La commande `check` vérifie le résultat après une interruption.
+L'installation applique le DDL et les permissions 905 dans la même transaction sous le propriétaire prévu. Elle refuse un schéma occupé. La commande `check` vérifie le résultat après une interruption.
 
 La procédure web fonctionne sans archive QGIS ni surcharge `docker/compose.production.yaml`, réservée au montage du kit. La commande facultative `qgis DOSSIER` est conservée pour un poste SIG disposant de PyQGIS 3.44. Elle assemble le kit après contrôle du modèle, du schéma et du SCR installés. Son manifeste indique le service libpq à configurer, l’instance et les empreintes des fichiers.
 
@@ -98,7 +98,7 @@ Le profil et le budget de l'exemple sont à adapter. `create` refuse tout homony
 
 Vérifier l'identité de la personne et la demande de profil. Communiquer l'URL, le login, l'alias QGIS, l'hôte et les paramètres TLS par le canal ordinaire. Remettre le secret à cette seule personne via un canal approuvé par l'organisme : saisie privée sur le poste de maintenance, remise en personne ou transfert individuel chiffré et authentifié. Un coffre avec retrait unique et expiration convient si l'organisme en dispose. Le CLI accepte une saisie masquée avec confirmation ou une ligne sur un tube privé avec `--password-stdin`. Éviter arguments shell, `echo`, variables Compose, captures et pièces jointes génériques. Sur le poste QGIS, configurer le service libpq sous l'alias affiché, avec TLS vérifié en TCP. Saisir le mot de passe à la connexion ou utiliser le stockage privé approuvé du poste.
 
-Consigner demande, opérateur, profil, date et confirmation de remise. Séparer durée du lien de remise et validité SQL. Après erreur de destinataire, compromission ou remise incertaine, révoquer ou couper les sessions et organiser une nouvelle remise vérifiée. Le DBA peut procéder au renouvellement personnel via la saisie masquée de psql. Les connexions déjà ouvertes survivent à une simple rotation. Un dossier terrain chiffré déjà préparé peut rester consultable localement ; le replay exige une identité et des droits SQL courants.
+Consigner demande, opérateur, profil, date et confirmation de remise. Séparer durée du lien de remise et validité SQL. Après erreur de destinataire, compromission ou remise incertaine, révoquer ou couper les sessions et organiser une nouvelle remise vérifiée. Le DBA peut procéder au renouvellement personnel via la saisie masquée de psql. Les connexions déjà ouvertes survivent à une simple rotation. Une projection terrain déjà préparée peut rester consultable localement ; le replay exige une identité et des droits SQL courants.
 
 Le CLI transmet à PostgreSQL uniquement un vérificateur SCRAM et contrôle les réglages de journalisation de sa session. Le DBA vérifie les extensions d'audit, proxys SQL, collecteurs, journaux d'erreur et traces APM réellement déployés. L'émission peut nécessiter `SET` sur `log_min_error_statement` pour la session d'administration. Préserver les traces opératoires expurgées. Les logs HTTP doivent exclure les corps d'authentification.
 

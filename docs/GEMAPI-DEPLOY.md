@@ -6,17 +6,15 @@ Le modèle métier définit les tables, les relations et les permissions commune
 
 Le kit amd64 contient les fichiers de déploiement, le modèle et le jeu de référence. Télécharger le fichier `gemapi-demo-<SHA>.tar.gz` et son fichier `.sha256` dans une même [publication GitHub](https://github.com/jln-codes/gemapi-app/releases). Vérifier l’empreinte dans le répertoire de téléchargement, décompresser dans le répertoire choisi, puis exécuter `bash scripts/install-demo.sh` depuis le dossier extrait. Le manifeste désigne les digests OCI de la même révision, le modèle SQL et les empreintes des fichiers. Le pilote sélectionne les images précompilées automatiquement. [Commandes d’installation, d’arrêt et de mise à jour](GEMAPI-DISTRIBUTION.md)
 
-### Compatibilité et conversion d’un clone existant
+### Mise à jour d’une démonstration installée par kit
 
 Le remplacement en place compare les empreintes du DDL, des permissions, des compléments territoriaux, du jeu SQL et des photos de référence. Garder les anciennes archives compatibles pour revenir à une paire antérieure. Le remplacement refuse les fichiers distribués modifiés et préserve les fichiers locaux hors inventaire. Le journal de remplacement réserve l’installation jusqu’à la fin de la reprise du même kit. En cas d’interruption du redémarrage, revenir dans le répertoire installé et relancer la commande nominale.
 
-Le chemin absolu fait partie de l’installation existante. Il intervient dans les montages Compose, le cluster privé et ses chemins HBA. Décompresser un kit à côté crée un autre répertoire de travail. Pour une conversion future, il faut inventorier les fichiers privés et les montages, vérifier que les deux révisions apportent le même modèle et le même jeu, puis substituer au même chemin les seuls fichiers suivis selon un plan de sauvegarde et de retour arrière. Garder le projet, les chemins de ses fichiers privés, l’origine HTTP et la destination SQL. Le pilote actuel applique la mise à jour aux installations déjà dotées d’un manifeste. Pour une démonstration issue d’un clone, le parcours GHCR depuis ce clone reste disponible.
+Le pilote exige une installation dotée d’un manifeste. Conserver le répertoire absolu de l’installation, son projet Compose, son origine HTTP, sa destination PostgreSQL et son schéma. Les montages et les configurations du cluster privé peuvent dépendre de chemins absolus. Relever les montages effectifs avant le changement d’images et préserver les volumes de médias et de caches. Une installation issue d’un clone utilise le parcours GHCR depuis ce clone.
 
 ### Publier une distribution par révision
 
 Sur `main`, le workflow qualifie le kit de la révision. Après la publication réussie des deux images GHCR, un job génère l’archive et son empreinte à partir des digests vérifiés. La release `dist-<SHA complet>` est attachée à ce même commit. Le préfixe `dist-` distingue ces références des futurs tags applicatifs `app-v…`.
-
-## Développer depuis le dépôt Git
 
 ## Images précompilées
 
@@ -211,7 +209,7 @@ bash scripts/install-demo.sh --start-local
 
 Compose recrée les services dont la configuration a changé et réutilise les images et les volumes. Relancer `bash scripts/install-demo.sh` pour rejouer aussi les contrôles d’accès et de médias. Sur un serveur préparé, relancer le parcours `--prepared` de l’installation. Une simple commande `docker compose restart` redémarre avec l’ancien environnement.
 
-Conserver ensemble la sauvegarde SQL, le volume média, le fichier d’environnement et `.gemapi-demo/`. Pour la conduite d’une mise à jour, voir [les étapes de mise à jour](GEMAPI-NOMENCLATURE.md).
+Conserver ensemble la sauvegarde SQL, le volume média, le fichier d’environnement et `.gemapi-demo/`. Utiliser [la procédure du kit](GEMAPI-DISTRIBUTION.md#mise-à-jour) ou [celle d’une installation depuis un clone](#mise-à-jour-reprise-et-retour-à-une-paire-compatible), selon l’installation.
 
 - Si la connexion Docker échoue, vérifier depuis ce réseau la résolution du nom, le port, le SAN du certificat, la CA et l’adresse source enregistrée par PostgreSQL. Relancer la même commande après correction. La reprise reconnaît le marqueur SQL, garde les UUID et complète les copies JPEG manquantes pendant l’installation.
 - Après une installation réussie, le même appel vérifie la base, les JPEG existants et les services actifs. Il remet en marche les services arrêtés. Un JPEG homonyme différent, une cible SQL inconnue ou une modification des paramètres techniques protégés engendrent un refus explicite. Les opérations ordinaires via Compose utilisent le fichier privé tel que configuré par l’opérateur.
