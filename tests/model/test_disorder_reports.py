@@ -15,7 +15,44 @@ from test_map_consultation import DisposableDemo
 REPORT = "/api/base/rapports-desordres"
 
 
-class DisorderReportsTest(DisposableDemo, unittest.TestCase):
+class DisorderReportClient:
+    def count(self, client, query, expected=200):
+        response = client.post(REPORT + "/compter", json=query)
+        self.assertEqual(response.status_code,expected,response.text)
+        return response.json()
+
+    def generate(self, client, query, kind, expected=202, **options):
+        revision = options.pop("revision", None) or self.count(client,query)["revision"]
+        response = client.post(REPORT + "/taches", json={**query,"type":kind,"fond":"sans",
+                                                         "revision":revision,**options})
+        self.assertEqual(response.status_code,expected,response.text)
+        self.assertEqual(response.headers["cache-control"],"private, no-store")
+        return response.json()
+
+    def document(self, client, job, name=None, *, filename=None):
+        path = REPORT + "/taches/" + job["id"]
+        deadline = monotonic() + 40
+        while monotonic() < deadline:
+            response = client.get(path)
+            self.assertEqual(response.status_code,200)
+            state = response.json()
+            if state["etat"] in {"attente","encours"}:
+                sleep(.1)
+                continue
+            self.assertEqual(state["etat"],"termine",state)
+            pdf = client.get(path + "/pdf")
+            self.assertEqual(pdf.status_code,200)
+            self.assertEqual(pdf.headers["content-type"], "application/pdf")
+            self.assertEqual(pdf.headers["cache-control"], "private, no-store")
+            if filename:
+                self.assertIn(f'filename="{filename}"', pdf.headers["content-disposition"])
+            if name and (folder := os.getenv("GEMAPI_REPORT_PROOFS")):
+                Path(folder, name + ".pdf").write_bytes(pdf.content)
+            return PdfReader(BytesIO(pdf.content))
+        self.fail("Le rapport n’a pas terminé.")
+
+
+class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.digue, self.system = self.admin.execute(
@@ -52,36 +89,33 @@ class DisorderReportsTest(DisposableDemo, unittest.TestCase):
             self.admin.execute("""INSERT INTO photos(observation_id,commentaire,ordre,storage_key)
                 VALUES (%s,%s,%s,%s)""", (new,f"Légende {order} de l’album",order,relative))
 
-    def count(self, client, query, expected=200):
-        response = client.post(REPORT + "/compter", json=query)
-        self.assertEqual(response.status_code,expected,response.text)
-        return response.json()
-
-    def generate(self, client, query, kind, expected=202, **options):
-        revision = options.pop("revision", None) or self.count(client,query)["revision"]
-        response = client.post(REPORT + "/taches", json={**query,"type":kind,"fond":"sans",
-                                                         "revision":revision,**options})
-        self.assertEqual(response.status_code,expected,response.text)
-        self.assertEqual(response.headers["cache-control"],"private, no-store")
-        return response.json()
-
-    def document(self, client, job, name=None):
-        path = REPORT + "/taches/" + job["id"]
-        deadline = monotonic() + 40
-        while monotonic() < deadline:
-            response = client.get(path)
-            self.assertEqual(response.status_code,200)
-            state = response.json()
-            if state["etat"] in {"attente","encours"}:
-                sleep(.1)
-                continue
-            self.assertEqual(state["etat"],"termine",state)
-            pdf = client.get(path + "/pdf")
-            self.assertEqual(pdf.status_code,200)
-            if name and (folder := os.getenv("GEMAPI_REPORT_PROOFS")):
-                Path(folder, name + ".pdf").write_bytes(pdf.content)
-            return PdfReader(BytesIO(pdf.content))
-        self.fail("Le rapport n’a pas terminé.")
+    def test_catalogue_criteres_droits_et_origine(self):
+        path = REPORT + "/catalogue"
+        filters = {"digues": [str(self.digue)], "objet": self.ids, "urgence": ["jamais_observe"]}
+        body = {"filtres": filters}
+        with self.login("lecture") as client:
+            response = client.post(path, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            result = response.json()
+            self.assertEqual([item["id"] for item in result["objets"]], [self.ids[0]])
+            self.assertEqual(result["objets"][0]["lien_perimetre"], "Rattachement direct")
+            self.assertEqual(result["revision"], self.count(client, body)["revision"])
+            self.assertEqual(client.post(path, json=body, headers={"Origin":"https://autre.test"}).status_code, 403)
+            for suffix in ("/compter", "/catalogue"):
+                self.assertEqual(client.post(REPORT + suffix + "?critere=x", json=body).status_code, 422)
+                self.assertEqual(client.post(REPORT + suffix, json={"filtres":{"inconnu":[]}}).status_code, 422)
+            for extra in ({"systemes":[str(self.system)]}, {"troncons_virtuels":self.ids}):
+                self.assertEqual(client.post(path, json={"filtres": filters | extra}).status_code, 422)
+            self.admin.execute("REVOKE SELECT ON photos FROM milieux_consultation")
+            try:
+                denied = client.post(path, json=body)
+                self.assertEqual(denied.status_code, 403)
+                self.assertNotIn("objets", denied.json())
+                # La révocation ferme la session dès le premier refus.
+                self.assertEqual(client.post(REPORT + "/compter", json=body).status_code, 401)
+            finally:
+                self.admin.execute("GRANT SELECT ON photos TO milieux_consultation")
 
     def test_selection_urgence_filiation_et_revisions(self):
         scope = {"objet":self.ids, "systemes":[str(self.system)], "digues":[str(self.digue)]}

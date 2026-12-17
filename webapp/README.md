@@ -38,6 +38,14 @@ les axes autorisés. `POST /api/data/view-query` accepte jusqu’à 100 champs,
 huit filtres et trois axes, avec des pages de 2 000 lignes au maximum.
 La requête est construite côté serveur à partir de ce catalogue.
 
+Les trois POST de consultation et d’export reçoivent les critères dans le
+corps JSON. Chaque élément de `filters` indique une famille `table`, un champ
+`field` et une chaîne `value` pour la comparaison exacte. Par exemple,
+`{"table":"prestations","field":"annee","value":"2026"}` cible l’année de
+début indépendamment de l’ordre des colonnes. Une liste vide retire les
+critères de champ. Les paramètres d’URL, propriétés inconnues, valeurs vides
+et champs incompatibles avec la famille principale entraînent un refus HTTP 422.
+
 Sans axe, une ligne correspond à un UUID de la famille principale. Les
 ascendants univoques sont affichés directement. Les descendants de chaque
 branche sont synthétisés indépendamment. Un filtre descendant réduit la

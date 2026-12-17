@@ -112,7 +112,11 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   await page.locator("#map-read-detail [data-role=close]").click();
   await find("sites_terrestres");
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
-  const tab = await context.newPage(); await login(tab,"gestion");
+  const tab = await context.newPage();
+  await tab.goto("/");
+  await tab.locator("#session-account[title='Se déconnecter']").click();
+  await expectLoginOnly(page);
+  await login(tab,"gestion");
   await expect(page.locator("#map-read-detail")).toHaveCount(0);
   await expect(page.locator("#map-results")).toBeEmpty();
   await expect(form).toBeHidden();

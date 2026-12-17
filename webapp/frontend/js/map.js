@@ -194,8 +194,6 @@ const cancelDesordreDrawButton = document.querySelector("#cancel-desordre-draw")
 const validateDesordreDrawButton = document.querySelector("#validate-desordre-draw");
 const desordreCreateMessage = document.querySelector("#desordre-create-message");
 const desordreCreateActions = document.querySelector("#desordre-create-actions");
-const desordrePdfButton = document.querySelector("#desordre-pdf");
-const desordrePdfStatus = document.querySelector("#desordre-pdf-status");
 const cancelDesordreCreateButton = document.querySelector("#cancel-desordre-create");
 const submitDesordreCreateButton = document.querySelector("#submit-desordre-create");
 const desordreModeSelector = document.querySelector("#desordre-mode-selector");
@@ -487,14 +485,6 @@ const startupStatusToken = beginAppStatus(
 const entityEditor = EntityEditorShell.create({ mode: "edit" });
 const editorState = entityEditor.state;
 
-function syncDesordrePdfAction() {
-  const available = editorState.objectType === "desordre"
-    && editorState.mode === "edit"
-    && Boolean(editorState.objectId);
-  if (desordrePdfButton) desordrePdfButton.hidden = !available;
-  if (!available && desordrePdfStatus) desordrePdfStatus.textContent = "";
-}
-
 function setDisorderEditorState(mode, geometryType, objectId = null, data = null) {
   if (!mapFeatureStore.hasDeferred("desordres", objectId)) mapEditorStale = false;
   entityEditor.setContext({
@@ -504,7 +494,6 @@ function setDisorderEditorState(mode, geometryType, objectId = null, data = null
     objectId,
     data,
   });
-  syncDesordrePdfAction();
 }
 
 function mapViewportFromUrl(search = window.location.search) {
@@ -2413,7 +2402,6 @@ function showEditorTab(name) {
     closePhotoLightbox();
     loadObservations();
   }
-  syncDesordrePdfAction();
 }
 
 
@@ -2924,8 +2912,6 @@ function syncLegacyEditorPresentation() {
   heritageCreateMessage.hidden = !heritage;
   desordreCreateActions.hidden = !disorder;
   desordreCreateMessage.hidden = !disorder;
-  desordrePdfButton.parentElement.hidden = !disorder;
-  desordrePdfStatus.hidden = !disorder;
   const can = permission => !window.BusinessRuntime || BusinessRuntime.can(permission);
   const writable = can(editorState.mode === "create" ? "business.create" : "business.update");
   if (heritage) {
@@ -4716,21 +4702,6 @@ const topNavigation = TopNavigation.createController({
       setOpen(open) { editorPanel.hidden = !open; },
     },
   },
-});
-
-window.DisorderReports?.createCatalogueController({
-  button: document.querySelector('[data-tool-action="disorder-catalogue"]'),
-  status: document.querySelector("#status"),
-  getScope: () => selectedHeritageObject,
-  onInvoke: () => topNavigation.close("tools"),
-});
-
-window.DisorderReports?.createDisorderPdfController({
-  button: desordrePdfButton,
-  status: desordrePdfStatus,
-  getDisorderId: () => (editorState.objectType === "desordre" && editorState.mode === "edit"
-    ? editorState.objectId
-    : null),
 });
 
 function syncPwaSettingsAvailability() {

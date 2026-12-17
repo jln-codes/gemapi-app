@@ -123,12 +123,9 @@ console.log(JSON.stringify({{detail,autonomous,ordinary,geometry:payload.geometr
         self.assertNotIn("heritage-properties", self.page)
 
     def test_disorder_detail_exposes_the_contextual_pdf_action(self):
-        self.assertIn('pdf.textContent = "Fiche PDF"', self.script)
-        self.assertIn("createDisorderPdfController", self.script)
-        self.assertIn(
-            'current.entityClass === "desordres" && globalThis.DisorderReports',
-            self.script,
-        )
+        script = (FRONTEND_DIRECTORY / "js" / "data-view.js").read_text()
+        self.assertIn('key === "desordres" ? "Fiche PDF"', script)
+        self.assertIn("prestationReports.open(family,target,button)", script)
         self.assertNotIn('data-tool-action="disorder-pdf"', self.page)
 
     def test_all_requested_classes_share_the_same_cycle_and_endpoints(self):

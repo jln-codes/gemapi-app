@@ -11,6 +11,7 @@ from gemapi.reports.disorder_pdf import render_disorder_report
 from gemapi.reports.prestation_pdf import render_report
 
 from . import disorder_reports_data, prestation_reports_data
+from .base_routes import require_body_filters
 from .map_reads import fail
 from .map_routes import photo_content
 from .resources import frontend_directory
@@ -23,6 +24,7 @@ OPEN_REPORTS = {
                            ("GET", "/taches/{identifier}"), ("DELETE", "/taches/{identifier}"),
                            ("GET", "/taches/{identifier}/pdf"))
 }
+OPEN_REPORTS.add(("POST", ROOT_DESORDRES + "/catalogue"))
 MAX_SHEETS = 300
 
 
@@ -79,6 +81,14 @@ def _register(app, read, verify_origin, jobs, root, data, generation_model, rend
     def csrf(request: Request):
         verify_origin(request)
 
+    checks = [Depends(csrf), Depends(require_body_filters)]
+
+    if root == ROOT_DESORDRES:
+        @app.post(root + "/catalogue", dependencies=checks)
+        def base_report_catalogue(body: query_model, request: Request):
+            with read(request) as db:
+                return data.catalogue(db, body)
+
     def owner(request):
         return request.headers.get("X-Gemapi-Context", "")
 
@@ -87,12 +97,12 @@ def _register(app, read, verify_origin, jobs, root, data, generation_model, rend
         with read(request) as db:
             return data.options(db)
 
-    @app.post(root + "/compter", dependencies=[Depends(csrf)])
+    @app.post(root + "/compter", dependencies=checks)
     def base_report_count(body: query_model, request: Request):
         with read(request) as db:
             return data.prepare(db, body)
 
-    @app.post(root + "/taches", status_code=202, dependencies=[Depends(csrf)])
+    @app.post(root + "/taches", status_code=202, dependencies=checks)
     def base_report_start(body: generation_model, request: Request):
         query = query_model(filtres=body.filtres, regroupements=body.regroupements)
         job = None
@@ -138,6 +148,11 @@ def _register(app, read, verify_origin, jobs, root, data, generation_model, rend
                 revision_obsolete()
             _, _, _, content = jobs.document(owner(request), identifier, query_type=query_model)
         filename = f"{kind}-{root.rsplit('-',1)[1]}.pdf"
+        if root == ROOT_DESORDRES and kind == "fiches":
+            if len(query.filtres.objet) == 1:
+                filename = "fiche-desordre.pdf"
+            elif data.single_scope(query.filtres):
+                filename = "catalogue-desordres.pdf"
         return Response(content, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",

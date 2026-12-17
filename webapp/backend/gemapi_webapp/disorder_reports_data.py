@@ -127,6 +127,40 @@ def _select(db, query):
     return row, selection_revision(query, row)
 
 
+def single_scope(filters):
+    selected = [(family, identifier) for family in STRUCTURAL for identifier in getattr(filters, family)]
+    return selected[0] if len(selected) == 1 else None
+
+
+def scope_link(direct):
+    return "Rattachement direct" if direct else "Rattachement par un descendant"
+
+
+def catalogue(db, query):
+    """Liste légère du périmètre, sans géométrie, historique ni accès aux fichiers."""
+    verify_access(db, REPORT_TABLES)
+    scope = single_scope(query.filtres)
+    if not scope or query.regroupements:
+        fail(422, "Choisissez un seul patrimoine sans regroupement pour le catalogue.")
+    family, identifier = scope
+    parent = db.rows(f"SELECT t.id, {display_name(family, 't')} AS designation "
+                     f"FROM {db.schema}.{family} t WHERE t.id=%s", (identifier,))
+    if not parent:
+        fail(404, "Patrimoine introuvable.")
+    selection, revision = _select(db, query)
+    if selection["effectif"] > 500:
+        fail(413, "Catalogue limité à 500 désordres. Sélectionnez un périmètre plus précis.")
+    fk = next((fk for fk, key in MANAGEMENT_PARENTS["desordres"].items() if key == family), None)
+    direct = f"d.{fk}=%(parent)s" if fk else "false"
+    items = db.rows(f"""SELECT d.id, {display_name("desordres", "d")} AS designation, {direct} AS direct
+                        FROM {db.schema}.desordres d WHERE d.id=ANY(%(ids)s::uuid[])
+                        ORDER BY designation,d.id""", {"parent": identifier, "ids": selection["ids"]})
+    for item in items:
+        item["lien_perimetre"] = scope_link(item.pop("direct"))
+    return {"patrimoine": {"famille": family, **parent[0]}, "effectif": selection["effectif"],
+            "revision": revision, "objets": items}
+
+
 def _records(db, ids):
     schema = db.schema
     ctes, reached = ancestor_ctes(db, "desordres", "SELECT id AS subject_id,id FROM unnest(%(ids)s::uuid[]) AS v(id)")
@@ -239,6 +273,12 @@ def prepare(db, query, *, detail=False, kind="fiches", photos=True):
             fail(413, "La sélection comporte trop de sommets à cartographier.")
     rows = _records(db, ids) if ids else []
     if kind == "fiches":
+        if scope := single_scope(query.filtres):
+            family, identifier = scope
+            for row in rows:
+                direct = any(p["direct"] and p["famille"] == family and p["id"] == str(identifier)
+                             for p in row["parents"])
+                row["lien_perimetre"] = scope_link(direct)
         _history(db, rows, photos)
     totals = _totals(rows)
     return {**result, "rows": rows, "totals": totals, "axes": AXES,

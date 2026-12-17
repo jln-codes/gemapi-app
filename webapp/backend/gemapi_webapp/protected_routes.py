@@ -1,4 +1,4 @@
-"""Inventaire des 144 entrées héritées, fermées sauf opération explicitement qualifiée.
+"""Inventaire des 135 entrées héritées, fermées sauf opération explicitement qualifiée.
 
 Les permissions indiquées sont celles retrouvées dans le donneur. Une entrée
 à None reste à cartographier avec la décision d’accès.
@@ -77,8 +77,6 @@ PROTECTED_ROUTES = {
     ('GET', '/api/zones-stockage'): 'business.read',
     ('POST', '/api/zones-stockage'): 'business.create',
     ('GET', '/api/zones-stockage/relations/options'): 'business.read',
-    ('GET', '/api/amenagements-hydrauliques/{amenagement_id}/desordres/catalogue'): None,
-    ('GET', '/api/amenagements-hydrauliques/{amenagement_id}/desordres/catalogue/pdf'): None,
     ('GET', '/api/amenagements-hydrauliques/{identifier}'): 'business.read',
     ('PUT', '/api/amenagements-hydrauliques/{identifier}'): 'business.update',
     ('GET', '/api/amenagements-hydrauliques/{identifier}/observations'): 'business.read',
@@ -91,12 +89,9 @@ PROTECTED_ROUTES = {
     ('PUT', '/api/desordres/{desordre_id}/geometry'): 'business.update',
     ('GET', '/api/desordres/{desordre_id}/objets-associes'): 'business.read',
     ('GET', '/api/desordres/{desordre_id}/observations'): 'business.read',
-    ('GET', '/api/desordres/{desordre_id}/pdf'): None,
     ('PUT', '/api/desordres/{desordre_id}/reperage'): 'business.update',
     ('GET', '/api/digues/{digue_id}'): None,
     ('PUT', '/api/digues/{digue_id}'): 'business.update',
-    ('GET', '/api/digues/{digue_id}/desordres/catalogue'): None,
-    ('GET', '/api/digues/{digue_id}/desordres/catalogue/pdf'): None,
     ('GET', '/api/elements-morphologiques-lit/{element_id}'): 'business.read',
     ('PUT', '/api/elements-morphologiques-lit/{element_id}'): 'business.update',
     ('GET', '/api/equipements-mesure/{identifier}'): 'business.read',
@@ -126,14 +121,10 @@ PROTECTED_ROUTES = {
     ('GET', '/api/reseaux-techniques/{identifier}/observations'): 'business.read',
     ('GET', '/api/systemes-endiguement/{systeme_id}'): None,
     ('PUT', '/api/systemes-endiguement/{systeme_id}'): None,
-    ('GET', '/api/systemes-endiguement/{systeme_id}/desordres/catalogue'): None,
-    ('GET', '/api/systemes-endiguement/{systeme_id}/desordres/catalogue/pdf'): None,
     ('GET', '/api/troncons-lit/{troncon_lit_id}'): 'business.read',
     ('PUT', '/api/troncons-lit/{troncon_lit_id}'): 'business.update',
     ('GET', '/api/troncons/{troncon_id}'): None,
     ('PUT', '/api/troncons/{troncon_id}'): 'business.update',
-    ('GET', '/api/troncons/{troncon_id}/desordres/catalogue'): None,
-    ('GET', '/api/troncons/{troncon_id}/desordres/catalogue/pdf'): None,
     ('GET', '/api/troncons/{troncon_id}/geometrie-bornage'): 'business.read',
     ('GET', '/api/troncons/{troncon_id}/observations'): 'business.read',
     ('GET', '/api/troncons/{troncon_id}/position-reperage'): 'business.read',

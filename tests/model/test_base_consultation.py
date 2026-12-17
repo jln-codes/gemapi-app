@@ -10,10 +10,9 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from psycopg import sql
-from pypdf import PdfReader
+from test_disorder_reports import DisorderReportClient, REPORT
 
 from gemapi_webapp.app import create_app
-from gemapi_webapp.base_reports import SCOPES
 from test_map_consultation import DisposableDemo, ORIGIN
 
 
@@ -21,7 +20,7 @@ def payload(root, *columns, **options):
     return {"root": root, "fields": [{"table": t, "field": f} for t, f in columns], **options}
 
 
-class BaseConsultationTest(DisposableDemo, unittest.TestCase):
+class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCase):
     def test_photo_carousel_uses_each_direct_observation_parent(self):
         # Déduire les parents du DDL installé, indépendamment du registre HTTP.
         parents = self.admin.execute("""SELECT parent.relname, col.attname
@@ -195,7 +194,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             req = payload("prestations",("prestations","designation"),("prestations","statut"),sort=0,descending=True)
             rows = c.post("/api/data/view-query",json=req).json()["rows"]
             status = rows[0]["values"][1]
-            req.update(filter_column=1, filter_value=status, selected_ids=[r["id"] for r in rows[:12]])
+            req.update(filters=[{"table":"prestations","field":"statut","value":status}], selected_ids=[r["id"] for r in rows[:12]])
             wanted = [r for r in rows[:12] if r["values"][1] == status]
             res = c.post("/api/data/export-csv",json=req)
             self.assertEqual(res.headers["Cache-Control"],"private, no-store")
@@ -231,37 +230,72 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                                                           ([r["id"] for r in wanted],)).fetchall()
                             self.assertEqual(exported, dict(expected))
 
+    def test_invalid_view_filters_never_widen_queries_or_exports(self):
+        field = {"table": "prestations", "field": "designation", "value": "Témoin"}
+        body = payload("prestations", ("prestations", "designation"), filters=[field])
+        with self.login("lecture") as client:
+            for operation in ("view-query", "export-csv", "export-gpkg"):
+                url = "/api/data/" + operation
+                for extra in ({"filter_column": 0}, {"filter_value": "x"}, {"invalid": True},
+                              {"filters": [field | {"operator": "like"}]}, {"filters": [field | {"value": ""}]},
+                              {"filters": [field | {"field": "geom"}]}, {"filters": [field | {"table":"desordres"}]},
+                              {"filters": [field | {"field": "id;--"}]}, {"patrimoine": {"id": str(uuid4())}}):
+                    with self.subTest(operation=operation, extra=extra):
+                        self.assertEqual(client.post(url, json=body | extra).status_code, 422)
+                self.assertEqual(client.post(url + "?unknown=1", json=body).status_code, 422)
+            body["filters"][0]["value"] = "' OR true --"
+            self.assertEqual(client.post("/api/data/view-query", json=body).json()["rows"], [])
+
     def test_reports_scopes_and_individual(self):
         with self.login("lecture") as c:
             entry = self.admin.execute("SELECT id FROM desordres ORDER BY id LIMIT 1").fetchone()[0]
-            pdf = c.get(f"/api/desordres/{entry}/pdf")
-            self.assertIn("FICHE DE SUIVI",PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text())
-            # Le rendu CPU/média ne doit pas immobiliser la transaction de la session.
+            query = {"filtres": {"objet": [str(entry)], "etat": []}}
             from unittest.mock import patch
-            from gemapi_webapp import base_reports
-            render = base_reports.render
-            def observe(sheets):
-                states = self.admin.execute("SELECT state FROM pg_stat_activity WHERE usename='lecture'").fetchall()
-                self.assertEqual(states,[("idle",)])
-                return render(sheets)
-            with patch.object(base_reports, "render", observe):
-                self.assertEqual(c.get(f"/api/desordres/{entry}/pdf").status_code,200)
-            for family,(path,_) in SCOPES.items():
+            from gemapi_webapp import prestation_reports_routes as routes
+            render = routes.render_disorder_report
+            from threading import Event
+            started = Event()
+            states = []
+
+            def observe(snapshot, **settings):
+                states.extend(self.admin.execute("SELECT state FROM pg_stat_activity WHERE usename='prestation'"))
+                started.set()
+                return render(snapshot, **settings)
+
+            # Lancer le rendu avant toute interrogation de progression par le client.
+            with patch.object(routes, "render_disorder_report", observe), self.login("prestation") as other:
+                job = self.generate(other, query, "fiches")
+                self.assertTrue(started.wait(10))
+                task = REPORT + "/taches/" + job["id"]
+                self.assertEqual(c.get(task + "/pdf").status_code, 404)
+                pdf = self.document(other, job, filename="fiche-desordre.pdf")
+                self.assertIn("FICHE DE SUIVI", pdf.pages[0].extract_text())
+            self.assertEqual(states, [("idle",)])
+            for family in ("systemes", "digues", "ah", "parties_physiques"):
                 for (ident,) in self.admin.execute(sql.SQL("SELECT id FROM {}").format(sql.Identifier(family))):
-                    with self.subTest(family=family,id=ident):
-                        uri = f"/api/{path}/{ident}/desordres/catalogue"
-                        result = c.get(uri).json()
-                        self.assertEqual(len({r["id"] for r in result["items"]}),result["entry_count"])
-                        pdf = c.get(uri+"/pdf")
-                        if result["items"]:
-                            reader = PdfReader(io.BytesIO(pdf.content))
-                            content = " ".join(page.extract_text() for page in reader.pages)
-                            for item in result["items"]:
-                                self.assertIn(item["designation"],content)
-                                self.assertIn(item["chemins"][0],content)
+                    with self.subTest(family=family, id=ident):
+                        query = {"filtres": {family: [str(ident)], "etat": []}}
+                        response = c.post(REPORT + "/catalogue", json=query)
+                        self.assertEqual(response.status_code, 200, response.text)
+                        result = response.json()
+                        self.assertEqual(result["patrimoine"]["id"], str(ident))
+                        self.assertEqual(len({r["id"] for r in result["objets"]}), result["effectif"])
+                        self.assertEqual(self.count(c, query), {k:result[k] for k in ("revision","effectif")})
+                        if result["objets"]:
+                            job = self.generate(c, query, "fiches", revision=result["revision"])
+                            reader = self.document(c, job, filename="catalogue-desordres.pdf")
+                            content = " ".join(" ".join(page.extract_text() for page in reader.pages).split())
+                            for item in result["objets"]:
+                                self.assertIn(" ".join(item["designation"].split()), content)
+                                self.assertIn(item["lien_perimetre"], content)
                         else:
-                            self.assertEqual(pdf.status_code,404)
-            self.assertEqual(c.get(f"/api/parties-physiques/{uuid4()}/desordres/catalogue").status_code,404)
+                            self.generate(c, query, "fiches", 422)
+            absent = {"filtres": {"parties_physiques": [str(uuid4())]}}
+            self.assertEqual(c.post(REPORT + "/catalogue", json=absent).status_code, 404)
+            self.assertEqual(c.post(REPORT + "/catalogue", json={}).status_code, 422)
+            unknown = {"filtres": {"objet": [str(uuid4())], "etat": []}}
+            self.assertEqual(self.count(c, unknown)["effectif"], 0)
+            self.generate(c, unknown, "fiches", 422)
 
     def test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial(self):
         system, digues = self.admin.execute("""
@@ -279,19 +313,21 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             expected = self.admin.execute("SELECT p.id::text FROM prestations p JOIN communes c ON ST_Intersects(p.geom,c.geom) WHERE c.insee=%s ORDER BY p.id",(code,)).fetchall()
             result = c.post("/api/data/view-query",json=payload("prestations",("prestations","designation"),commune=code)).json()
             self.assertEqual([r["id"] for r in result["rows"]],[r[0] for r in expected])
-            req = payload("systemes",("digues","id"),("digues","designation"), filter_column=0,filter_value=str(digues[0]))
+            req = payload("systemes",("digues","id"),("digues","designation"),
+                          filters=[{"table":"digues","field":"id","value":str(digues[0])}])
             rows=c.post("/api/data/view-query",json=req).json()["rows"]
             self.assertEqual(len(rows), self.admin.execute("SELECT count(*) FROM systemes").fetchone()[0])
             self.assertEqual([(r["id"],r["values"][0]) for r in rows if r["values"][0]],
                              [(str(system),str(digues[0]))])
             self.assertEqual([o["id"] for r in rows for o in r["entities"] if o["class"]=="digues"],[str(digues[0])])
-            unfiltered = c.post("/api/data/view-query",json={**req,"filter_value":""}).json()["rows"]
+            unfiltered = c.post("/api/data/view-query",json={**req,"filters":[]}).json()["rows"]
             parent = next(r for r in unfiltered if r["id"] == str(system))
             self.assertEqual(parent["values"][0].split(" · "), list(map(str,digues)))
             self.assertEqual({r["id"] for r in parent["entities"] if r["class"]=="digues"},set(map(str,digues)))
-            catalogue=c.get(f"/api/systemes-endiguement/{system}/desordres/catalogue").json()["items"]
+            catalogue = c.post(REPORT + "/catalogue", json={"filtres": {"systemes":[str(system)], "etat":[]}}).json()["objets"]
             self.assertNotIn(str(unrelated),{r["id"] for r in catalogue})
-            query=payload("desordres",("systemes","id"),filter_column=0,filter_value=str(system))
+            query=payload("desordres",("systemes","id"),
+                          filters=[{"table":"systemes","field":"id","value":str(system)}])
             rows=c.post("/api/data/view-query",json=query).json()["rows"]
             self.assertEqual({r["id"] for r in rows},{r["id"] for r in catalogue})
 

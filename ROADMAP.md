@@ -27,7 +27,6 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| RETROCOMPAT-02 | Unifier les API de rapports et leurs consommateurs avant de retirer les adaptateurs PDF historiques. |
 | CODE-MORT-01 | Vérifier les dépendances des anciens contrats de ressources, requêtes et gestionnaires différés avant retrait. |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |

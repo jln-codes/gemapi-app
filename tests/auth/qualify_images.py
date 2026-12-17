@@ -283,7 +283,7 @@ class Fixture:
         module = ast.parse((ROOT / "webapp/backend/gemapi_webapp/protected_routes.py").read_text())
         routes = next(ast.literal_eval(node.value) for node in module.body if isinstance(node, ast.Assign)
                       and node.targets[0].id == "PROTECTED_ROUTES")
-        assert len(routes) == 144
+        assert len(routes) == 135
         # Examiner les routes réellement raccordées dans l'image soumise à la recette.
         payload = docker("exec", self.app, "python", "-c",
                          "import json; from gemapi_webapp.app import OPEN_HISTORICAL, OPEN_BASE, "
@@ -292,7 +292,7 @@ class Fixture:
                          "OPEN_ENVIRONMENT | OPEN_LIDAR | OPEN_ASSISTANT)))")
         opened = {tuple(pair) for pair in json.loads(payload)}
         closed = routes.keys() - opened
-        assert len(closed) == 74
+        assert len(closed) == 72
         for method, template in closed:
             path = re.sub(r"\{[^}]+\}", "50bfe115-8e16-4899-bbf4-5917c03e18f9", template)
             client.request(path, method=method, status=403)

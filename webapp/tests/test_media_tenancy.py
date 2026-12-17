@@ -15,9 +15,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from fastapi import HTTPException
-from gemapi.reports.disorder_sheet import DisorderPhoto
 from gemapi_webapp import media_storage as media
-from gemapi_webapp.desordre_pdf import BusinessPhotoLoader
 from gemapi_webapp.media_target import MediaMaintenanceTarget
 from webapp.tests.test_business_context import context
 from PIL import Image
@@ -184,23 +182,6 @@ class MediaTenancyTest(unittest.TestCase):
             self.assertIsNotNone(store.inspect(referenced))
             self.assertIsNone(store.inspect(orphan))
             self.assertEqual(snapshot(other.root), before)
-
-    def test_pdf_rechecks_sql_before_media_and_fails_closed_on_mismatch(self):
-        photo, observation = uuid4(), uuid4()
-        value = prepare(self.a, picture(), photo=photo, observation=observation)
-        entry = DisorderPhoto(identifier=str(photo), storage_key=value['storage_key'])
-        conn = Mock(); conn.execute.return_value.fetchone.return_value = None
-        loader = BusinessPhotoLoader(conn, self.alpha)
-        with patch('gemapi_webapp.desordre_pdf.get_media_storage') as storage:
-            self.assertIsNone(loader(entry)); storage.assert_not_called()
-        conn.execute.return_value.fetchone.return_value = (value['storage_key'], observation)
-        self.assertEqual(loader(entry), picture()); loader.check()
-        conn.execute.return_value.fetchone.return_value = (value['storage_key'], uuid4())
-        with self.assertRaises(media.MediaScopeError):
-            loader(entry)
-        # Renderers may catch the exception, but the HTTP adapter must still fail.
-        with self.assertRaises(HTTPException):
-            loader.check()
 
     def test_cli_requires_explicit_target_and_never_opens_legacy_by_default(self):
         with patch('sys.argv', ['gemapi-webapp-clean-media']), patch('gemapi_webapp.database.open_write_connection') as opened:

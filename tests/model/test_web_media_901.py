@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
-from pypdf import PdfReader
+from test_disorder_reports import DisorderReportClient, REPORT
 
 from gemapi_webapp.editing import path
 from gemapi_webapp.inspect_photo_storage import inventory
@@ -26,7 +26,7 @@ def headers(revision, content, mime="image/png"):
             "X-Content-Sha256": sha256(content).hexdigest()}
 
 
-class WebMedia904(DisposableDemo, unittest.TestCase):
+class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
     def test_visit_original_preview_pdf_concurrent_replace_and_detach(self):
         disorder, observation = self.admin.execute(
             "SELECT desordre_id,id FROM observations WHERE desordre_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
@@ -72,15 +72,20 @@ class WebMedia904(DisposableDemo, unittest.TestCase):
             self.assertEqual(retry.status_code, 200, retry.text)
             self.assertEqual(reader.get(read).content, blue)
             self.assertEqual(len(list((root / "photos").iterdir())), 2)
-            result = reader.get(f"/api/desordres/{disorder}/pdf")
-            self.assertEqual(result.status_code, 200)
-            pdf = PdfReader(BytesIO(result.content))
+            query = {"filtres": {"objet": [str(disorder)], "etat": []}}
+            job = self.generate(reader, query, "fiches")
+            pdf = self.document(reader, job, filename="fiche-desordre.pdf")
             embedded = [item.image for page in pdf.pages for item in page.images]
-            self.assertTrue(any(im.size == (450,225) and all(abs(v-e) <= 5 for v,e in
-                zip(im.convert("RGB").getpixel((225,112)), (24,53,195))) for im in embedded),
-                "Le PDF doit contenir l'aperçu du nouvel original bleu.")
+            photos = [im.convert("RGB") for im in embedded if im.size == (850, 425)]
+            self.assertEqual(len(photos), 1, [im.size for im in embedded])
+            for point in ((10, 10), (425, 212), (839, 414)):
+                self.assertTrue(all(abs(v-e) <= 5 for v,e in zip(photos[0].getpixel(point), (24,53,195))),
+                                "Le PDF doit contenir l’aperçu du nouvel original bleu.")
             detached = writer.delete(update, headers=headers(retry.json()["revision"], blue))
             self.assertEqual(detached.status_code, 200, detached.text)
+            obsolete = reader.get(REPORT + "/taches/" + job["id"] + "/pdf")
+            self.assertEqual(obsolete.status_code, 409)
+            self.assertEqual(obsolete.json()["detail"]["code"], "revision_obsolete")
             self.assertEqual(reader.get(read).status_code, 404)
             self.assertEqual([status for status,_ in inventory(self.admin, SCHEMA, root)], ["à rapprocher"]*2)
             self.assertIsNone(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (uid,)).fetchone()[0])

@@ -54,12 +54,12 @@ main[hidden], #identity-gate[hidden] { display: none !important; }
 }
 [data-permission-denied] { display: none !important; }
 body[data-business-update="false"] :is(#desordre-editor input, #desordre-editor textarea, #desordre-editor select, #observation-suite-form input, #observation-suite-form textarea, #observation-suite-form select) { pointer-events: none; }
-body[data-business-update="false"] #desordre-editor button:not(#desordre-pdf) { display: none !important; }
+body[data-business-update="false"] #desordre-editor button { display: none !important; }
 body[data-business-create="false"] :is(#toggle-create-menu, [data-create-type], #create-troncon-observation, #create-desordre-observation, #add-observation-photo, [data-requires="business.create"]),
 body[data-business-update="false"] :is(#data-entity-detail-edit, #edit-photo-localisation, #edit-photo-metadata, #start-point-edit, #start-line-edit, #observation-suite-form button[type="submit"], #heritage-object-editor button[type="submit"], #desordre-form button[type="submit"], [data-requires="business.update"], [data-tool-action="territoire-administratif"]),
 body[data-sql-read="false"] :is(#toggle-queries, #queries-view),
 body[data-ai-read="false"] :is(#toggle-ai, #ai-panel),
-body[data-exports-read="false"] :is(.data-export-bar, #sql-export-csv, #desordre-pdf, .disorder-report-action, [data-tool-action="disorder-catalogue"], [data-tool-action="print-map"]),
+body[data-exports-read="false"] :is(.data-export-bar, #sql-export-csv, [data-tool-action="disorder-catalogue"], [data-tool-action="print-map"]),
 body[data-offline-prepare="false"] #prepare-offline,
 body[data-offline-write="false"] [data-requires="offline.write"] { display: none !important; }
 

@@ -232,12 +232,14 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 )
 
     def test_closed_inventory(self):
-        self.assertEqual(len(PROTECTED_ROUTES), 144)
+        self.assertEqual(len(PROTECTED_ROUTES), 135)
         self.assertTrue({("GET", "/api/troncons"), ("POST", "/api/mobilier"),
                          ("GET", "/api/resource-events")} <= PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_WRITES)
         self.assertFalse(OPEN_HISTORICAL & OPEN_BASE)
+        closed = PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_BASE - OPEN_WRITES - OPEN_ENVIRONMENT - OPEN_LIDAR - OPEN_ASSISTANT
+        self.assertEqual(len(closed), 72)
         with self.login("lecture") as c:
-            for method, template in PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_BASE - OPEN_WRITES - OPEN_ENVIRONMENT - OPEN_LIDAR - OPEN_ASSISTANT:
+            for method, template in closed:
                 path = re.sub(r"\{[^}]+\}", str(uuid4()), template)
                 self.assertEqual(c.request(method, path).status_code, 403, (method, path))
             for path in (

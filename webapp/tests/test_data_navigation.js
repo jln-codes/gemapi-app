@@ -81,7 +81,7 @@ function page(search="", {hasCatalogue=true}={}) {
     TopNavigation:{createController(options){navigation=moduleFor("top-navigation").createController({...options,documentTarget:doc});return navigation;}},
     BaseDetailRegistry:moduleFor("base-detail-registry"),BaseDetailRepository:moduleFor("base-detail-repository"),
     BaseDetailView:moduleFor("base-detail-view"),DisplayDate:moduleFor("display-date"),EntityFormView:moduleFor("entity-form-view"),
-    EntityNavigation:moduleFor("entity-navigation"),DisorderReports:{createCatalogueController(){}},
+    EntityNavigation:moduleFor("entity-navigation"),
     BaseDetailController:{createController(options){
       const view=Object.fromEntries(["title","subtitle","status","error","grid","extensions","back","edit","scroll","editorHost"].map(k=>[k,new Port()]));
       Object.assign(view,{slots:new Map(),render(){},sync(){}});

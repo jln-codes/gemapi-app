@@ -71,8 +71,6 @@ class ViewRequest(HeritageScope):
     archive: Literal["tous", "actifs", "archives"] = "tous"
     sort: int | None = Field(None, ge=0)
     descending: bool = False
-    filter_column: int | None = Field(None, ge=0)
-    filter_value: str = Field("", max_length=128)
     selected_ids: list[UUID] = Field(default_factory=list, max_length=2000)
 
     @field_validator("fields")
@@ -353,14 +351,8 @@ def summarize(db, key, selections, source, navigate):
 
 
 def predicates_for(req, args, descendants):
-    filters = list(req.filters)
-    if req.filter_column is not None:
-        if req.filter_column >= len(req.fields):
-            fail(422, "Colonne de filtre inconnue.")
-        if req.filter_value:
-            filters.append(ViewFilter(**req.fields[req.filter_column].model_dump(), value=req.filter_value))
     predicates = defaultdict(list)
-    for i, item in enumerate(filters):
+    for i, item in enumerate(req.filters):
         key = item.table
         if (item.field not in FIELDS.get(key, ()) or not compatible(req.root, key)
                 or item.field == "effectif"):

@@ -712,23 +712,6 @@
         };
         read.append(local);
       }
-      if (current.entityClass === "desordres" && globalThis.DisorderReports) {
-        const identifier = current.id;
-        const pdf = documentTarget.createElement("button");
-        pdf.type = "button";
-        pdf.className = "data-observation-create disorder-report-action";
-        pdf.textContent = "Fiche PDF";
-        const pdfStatus = documentTarget.createElement("p");
-        pdfStatus.className = "field-help report-status";
-        pdfStatus.setAttribute("role", "status");
-        globalThis.DisorderReports.createDisorderPdfController({
-          button: pdf,
-          status: pdfStatus,
-          getDisorderId: () => identifier,
-          documentTarget,
-        });
-        read.append(pdf, pdfStatus);
-      }
       const detailFields = current.entityClass === "observations" ? ObservationForm.fields(current.values)
         : config.formAdapter === TronconForm ? TronconForm.visibleFields(current.feature) : config.fields;
       const groups = config.formAdapter === TronconForm ? TronconForm.readSections(current.feature)

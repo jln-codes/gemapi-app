@@ -21,8 +21,6 @@ from .geometry_capabilities import (
     geometry_capabilities, load_geometry_model, require_geometry_contract_version,
 )
 
-from .desordre_catalog import register_routes as register_desordre_catalog_routes
-from .desordre_pdf import register_routes as register_desordre_pdf_routes
 from .photos import register_routes as register_photo_routes
 from .resource_mutations import execute_mutation
 from . import queries as lit_queries

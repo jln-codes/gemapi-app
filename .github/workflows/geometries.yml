@@ -53,7 +53,15 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-import-sig.spec.js
       - name: Qualifier les rapports métier et leur accès privé
         run: |
+          python -m pytest -q webapp/tests/test_desordre_catalog.py webapp/tests/test_disorder_reports.py
           PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf test_disorder_reports
+          PYTHONPATH=tests/model python -m unittest \
+            test_map_consultation.ConsultationTest.test_closed_inventory \
+            test_base_consultation.BaseConsultationTest.test_invalid_view_filters_never_widen_queries_or_exports \
+            test_base_consultation.BaseConsultationTest.test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial \
+            test_base_consultation.BaseConsultationTest.test_exports_selection_geometry_and_media \
+            test_base_consultation.BaseConsultationTest.test_reports_scopes_and_individual \
+            test_web_media_901.WebMedia904.test_visit_original_preview_pdf_concurrent_replace_and_detach
           python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js

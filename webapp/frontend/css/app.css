@@ -3976,20 +3976,6 @@ main.data-page[data-layout="single-tool"].ai-open .data-entity-detail {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Actions de rapports PDF (fiche Désordre, catalogue Patrimoine). */
-.disorder-report-actions {
-  margin-top: 0.5rem;
-}
-
-.disorder-report-actions button[hidden],
-.disorder-report-action[hidden] {
-  display: none;
-}
-
-.report-status {
-  min-height: 1.2em;
-}
-
 /* Aide publique : dialogue partagé par les vues Carte et Base. */
 body.help-open {
   overflow: hidden;

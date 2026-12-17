@@ -19,10 +19,8 @@ from psycopg.conninfo import conninfo_to_dict
 from contextlib import nullcontext
 from gemapi.target import PostgreSQLConfig, initialize_schema
 from gemapi_webapp import media_storage as media
-from gemapi_webapp.database import open_read_connection, open_write_connection
-from gemapi_webapp.desordre_pdf import BusinessPhotoLoader
+from gemapi_webapp.database import open_write_connection
 from gemapi_webapp.media_target import resolve_media_maintenance_target
-from gemapi.reports.disorder_sheet import DisorderPhoto
 from tests.geometry_fixtures import LINE_SQL, POINT_SQL
 from webapp.tests import test_business_postgres as business
 from webapp.tests.test_media_tenancy import prepare, snapshot
@@ -197,33 +195,12 @@ class MediaPostgresTest(unittest.TestCase):
         with open_write_connection(self.contexts[1]) as conn, self.assertRaises(media.MediaScopeError):
             media.clean_prepared(conn,self.stores[0],context=self.contexts[0])
 
-    def test_pdf_sheet_and_catalog_use_only_target_sql_and_bytes(self):
-        for position,index,login in ((0,0,'reader_alpha'), (1,2,'admin_beta')):
-            with open_read_connection(self.contexts[position]) as conn:
-                loader = BusinessPhotoLoader(conn,self.contexts[position])
-                self.assertEqual(loader(DisorderPhoto(str(self.photo),str(self.key))),self.contents[position])
-                loader.check()
-            seen=[]
-            real_call=BusinessPhotoLoader.__call__
-            def track(loader,photo):
-                data=real_call(loader,photo); seen.append((loader.context.business_database_id,data)); return data
-            client=self.client(login)
-            with patch.object(BusinessPhotoLoader,'__call__',track):
-                for path in (f'desordres/{self.disorder}/pdf',f'troncons/{self.trunk}/desordres/catalogue/pdf',
-                             f'digues/{self.digue}/desordres/catalogue/pdf',f'systemes-endiguement/{self.system}/desordres/catalogue/pdf'):
-                    result=client.get(self.url(index,path))
-                    self.assertEqual(result.status_code,200,result.text[:200] if result.status_code != 200 else '')
-                    self.assertTrue(result.content.startswith(b'%PDF-'))
-            self.assertEqual(len(seen),4)
-            self.assertTrue(all(base==self.bases[index] and data==self.contents[position] for base,data in seen))
-
-    def test_pdf_identity_fault_is_not_swallowed_by_renderer(self):
+    def test_media_identity_fault_is_not_swallowed(self):
         import json
         manifest=self.stores[0].root/'objects'/str(self.key)/'manifest.json'
         value=json.loads(manifest.read_text()); value['business_database_id']=str(self.bases[2])
         manifest.write_text(json.dumps(value))
         client=self.client('reader_alpha')
-        for path in (f'photos/{self.photo}/content',f'photos/{self.photo}',
-                     f'desordres/{self.disorder}/pdf',f'troncons/{self.trunk}/desordres/catalogue/pdf'):
+        for path in (f'photos/{self.photo}/content',f'photos/{self.photo}'):
             result=client.get(self.url(0,path))
             self.assertEqual(result.status_code,503,result.text)

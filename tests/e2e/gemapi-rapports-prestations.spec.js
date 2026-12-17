@@ -237,3 +237,44 @@ test("segments incompatibles, révision périmée, annulation et changement de c
     await closeTestSession({context, baseURL});
   }
 });
+
+test("Carte utilise le patrimoine consulté, indépendamment de la visibilité", async ({page,context,baseURL}) => {
+  await context.route("**/*",route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  const requests = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/base/rapports-desordres/compter", async route => {
+    requests.push(route.request().postDataJSON());
+    await pending;
+    await route.fulfill({json:{effectif:0}});
+  });
+  const action = page.locator("[data-tool-action=disorder-catalogue]");
+  try {
+    await page.goto("/");
+    await enterSession(page);
+    await page.locator("#toggle-heritage").click();
+    const system = page.locator(".tree-name[data-object-resource=systemes]").first();
+    await expect(system).toBeVisible();
+    await page.locator("#heritage-tree .tree-visibility").first().uncheck();
+    await page.locator("#toggle-tools-menu").click();
+    await action.click();
+    await expect(page.getByText("Consultez un objet du patrimoine pour choisir son périmètre.", {exact:true})).toBeVisible();
+    expect(requests).toEqual([]);
+    if (!await system.isVisible()) await page.locator("#toggle-heritage").click();
+    const id = await system.getAttribute("data-object-id");
+    const detail = page.waitForResponse(r => new URL(r.url()).pathname === "/api/systemes-endiguement/"+id);
+    await system.click();
+    expect((await detail).status()).toBe(200);
+    await expect(page.locator("#map-read-detail")).toBeVisible();
+    await page.locator("#toggle-tools-menu").click();
+    await action.click();
+    await expect.poll(() => requests).toEqual([{filtres:{systemes:[id],etat:[]}}]);
+    await expect(action).toBeDisabled();
+    release();
+    await expect(action).toBeEnabled();
+    await expect(page.getByText("Aucun désordre dans ce périmètre.", {exact:true})).toBeVisible();
+  } finally {
+    release();
+    await closeTestSession({context,baseURL});
+  }
+});

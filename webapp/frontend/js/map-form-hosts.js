@@ -125,10 +125,6 @@
   disorder.observations.replaceChildren(doc.querySelector('#disorder-observations-component').content);
   id(disorder.status,'desordre-create-message'); id(disorder.actions,'desordre-create-actions');
   id(disorder.save,'submit-desordre-create');id(disorder.cancel,'cancel-desordre-create');
-  const report=doc.createElement('button');report.type='button';report.id='desordre-pdf';report.textContent='Fiche PDF';report.hidden=true;
-  const reportActions=doc.createElement('div');reportActions.className='entity-form__geometry-actions';reportActions.append(report);
-  const reportStatus=doc.createElement('p');reportStatus.id='desordre-pdf-status';reportStatus.setAttribute('role','status');
-  disorder.children.get('details').append(reportActions,reportStatus);
   doc.querySelector('#disorder-editor-host').append(disorder.element);
 
   const observationDescriptor=root.ObservationForm.composition({parent:{resource:'desordres',id:'loading'}});

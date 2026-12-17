@@ -66,7 +66,7 @@ def _metadata(row):
         ("Localisation", " · ".join(filter(None,(row["lieu_dit"],communes,_location(row))))),
         ("Position", " · ".join(filter(None,(row["cote"],row["position"])))),
         ("Source", row["source"]),
-        ("Lien au périmètre", " · ".join(row.get("chemins", ()))),
+        ("Lien au périmètre", row.get("lien_perimetre")),
     ]
     content = [[_paragraph(label,TABLE_LABEL), _paragraph(value)] for label,value in values if value]
     return _table(content, (122, WIDTH - 122), [
