@@ -1,5 +1,11 @@
 # Catalogue des scripts
 
+## Contrôle du contenu publiable
+
+Depuis la racine du clone, exécuter `python3 scripts/check_public_content.py` après indexation et avant le commit. Le contrôle utilise Git et la bibliothèque standard de Python. Il lit les fichiers de l’index, y compris les ajouts forcés, ou ceux d’une révision avec `--revision SHA`. Il vérifie les exclusions, les noms sensibles, les signatures de secrets et les ressources approuvées par empreinte dans `scripts/ressources-publiables.sha256`. Les contrôles automatiques complètent la revue des sources et de leur provenance.
+
+Pendant HYGIENE-02, la CI et le contrôle avant commit utilisent `--baseline f3fe9eb0c40852a17eab4839ee886da55ad2d891` pour signaler les ressources héritées ignorées ou non approuvées. Cette référence ne couvre que les entrées dont le chemin, le mode et le contenu concordent. La retirer des commandes de contrôle une fois la dette traitée. Exécuter les tests avec `python3 -m unittest discover -s tests -p test_public_content.py`.
+
 ## Recette de la rupture d’historique
 
 Le workflow historique `.github/workflows/rebaseline.yml` reste désactivé dans GitHub Actions. Son script `.github/ghcr/publish-rebaseline.sh` est conservé avec ses contrôles d’origine et de digest pour documenter REBASELINE-01. La chaîne actuelle de construction, qualification et publication des images et du kit s’exécute sur `main`. [Contrat historique](../docs/GEMAPI-REBASELINE.md) · [Chaîne de publication](../docs/GEMAPI-DEPLOY.md)

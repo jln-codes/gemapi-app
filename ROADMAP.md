@@ -30,6 +30,7 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 |---|---|
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
+| GEMAPI-HYGIENE-02 | Revoir les documents et ressources hérités, traiter les écarts du contrôle de contenu et activer le contrôle strict sans référence temporaire. |
 
 Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 

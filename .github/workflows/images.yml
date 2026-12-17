@@ -24,7 +24,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Vérifier le contenu publiable
+        run: |
+          python3 scripts/check_public_content.py --revision "$GITHUB_SHA" --baseline f3fe9eb0c40852a17eab4839ee886da55ad2d891
+          python3 -m unittest discover -s tests -p test_public_content.py
       - name: Construire et examiner les deux images amd64
         run: bash .github/ghcr/build.sh
       - name: Vérifier les accès au diagnostic interne des caches
