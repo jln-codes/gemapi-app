@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 18 décembre 2026 — socle PostgreSQL 905.**
+**État au 19 décembre 2026 — socle PostgreSQL 905.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -33,12 +33,12 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | Statut | Travail restant / dépendance |
 |---|---|---|
-| GEMAPI-REUTILISATION-01 | En attente de validation | Après examen de l’audit PostgreSQL 905 / GEMAPI 919 et accord du responsable, analyser la réutilisation du socle avant toute convergence. |
-| Convergence PostgreSQL | En attente de validation | Définir les lots d'implémentation à l'issue des deux audits, résoudre les arbitrages et soumettre le périmètre à validation. |
+| Convergence PostgreSQL | En attente de validation | Valider le programme issu des deux audits et trancher les points de la section 4 avant toute implémentation. |
+| GEMAPI-SERVICES-01 | Différé | Reprendre les services avancés après stabilisation des parcours métier. Maintenir les contrôles de confidentialité. |
 | RECETTE-02 | Prévu | Qualification intégrale de la candidate, PWA physique et multiutilisateur. |
 | IA-02 | Différé | Reconnaissance vocale et saisie assistée de prestations et désordres après stabilisation des parcours métier, sans retarder la recette ni la livraison. |
 
-**Rappel temporaire.** GEMAPI-MODELE-PG-01 — clôturé le 18 décembre 2026, audit livré et [CI réussie](https://github.com/jln-codes/gemapi-app/actions/runs/50402302399) sur le commit `4cce3d2`. Ce rappel sert de point de reprise à GEMAPI-REUTILISATION-01. Les décisions restantes figurent en section 4.
+**GEMAPI-REUTILISATION-01 — clôturé le 19 décembre 2026.** Les formulaires, Vues et rapports sont réutilisables. La validation du programme dépend surtout des nouvelles opérations multi-objets et de leur reprise terrain.
 
 Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 
@@ -55,27 +55,25 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ## 4. Autres sujets ouverts à vérifier
 
-### Convergence PostgreSQL — à arbitrer
+### Convergence PostgreSQL — en attente de validation
 
-La référence est le [contrat canonique GEMAPI 919, édition complète](https://github.com/jln-codes/gemapi-qgis/blob/363cf4132d502d51f2e11b72c7bf301a4a72bfe3/docs/CONTRAT-METIER-CANONIQUE.md) de la [révision qualifiée](https://github.com/jln-codes/gemapi-qgis/actions/runs/50345869608). Le modèle 905 possède déjà la filiation des sept familles secondaires communes. Les adaptations concernent notamment Réseaux et équipements, ses trois nomenclatures, le pivot unique à neuf cibles et les captures associatives mixtes.
+La référence métier est le [contrat canonique GEMAPI 919, édition complète](https://github.com/jln-codes/gemapi-qgis/blob/363cf4132d502d51f2e11b72c7bf301a4a72bfe3/docs/CONTRAT-METIER-CANONIQUE.md) de la [révision qualifiée](https://github.com/jln-codes/gemapi-qgis/actions/runs/50345869608). Le modèle installé reste PostgreSQL 905.
 
-Avant implémentation, arbitrer les points suivants avec le responsable et confronter les décisions à GEMAPI-REUTILISATION-01.
+**Décisions de cadrage — référence courante**
 
-- Confirmer l’exclusion des cours d’eau des dates de suivi, leur source facultative, la validation initiale des sections AH et le sort des descriptifs propres au 905, dont `sources_information`.
-- Valider les séries de désignation concurrentes, le découpage continu, le tri chronologique des albums et les écarts du scénario fictif de Montagny.
-- Préciser la recapture lors d’un changement de principal et les droits sur les liens et le reclassement. Un changement effectif de contributeurs impose une capture, même à géométrie résultante identique. Un reclassement conservant identité et géométrie préserve le cliché associatif.
-- Définir les preuves de continuité et les confirmations requises au retour terrain. Le numéro PostgreSQL, le schéma physique et les lots restent soumis à validation.
+- Adopter les nomenclatures 919, Réseaux et équipements et le découpage continu des tronçons virtuels. Exclure les cours d’eau des dates de suivi. Présenter leur source facultative comme « Origine de la donnée ». Retirer `sources_information` et ses quatre références sauf besoin Web autonome soumis au responsable.
+- Réunir composants et désordres dans `prestations_objets` avec neuf FK alternatives et une cible par lien. Distinguer admission, promotion et maintien des liens historiques. Conserver une géométrie PostGIS et traiter séparément les dimensions des captures mixtes.
+- Au changement de principal, conserver la forme propre, recopier le nouveau parent en mode patrimoine et recapturer en mode associatif uniquement si les contributeurs changent, même à résultat géométrique identique. Un reclassement à identité et géométrie constantes préserve la capture associative.
+- Protéger transferts et reclassements individuels, conserver UUID, création, dépendances admissibles et originaux. Refuser toute perte silencieuse, notamment d’urgence significative.
+- Sur les fiches soumises à validation, retenir la création ordinaire au bureau comme validée, la collecte terrain et la reprise historique à contrôler comme non validées. Revalider la cible après reclassement. La synchronisation ne valide rien. Le contexte métier est indépendant du terminal et du réseau.
 
-### GEMAPI-REUTILISATION-01 — en attente de validation
+**Programme proposé — en attente de validation.** Définir un contrat cible unique et ses preuves sur Montagny, puis sécuriser les opérations transactionnelles avant de raccorder les formulaires, les fiches et la carte. Adapter en parallèle les Vues, statistiques et rapports sans double comptage. Qualifier la projection et le rejeu terrain avec les nouvelles dépendances avant RECETTE-02.
 
-Partir du code réellement utilisé par gemapi-app pour maximiser la conservation du socle existant, non d'une reproduction de l'interface QGIS.
+**Décisions restantes — à arbitrer**
 
-- Examiner les formulaires génériques et spécifiques, les descripteurs de champs, les sélecteurs de rattachement et d'associations, les observations et photographies, l'édition géométrique et les emprises de prestations.
-- Examiner les Vues relationnelles (catalogue, filtres, agrégations et exports), les fiches de Base, la carte, les rapports et les parcours PWA. Vérifier la réutilisation des composants communs et les adaptations nécessaires aux nouvelles familles, filiations et associations, sans double comptage.
-- Évaluer en priorité les transferts patrimoniaux existants et le reclassement individuel (désordre vers composant patrimonial, composant vers une autre famille secondaire compatible). Étudier l'intérêt d'un module commun de réorganisation du patrimoine, en distinguant transfert et reclassement. Préserver UUID, géométrie, création, observations, photographies, dépendances admissibles, associations et captures historiques ; refuser toute perte de données, y compris d'urgence significative. Prévoir des opérations protégées, transactionnelles, respectant les permissions et la concurrence, et examiner les conséquences sur les données terrain en attente.
-- Retenir uniquement les innovations de gemapi-qgis utiles indépendamment de QGIS. Ne pas reprendre les solutions spécifiques à QGIS, Qt, SQLite, SpatiaLite ou QField, ni introduire un historique ou un traitement collectif des reclassements. Préserver les parcours Web/PWA et leurs protections existantes.
-
-Produire une matrice argumentée des composants conservables en l'état, à adapter, à enrichir ou à reconstruire, avec références aux sources, dépendances au modèle, apports fonctionnels, risques, tests et estimation de charge. Présenter les lots de convergence et les décisions à valider. Cet audit ne comporte aucune implémentation ; ses preuves et inventaires restent dans `audits/` hors Git.
+- Fixer le numéro et les choix physiques PostgreSQL, les séries de désignation concurrentes, les descriptifs propres au 905, le tri chronologique des albums et les écarts de Montagny.
+- Préciser le choix du contexte dans Carte, la validation des imports SIG ordinaires et des modifications terrain, ainsi que l’attestation des sections AH. La création validée au bureau diverge de l’état initial non validé prévu par le contrat 919 pour ces sections.
+- Définir les droits sur les liens et le reclassement, le traitement d’un lien retiré puis recréé et la portée des restitutions par association. Fixer les preuves de continuité, les confirmations et le périmètre atomique du rejeu après changement de famille.
 
 ### Autres arbitrages
 
