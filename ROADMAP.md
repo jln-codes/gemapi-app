@@ -27,9 +27,11 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| GEMAPI-MODELE-PG-01 | Audit comparatif PostgreSQL 905 / SQLite 918 (édition GEMAPI complète). Établir les écarts et soumettre les décisions de convergence avant implémentation. |
-| IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
+| GEMAPI-MODELE-PG-01 | En attente de la publication qualifiée du modèle SQLite 919 (édition GEMAPI complète) et de son contrat métier canonique. Audit comparatif avec PostgreSQL 905 et arbitrages avant implémentation. |
+| GEMAPI-REUTILISATION-01 | Après GEMAPI-MODELE-PG-01 et avant la convergence : audit de réutilisabilité du socle applicatif et des apports fonctionnels pertinents de gemapi-qgis. |
+| Convergence PostgreSQL | Définir les lots d'implémentation à l'issue des deux audits et les soumettre à validation. |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
+| IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier, sans retarder la recette ni la livraison |
 
 Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 
@@ -46,13 +48,26 @@ Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation �
 
 ## 4. Autres sujets ouverts à vérifier
 
-### GEMAPI-MODELE-PG-01 — Audit comparatif PostgreSQL 905 / SQLite 918
+### GEMAPI-MODELE-PG-01 — Audit comparatif PostgreSQL 905 / futur SQLite 919
 
-Le [contrat métier canonique GEMAPI 918, édition complète](https://github.com/jln-codes/gemapi-qgis/blob/70b8f0a8e843c3599966186ccf2440ac2f2eca5f/docs/CONTRAT-METIER-CANONIQUE.md) constitue la référence métier du prochain chantier de convergence. Cette référence remplace les contrats SQLite intermédiaires.
+Attendre la publication qualifiée du modèle SQLite 919, édition GEMAPI complète, et de son contrat métier canonique. Relever leur révision exacte au démarrage de l'audit. Ne pas engager de convergence intermédiaire ni présumer que le modèle 919 est déjà livré.
+
+Les évolutions métier validées à confronter au contrat publié comprennent le pivot unique `prestations_objets` à neuf familles avec clés étrangères alternatives, les trois origines d'emprise et les contributions mixtes, la continuité protégée des associations après transfert ou reclassement, la conservation de l'identité et des captures historiques, ainsi que l'évolution des champs des cours d'eau.
 
 Comparer les familles, filiations, associations, emprises et mesures historiques des prestations, nomenclatures, référentiels, traçabilité, médias et règles d'intégrité au modèle PostgreSQL 905. Examiner les conséquences sur les droits, transactions, révisions et reçus, les lectures et mutations Web/PWA, la projection terrain, les Vues, rapports et exports. Inclure la nomenclature des désordres dans la comparaison.
 
 Identifier les règles communes et les besoins propres à la webapp, puis soumettre les écarts et arbitrages. Le numéro et la définition physique du futur modèle PostgreSQL seront décidés à l'issue de cet audit.
+
+### GEMAPI-REUTILISATION-01 — Audit de réutilisabilité fonctionnelle et technique
+
+À engager après la qualification du modèle SQLite 919 et l'audit GEMAPI-MODELE-PG-01, avant toute implémentation de la convergence. Partir du code réellement utilisé par gemapi-app pour maximiser la conservation du socle existant, non d'une reproduction de l'interface QGIS.
+
+- Examiner les formulaires génériques et spécifiques, les descripteurs de champs, les sélecteurs de rattachement et d'associations, les observations et photographies, l'édition géométrique et les emprises de prestations.
+- Examiner les Vues relationnelles (catalogue, filtres, agrégations et exports), les fiches de Base, la carte, les rapports et les parcours PWA. Vérifier la réutilisation des composants communs et les adaptations nécessaires aux nouvelles familles, filiations et associations, sans double comptage.
+- Évaluer en priorité les transferts patrimoniaux existants et le reclassement individuel (désordre vers composant patrimonial, composant vers une autre famille secondaire compatible). Étudier l'intérêt d'un module commun de réorganisation du patrimoine, en distinguant transfert et reclassement. Préserver UUID, géométrie, création, observations, photographies, dépendances admissibles, associations et captures historiques ; refuser toute perte de données, y compris d'urgence significative. Prévoir des opérations protégées, transactionnelles, respectant les permissions et la concurrence, et examiner les conséquences sur les données terrain en attente.
+- Retenir uniquement les innovations de gemapi-qgis utiles indépendamment de QGIS. Ne pas reprendre les solutions spécifiques à QGIS, Qt, SQLite, SpatiaLite ou QField, ni introduire un historique ou un traitement collectif des reclassements. Préserver les parcours Web/PWA et leurs protections existantes.
+
+Produire une matrice argumentée des composants conservables en l'état, à adapter, à enrichir ou à reconstruire, avec références aux sources, dépendances au modèle, apports fonctionnels, risques, tests et estimation de charge. Présenter les lots de convergence et les décisions à valider. Cet audit ne comporte aucune implémentation ; ses preuves et inventaires restent dans `audits/` hors Git.
 
 ### Autres arbitrages
 
@@ -62,7 +77,7 @@ Identifier les règles communes et les besoins propres à la webapp, puis soumet
 Quelques suites antérieurement différées restent à examiner, sans créer de chantier supplémentaire ni présumer qu'elles sont encore nécessaires :
 
 - Soumettre au responsable la dissociation des préférences de fiche et de visibilité entre cartes. Mesurer les relectures répétées entre `edition-validee` et SSE avant toute simplification. Conserver les protections de session et la reprise du dossier terrain.
-- Arbitrer séparément la recapture lors d’un changement de cible d’une prestation historique. Le [transfert patrimonial](docs/GEMAPI-MUTATIONS.md#transfert-patrimonial) concerne uniquement les sept familles secondaires.
+- Arbitrer la recapture lors d’un changement de cible d’une prestation historique dans GEMAPI-MODELE-PG-01, en distinguant un changement réel des contributeurs d'un reclassement préservant leur identité et leur géométrie. Le [transfert patrimonial actuel](docs/GEMAPI-MUTATIONS.md#transfert-patrimonial) sera examiné dans GEMAPI-REUTILISATION-01.
 - Étudier le logo institutionnel propre à une installation de production, stocké hors Git ; le logo fictif reste le défaut. À examiner dans le chantier de configuration pertinent après arbitrage.
 - Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.
