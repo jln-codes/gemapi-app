@@ -26,6 +26,8 @@ Déclarer la sortie IPv4 du serveur auprès du fournisseur. `INFOCLIMAT_MARGIN_K
 
 L’actualisation quotidienne des journées closes s’exécute à 02:00 UTC. En production elle requiert une identité de lecture autorisée dans `DATABASE_URL`. Une première consultation autorisée peut rattraper une échéance manquée. Le volume Compose `environment-cache` conserve les dernières acquisitions validées, les états d’échec et les produits calculés. Il est distinct des médias et de PostgreSQL. Préserver ce volume lors d’une mise à jour.
 
+Le cache SQLite utilise WAL. Le verrou `environment-init.lock` sérialise par cache l'ouverture et, si nécessaire, l'activation de WAL et la création transactionnelle des tables. Les connexions ordinaires vérifient le mode et les tables en lecture seule. Le verrou est libéré avant les consultations et acquisitions. Le verrou fournisseur `infoclimat.lock` continue à protéger la collecte. Les transactions SQLite utilisent leur délai d'attente de 60 secondes pour les conflits de verrouillage auxquels il s'applique. Une erreur persistante est propagée après fermeture de la connexion.
+
 ## Portée de l’assistant
 
 La connexion individuelle exécute des lectures PostgreSQL dans le schéma configuré, en transaction `READ ONLY`. Chaque requête SQL est construite à partir des projections et des chemins relationnels déclarés côté serveur. Un retrait de droit ou un changement de sélection ou de résultats pendant un appel invalide la restitution correspondante. L’éditeur SQL interactif reste fermé.

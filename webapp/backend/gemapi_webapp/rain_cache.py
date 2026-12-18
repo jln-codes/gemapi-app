@@ -15,6 +15,8 @@ from . import infoclimat as ic
 PROVIDER = "infoclimat"
 FIELD = "pluie_1h"
 AUTH_RECHECK_SECONDS = 48 * 3600
+SQLITE_TIMEOUT_SECONDS = 60
+CACHE_TABLES = {"meta", "station", "sample", "product", "staging"}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS station (
@@ -48,7 +50,7 @@ def structural(catalog):
 
 
 @contextmanager
-def supplier_lock(path):
+def cache_lock(path):
     with path.open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
@@ -62,11 +64,26 @@ class RainCache:
 
     def connection(self):
         self.root.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.root/"environment.sqlite3", timeout=60)
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA journal_mode=WAL")
-        db.executescript(SCHEMA)
-        return db
+        # Le passage en WAL exige un verrou exclusif SQLite. Sérialiser
+        # l'ouverture initiale entre threads et processus avant toute connexion.
+        # Ce verrou est distinct de celui des acquisitions du fournisseur.
+        with cache_lock(self.root/"environment-init.lock"):
+            db = sqlite3.connect(self.root/"environment.sqlite3", timeout=SQLITE_TIMEOUT_SECONDS)
+            try:
+                db.row_factory = sqlite3.Row
+                mode = db.execute("PRAGMA journal_mode").fetchone()[0]
+                if mode != "wal":
+                    mode = db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+                    if mode != "wal":
+                        raise sqlite3.OperationalError("Le mode WAL du cache Infoclimat est indisponible.")
+                tables = {row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table'")}
+                if not CACHE_TABLES.issubset(tables):
+                    db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nCOMMIT;")
+                return db
+            except BaseException:
+                db.close()
+                raise
 
     def call(self, db, operation, *args):
         self.sleep(max(0, get(db, "next_request", 0) - self.clock()))
@@ -191,7 +208,7 @@ class RainCache:
                     ready = {r[0] for r in db.execute("SELECT id FROM station WHERE through_day>=?", (str(target),))}
                     if ready.issuperset(ids):
                         return self.snapshot(db, ids, licenses, "ok", end)
-        with supplier_lock(self.root/"infoclimat.lock"), closing(self.connection()) as db:
+        with cache_lock(self.root/"infoclimat.lock"), closing(self.connection()) as db:
             blocked = get(db, "auth_block")
             key_id = ic.fingerprint(key) if key else None
             blocked_now = blocked == key_id and self.clock() < get(db, "auth_block_until", 0)

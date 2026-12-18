@@ -27,6 +27,7 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
+| GEMAPI-MODELE-PG-01 | Audit comparatif PostgreSQL 905 / SQLite 918 (édition GEMAPI complète). Établir les écarts et soumettre les décisions de convergence avant implémentation. |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
@@ -37,7 +38,6 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 | ID | Réserve | Destination |
 |---|---|---|
 | REC-02 | Épuré et BD ORTHO ont été affichés sur le VPS 905. Épuré a encore atteint 60 s à froid au zoom 14. Les deux registres demandés avec orthophotos ont produit le repli signalé au premier essai, puis le fond réel à la reprise. Vérifier la constance des fonds sur les emprises de recette. | RECETTE-02 |
-| Cache Infoclimat | Reproduire et diagnostiquer le verrou SQLite intermittent en qualification. | Correctif distinct |
 | REC-08 | Le VPS 905 a renvoyé les mesures Hub’Eau, les cumuls Infoclimat et les grilles AROME et ARPEGE. Une première demande de pluie et de météo a dépassé le délai client de 105 s pendant une interruption de résolution sur le poste. La réserve porte sur la latence d’amorçage et la reprise de ces acquisitions. | RECETTE-02 |
 | REC-11 | Correctif déployé le 13 décembre 2026 et vérifié sur les deux domaines avec Chromium. [Contrat de session](docs/GEMAPI-AUTH.md) | Validation de la relance de la PWA sur smartphone physique lors de RECETTE-02 |
 | REC-12 | **Bloquante pour la recette opérationnelle terrain.** [Carte hors connexion](docs/GEMAPI-TERRAIN.md) intègre préparation groupée, estimation et plafond par album, brouillons, actualisation SSE, reprise automatique et récupération des anciens dossiers. Vérifier la réouverture de la PWA, les interruptions en cours de saisie GPS et de transfert, la pression de stockage, les conflits et le rapprochement des originaux sur appareil réel. | Examen du bilan et validation humaine sur smartphone avant clôture |
@@ -46,17 +46,15 @@ Le réseau TOPAGE reste un sujet d’architecture distinct. Une réutilisation �
 
 ## 4. Autres sujets ouverts à vérifier
 
-### GEMAPI-ASSOCIATIONS-01 — Convergence des associations et emprises de prestations (en attente)
+### GEMAPI-MODELE-PG-01 — Audit comparatif PostgreSQL 905 / SQLite 918
 
-- PostgreSQL 905 ne contient pas les pivots envisagés. Le migrateur historique de digues-app traitait `desordreIds` et `prestationIds` vers `prestations_objets`. Références de convergence : [contrat SQLite 912](https://github.com/jln-codes/gemapi-qgis/blob/40dca7f/docs/GEMAPI-PATRIMOINE-MULTIPLE-01.md) et [handover PostgreSQL 912](https://github.com/jln-codes/gemapi-qgis/blob/40dca7f/docs/GEMAPI-MODELE-912-POSTGRESQL.md), à compléter par le nouveau contrat des géométries mixtes.
-- Contrat envisagé : deux pivots N:N facultatifs et exclusifs (`desordres_prestations`, `prestations_objets`), UUID de lien immuable, unicité des couples, retrait explicite avant suppression des fiches ; parent patrimonial principal unique et obligatoire. Les composants associés appartiennent à une même famille parmi les sept familles secondaires et au parent direct lors de la création du lien. Aucun lien déduit spatialement ni changement automatique de l’état ou de la validation des désordres. Les transferts ultérieurs préservent les liens et clichés historiques. Priorité des emprises : objets associés > dessin propre > parent principal ; conserver les quatre origines de mesures du contrat 912.
-- **Handover provisoire du 14 décembre 2026 — géométries mixtes.** L’homogénéité dimensionnelle du contrat 912 ne doit pas être transposée en l’état : une intervention peut concerner simultanément points, lignes et surfaces. Étudier `GeometryCollection` exclusivement dans `prestations.geom`, sans nouvelle colonne géométrique ni duplication de fiche. Union séparée par dimension, puis collection des composantes non vides, sans absorption interdimensionnelle ; conserver les six types simples/multiples pour les emprises homogènes. Les mesures `nombre_points`, `longueur_m`, `surface_m2`, `surface_ha` deviennent indépendantes, `type_geometrie` admet « Mixte », la quantité déclarée reste indépendante. Préserver la capture historique et ne pas modifier les contrats géométriques des autres familles.
-- Audit PostgreSQL ultérieur : reprise des liens SIRS (y compris asymétries), identité, contraintes différables et sérialisation des écritures, droits et traçabilité, révisions et reçus, extraction/union/collection PostGIS, mesures et validité, GeoJSON, couches cartographiques par dimension, édition et consultation Web/PWA, projection locale REC-12 et synchronisation, Vues, exports et rapports sans multiplication des effectifs, quantités ou mesures par UUID. Inventorier les captures existantes et ne pas les reconstruire implicitement. Conserver la suspension du kit QGIS PostgreSQL.
-- **Aucune implémentation PostgreSQL avant qualification du contrat mixte dans SQLite/SpatiaLite et réception du handover définitif.** Ne modifier ni le modèle 905, ni les API, ni les interfaces, ni les distributions. Numéro du futur modèle et priorité à arbitrer ; implémentations physiques et numérotations indépendantes. Ne pas interrompre RECETTE-02.
+Le [contrat métier canonique GEMAPI 918, édition complète](https://github.com/jln-codes/gemapi-qgis/blob/70b8f0a8e843c3599966186ccf2440ac2f2eca5f/docs/CONTRAT-METIER-CANONIQUE.md) constitue la référence métier du prochain chantier de convergence. Cette référence remplace les contrats SQLite intermédiaires.
+
+Comparer les familles, filiations, associations, emprises et mesures historiques des prestations, nomenclatures, référentiels, traçabilité, médias et règles d'intégrité au modèle PostgreSQL 905. Examiner les conséquences sur les droits, transactions, révisions et reçus, les lectures et mutations Web/PWA, la projection terrain, les Vues, rapports et exports. Inclure la nomenclature des désordres dans la comparaison.
+
+Identifier les règles communes et les besoins propres à la webapp, puis soumettre les écarts et arbitrages. Le numéro et la définition physique du futur modèle PostgreSQL seront décidés à l'issue de cet audit.
 
 ### Autres arbitrages
-
-- Nomenclature des désordres : ajouter le type `EMB` — Embâcle au prochain chantier de modèle, en convergence métier avec gemapi-qgis. Vérifier la catégorie de rattachement (proposition : `ENT`, gêne à la gestion), réserver une identité stable sans collision et préserver les références existantes. Aucune modification du modèle 905 à ce stade.
 
 - Arbitrer le maintien à long terme de l’export CSV des [Vues relationnelles](webapp/README.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
 - Import SIG, évolution non prioritaire. Prévoir un sélecteur dédié permettant d’attribuer à un lot un parent patrimonial commun lorsque la couche source ne fournit pas son rattachement. Proposer uniquement des parents existants et compatibles, respecter la filiation et conserver la prévalidation suivie d’une confirmation explicite. Ce sélecteur est spécifique aux rattachements patrimoniaux.
