@@ -6,15 +6,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi import HTTPException
 from PIL import Image
-from pydantic import ValidationError
 
 from gemapi_webapp.media_storage import FilesystemMediaStorage, validate_image
-from gemapi_webapp.photos import PhotoCreate, PhotoMetadata, validate_references
 
 
 def picture(format='PNG'):
@@ -24,19 +22,6 @@ def picture(format='PNG'):
 
 
 class MediaStorageTest(unittest.TestCase):
-    def test_photographer_is_a_business_contact_reference(self):
-        contact = uuid4()
-        connection = Mock()
-        validate_references(connection, {'libelle': 'Légende'})
-        connection.execute.assert_not_called()
-        connection.execute.return_value.fetchone.return_value = (1,)
-        validate_references(connection, {'photographe_id': contact})
-        connection.execute.assert_called_once_with(
-            "SELECT 1 FROM public.contacts WHERE id=%s AND valid FOR KEY SHARE", (contact,)
-        )
-        with self.assertRaises(ValidationError):
-            PhotoMetadata(photographe_source_id=str(contact))
-
     def test_valid_formats_and_strict_actual_content(self):
         for fmt, name, mime in [('PNG','a.png','image/png'), ('JPEG','a.jpeg','image/jpeg'), ('WEBP','a.webp','image/webp')]:
             data = picture(fmt)
@@ -112,15 +97,3 @@ class MediaStorageTest(unittest.TestCase):
             io.BytesIO(data), 'ancienne-photo.png', 'image/png', hashlib.sha256(data).hexdigest(),
         )
         self.assertEqual(variant['size'], len(data))
-
-    def test_write_contract_forbids_business_bypasses(self):
-        payload = dict(id=str(uuid4()), observation_id=str(uuid4()), upload_ref=str(uuid4()),file_sha256='a'*64,file_size=12)
-        for change in ({'id':'bad'}, {'observation_id':'bad'}, {'chemin_source':'/tmp/a'}, {'storage_key':str(uuid4())},
-                       {'version':9}, {'file_size':True}, {'file_size':0}, {'file_sha256':'bad'}):
-            with self.assertRaises(ValidationError): PhotoCreate(**(payload|change))
-        self.assertEqual(PhotoCreate(**(payload | {'file_size': 20 * 1024 * 1024})).file_size,
-                         20 * 1024 * 1024)
-        with self.assertRaises(ValidationError):
-            PhotoCreate(**(payload | {'file_size': 20 * 1024 * 1024 + 1}))
-        for field in ('id','observation_id','chemin_source','storage_key','geometry','position','upload_ref'):
-            with self.assertRaises(ValidationError): PhotoMetadata(**{field:str(uuid4())})

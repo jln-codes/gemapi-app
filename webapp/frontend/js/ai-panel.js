@@ -7,7 +7,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const AI_MEMORY_STORAGE_KEY = globalThis.BusinessRuntime?.key("gemapi-ai-memory-v1") || "gemapi-ai-memory-v1";
+  const AI_MEMORY_STORAGE_KEY = "gemapi-ai-memory-v1";
   const AI_RECENT_MESSAGES_FALLBACK_MAX = 24;
 
   function normalizedMemory(value) {
@@ -58,7 +58,7 @@
   }
 
   async function defaultFetchJson(url, options = {}) {
-    const response = await (globalThis.BusinessRuntime?.fetch || fetch)(url, options);
+    const response = await fetch(url, options);
     let payload = null;
     try {
       payload = await response.json();

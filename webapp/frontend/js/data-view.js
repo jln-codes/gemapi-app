@@ -205,7 +205,7 @@
   const heritage = HeritagePanel.createController({
     navigationOnly:true,
     onDataChange:() => { if (selected) heritage.focusResource(selected.key,selected.id); },
-    fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,_ids,key) => locate(key,item.id),
+    fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,key) => locate(key,item.id),
     statisticsAction: (family, item, label) => statisticsRoots.has(family)
       ? () => {
         if (central === "detail" && !detail.close()) return;
@@ -267,7 +267,6 @@
     statisticsPerimeter.focus();
   };
   viewsButton.onclick = () => openMode(central === "views" ? "statistics" : "views");
-  $('[data-tool-action=offline-consultation]').hidden = true;
   toolsButton.hidden = !toolsMenu.querySelector('[role="menuitem"]:not([hidden])');
   const preferences = AppHeader.bindPreferences({getAccount:() => account, onUrlChange:syncUrl,
     onSelectionChange(enabled) {

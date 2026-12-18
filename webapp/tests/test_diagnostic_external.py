@@ -17,7 +17,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import requests
-from gemapi_webapp import diagnostic_external as ext, admin_diagnostics as diag
+from gemapi_webapp import diagnostic_external as ext
 from gemapi_webapp import weather, vigicrues, hydrometry, service_observations
 
 WCS = b'''<wcs:Capabilities xmlns:wcs="http://www.opengis.net/wcs/2.0" xmlns:ows="http://www.opengis.net/ows/2.0" version="2.0.1"><ows:ServiceIdentification><ows:ServiceType>WCS</ows:ServiceType></ows:ServiceIdentification>'''
@@ -122,8 +122,7 @@ class ActiveMetadataTest(unittest.TestCase):
 
 class HttpsTest(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, {'AUTH_ORIGIN': 'https://business.test', 'AUTH_ALLOW_INSECURE_LOCALHOST': 'false',
-                'ADMIN_ORIGIN': 'https://admin.test', 'ADMIN_ALLOW_INSECURE_LOCALHOST': 'false'}))
+        self.enterContext(patch.dict(os.environ, {"GEMAPI_PUBLIC_ORIGIN": "https://business.test"}))
         self.context = MagicMock(); self.context.check_hostname = True; self.context.verify_mode = ssl.CERT_REQUIRED
         self.connect = self.enterContext(patch.object(ext.socket, 'create_connection'))
         self.create_context = self.enterContext(patch.object(ext.ssl, 'create_default_context', return_value=self.context))
@@ -132,6 +131,7 @@ class HttpsTest(unittest.TestCase):
 
     def test_both_configured_origins_use_verified_tls_and_report_expiration_only(self):
         for name, host in [('https_business', 'business.test'), ('https_admin', 'admin.test')]:
+            self.enterContext(patch.dict(os.environ, {"GEMAPI_PUBLIC_ORIGIN": "https://" + host}))
             value = ext.probe(name); self.assertEqual(value['status'], 'ok'); self.assertGreater(value['certificate_remaining_days'], 18)
             self.assertIn('certificate_expires_at', value); self.connect.assert_called_with((host, 443), timeout=ext.IO_TIMEOUT)
             self.assertEqual(self.context.wrap_socket.call_args.kwargs['server_hostname'], host)
@@ -148,45 +148,8 @@ class HttpsTest(unittest.TestCase):
         error.verify_code = 62; self.assertEqual(ext.probe('https_admin')['code'], 'certificate_invalid')
 
     def test_missing_http_and_invalid_origins_do_not_connect(self):
-        for origin, insecure, status in [('', 'false', 'not_configured'), ('http://localhost', 'true', 'not_configured'),
-                                          ('https://secret@bad.test', 'false', 'error')]:
-            with patch.dict(os.environ, {'AUTH_ORIGIN': origin, 'AUTH_ALLOW_INSECURE_LOCALHOST': insecure}):
+        for origin, status in [('', 'not_configured'), ('http://localhost', 'error'),
+                                          ('https://secret@bad.test', 'error')]:
+            with patch.dict(os.environ, {'GEMAPI_PUBLIC_ORIGIN': origin}):
                 value = ext.probe('https_business'); self.assertEqual(value['status'], status); self.assertFalse(value['network_attempted'])
         self.connect.assert_not_called()
-
-
-class CachedActiveChecksTest(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
-        self.runner = diag.ProbeRunner(workers=7, ttl=300, cache_limit=7)
-        self.addCleanup(self.runner.executor.shutdown)
-        self.enterContext(patch.object(diag, 'external_runner', self.runner))
-        self.probe = self.enterContext(patch.object(ext, 'probe', side_effect=lambda name: {
-            'status': 'ok', 'check': 'synthetic', 'active_probe': True, 'latency_ms': 1, 'network_attempted': True}))
-
-    async def test_repeated_and_concurrent_refreshes_share_cached_results_and_timestamps(self):
-        first = await diag.active_external_checks(time.monotonic()+5)
-        for cached in await asyncio.gather(*(diag.active_external_checks(time.monotonic()+5) for _ in range(3))):
-            self.assertEqual(cached, first)
-        self.assertEqual(self.probe.call_count, 7)
-        for key,(stamp,value) in list(self.runner.cache.items()): self.runner.cache[key] = (stamp-301,value)
-        await diag.active_external_checks(time.monotonic()+5)
-        self.assertEqual(self.probe.call_count, 14)
-
-    async def test_blocked_probe_keeps_its_slot_and_never_becomes_false_upstream_failure(self):
-        release, entered = Event(), Event()
-        def blocked(name):
-            entered.set(); release.wait(5); return {'status': 'ok', 'check': 'synthetic', 'active_probe': True}
-        self.probe.side_effect = blocked
-        try:
-            # Establish all seven occupied slots before the short HTTP deadline;
-            # thread startup itself is not the behavior under test.
-            for name in ext.PROBES:
-                self.runner.submit(name, lambda name=name: ext.probe(name))
-            self.assertTrue(await asyncio.to_thread(entered.wait, 2))
-            values = await diag.active_external_checks(time.monotonic()+.02)
-            self.assertEqual(len(self.runner.pending), 7)
-            self.assertTrue(all(v['status']=='unknown' and v['checked_at'] is None for v in values.values()))
-            self.assertLessEqual(self.probe.call_count, 7)
-            await diag.active_external_checks(time.monotonic()+.01)
-            self.assertLessEqual(self.probe.call_count, 7)
-        finally: release.set()

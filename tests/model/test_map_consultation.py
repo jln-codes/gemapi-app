@@ -232,13 +232,68 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 )
 
     def test_closed_inventory(self):
-        self.assertEqual(len(PROTECTED_ROUTES), 135)
-        self.assertTrue({("GET", "/api/troncons"), ("POST", "/api/mobilier"),
-                         ("GET", "/api/resource-events")} <= PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_WRITES)
+        self.assertEqual(len(PROTECTED_ROUTES), 89)
         self.assertFalse(OPEN_HISTORICAL & OPEN_BASE)
         closed = PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_BASE - OPEN_WRITES - OPEN_ENVIRONMENT - OPEN_LIDAR - OPEN_ASSISTANT
-        self.assertEqual(len(closed), 72)
+        self.assertEqual(len(closed), 26)
+        self.assertTrue({("GET", "/api/admin/diagnostics"), ("GET", "/api/admin/basemap-caches"),
+                         ("GET", "/api/desordres/{desordre_id}/objets-associes")} <= closed)
+        # Ces familles et outils n’ont plus de gestionnaire, même sous session valide.
+        removed = {
+            ('GET', '/api/data/desordres'),
+            ('GET', '/api/elements-morphologiques-lit'),
+            ('GET', '/api/elements-morphologiques-lit/{element_id}'),
+            ('GET', '/api/geometry-capabilities/{resource}'),
+            ('GET', '/api/mobilier'),
+            ('GET', '/api/mobilier/{mobilier_id}'),
+            ('GET', '/api/mobilier/{mobilier_id}/observations'),
+            ('GET', '/api/offline-scope'),
+            ('GET', '/api/offline-scope/pinned/{resource}/{identifier}'),
+            ('GET', '/api/photo-uploads/{photo_id}/{sha256}'),
+            ('GET', '/api/reseaux-techniques'),
+            ('GET', '/api/reseaux-techniques/{identifier}'),
+            ('GET', '/api/reseaux-techniques/{identifier}/observations'),
+            ('GET', '/api/resource-events'),
+            ('GET', '/api/resource-events/head'),
+            ('GET', '/api/resource-events/stream'),
+            ('GET', '/api/sql/presets'),
+            ('GET', '/api/troncons'),
+            ('GET', '/api/troncons-lit'),
+            ('GET', '/api/troncons-lit/options'),
+            ('GET', '/api/troncons-lit/{troncon_lit_id}'),
+            ('GET', '/api/troncons/options'),
+            ('GET', '/api/troncons/{troncon_id}'),
+            ('GET', '/api/troncons/{troncon_id}/geometrie-bornage'),
+            ('GET', '/api/troncons/{troncon_id}/observations'),
+            ('GET', '/api/troncons/{troncon_id}/position-reperage'),
+            ('GET', '/api/troncons/{troncon_id}/reperage'),
+            ('GET', '/api/troncons/{troncon_id}/reperage-options'),
+            ('POST', '/api/data/desordres/query'),
+            ('POST', '/api/elements-morphologiques-lit'),
+            ('POST', '/api/mobilier'),
+            ('POST', '/api/reseaux-techniques'),
+            ('POST', '/api/sql/query'),
+            ('POST', '/api/territoire-administratif/import'),
+            ('POST', '/api/troncons'),
+            ('POST', '/api/troncons-lit'),
+            ('POST', '/api/troncons-lit/{troncon_lit_id}/caracteristiques/{famille}'),
+            ('POST', '/api/troncons/{troncon_id}/reperage/calcul'),
+            ('PUT', '/api/elements-morphologiques-lit/{element_id}'),
+            ('PUT', '/api/mobilier/{mobilier_id}'),
+            ('PUT', '/api/photo-uploads/{photo_id}/{sha256}'),
+            ('PUT', '/api/reseaux-techniques/{identifier}'),
+            ('PUT', '/api/troncons-lit/{troncon_lit_id}'),
+            ('PUT', '/api/troncons-lit/{troncon_lit_id}/caracteristiques/{famille}/{component_id}'),
+            ('PUT', '/api/troncons/{troncon_id}'),
+            ('PUT', '/api/troncons/{troncon_id}/reperage'),
+        }
         with self.login("lecture") as c:
+            registered = {(method, route.path) for route in c.app.routes
+                          for method in getattr(route, "methods", ())}
+            self.assertFalse(removed & registered)
+            for method, template in removed:
+                path = re.sub(r"\{[^}]+\}", str(uuid4()), template)
+                self.assertEqual(c.request(method, path).status_code, 404, (method, path))
             for method, template in closed:
                 path = re.sub(r"\{[^}]+\}", str(uuid4()), template)
                 self.assertEqual(c.request(method, path).status_code, 403, (method, path))

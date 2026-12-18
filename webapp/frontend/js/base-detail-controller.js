@@ -103,7 +103,7 @@
     async function open(resource, id, origin = getSource(), _entities = [], { internal = false, restore = null, historyBack = false } = {}) {
       const identifier = String(id ?? "").trim();
       if (!Object.hasOwn(definitions,resource) || !identifier || !allowLeave()) return false;
-      if (panel.hidden) { originFocus = document.activeElement; source = ["statistics", "views", "sql"].includes(origin) ? origin : "statistics"; }
+      if (panel.hidden) { originFocus = document.activeElement; source = ["statistics", "views"].includes(origin) ? origin : "statistics"; }
       else if (internal && target) stack.push(snapshot());
       if (historyBack) stack.pop();
       if (!internal && !restore) stack.length = 0;

@@ -141,8 +141,7 @@
   }
 
   async function defaultFetchJson(url, options = {}) {
-    await globalThis.ResourceEventTransport?.bootstrap;
-    const response = await (globalThis.OfflineRuntime?.fetch || globalThis.BusinessRuntime?.fetch || fetch)(url, options);
+    const response = await fetch(url, options);
     let payload = null;
     try { payload = await response.json(); } catch (_error) { /* HTTP fallback. */ }
     if (!response.ok) {

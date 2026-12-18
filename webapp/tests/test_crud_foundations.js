@@ -5,10 +5,6 @@ const test = require("node:test");
 
 const EntityEditorShell = require("../frontend/js/entity-editor-shell.js");
 const RelationSelector = require("../frontend/js/relation-selector.js");
-const ResourceConcurrency = require("../frontend/js/resource-concurrency.js");
-const MobilierForm = require("../frontend/js/mobilier-form.js");
-const VegetationForm = require("../frontend/js/vegetation-form.js");
-const AmenagementHydrauliqueForm = require("../frontend/js/amenagement-hydraulique-form.js");
 const frontend = path.resolve(__dirname, "../frontend");
 
 function fakeSelect() {
@@ -24,16 +20,6 @@ function fakeSelect() {
     append(option) { this.children.push(option); },
     get selectedOptions() { return this.children.filter((option) => option.selected); },
   };
-}
-
-function field(value = "") {
-  return { value, checked: false };
-}
-
-function selectWith(values = [], selected = []) {
-  const select = fakeSelect();
-  RelationSelector.fill(select, values.map(id => ({ id, label: id })), selected);
-  return select;
 }
 
 test("entity editor shell covers create, edit, dirty state and cancellation", () => {
@@ -217,89 +203,12 @@ test("shared disorder loading preserves missing identifiers and does not filter 
   ]);
 });
 
-test("hydraulic ownership conflicts keep their actionable server message", () => {
-  const error = ResourceConcurrency.httpError(409, { detail: {
-    code: "disorder-already-associated",
-    message: "Ce Désordre est déjà associé à un autre aménagement hydraulique.",
-  } }, "Refus");
-  assert.equal(error.code, "disorder-already-associated");
-  assert.match(error.message, /déjà associé/);
-  assert.equal(ResourceConcurrency.isVersionConflict(error), false);
-  const versionConflict = ResourceConcurrency.httpError(409, { detail: {
-    code: "version-conflict", message: "Version serveur",
-  } }, "Refus");
-  assert.equal(versionConflict.message, ResourceConcurrency.CONFLICT_MESSAGE);
-  assert.equal(ResourceConcurrency.isVersionConflict(versionConflict), true);
-  const geometryConflict = ResourceConcurrency.httpError(409, { detail: {
-    code: "geometry-contract-changed", message: "Le contrat géométrique a changé. Votre brouillon est conservé.",
-  } }, "Refus");
-  assert.equal(geometryConflict.code, "geometry-contract-changed");
-  assert.match(geometryConflict.message, /contrat géométrique/);
-  assert.equal(ResourceConcurrency.isVersionConflict(geometryConflict), true);
-});
-
-test("the three shared forms omit unchanged disorders and serialize explicit removal", () => {
-  for (const classId of ["mobilier", "equipements_mesure", "reseaux_techniques"]) {
-    const form = { elements: {
-      designation: field("Objet"), commentaire: field(), date_debut: field(),
-      type_id: field("TYPE"), troncon_id: field(), valid: { checked: true },
-      desordre_ids: selectWith(["d1"], ["d1"]),
-    } };
-    const feature = { properties: { id: "parent", desordre_ids: ["d1"] } };
-    assert.deepEqual(MobilierForm.payload(
-      form, MobilierForm.profile(classId), RelationSelector, null,
-    ).desordre_ids, ["d1"]);
-    assert.equal("desordre_ids" in MobilierForm.payload(
-      form, MobilierForm.profile(classId), RelationSelector, feature,
-    ), false);
-    form.elements.desordre_ids.children[0].selected = false;
-    assert.deepEqual(MobilierForm.payload(
-      form, MobilierForm.profile(classId), RelationSelector, feature,
-    ).desordre_ids, []);
-  }
-
-  const vegetationElements = Object.fromEntries([
-    "famille_vegetation", "disposition", "sous_type", "designation", "commentaire",
-    "date_debut", "date_fin", "etat_sanitaire_id", "classe_hauteur_id",
-    "classe_diametre_id", "espece_id", "type_cote_id", "type_position_id",
-    "densite", "hauteur_m", "diametre_cm", "contact_eau",
-  ].map(name => [name, field({ famille_vegetation: "ARBRES", disposition: "ISOLE",
-    sous_type: "ARBRE_SUR_PIED" }[name] || "")]));
-  Object.assign(vegetationElements, {
-    valid: { checked: true }, invasif: { checked: false },
-    problematique_ids: selectWith(), troncon_ids: selectWith(),
-    amenagement_hydraulique_ids: selectWith(), desordre_ids: selectWith(["d1"], ["d1"]),
-  });
-  const vegetation = { elements: vegetationElements };
-  const feature = { properties: { id: "v1", desordre_ids: ["d1"] } };
-  assert.equal("desordre_ids" in VegetationForm.payload(
-    vegetation, null, RelationSelector, feature,
-  ), false);
-  vegetation.elements.desordre_ids.children[0].selected = false;
-  assert.deepEqual(VegetationForm.payload(
-    vegetation, null, RelationSelector, feature,
-  ).desordre_ids, []);
-
-  const amenagement = { elements: {
-    type_id: field(), designation: field(), libelle: field(), commentaire: field(),
-    date_debut: field(), date_fin: field(), valid: field(), troncon_ids: selectWith(), zone_ids: selectWith(),
-    desordre_ids: selectWith(["d1"], ["d1"]),
-  } };
-  assert.equal("desordre_ids" in AmenagementHydrauliqueForm.payload(
-    amenagement, null, RelationSelector, { properties: { id: "a1", desordre_ids: ["d1"] } },
-  ), false);
-  amenagement.elements.desordre_ids.children[0].selected = false;
-  assert.deepEqual(AmenagementHydrauliqueForm.payload(
-    amenagement, null, RelationSelector, { properties: { id: "a1", desordre_ids: ["d1"] } },
-  ).desordre_ids, []);
-});
-
 test("the map loads and caches both foundations before its domain controller", () => {
   const page = fs.readFileSync(path.join(frontend, "map.html"), "utf8");
   const worker = fs.readFileSync(path.join(frontend, "service-worker.js"), "utf8");
-  const shell = '/static/js/entity-editor-shell.js';
+  const shell = '/static/js/entity-form-session.js';
   const relations = '/static/js/relation-selector.js';
-  const map = '/static/js/map.js';
+  const map = '/static/js/map-editing.js';
   assert.ok(page.indexOf(shell) < page.indexOf(map));
   assert.ok(page.indexOf(relations) < page.indexOf(map));
   assert.equal(page.match(new RegExp(shell.replaceAll("/", "\\/"), "g")).length, 1);

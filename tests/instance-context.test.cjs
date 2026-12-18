@@ -1,43 +1,36 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { createContext, createRuntime } = require("../webapp/frontend/js/business-context.js");
+const {createBus} = require("../webapp/frontend/js/inter-page-bus.js");
+require("../webapp/frontend/js/offline-operations.js");
 
-const origin = "https://instance.example.test";
-const identity = {
-  instance_id: "10000000-0000-4000-8000-000000000001",
-  user_id: "20000000-0000-4000-8000-000000000001",
-  data_epoch: "30000000-0000-4000-8000-000000000001",
-  permissions: ["business.read"],
-};
-
-test("instance, utilisateur et génération isolent canaux, blobs et intentions", () => {
-  const initial = createRuntime({ origin, context: identity });
-  for (const name of ["instance_id", "user_id", "data_epoch"]) {
-    const other = createRuntime({ origin, context: { ...identity,
-      [name]: "40000000-0000-4000-8000-000000000001",
-    } });
-    assert.notEqual(other.coordinationKey("inter-page"), initial.coordinationKey("inter-page"));
-    assert.notEqual(other.databaseName, initial.databaseName);
+test("le canal de la session isole identités, instances et générations", async t => {
+  const events = [];
+  const bus = (source, context) => {
+    const handle = createBus(source, {BroadcastChannelClass: BroadcastChannel,
+      channelName: "gemapi:carte-base:" + context});
+    t.after(() => handle.close());
+    return handle;
+  };
+  const sender = bus("map", "instance:agent:generation");
+  for (const key of ["autre:agent:generation", "instance:autre:generation", "instance:agent:autre"]) {
+    bus("data", key).subscribe("refresh", () => events.push("fuite"));
   }
-  assert.equal(initial.can("business.read"), true);
-  assert.equal(initial.can("business.update"), false);
-  assert.throws(() => createContext({ ...identity, data_epoch: "" }), /Identité/);
+  const received = new Promise(resolve => {
+    bus("data", "instance:agent:generation").subscribe("refresh", resolve);
+  });
+  sender.publish("refresh", "attendu");
+  assert.equal(await received, "attendu");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, []);
 });
 
-test("le transport utilise les chemins courts et annule une réponse d’un ancien contexte", async () => {
-  let complete;
-  const runtime = createRuntime({ origin, context: identity, fetchImpl: async (path, options) => {
-    const url = new URL(path, origin);
-    assert.equal(url.pathname, "/api/photos");
-    assert.equal(url.searchParams.get("context_data_epoch"), identity.data_epoch);
-    assert.equal(options.headers.get("X-Gemapi-CSRF"), "1");
-    assert.equal(options.cache, "no-store");
-    return new Promise(resolve => { complete = () => resolve(new Response("{}")); });
-  } });
-  assert.equal(runtime.pageUrl("/base"), "/base");
-  assert.equal(runtime.apiUrl("https://other.example.test/api/photos"), "https://other.example.test/api/photos");
-  const response = runtime.fetch("/api/photos", { method: "POST" });
-  runtime.stop();
-  complete();
-  await assert.rejects(response, { name: "AbortError" });
+test("le rejeu conserve les intentions sans verrou ou si un autre onglet le détient", async () => {
+  const { coordinateReplay } = globalThis.OfflineOperations;
+  await assert.rejects(coordinateReplay(null, "agent", assert.fail), /Web Locks/);
+  const locks = { request(name, options, callback) {
+    assert.equal(name, "agent");
+    return callback(options.ifAvailable ? null : {});
+  }};
+  await coordinateReplay(locks, "agent", assert.fail);
+  assert.equal(await coordinateReplay(locks, "agent", () => "ok", { wait: true }), "ok");
 });

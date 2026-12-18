@@ -150,7 +150,7 @@ assert.equal(HeritagePanel.normalizeSelection({excluded:{inconnu:["x"]}}), null)
         )
         self.assertIn("Synchroniser la fiche consultée entre Carte et Base", header)
         self.assertEqual(header.count('id="sync-heritage-selection"'), 1)
-        for name, entry_point in (("map.html", "map.js"), ("data.html", "data-view.js")):
+        for name, entry_point in (("map.html", "map-consultation.js"), ("data.html", "data-view.js")):
             page = (FRONTEND_DIRECTORY / name).read_text(encoding="utf-8")
             with self.subTest(page=name):
                 self.assertIn('src="/static/js/app-header.js"', page)

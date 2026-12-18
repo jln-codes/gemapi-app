@@ -18,7 +18,6 @@ from gemapi_webapp.territoire_import import (
     _validate_zip_members,
     import_polygon_layer,
     read_limited_body,
-    import_territoire_geometry,
     validate_upload_metadata,
 )
 
@@ -110,13 +109,13 @@ def zip_directory_files(directory, names=None, *, arc_prefix=""):
 @unittest.skipUnless(GDAL_AVAILABLE, "GDAL/OGR indisponible")
 class TerritoireImportGdalTest(unittest.TestCase):
     def import_gpkg(self, path, *, layer=None, business_crs=EPSG_3950):
-        return import_territoire_geometry(
-            path.read_bytes(),
+        return import_polygon_layer(
+            ensemble="administratif", payload=path.read_bytes(),
             business_crs=business_crs,
             filename="territoire.gpkg",
             content_type="application/geopackage+sqlite3",
             layer_name=layer,
-        )
+        )[0][2]
 
     def assert_reprojected_polygon(self, imported):
         self.assertEqual(imported.target_srid, EPSG_3950.srid)
@@ -144,7 +143,7 @@ class TerritoireImportGdalTest(unittest.TestCase):
                                "geom_type": ogr.wkbMultiPolygon,
                                "features": [f"MULTIPOLYGON ({polygon[8:]})"]}])
             imported = self.import_gpkg(path)
-        self.assertEqual(imported.wkb, bytes(ogr.CreateGeometryFromWkt(polygon).ExportToWkb()))
+        self.assertEqual(imported.wkb, bytes(ogr.CreateGeometryFromWkt(f"MULTIPOLYGON ({polygon[8:]})").ExportToWkb()))
         self.assertEqual(imported.source_crs, "EPSG:3950")
         self.assertEqual(imported.target_srid, 3950)
 
@@ -166,12 +165,12 @@ class TerritoireImportGdalTest(unittest.TestCase):
             shp_path = directory / "territoire.shp"
             create_shapefile(shp_path)
             payload = zip_directory_files(directory)
-        imported = import_territoire_geometry(
-            payload,
+        imported = import_polygon_layer(
+            ensemble="administratif", payload=payload,
             business_crs=EPSG_3950,
             filename="territoire.zip",
             content_type="application/zip",
-        )
+        )[0][2]
         self.assertEqual(imported.source_layer, "territoire")
         self.assert_reprojected_polygon(imported)
 
@@ -184,8 +183,8 @@ class TerritoireImportGdalTest(unittest.TestCase):
                 names=["territoire.shp", "territoire.shx", "territoire.prj"],
             )
         with self.assertRaisesRegex(TerritoireImportError, "incomplète"):
-            import_territoire_geometry(
-                payload,
+            import_polygon_layer(
+                ensemble="administratif", payload=payload,
                 business_crs=EPSG_3950,
                 filename="territoire.zip",
                 content_type="application/zip",
@@ -198,8 +197,8 @@ class TerritoireImportGdalTest(unittest.TestCase):
             create_shapefile(directory / "autre.shp")
             payload = zip_directory_files(directory)
         with self.assertRaisesRegex(TerritoireImportError, "exactement un .shp"):
-            import_territoire_geometry(
-                payload,
+            import_polygon_layer(
+                ensemble="administratif", payload=payload,
                 business_crs=EPSG_3950,
                 filename="territoire.zip",
                 content_type="application/zip",
@@ -262,11 +261,18 @@ class TerritoireImportGdalTest(unittest.TestCase):
                 with self.assertRaisesRegex(TerritoireImportError, message):
                     self.import_gpkg(path)
 
+    def test_preserves_multiple_polygons(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "contour.gpkg"
+            create_gpkg(path, [{"name": "contour", "geom_type": ogr.wkbMultiPolygon,
+                                "features": [f"MULTIPOLYGON ({POLYGON_WKT[8:]}, {POLYGON_WKT_2[8:]})"]}])
+            geom = ogr.CreateGeometryFromWkb(self.import_gpkg(path).wkb)
+            self.assertEqual(geom.GetGeometryCount(), 2)
+
     def test_rejects_non_polygon_geometry_types(self):
         cases = (
             ("point", ogr.wkbPoint, "POINT (2 48)"),
             ("line", ogr.wkbLineString, "LINESTRING (2 48, 2.01 48.01)"),
-            ("multipart", ogr.wkbMultiPolygon, f"MULTIPOLYGON ({POLYGON_WKT[8:]}, {POLYGON_WKT_2[8:]})"),
             ("multipolygon3d", ogr.wkbMultiPolygon25D, "MULTIPOLYGON Z (((2 48 1, 2.01 48 1, 2.01 48.01 1, 2 48 1)))"),
             ("collection", ogr.wkbGeometryCollection, "GEOMETRYCOLLECTION (POINT (2 48))"),
         )

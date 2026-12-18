@@ -195,6 +195,7 @@ class PwaFrontendContractTest(unittest.TestCase):
     def test_map_and_data_local_shell_assets_are_all_precached(self):
         for page_name, route in (("map.html", "/carte"), ("data.html", "/base")):
             page = (FRONTEND_DIRECTORY / page_name).read_text(encoding="utf-8")
+            self.assertNotIn("data-business-src", page)
             shell_urls = set(re.findall(r'\s(?:src|href)="(/[^"]+)"', page))
             local_assets = {
                 url for url in shell_urls
@@ -363,7 +364,7 @@ function createWorker(buildId) {
   const beforeAcceptance = await Promise.all([
     v1.fetch("/carte", "navigate"),
     v1.fetch("/static/css/app.css"),
-    v1.fetch("/static/js/map.js"),
+    v1.fetch("/static/js/technical-shell.js"),
     v1.fetch("/base", "navigate"),
     v1.fetch("/static/js/data-view.js"),
   ]);
@@ -371,17 +372,17 @@ function createWorker(buildId) {
   let duplicateFailed = false;
   try { await createWorker("v1").install(); } catch (_) { duplicateFailed = true; }
   const offline = await Promise.all([
-    v1.fetch("/carte", "navigate"), v1.fetch("/static/js/map.js"),
+    v1.fetch("/carte", "navigate"), v1.fetch("/static/js/technical-shell.js"),
   ]);
   online = true;
-  stores.get("gemapi-shell-v1").delete("/static/js/map.js?v=v1");
-  const missingOldAsset = await v1.fetch("/static/js/map.js");
+  stores.get("gemapi-shell-v1").delete("/static/js/technical-shell.js?v=v1");
+  const missingOldAsset = await v1.fetch("/static/js/technical-shell.js");
   await v2.message({ type: "SKIP_WAITING" });
   await v2.activate();
   const afterAcceptance = await Promise.all([
     v2.fetch("/carte", "navigate"),
     v2.fetch("/static/css/app.css"),
-    v2.fetch("/static/js/map.js"),
+    v2.fetch("/static/js/technical-shell.js"),
     v2.fetch("/base", "navigate"),
     v2.fetch("/static/js/data-view.js"),
   ]);
@@ -482,7 +483,7 @@ setTimeout(() => {
         self.assertIn('canAccessData = !standalone && Number(width) >= DATA_MIN_WIDTH', header)
         self.assertIn('data-capability="desktop-map-tools"', header)
         self.assertIn('data-capability="field-map-tools"', header)
-        self.assertIn('windowTarget.location.replace(windowTarget.BusinessRuntime?.pageUrl("/carte") || "/carte")', header)
+        self.assertIn('windowTarget.location.replace("/carte")', header)
         self.assertNotIn('id="toggle-queries"', self.page)
         data_page = (FRONTEND_DIRECTORY / "data.html").read_text(encoding="utf-8")
         self.assertNotIn('rel="manifest"', data_page)

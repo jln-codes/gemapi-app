@@ -37,7 +37,7 @@ test("a controlled PWA recovers its missing shell cache and still updates atomic
     } else if (pathname === "/static/js/pwa.js") {
       response.writeHead(200, { ...headers, "Content-Type": "application/javascript" });
       response.end(registrationSource);
-    } else if (pathname === "/static/js/map.js") {
+    } else if (pathname === "/static/js/technical-shell.js") {
       response.writeHead(200, { ...headers, "Content-Type": "application/javascript" });
       response.end("document.querySelector('#ready').textContent = 'ready';");
     } else if (pathname === "/static/css/modal.css") {
@@ -49,7 +49,7 @@ test("a controlled PWA recovers its missing shell cache and still updates atomic
         <div id="generation">${generation}</div>
         <div id="ready"></div><div id="pwa-update-notice" hidden>
         <button id="pwa-update-button">Mettre à jour</button></div>
-        <script src="/static/js/map.js"></script><script src="/static/js/pwa.js"></script>`);
+        <script src="/static/js/technical-shell.js"></script><script src="/static/js/pwa.js"></script>`);
     } else if (pathname === "/manifest.webmanifest") {
       response.writeHead(200, { ...headers, "Content-Type": "application/manifest+json" });
       response.end(JSON.stringify({ name: "PWA audit", start_url: "/carte", display: "standalone" }));

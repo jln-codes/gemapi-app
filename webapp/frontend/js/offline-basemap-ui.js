@@ -56,7 +56,7 @@
     fetchImpl = runtime.fetch.bind(runtime), logger = console } = {}) {
     if (!map || !basemapApi?.loadStrict || !documentObject) throw new Error("Préparation des fonds indisponible.");
     const owner = runtime.BusinessRuntime;
-    const ownerKey = owner?.legacy ? "legacy" : owner?.context?.key;
+    const ownerKey = owner?.context?.key;
     let closed = false;
     const contextKey = () => !closed && owner === runtime.BusinessRuntime && owner?.isActive()
       ? ownerKey : null;

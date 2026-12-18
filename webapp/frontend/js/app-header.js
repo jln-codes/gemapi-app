@@ -10,8 +10,6 @@
   if (!header) return;
   const interfaceType = header.dataset.interface;
   api.render(header, interfaceType);
-  const switcher = header.querySelector('.view-switcher');
-  if (root.BusinessRuntime && switcher) switcher.href = root.BusinessRuntime.pageUrl(switcher.getAttribute('href'));
   root.AppHeaderController = api.createController({
     header,
     interfaceType,
@@ -30,13 +28,11 @@
       switchHref: "/base",
       switchTarget: "data",
       switchLabel: "Base de données",
-      status: "Chargement des données…",
     }),
     data: Object.freeze({
       switchHref: "/carte",
       switchTarget: "map",
       switchLabel: "Cartographie",
-      status: "Connexion au backend…",
     }),
   });
 
@@ -77,28 +73,12 @@
     return status === "offline" ? `${icon}-off` : icon;
   }
 
-  function mapCommands(technical = false) {
+  function mapCommands() {
     return `
       <div class="create-menu">
         <button id="toggle-create-menu" type="button" class="menu-button"
-          aria-controls="create-menu-list" aria-expanded="false" ${technical ? "disabled" : ""}>Créer</button>
+          aria-controls="create-menu-list" aria-expanded="false" disabled>Créer</button>
         <div id="create-menu-list" class="create-menu-list" role="menu" hidden>
-${technical ? "" : `
-          <button type="button" role="menuitem" data-create-type="systeme">Système d'endiguement</button>
-          <button type="button" role="menuitem" data-create-type="digue">Digue</button>
-          <button type="button" role="menuitem" data-create-type="troncon">Tronçon</button>
-          <button type="button" role="menuitem" data-create-type="desordre">Désordre</button>
-          <button type="button" role="menuitem" data-create-type="mobilier">Mobilier</button>
-          <button type="button" role="menuitem" data-create-type="equipement-mesure">Équipement de mesure</button>
-          <button type="button" role="menuitem" data-create-type="reseau-technique">Réseau technique</button>
-          <button type="button" role="menuitem" data-create-type="ouvrage-particulier">Ouvrage particulier</button>
-          <button type="button" role="menuitem" data-create-type="troncons-lit">Tronçon de lit</button>
-          <button type="button" role="menuitem" data-create-type="elements-morphologiques-lit">Élément morphologique du lit</button>
-          <button type="button" role="menuitem" data-create-type="cheminement">Cheminement</button>
-          <button type="button" role="menuitem" data-create-type="vegetation">Végétation</button>
-          <button type="button" role="menuitem" data-create-type="amenagement-hydraulique">AH réglementaire</button>
-          <button type="button" role="menuitem" data-create-type="zone-stockage">Zone de stockage</button>
-          <button type="button" role="menuitem" data-create-type="prestation">Prestation</button>`}
         </div>
       </div>
       <div class="tools-menu">
@@ -106,11 +86,11 @@ ${technical ? "" : `
           aria-controls="tools-menu-list" aria-expanded="false">Outils</button>
         <div id="tools-menu-list" class="tools-menu-list" role="menu" hidden>
           <button type="button" role="menuitem" data-tool-action="import-sig"
-            ${technical ? "disabled" : 'data-capability="desktop-map-tools"'}>Importer des données…</button>
+            disabled>Importer des données…</button>
           <button type="button" role="menuitem" data-tool-action="print-map"
             data-capability="desktop-map-tools">Imprimer la carte…</button>
           <button type="button" role="menuitem" data-tool-action="offline-consultation"
-            ${technical ? "" : 'data-capability="field-map-tools"'} aria-haspopup="dialog">Préparer le hors ligne…</button>
+            aria-haspopup="dialog">Préparer le hors ligne…</button>
           <button type="button" role="menuitem" data-tool-action="offline-basemaps"
             aria-haspopup="dialog">Préparer les fonds hors ligne…</button>
           <button type="button" role="menuitem"
@@ -119,18 +99,16 @@ ${technical ? "" : `
       </div>`;
   }
 
-  function dataCommands(technical = false) {
+  function dataCommands() {
     return `
-      <button id="show-statistics" ${technical ? "disabled" : ""} class="menu-button" type="button"
+      <button id="show-statistics" disabled class="menu-button" type="button"
         aria-controls="data-statistics-view" aria-expanded="true">Statistiques</button>
-      <button id="toggle-views" ${technical ? "disabled" : ""} class="menu-button" type="button"
+      <button id="toggle-views" disabled class="menu-button" type="button"
         aria-controls="data-view-builder-workspace" aria-expanded="false">Vues</button>
       <div class="tools-menu">
-        <button id="toggle-tools-menu" ${technical ? "disabled" : ""} type="button" class="menu-button"
+        <button id="toggle-tools-menu" disabled type="button" class="menu-button"
           aria-controls="tools-menu-list" aria-expanded="false">Outils</button>
         <div id="tools-menu-list" class="tools-menu-list" role="menu" hidden>
-          <button type="button" role="menuitem" data-tool-action="offline-consultation"
-            aria-haspopup="dialog">Synchronisation locale</button>
           ${QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
           <button type="button" role="menuitem" data-tool-action="prestation-report"
             aria-haspopup="dialog" aria-controls="prestation-report">Éditer un rapport</button>
@@ -265,10 +243,9 @@ ${technical ? "" : `
   function render(header, interfaceType) {
     const config = CONFIG[interfaceType];
     if (!config) throw new TypeError("Interface inconnue");
-    const technical = header.parentElement?.hasAttribute("data-technical-shell");
-    const commands = technical ? (interfaceType === "map"
-      ? mapCommands(true)
-      : `<span class="base-commands">${dataCommands(true)}</span>`) : (interfaceType === "map" ? mapCommands() : dataCommands());
+    const commands = interfaceType === "map"
+      ? mapCommands()
+      : `<span class="base-commands">${dataCommands()}</span>`;
     header.innerHTML = `
       <a class="app-brand view-switcher" href="${config.switchHref}" data-interface-target="${config.switchTarget}"
         aria-label="${interfaceType === "map" ? "Base" : "Carte"}" title="Ouvrir ${config.switchLabel}">
@@ -278,28 +255,27 @@ ${technical ? "" : `
         <div class="app-navigation-viewport">
           <nav class="main-navigation" aria-label="Navigation ${interfaceType === "map" ? "principale" : "Données"}">
             ${commands}
-            <button ${technical ? "disabled" : ""} id="toggle-ai" type="button" class="menu-button"
+            <button disabled id="toggle-ai" type="button" class="menu-button"
               aria-controls="ai-panel" aria-expanded="false">Assistant IA</button>
-            <button ${technical && interfaceType === "map" ? "hidden" : ""} id="toggle-help" ${technical && interfaceType === "data" ? "disabled" : ""} type="button" class="menu-button"
+            <button ${interfaceType === "map" ? "hidden" : ""} id="toggle-help" ${interfaceType === "data" ? "disabled" : ""} type="button" class="menu-button"
               aria-controls="help-modal" aria-expanded="false" aria-haspopup="dialog">Aide</button>
           </nav>
         </div>
       </div>
       <div class="navigation-tabs" role="group" aria-label="Panneaux latéraux">
-        <button ${technical ? "disabled" : ""} id="toggle-heritage" class="heritage-tab" type="button"
+        <button disabled id="toggle-heritage" class="heritage-tab" type="button"
           aria-controls="heritage-panel" aria-expanded="false" aria-label="Ouvrir le patrimoine"
           title="Ouvrir le patrimoine">${tabFace("PATRIMOINE")}</button>
-        ${interfaceType === "map" ? `<button id="toggle-map-legend" ${technical ? "disabled" : ""} class="heritage-tab" type="button"
+        ${interfaceType === "map" ? `<button id="toggle-map-legend" disabled class="heritage-tab" type="button"
           aria-controls="map-legend" aria-expanded="false" aria-label="Légende" title="Ouvrir la légende">${tabFace("LÉGENDE")}</button>` : ""}
       </div>
       <div class="header-actions" role="group" aria-label="Paramètres, compte et état du serveur">
-        ${technical && interfaceType === "map" ? `
+        ${interfaceType === "map" ? `
           <button id="toggle-map-search" class="header-action" type="button" disabled aria-label="Rechercher sur la carte"
             title="Rechercher sur la carte" aria-controls="map-search" aria-expanded="false">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-search"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg>
           </button>` : ""}
         <button id="open-interface-settings" class="header-action" type="button" disabled aria-label="Paramètres" title="Paramètres" aria-controls="interface-settings" aria-haspopup="dialog"><span aria-hidden="true" class="header-glyph"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-settings"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /></svg></span></button>
-        ${technical ? `
         <button id="session-account" class="header-action" type="button" disabled
           aria-label="Vérification de la session" title="Vérification de la session">
           <svg data-session-icon="database" hidden viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.657 3.582 3 8 3s8 -1.343 8 -3V6"/><path d="M4 12v6c0 1.657 3.582 3 8 3s8 -1.343 8 -3v-6"/></svg>
@@ -309,7 +285,7 @@ ${technical ? "" : `
             <path d="M4 12v6c0 1.657 3.582 3 8 3c3.217 0 5.991 -.712 7.261 -1.74m.739 -3.26v-4"/>
             <path d="M3 3l18 18"/>
           </svg>
-        </button>` : ""}
+        </button>
         <span id="network-status" class="header-action header-network-status" role="img" aria-label="État du serveur en cours de vérification" title="État du serveur en cours de vérification" aria-live="polite" aria-atomic="true">
           <svg data-network-icon="network" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M6 9a6 6 0 1 0 12 0a6 6 0 0 0 -12 0"/><path d="M12 3c1.333 .333 2 2.333 2 6s-.667 5.667 -2 6"/><path d="M12 3c-1.333 .333 -2 2.333 -2 6s.667 5.667 2 6"/><path d="M6 9h12"/><path d="M3 20h7"/><path d="M14 20h7"/><path d="M10 20a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M12 15v3"/></svg>
           <svg data-network-icon="network-off" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M6.528 6.536a6 6 0 0 0 7.942 7.933m2.247 -1.76a6 6 0 0 0 -8.427 -8.425"/><path d="M12 3c1.333 .333 2 2.333 2 6c0 .337 -.006 .66 -.017 .968m-.55 3.473c-.333 .884 -.81 1.403 -1.433 1.559"/><path d="M12 3c-.936 .234 -1.544 1.29 -1.822 3.167m-.16 3.838c.116 3.029 .776 4.695 1.982 4.995"/><path d="M6 9h3m4 0h5"/><path d="M3 20h7"/><path d="M14 20h7"/><path d="M10 20a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M12 15v3"/><path d="M3 3l18 18"/></svg>
@@ -318,7 +294,7 @@ ${technical ? "" : `
         </span>
       </div>
       ${settings(interfaceType)}
-      <p id="status" role="status">${technical ? "" : config.status}</p>`;
+      <p id="status" role="status"></p>`;
     mountNotifications(header);
     return header;
   }
@@ -405,7 +381,7 @@ ${technical ? "" : `
       });
     }
     windowTarget.addEventListener("gemapi-dev:network-state", event => showNetworkState(event.detail));
-    showNetworkState(windowTarget.OfflineRuntime?.getNetworkState?.() || { status: "unknown", offline: null });
+    showNetworkState({ status: "unknown", offline: null });
 
     function applyCapabilities() {
       const standalone = isStandalone(windowTarget);
@@ -419,7 +395,7 @@ ${technical ? "" : `
       header.dataset.canAccessData = String(current.canAccessData);
       if (current.canShowInterfaceSwitch) {
         const destination = CONFIG[interfaceType].switchHref;
-        brand.setAttribute("href", windowTarget.BusinessRuntime?.pageUrl(destination) || destination);
+        brand.setAttribute("href", destination);
         brand.setAttribute("aria-label", interfaceType === "map" ? "Base" : "Carte");
         brand.removeAttribute("aria-disabled");
         brand.title = "Ouvrir " + CONFIG[interfaceType].switchLabel;
@@ -441,7 +417,7 @@ ${technical ? "" : `
       fieldTools.forEach((item) => { item.hidden = !current.canUseFieldMapTools; });
       if (interfaceType === "data" && !current.canAccessData && !redirected) {
         redirected = true;
-        windowTarget.location.replace(windowTarget.BusinessRuntime?.pageUrl("/carte") || "/carte");
+        windowTarget.location.replace("/carte");
       }
       documentTarget.dispatchEvent(new windowTarget.CustomEvent("gemapi-dev:header-capabilities", {
         detail: current,
@@ -478,7 +454,6 @@ ${technical ? "" : `
     networkStateIcon,
     normalizeNetworkState,
     positionMenu,
-    mapCommands,
     render,
   };
 });

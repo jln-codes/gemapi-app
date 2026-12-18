@@ -129,57 +129,6 @@
           <div id="heritage-tree" class="heritage-tree" role="tree"></div>
         </section>
       </aside>
-      <section id="queries-view" class="queries-view tool-panel" aria-label="Requêtes SQL" hidden>
-        <button
-          id="close-queries"
-          class="icon-button tool-panel-close"
-          type="button"
-          aria-label="Fermer les requêtes SQL"
-        >×</button>
-        <div class="sql-tool tool-panel-body">
-          <form id="sql-query-form" class="sql-query-form">
-            <div class="sql-preset-control">
-              <label for="sql-preset-select">Requête prédéfinie</label>
-              <select id="sql-preset-select" disabled>
-                <option value="">Choisir une requête…</option>
-              </select>
-              <p id="sql-preset-description" class="field-help" role="status" hidden></p>
-            </div>
-            <label for="sql-query-editor">Requête</label>
-            <textarea
-              id="sql-query-editor"
-              name="sql"
-              rows="10"
-              maxlength="50000"
-              spellcheck="false"
-              placeholder="SELECT …"
-              required
-            ></textarea>
-            <div class="sql-query-actions">
-              <span id="sql-query-status" role="status"></span>
-              <div class="sql-query-buttons">
-                <button id="sql-query-submit" type="submit">Exécuter</button>
-              </div>
-            </div>
-          </form>
-          <section id="sql-results" class="sql-results" aria-live="polite">
-            <p id="sql-result-summary" class="sql-result-summary" hidden></p>
-            <p id="sql-result-error" class="sql-result-error" role="alert" hidden></p>
-            <p id="sql-result-empty" class="sql-result-empty" hidden>Aucune ligne retournée.</p>
-            <div id="sql-result-table-wrapper" class="sql-result-table-wrapper" hidden>
-              <table id="sql-result-table">
-                <thead></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-            <div id="sql-result-actions" class="sql-result-actions" hidden>
-              <button id="sql-export-csv" type="button">
-                Exporter CSV
-              </button>
-            </div>
-          </section>
-        </div>
-      </section>
       <aside id="ai-panel" class="ai-panel tool-panel" aria-label="Assistant IA" hidden>
         <button
           id="close-ai"
@@ -224,29 +173,6 @@
     </main>
     <section id="session-login" class="session-login" aria-label="Connexion" hidden></section>
     <script src="/static/vendor/marked/marked.umd.js"></script>
-    <div id="offline-consultation-modal" class="territoire-modal" role="dialog" aria-modal="true"
-      aria-labelledby="offline-consultation-modal-title" hidden>
-      <div class="territoire-dialog offline-consultation-dialog">
-        <div class="editor-title">
-          <strong id="offline-consultation-modal-title">Synchronisation locale</strong>
-          <button id="close-offline-consultation-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
-        </div>
-        <p id="offline-status" role="status">Aucun périmètre préparé</p>
-        <section id="offline-operations" class="offline-consultation-section" aria-labelledby="offline-sync-title">
-          <h2 id="offline-sync-title">Opérations conservées sur cet appareil</h2>
-          <div class="offline-sync-summary" data-summary role="status" aria-live="polite">
-            <span><strong data-count="pending">0</strong> en attente</span>
-            <span><strong data-count="syncing">0</strong> en cours</span>
-            <span><strong data-count="synced">0</strong> synchronisées pendant cette session</span>
-            <span><strong data-count="conflict">0</strong> conflits</span>
-            <span><strong data-count="failed">0</strong> erreurs</span>
-          </div>
-          <p class="field-help" data-summary-message></p>
-          <button type="button" data-synchronize-now>Synchroniser maintenant</button>
-          <div class="offline-intentions" data-intentions></div>
-        </section>
-      </div>
-    </div>
     <dialog id="prestation-report" class="app-modal-dialog prestation-report" aria-labelledby="prestation-report-title">
       <header class="app-modal-header">
         <h2 id="prestation-report-title">Éditer un rapport</h2>
@@ -305,58 +231,22 @@
     <script data-session-scoped src="/static/js/inter-page-bus.js" data-source="data"></script>
     <script src="/static/js/top-navigation.js"></script>
     <script src="/static/js/help-panel.js" data-session-scoped></script>
-    <script type="application/x-business-script" data-business-src="/static/js/reference-data.js"></script>
     <script src="/static/js/relation-selector.js"></script>
     <script src="/static/js/display-date.js"></script>
     <script src="/static/js/entity-form-view.js"></script>
     <script src="/static/vendor/proj4/proj4.js"></script>
     <script src="/static/js/entity-geometry-draft.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/mobilier-form.js"></script>
     <script src="/static/js/entity-form-session.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/ouvrage-particulier-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/cheminement-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/vegetation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/amenagement-hydraulique-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/zone-stockage-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/prestation-form.js"></script>
     <script src="/static/js/heritage-panel.js"></script>
     <script src="/static/js/heritage-selection-sync.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/interface-coordination.js" data-interface="data"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-invalidation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-events.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-concurrency.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-mutation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/local-projection.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-view-default.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-consultation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-server-transport.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-operations.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-resource-invalidators.js"></script>
     <script src="/static/js/ai-panel.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/sql-tool.js"></script>
     <script src="/static/js/data-gpkg-export.js"></script>
     <script src="/static/js/data-view-builder.js"></script>
     <script src="/static/js/entity-navigation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/disorder-related-objects.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-parent-list.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-detail.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-characteristics.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/troncon-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/troncon-reperage.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-entity-detail.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-localisation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-file.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-offline.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-create.js"></script>
     <script src="/static/js/disorder-reports.js"></script>
     <script src="/static/js/base-detail-registry.js"></script>
     <script src="/static/js/base-detail-repository.js"></script>
     <script src="/static/js/base-detail-view.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/base-detail-editor.js"></script>
     <script src="/static/js/base-detail-controller.js"></script>
     <script src="/static/js/base-access.js"></script>
     <script src="/static/js/prestation-reports.js"></script>

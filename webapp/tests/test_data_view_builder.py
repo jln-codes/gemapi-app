@@ -94,18 +94,18 @@ class DataViewBuilderFrontendTest(unittest.TestCase):
         program = f'''const Builder = require({json.dumps(str(module_path))});
 const catalog = Builder.normalizeCatalog({{
   default_root: "desordres",
-  roots: [{{ id: "troncons", label: "Tronçons" }}, {{ id: "desordres", label: "Désordres" }}],
+  roots: [{{ id: "digues", label: "Digues" }}, {{ id: "desordres", label: "Désordres" }}],
   tables: [
   {{ id: "desordres", label: "Désordres", fields: [
     {{ id: "designation", label: "Désignation", type: "text" }},
     {{ id: "type", label: "Type", type: "text" }}
   ] }},
-  {{ id: "troncons", label: "Tronçons", fields: [
+  {{ id: "digues", label: "Digues", fields: [
     {{ id: "designation", label: "Désignation", type: "text" }}
   ] }}
 ] }});
 let selected = Builder.addSelectedField([], "desordres", "type");
-selected = Builder.addSelectedField(selected, "troncons", "designation");
+selected = Builder.addSelectedField(selected, "digues", "designation");
 selected = Builder.addSelectedField(selected, "desordres", "designation");
 const ordered = selected.map((field) => `${{field.table}}.${{field.field}}`);
 const remainingDisorderFields = Builder.availableFields(catalog, "desordres", selected);
@@ -122,15 +122,15 @@ process.stdout.write(JSON.stringify({{
         result = json.loads(subprocess.check_output([node, "-e", program], text=True))
 
         self.assertEqual(
-            result["roots"], ["troncons", "desordres"],
+            result["roots"], ["digues", "desordres"],
         )
         self.assertEqual(
             result["tableFields"],
-            [["desordres", ["designation", "type"]], ["troncons", ["designation"]]],
+            [["desordres", ["designation", "type"]], ["digues", ["designation"]]],
         )
         self.assertEqual(
             result["ordered"],
-            ["desordres.type", "troncons.designation", "desordres.designation"],
+            ["desordres.type", "digues.designation", "desordres.designation"],
         )
         self.assertEqual(
             result["afterRemoval"], ["desordres.type", "desordres.designation"]
@@ -143,7 +143,7 @@ process.stdout.write(JSON.stringify({{
         self.assertIn('fetchJson("/api/data/view-catalog")', self.script)
         self.assertIn('fetchJson("/api/data/view-query"', self.script)
         self.assertIn(
-            "hidden_troncon_ids: [...activeDefinition.hiddenTronconIds]",
+            "heritage_exclusions:activeDefinition.heritageExclusions",
             self.script,
         )
         self.assertIn("page_size: filters ? 100 : PAGE_SIZE", self.script)
@@ -152,7 +152,7 @@ process.stdout.write(JSON.stringify({{
         self.assertNotIn('id="data-view-next"', self.page)
         self.assertNotIn("Précédente", self.page)
         self.assertNotIn("Suivante", self.page)
-        self.assertIn("builder.setHiddenTronconIds(ids)", self.data_script)
+        self.assertIn("builder.prepareStatisticsView({root, archive, patrimoine:activeScope", self.data_script)
         self.assertIn('builder.setOpen(mode === "views")', self.data_script)
 
     def test_controller_adds_removes_and_refreshes_columns_in_order(self):
@@ -196,14 +196,14 @@ const requests = [];
 const fetchJson = async (url, options = {{}}) => {{
   if (url.endsWith("view-catalog")) return {{
     default_root: "desordres",
-    roots: [{{ id: "troncons", label: "Tronçons" }}, {{ id: "desordres", label: "Désordres" }}],
+    roots: [{{ id: "digues", label: "Digues" }}, {{ id: "desordres", label: "Désordres" }}],
     tables: [{{
     id: "desordres", label: "Désordres", fields: [
       {{ id: "designation", label: "Désignation", type: "text" }},
       {{ id: "type", label: "Type", type: "text" }}
     ]
   }}, {{
-    id: "troncons", label: "Tronçons", fields: [
+    id: "digues", label: "Digues", fields: [
       {{ id: "libelle", label: "Libellé", type: "text" }}
     ]
   }}] }};
@@ -212,7 +212,7 @@ const fetchJson = async (url, options = {{}}) => {{
   requests.push({{
     root: request.root,
     fields: fields.map((field) => `${{field.table}}.${{field.field}}`),
-    hidden: request.hidden_troncon_ids,
+    hidden: Object.hasOwn(request,"hidden_troncon_ids"),
     offset: request.offset,
     pageSize: request.page_size,
   }});
@@ -224,7 +224,7 @@ const fetchJson = async (url, options = {{}}) => {{
     }})),
     rows: [{{ entities: [
       {{ class: "desordres", id: "d1", attributes: {{ designation: "designation" }} }},
-      {{ class: "troncons", id: "t1", attributes: {{ designation: "T1" }} }},
+      {{ class: "digues", id: "t1", attributes: {{ designation: "T1" }} }},
     ], values: fields.map((field) => field.field) }}],
     total: 1, offset: request.offset, page_size: request.page_size,
     has_previous: false, has_next: false,
@@ -261,9 +261,9 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
         result = json.loads(subprocess.check_output([node, "-e", program], text=True))
 
         self.assertEqual(result["requests"], [
-                {"root": "desordres", "fields": ["desordres.designation"], "hidden": [], "offset": 0, "pageSize": 500},
-                {"root": "desordres", "fields": ["desordres.designation", "desordres.type"], "hidden": [], "offset": 0, "pageSize": 500},
-                {"root": "desordres", "fields": ["desordres.type"], "hidden": [], "offset": 0, "pageSize": 500},
+                {"root": "desordres", "fields": ["desordres.designation"], "hidden": False, "offset": 0, "pageSize": 500},
+                {"root": "desordres", "fields": ["desordres.designation", "desordres.type"], "hidden": False, "offset": 0, "pageSize": 500},
+                {"root": "desordres", "fields": ["desordres.type"], "hidden": False, "offset": 0, "pageSize": 500},
         ])
         self.assertEqual(result["initialRoot"], "")
         self.assertEqual(result["tableAfterRootChange"], "desordres")
@@ -346,7 +346,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   scroller.listeners.scroll(); await tick();
   const countAfterLastPage = requests.length;
   updated = true;
-  const invalidated = await controller.invalidate({{ resource: "desordres" }});
+  await controller.refresh();
   const refreshedValues = elements["#data-view-result-body"].children.map((row) => row.children[0].textContent);
   const scrollAfterRefresh = scroller.scrollTop;
   const requestsAfterRefresh = requests.length;
@@ -354,7 +354,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   const resetValues = elements["#data-view-result-body"].children.map((row) => row.children[0].textContent);
   process.stdout.write(JSON.stringify({{
     firstValues, pendingCount, accumulatedValues, countAfterLastPage,
-    invalidated, refreshedValues, scrollAfterRefresh, requestsAfterRefresh,
+    refreshedValues, scrollAfterRefresh, requestsAfterRefresh,
     finalRequestCount: requests.length, resetOffset: requests.at(-1).offset,
     resetValues, pageSizes: requests.map((request) => request.page_size),
     status: elements["#data-view-result-status"].textContent,
@@ -366,7 +366,6 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
         self.assertEqual(result["pendingCount"], 1)
         self.assertEqual(result["accumulatedValues"], ["first", "second"])
         self.assertEqual(result["countAfterLastPage"], 2)
-        self.assertTrue(result["invalidated"])
         self.assertEqual(result["refreshedValues"], ["first updated", "second updated"])
         self.assertEqual(result["scrollAfterRefresh"], 500)
         self.assertEqual(result["requestsAfterRefresh"], 4)

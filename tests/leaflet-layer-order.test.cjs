@@ -71,15 +71,16 @@ test("Carte et le shell PWA chargent le contrat avant ses consommateurs", () => 
     path.join(root, "webapp/backend/gemapi_webapp/lidar_prototype.html"), "utf8",
   );
   const worker = fs.readFileSync(path.join(root, "webapp/frontend/service-worker.js"), "utf8");
-  const mapSource = fs.readFileSync(path.join(root, "webapp/frontend/js/map.js"), "utf8");
+  const mapSource = fs.readFileSync(path.join(root, "webapp/frontend/js/technical-shell.js"), "utf8");
   const order = page.indexOf('/static/js/leaflet-layer-order.js');
 
   assert.ok(order >= 0);
   assert.ok(order < page.indexOf('/static/js/lidar-canvas.js'));
-  assert.ok(order < page.indexOf('/static/js/map.js'));
+  assert.ok(order < page.indexOf('/static/js/technical-shell.js'));
   assert.ok(prototype.indexOf('/static/js/leaflet-layer-order.js')
     < prototype.indexOf('/static/js/lidar-canvas.js'));
   assert.match(worker, /"\/static\/js\/leaflet-layer-order\.js"/);
-  assert.match(mapSource, /pane: HYDROMETRY_PANE/);
-  assert.match(mapSource, /window\.LeafletLayerOrder\.install\(map\)/);
+  const environment = fs.readFileSync(path.join(root, "webapp/frontend/js/environment-map.js"), "utf8");
+  assert.match(environment, /pane: LeafletLayerOrder\.PANES\.HYDROMETRY\.name/);
+  assert.match(mapSource, /LeafletLayerOrder\.install\(map\)/);
 });

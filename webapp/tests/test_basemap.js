@@ -172,53 +172,10 @@ test("invalid zoom metadata and non-HTTP tile templates use OSM", async () => {
   }
 });
 
-test("an /api/config error keeps selector startup and legacy fallback available", async () => {
-  const mapSource = fs.readFileSync(path.join(frontend, "js/map.js"), "utf8");
-  const start = mapSource.indexOf("async function loadFrontendConfig()");
-  const end = mapSource.indexOf("\nfunction inputText", start);
-  assert.ok(start >= 0 && end > start);
-  for (const [index, fetchJson] of [
-    async () => { throw new Error("HTTP 500"); },
-    async () => null,
-  ].entries()) {
-    const warnings = [];
-    const basemap = basemapWith(() => { throw new Error("fetch should not run"); });
-    const starts = [];
-    const context = {
-      window: { Basemap: basemap, OfflineBasemapUi: { create() {
-        if (index === 1) throw new Error("IndexedDB unavailable");
-        return { attachSelector() {}, start() {} };
-      } }, BasemapSelector: { create(options) {
-        assert.equal(options.basemapApi, basemap);
-        return { async start(url) { starts.push(url); options.onChange(basemap.fallback); } };
-      } } },
-      fetchJson,
-      document: { body: { classList: { toggle() {} } }, querySelector() { return {}; } },
-      console: { warn: (...args) => warnings.push(args) },
-      L: {},
-      map: {},
-    };
-    const result = await vm.runInNewContext(
-      `let showUuid = true; let basemap; let basemapSelector; let offlineBasemapUi; let mapPrintPending = false; let mapPrintAbortController = null; let territoireAdministratifGeoJSON = {features: []}; ${mapSource.slice(start, end)}\n` +
-        "loadFrontendConfig().then(() => ({ showUuid, basemap }))",
-      context,
-    );
-    assert.equal(result.showUuid, false);
-    assert.equal(result.basemap, basemap.fallback);
-    assert.deepEqual(starts, [undefined]);
-    assert.match(warnings[0][0], /Configuration frontend indisponible/);
-    if (index === 1) assert.match(warnings[1][0], /Stockage cartographique local indisponible/);
-  }
-});
-
-test("map and print use the resolved TileJSON layer without a z13 dependency", () => {
-  const map = fs.readFileSync(path.join(frontend, "js/map.js"), "utf8");
-  const print = fs.readFileSync(path.join(frontend, "js/map-print.js"), "utf8");
+test("la carte initialise le sélecteur avec le catalogue des fonds", () => {
+  const map = fs.readFileSync(path.join(frontend, "js/technical-shell.js"), "utf8");
   assert.match(map, /BasemapSelector\.create\(/);
-  assert.match(map, /basemapSelector\.start\(config\.basemap_tilejson_url\)/);
-  assert.match(map, /tileOptions: selectedBasemap\.options/);
-  assert.match(print, /\.\.\.tileOptions/);
-  assert.doesNotMatch(print, /fond OpenStreetMap|tuile OpenStreetMap/);
-  assert.match(print, /fond de carte n'a pas pu être chargé/);
-  assert.doesNotMatch(source + map + print, /z13|z15/);
+  assert.match(map, /basemapApi: Basemap/);
+  assert.match(map, /selector\.start\(\)/);
+  assert.doesNotMatch(source + map, /z13|z15/);
 });

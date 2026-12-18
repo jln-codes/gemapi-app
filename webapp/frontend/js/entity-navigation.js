@@ -61,11 +61,10 @@
   }
 
   function mapUrl(entityClass, id, {
-    runtime = globalThis.BusinessRuntime,
     origin = globalThis.location?.origin || "http://localhost",
   } = {}) {
     const selected = target(entityClass, id);
-    const url = new URL(runtime?.pageUrl("/carte") || "/carte", origin);
+    const url = new URL("/carte", origin);
     url.searchParams.set("entity", selected.entityClass);
     url.searchParams.set("id", selected.id);
     return `${url.pathname}${url.search}${url.hash}`;

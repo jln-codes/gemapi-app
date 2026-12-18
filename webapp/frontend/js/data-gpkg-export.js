@@ -73,7 +73,7 @@
     button,
     status,
     hideWhenUnavailable = false,
-    fetchImpl = (...args) => (globalThis.BusinessRuntime?.fetch || fetch)(...args),
+    fetchImpl = (...args) => fetch(...args),
     documentTarget = document,
     urlApi = URL,
   }) {
@@ -129,7 +129,7 @@
   function createCsvController({
     button,
     status,
-    fetchImpl = (...args) => (globalThis.BusinessRuntime?.fetch || fetch)(...args),
+    fetchImpl = (...args) => fetch(...args),
     documentTarget = document,
     urlApi = URL,
   }) {

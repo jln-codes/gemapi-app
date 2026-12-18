@@ -5,17 +5,6 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  function descendantTronconIds(kind, item) {
-    if (kind === "Tronçon") return item?.id == null ? [] : [String(item.id)];
-    if (kind === "Digue") return (item?.troncons || []).map((value) => String(value.id));
-    if (kind === "Système d'endiguement") {
-      return (item?.digues || []).flatMap((digue) => (
-        (digue.troncons || []).map((value) => String(value.id))
-      ));
-    }
-    return [];
-  }
-
   function normalizeIdArray(values) {
     if (!Array.isArray(values)) return null;
     const normalized = [];
@@ -70,8 +59,7 @@
   }
 
   async function defaultFetchJson(url, options = {}) {
-    await globalThis.ResourceEventTransport?.bootstrap;
-    const response = await (globalThis.OfflineRuntime?.fetch || globalThis.BusinessRuntime?.fetch || fetch)(url, options);
+    const response = await fetch(url, options);
     let payload = null;
     try { payload = await response.json(); } catch (_error) { /* HTTP fallback. */ }
     if (!response.ok) {
@@ -145,14 +133,14 @@
       selectionSummary.textContent = `${scope}Carte · ${count} objets inclus sur ${objectKeys.size}.`;
     }
     function updateControls() {
-      for (const {input, zoomButton, tronconIds, item, keys} of controls) {
+      for (const {input, zoomButton, item, keys} of controls) {
         if (input) {
           const active = keys.reduce((n, key) => n + Number(!excluded.has(key)), 0);
           input.checked = active === keys.length;
           input.indeterminate = active > 0 && active < keys.length;
           input.setAttribute("aria-checked", input.indeterminate ? "mixed" : String(input.checked));
         }
-        zoomButton.disabled = item.localisable === false || !canZoom(tronconIds, zoomButton.dataset.resource, zoomButton.dataset.id);
+        zoomButton.disabled = item.localisable === false || !canZoom();
       }
       updateSelectionSummary();
     }
@@ -245,7 +233,6 @@
       selectionViews.set(name, { kind, item, parent, resource });
       selectionHandlers.set(name, notify => select(kind, item, parent, name, resource, consultation, notify));
       name.addEventListener("click", () => void selectionHandlers.get(name)(true));
-      const tronconIds = descendantTronconIds(kind, item);
       const actions = document.createElement("div");
       actions.className = "tree-row-actions";
       const key = resource + ":" + item.id;
@@ -279,7 +266,7 @@
       zoom.append(zoomIcon());
       zoom.addEventListener("click", (event) => {
         event.stopPropagation();
-        onZoom(kind, item, tronconIds, resource);
+        onZoom(kind, item, resource);
       });
       actions.append(zoom);
       const openStatistics = statisticsAction(resource, item, label(item));
@@ -293,7 +280,7 @@
         statistics.addEventListener("click", openStatistics);
         actions.append(statistics);
       }
-      controls.push({ input: visibility, zoomButton: zoom, tronconIds, item, keys });
+      controls.push({ input: visibility, zoomButton: zoom, item, keys });
       row.append(toggle, name);
       row.append(actions);
       node.append(row);
@@ -554,10 +541,6 @@
       get data() { return data; },
       get selected() { return selected; },
       getSelection,
-      getSelectedTronconIds() {
-        return [...objectKeys].filter(key => key.startsWith("troncons:") && !excluded.has(key))
-          .map(key => key.slice("troncons:".length));
-      },
       invalidate,
       load,
       reload,
@@ -574,7 +557,6 @@
     breadcrumb,
     isPatrimony:key => families.has(key),
     createController,
-    descendantTronconIds,
     normalizeSelection,
   };
 });

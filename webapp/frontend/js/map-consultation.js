@@ -677,7 +677,7 @@
     const heritage = HeritagePanel.createController({
       fetchJson:url => read(url,begin("arbre")),
       canZoom:() => Boolean(identity),
-      onZoom:(kind,item,ids,resource) => perform(zoom(resource,item.id)),
+      onZoom:(kind,item,resource) => perform(zoom(resource,item.id)),
       onScopeChange:(selection, {origin}) => {
         scopeBody = Object.keys(selection.excluded).length ? JSON.stringify({heritage_exclusions:selection.excluded}) : undefined;
         for (const item of layers.values()) { item.features = []; item.group.clearLayers(); }

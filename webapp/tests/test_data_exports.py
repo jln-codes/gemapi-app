@@ -53,7 +53,7 @@ class DataCsvExportTest(unittest.TestCase):
             route.endpoint for route in self.app.routes
             if route.path == "/api/data/export-csv"
         )
-        for root in ("desordres", "troncons"):
+        for root in ("desordres", "digues"):
             with self.subTest(root=root):
                 request = ViewRequest(
                     root=root,
@@ -88,18 +88,18 @@ class DataCsvExportTest(unittest.TestCase):
 
     def test_csv_endpoint_replays_the_complete_filtered_view(self):
         request = ViewRequest(
-            root="troncons",
-            fields=[{"table": "troncons", "field": "designation"}],
-            hidden_troncon_ids=["00000000-0000-0000-0000-000000000001"],
+            root="digues",
+            fields=[{"table": "digues", "field": "designation"}],
+            filters=[{"table":"digues","field":"designation","value":"T1"}],
         )
         endpoint = next(
             route.endpoint for route in self.app.routes
             if route.path == "/api/data/export-csv"
         )
         result = {
-            "root": "troncons",
-            "granularity": "troncons",
-            "columns": [{"label": "Tronçons — Libellé"}],
+            "root": "digues",
+            "granularity": "digues",
+            "columns": [{"label": "Digues — Désignation"}],
             "rows": [{"id": str(index), "values": [f"T{index}"], "entities": []}
                      for index in range(2_001)],
         }
@@ -111,7 +111,7 @@ class DataCsvExportTest(unittest.TestCase):
 
         execute.assert_called_once_with(self.database, request, export=True)
         content = response.body.decode("utf-8")
-        self.assertTrue(content.startswith("\ufeffIdentifiant racine;Tronçons — Libellé"))
+        self.assertTrue(content.startswith("\ufeffIdentifiant racine;Digues — Désignation"))
         self.assertIn("T2000", content)
         self.assertEqual(response.media_type, "text/csv; charset=utf-8")
         self.assertEqual(
@@ -121,14 +121,14 @@ class DataCsvExportTest(unittest.TestCase):
 
     def test_export_limit_is_reported_explicitly_instead_of_truncating(self):
         request = ViewRequest(
-            root="troncons",
-            fields=[{"table": "troncons", "field": "designation"}],
+            root="digues",
+            fields=[{"table": "digues", "field": "designation"}],
         )
         endpoint = next(
             route.endpoint for route in self.app.routes
             if route.path == "/api/data/export-csv"
         )
-        self.database.rows.return_value = [{"total": EXPORT_LIMIT + 1}]
+        self.database.rows.return_value = [{"total": EXPORT_LIMIT + 1, "oversized": False}]
         with self.assertRaises(HTTPException) as raised:
             endpoint(request, object())
         self.assertEqual(raised.exception.status_code, 413)
@@ -155,29 +155,5 @@ class DataCsvExportTest(unittest.TestCase):
             patch("gemapi_webapp.base_routes.build_geopackage", return_value=b"gpkg") as build,
         ):
             response = endpoint(request, connection)
-        build.assert_called_once_with(result, ["desordres"], srid=3946, include_unlocated=True)
+        build.assert_called_once_with(result, ["desordres"], srid=3946)
         self.assertEqual(response.status_code, 200)
-
-
-class DisorderPdfPaginationTest(unittest.TestCase):
-    def test_long_observation_history_keeps_last_entry_on_page(self):
-        from gemapi.reports.disorder_sheet import build_disorder_sheet
-        from gemapi.reports.pdf import render_disorder_sheet_pdf
-        from pypdf import PdfReader
-
-        notes = [{"date": "2026-01-10", "author": "Agent fictif",
-                  "commentaire": f"Observation {i:03d} avec <balises> & plusieurs mots. " * 5}
-                 for i in range(90)]
-        sheet = build_disorder_sheet({"designation":"Désordre de recette"}, {},
-                                    observer_name=str, disorder_types={}, sides={}, positions={},
-                                    observations=notes)
-        pdf = PdfReader(io.BytesIO(render_disorder_sheet_pdf(sheet)))
-        pages = [page.extract_text() for page in pdf.pages]
-        self.assertGreater(len(pages), 3)
-        self.assertTrue(any("Observation 000" in text for text in pages))
-        self.assertTrue(any("Observation 089" in text for text in pages[1:]))
-        self.assertTrue(any("<balises> &" in text for text in pages))
-
-
-if __name__ == "__main__":
-    unittest.main()

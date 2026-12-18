@@ -156,6 +156,22 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
             with patch("gemapi_webapp.disorder_reports_data.MAX_PHOTOS",1):
                 self.generate(client,{"filtres":{"objet":self.ids}},"fiches",413)
 
+    def test_pagination_longue_et_texte_litteral(self):
+        ids = self.admin.execute("""
+            INSERT INTO observations(desordre_id,date_observation,evolution)
+            SELECT %s, date '2024-12-31' - n, repeat('Observation ' || lpad(n::text,3,'0') ||
+                ' avec <balises> & plusieurs mots. ',5)
+            FROM generate_series(0,89) n RETURNING id
+        """, (self.ids[0],))
+        self.obs.extend(row[0] for row in ids)
+        with self.login("lecture") as client:
+            job = self.generate(client, {"filtres":{"objet":self.ids[:1]}}, "fiches")
+            pages = [page.extract_text() for page in self.document(client, job).pages]
+            self.assertGreater(len(pages), 3)
+            self.assertIn("Observation 000", pages[0])
+            self.assertIn("Observation 089", " ".join(pages[1:]))
+            self.assertIn("<balises> &", " ".join(pages))
+
     def test_fiches_et_registres(self):
         query = {"filtres":{"objet":self.ids}}
         with self.login("lecture") as client:

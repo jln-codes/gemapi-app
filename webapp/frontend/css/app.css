@@ -128,7 +128,6 @@ main.heritage-open, main.legend-open {
 }
 
 #map[hidden],
-.queries-view[hidden],
 .ai-panel[hidden],
 .pwa-settings-panel[hidden],
 .navigation-panel[hidden],
@@ -198,104 +197,10 @@ main.heritage-open, main.legend-open {
   z-index: 1;
 }
 
-.queries-view {
-  container: queries / inline-size;
-  align-items: stretch;
-  display: flex;
-  height: 100%;
-  justify-content: stretch;
-  min-height: 0;
-  overflow: hidden;
-  text-align: left;
-  width: 100%;
-  position: relative;
-  z-index: 1050;
-}
-
-.queries-view p,
 .ai-conversation-empty {
   color: var(--app-text-muted);
 }
 
-.sql-tool {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-  margin: 0 auto;
-  max-width: 100%;
-  min-height: 0;
-  overflow: hidden;
-  width: 100%;
-}
-
-.sql-query-form {
-  display: grid;
-  gap: 0.5rem;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.sql-query-form label {
-  font-size: 0.82rem;
-  font-weight: 650;
-}
-
-.sql-preset-control {
-  display: grid;
-  gap: 0.3rem;
-}
-
-#sql-preset-select {
-  background: var(--app-white);
-  border: 1px solid var(--app-border-dark);
-  border-radius: 0.25rem;
-  color: #263744;
-  font: inherit;
-  max-width: 32rem;
-  padding: 0.45rem 0.55rem;
-}
-
-#sql-preset-description {
-  font-size: 0.78rem;
-  margin: 0;
-}
-
-#sql-query-editor {
-  background: var(--app-white);
-  border: 1px solid var(--app-border-dark);
-  border-radius: 0.25rem;
-  color: #263744;
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  font-size: 0.88rem;
-  line-height: 1.45;
-  height: 100%;
-  min-height: 0;
-  padding: 0.75rem;
-  resize: none;
-  width: 100%;
-}
-
-.sql-query-actions {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-}
-
-.sql-query-buttons {
-  display: flex;
-  gap: 0.5rem;
-}
-
-#sql-query-status {
-  color: var(--app-text-muted);
-  font-size: 0.8rem;
-}
-
-#sql-query-submit,
-#sql-export-csv,
 #ai-send,
 #data-view-export-csv,
 #data-view-export-gpkg {
@@ -309,65 +214,11 @@ main.heritage-open, main.legend-open {
   padding: 0.55rem 0.9rem;
 }
 
-#sql-query-submit:disabled,
-#sql-export-csv:disabled,
 #ai-send:disabled,
 #data-view-export-csv:disabled,
 #data-view-export-gpkg:disabled {
   cursor: wait;
   opacity: 0.65;
-}
-
-.sql-results {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.sql-result-summary,
-.sql-result-empty,
-.sql-result-error {
-  font-size: 0.82rem;
-  margin: 0 0 0.55rem;
-}
-
-.sql-result-error {
-  color: #a32020;
-}
-
-.sql-result-table-wrapper {
-  background: var(--app-white);
-  border: 1px solid var(--app-border);
-  min-height: 0;
-  overflow: auto;
-}
-
-#sql-result-table {
-  border-collapse: collapse;
-  font-size: 0.82rem;
-  min-width: 100%;
-}
-
-#sql-result-table th,
-#sql-result-table td {
-  border-bottom: 1px solid #dce2e7;
-  border-right: 1px solid #e5e9ec;
-  max-width: 32rem;
-  padding: 0.4rem 0.55rem;
-  text-align: left;
-  vertical-align: top;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-#sql-result-table th {
-  background: #e8edf1;
-  color: var(--app-text);
-  font-weight: 700;
-  position: sticky;
-  top: 0;
 }
 
 .ai-panel {
@@ -3138,10 +2989,8 @@ main[data-layout="single-tool"].editor-map-mode .editor-panel {
   min-height: 44px;
 }
 
-/* Contraintes communes des panneaux, SQL et IA. */
+/* Contraintes communes des panneaux et de l’IA. */
 .editor-panel,
-.sql-query-form,
-.sql-results,
 .ai-message,
 .ai-table-wrapper {
   min-width: 0;
@@ -3164,37 +3013,9 @@ main[data-layout="single-tool"].editor-map-mode .editor-panel {
   min-height: 4rem;
 }
 
-.sql-tool .sql-query-form {
-  grid-template-rows: auto auto minmax(4rem, 1fr) auto;
-  overflow-y: auto;
-}
-
 .ai-chat-form textarea {
   max-height: min(12rem, 25dvh);
 }
-
-.sql-query-actions,
-.sql-query-buttons {
-  flex-wrap: wrap;
-}
-
-/* hidden retire les messages du placement automatique : garder la table
-   dans la piste réductible, même quand aucun message n'est affiché. */
-.sql-result-summary { grid-row: 1; }
-.sql-result-error { grid-row: 2; }
-.sql-result-empty { grid-row: 3; }
-.sql-result-table-wrapper { grid-row: 4; }
-.sql-result-actions {
-  display: flex;
-  grid-row: 5;
-  justify-content: flex-end;
-  padding-top: 0.55rem;
-}
-
-.sql-result-actions[hidden] {
-  display: none;
-}
-
 
 /* Une seule grille réserve la taille réelle des contrôles cartographiques. */
 .map-bottom-controls {
@@ -3788,11 +3609,6 @@ main.data-page[data-layout="single-tool"].ai-open .data-entity-detail {
 #data-entity-detail-edit[hidden],
 #data-entity-detail-edit-actions[hidden] {
   display: none !important;
-}
-
-.data-page .queries-view {
-  flex: 1 1 auto;
-  width: auto;
 }
 
 .data-page .ai-panel {
@@ -4612,16 +4428,6 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
   }
 }
 
-
-/* Deux colonnes uniquement pour SQL seul, selon sa largeur effective. */
-@media (orientation: landscape) {
-  @container queries (min-width: 960px) {
-    main:not(.ai-open) .sql-tool {
-      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-      grid-template-rows: minmax(0, 1fr);
-    }
-  }
-}
 
 @container primary (max-width: 900px) {
   main.heritage-open.editor-open .map-bottom-controls {

@@ -40,7 +40,7 @@ class DataViewTest(unittest.TestCase):
                 page,
             )
             self.assertEqual(page.count('src="/static/js/app-header.js"'), 1)
-        self.assertEqual(self.header_script.count('class="view-toggle-segment view-switcher"'), 2)
+        self.assertEqual(self.header_script.count('class="app-brand view-switcher"'), 1)
         self.assertNotIn("view-switcher-menu", self.header_script)
         self.assertNotIn("view-switcher-toggle", self.header_script)
         self.assertNotIn(".view-switcher-menu", self.app_css)
@@ -50,15 +50,14 @@ class DataViewTest(unittest.TestCase):
         navigation = self.header_script.split(
             '<nav class="main-navigation"', 1
         )[1].split("</nav>", 1)[0]
-        self.assertNotIn('${interfaceToggle(interfaceType, config)}', navigation)
-        self.assertLess(navigation.index("${commands}"), navigation.index("${settings()}"))
-        self.assertLess(navigation.index("${settings()}"), navigation.index('id="toggle-ai"'))
+        self.assertNotIn('id="open-interface-settings"', navigation)
+        self.assertLess(navigation.index("${commands}"), navigation.index('id="toggle-ai"'))
         actions = self.header_script.split('<div class="header-actions"', 1)[1].split(
             '<p id="status"', 1
         )[0]
-        self.assertLess(actions.index('id="toggle-map-search"'), actions.index('${interfaceToggle(interfaceType, config)}'))
-        self.assertLess(actions.index('${interfaceToggle(interfaceType, config)}'), actions.index('id="network-status"'))
-        self.assertIn('id="session-account"', navigation)
+        self.assertLess(actions.index('id="toggle-map-search"'), actions.index('id="open-interface-settings"'))
+        self.assertLess(actions.index('id="open-interface-settings"'), actions.index('id="network-status"'))
+        self.assertIn('id="session-account"', actions)
         group_rule = self.app_css.split(".header-navigation", 1)[1].split(
             "}", 1
         )[0]
@@ -81,28 +80,10 @@ class DataViewTest(unittest.TestCase):
         self.assertNotIn('id="queries-view"', self.map_page)
         self.assertNotIn('src="/static/js/sql-tool.js"', self.map_page)
 
-    def test_data_page_contains_real_shared_modules_and_sql(self):
-        self.assertNotIn("leaflet", self.data_page.casefold())
-        self.assertNotIn("map.js", self.data_page)
-        self.assertNotIn('id="toggle-queries"', self.header_script)
-        for label in ("Vues", "Assistant IA"):
-            self.assertIn(label, self.header_script)
-        self.assertIn('id="toggle-heritage"', self.header_script)
-        for identity in (
-            'id="heritage-panel"',
-            'id="queries-view"',
-            'id="sql-query-form"',
-            'id="ai-panel"',
-        ):
-            self.assertIn(identity, self.data_page)
-        for script in (
-            'src="/static/js/heritage-panel.js"',
-            'src="/static/js/ai-panel.js"',
-            'src="/static/js/sql-tool.js"',
-            'src="/static/js/data-view-default.js"',
-            'src="/static/js/data-view.js"',
-        ):
-            self.assertIn(script, self.data_page)
+    def test_sql_editor_is_absent_and_assistant_is_loaded(self):
+        self.assertNotIn('id="queries-view"', self.data_page)
+        self.assertNotIn('sql-tool.js', self.data_page)
+        self.assertIn('src="/static/js/ai-panel.js"', self.data_page)
 
     def test_statistics_placeholder_is_the_initial_central_section(self):
         statistics = self.data_page.split('id="data-statistics-view"', 1)[1].split('</section>', 1)[0]
@@ -136,35 +117,23 @@ class DataViewTest(unittest.TestCase):
         disorders_position = self.data_page.index('id="data-statistics-view"')
         builder_position = self.data_page.index('id="data-view-builder-workspace"')
         heritage_position = self.data_page.index('id="heritage-panel"')
-        queries_position = self.data_page.index('id="queries-view"')
         ai_position = self.data_page.index('id="ai-panel"')
 
         self.assertLess(map_primary_position, map_ai_position)
         self.assertLess(disorders_position, ai_position)
         self.assertLess(builder_position, ai_position)
         self.assertLess(heritage_position, ai_position)
-        self.assertLess(queries_position, ai_position)
 
         data_ai_rule = self.app_css.split(".data-page .ai-panel", 1)[1].split(
             "}", 1
         )[0]
         self.assertIn("margin-left: auto", data_ai_rule)
 
-    def test_patrimoine_and_ai_are_explicit_shared_modules(self):
-        for script in ("heritage-panel.js", "ai-panel.js"):
-            self.assertIn(script, self.map_page)
-            self.assertIn(script, self.data_page)
-        self.assertIn("HeritagePanel.createController", self.data_script)
-        self.assertIn('data-business-src="/static/js/ai-panel.js"', self.data_page)
-        self.assertNotIn("AiPanel.createController", self.data_script)
-        self.assertIn('data-business-src="/static/js/sql-tool.js"', self.data_page)
-        self.assertIn("BaseAccess", self.data_script)
-
     def test_data_heritage_panel_overlays_the_workspace(self):
         data_workspace_rule = self.app_css.split(".data-workspace {", 1)[1].split(
             "}", 1
         )[0]
-        data_heritage_rule = self.app_css.split(".heritage-panel {", 1)[1].split("}", 1)[0]
+        data_heritage_rule = self.app_css.split(".navigation-panel {", 1)[1].split("}", 1)[0]
         disorders_rule = self.app_css.split(".data-statistics-view {", 1)[1].split(
             "}", 1
         )[0]
@@ -191,7 +160,7 @@ class DataViewTest(unittest.TestCase):
         self.assertNotIn('id="data-placeholder"', self.data_page)
         self.assertIn('builder.setOpen(mode === "views")', self.data_script)
         self.assertIn(
-            "builder.setHiddenTronconIds(ids)",
+            "builder.prepareStatisticsView({root, archive, patrimoine:activeScope",
             self.data_script,
         )
 

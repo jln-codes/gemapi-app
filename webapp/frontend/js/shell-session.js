@@ -109,7 +109,6 @@
     identity = null;
     lastActivity = 0;
     showAccountAction(state);
-    window.BusinessRuntime?.stop();
     window.dispatchEvent(new CustomEvent("gemapi:session", {detail:null}));
   }
   async function unavailable() {

@@ -55,70 +55,6 @@ class MapUiContractTest(unittest.TestCase):
             self.legend_styles,
         )
 
-    def test_business_creation_actions_share_the_create_menu(self):
-        header = (FRONTEND / "js" / "app-header.js").read_text(encoding="utf-8")
-        for resource in (
-            "mobilier", "equipement-mesure", "reseau-technique",
-            "ouvrage-particulier", "cheminement", "vegetation",
-            "amenagement-hydraulique", "prestation",
-        ):
-            self.assertEqual(header.count(f'data-create-type="{resource}"'), 1)
-
-        for filename in (
-            "mobilier-editor.js", "reseau-technique-editor.js",
-            "ouvrage-particulier-editor.js", "cheminement-editor.js",
-            "vegetation-editor.js", "amenagement-hydraulique-editor.js",
-            "prestation-editor.js",
-        ):
-            source = (FRONTEND / "js" / filename).read_text(encoding="utf-8")
-            self.assertNotIn('.querySelector(".map-bottom-controls").append', source)
-
-    def test_business_legends_declare_their_supported_geometries(self):
-        controls = (FRONTEND / "js" / "map-layer-controls.js").read_text(encoding="utf-8")
-        self.assertIn("createBusinessLayerToggle", controls)
-        expectations = {
-            "mobilier-editor.js": '["Point"]',
-            "reseau-technique-editor.js": '["Point", "LineString"]',
-            "cheminement-editor.js": '["LineString", "Polygon"]',
-            "zone-stockage-editor.js": '["Polygon"]',
-            "prestation-editor.js": '["Point", "LineString", "Polygon"]',
-        }
-        for filename, geometries in expectations.items():
-            source = (FRONTEND / "js" / filename).read_text(encoding="utf-8")
-            self.assertIn(f"geometryTypes: {geometries}", source)
-            self.assertIn("categoryStyle(", source)
-        ah = (FRONTEND / "js" / "amenagement-hydraulique-editor.js").read_text(encoding="utf-8")
-        self.assertNotIn("geometryTypes:", ah)
-        self.assertNotIn('data-role="draw"', ah)
-        vegetation = (FRONTEND / "js" / "vegetation-editor.js").read_text(encoding="utf-8")
-        self.assertIn('const allowedGeometryTypes = ["Point", "LineString", "Polygon"]', vegetation)
-        self.assertIn("geometryTypes: allowedGeometryTypes", vegetation)
-        self.assertIn("allowedGeometryTypes,", vegetation)
-        self.assertIn("categoryStyle(", vegetation)
-        ouvrage_editor = (FRONTEND / "js" / "ouvrage-particulier-editor.js").read_text(encoding="utf-8")
-        ouvrage_form = (FRONTEND / "js" / "ouvrage-particulier-form.js").read_text(encoding="utf-8")
-        self.assertIn("geometryTypes: geometryDraftFactory.supportedTypes", ouvrage_editor)
-        self.assertIn("geometryDraftFactory", ouvrage_editor)
-        self.assertIn("categoryStyle(", ouvrage_editor)
-        map_source = (FRONTEND / "js" / "map.js").read_text(encoding="utf-8")
-        self.assertIn('MapLayerControls.categoryStyle("troncons")', map_source)
-        self.assertNotIn("Désordres linéaires", self.page)
-        self.assertNotIn("Désordres polygonaux", self.page)
-
-    def test_troncon_and_disorder_creation_explain_and_enforce_geometry(self):
-        from gemapi_webapp.editing import fields, FIXED_TYPES
-
-        for family in ("troncons", "desordres"):
-            self.assertIn("geometry", fields(family))
-            self.assertNotIn(family, FIXED_TYPES)
-        self.assertIn("geometry_reperage", fields("troncons"))
-        view = (FRONTEND / "js" / "entity-form-view.js").read_text()
-        self.assertIn("Géométrie facultative", view)
-        self.assertIn("Géométrie obligatoire", view)
-        editor = (FRONTEND / "js" / "map-editing.js").read_text()
-        self.assertIn("geom?.required", editor)
-        self.assertIn("draft?.isDrawing()", editor)
-
     def test_entity_forms_share_presentation_without_merging_panel_types(self):
         data_page = (FRONTEND / "data.html").read_text()
         self.assertIn('id="business-editor-content"', self.page)
@@ -152,29 +88,25 @@ class MapUiContractTest(unittest.TestCase):
         selector = (FRONTEND / "js" / "relation-selector.js").read_text(
             encoding="utf-8"
         )
-        cheminement = (FRONTEND / "js" / "cheminement-form.js").read_text(
-            encoding="utf-8"
-        )
         self.assertIn('selectedLabel = "Désordres associés"', selector)
         self.assertIn('searchFieldLabel.textContent = searchLabel', selector)
         self.assertIn('resultsTitle.textContent = "Résultats de la recherche"', selector)
         self.assertIn('container.setAttribute("aria-busy", "true")', selector)
-        self.assertNotIn("Désordres liés", cheminement)
         self.assertEqual(self.service_worker.count('"/static/css/app.css"'), 1)
 
     def test_business_layers_precede_a_discrete_external_group(self):
         business = self.page.index('id="legend-business-layers"')
         external = self.page.index('class="legend-external-group"')
         self.assertLess(business, external)
-        self.assertIn("Hub'Eau · Stations hydrométriques", self.page[external:])
-        self.assertIn("Météo-France · Précipitations prévues", self.page[external:])
+        self.assertIn("Stations Hub'Eau", self.page[external:])
+        self.assertIn("Prévisions Météo-France", self.page[external:])
         self.assertIn('data-capability="external-map-layers"', self.page[external:])
         self.assertIn("border-top: 1px solid var(--app-separator)", self.styles)
 
     def test_category_colors_are_central_and_urgency_palette_remains_separate(self):
         for key in (
-            "troncons", "desordres", "mobilier", "equipements-mesure",
-            "reseaux-techniques", "ouvrages-particuliers", "cheminements",
+            "digues", "desordres", "parties_physiques", "equipements-mesure",
+            "structures_constitutives", "troncons_virtuels", "ouvrages-particuliers", "cheminements",
             "vegetation", "zones-stockage", "prestations",
         ):
             self.assertIn(f'{key}: Object.freeze' if "-" not in key else f'"{key}": Object.freeze', self.layer_controls)

@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 17 décembre 2026 — socle PostgreSQL 905.**
+**État au 18 décembre 2026 — socle PostgreSQL 905.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -27,7 +27,6 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | État / résultat attendu |
 |---|---|
-| CODE-MORT-01 | Vérifier les dépendances des anciens contrats de ressources, requêtes et gestionnaires différés avant retrait. |
 | IA-02 | Non prioritaire — reconnaissance vocale et saisie assistée de prestations et désordres ; après stabilisation des parcours métier |
 | RECETTE-02 | Qualification intégrale de la candidate, PWA physique et multiutilisateur |
 
@@ -38,6 +37,7 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 | ID | Réserve | Destination |
 |---|---|---|
 | REC-02 | Épuré et BD ORTHO ont été affichés sur le VPS 905. Épuré a encore atteint 60 s à froid au zoom 14. Les deux registres demandés avec orthophotos ont produit le repli signalé au premier essai, puis le fond réel à la reprise. Vérifier la constance des fonds sur les emprises de recette. | RECETTE-02 |
+| Cache Infoclimat | Reproduire et diagnostiquer le verrou SQLite intermittent en qualification. | Correctif distinct |
 | REC-08 | Le VPS 905 a renvoyé les mesures Hub’Eau, les cumuls Infoclimat et les grilles AROME et ARPEGE. Une première demande de pluie et de météo a dépassé le délai client de 105 s pendant une interruption de résolution sur le poste. La réserve porte sur la latence d’amorçage et la reprise de ces acquisitions. | RECETTE-02 |
 | REC-11 | Correctif déployé le 13 décembre 2026 et vérifié sur les deux domaines avec Chromium. [Contrat de session](docs/GEMAPI-AUTH.md) | Validation de la relance de la PWA sur smartphone physique lors de RECETTE-02 |
 | REC-12 | **Bloquante pour la recette opérationnelle terrain.** [Carte hors connexion](docs/GEMAPI-TERRAIN.md) intègre préparation groupée, estimation et plafond par album, brouillons, actualisation SSE, reprise automatique et récupération des anciens dossiers. Vérifier la réouverture de la PWA, les interruptions en cours de saisie GPS et de transfert, la pression de stockage, les conflits et le rapprochement des originaux sur appareil réel. | Examen du bilan et validation humaine sur smartphone avant clôture |
@@ -65,7 +65,6 @@ Quelques suites antérieurement différées restent à examiner, sans créer de 
 
 - Soumettre au responsable la dissociation des préférences de fiche et de visibilité entre cartes. Mesurer les relectures répétées entre `edition-validee` et SSE avant toute simplification. Conserver les protections de session et la reprise du dossier terrain.
 - Arbitrer séparément la recapture lors d’un changement de cible d’une prestation historique. Le [transfert patrimonial](docs/GEMAPI-MUTATIONS.md#transfert-patrimonial) concerne uniquement les sept familles secondaires.
-- Nettoyage de l'ancien éditeur SQL interactif retiré de l'interface : vérifier les appels et dépendances des modules résiduels `sql-tool.js`, `interactive_sql.py`, `sql_presets.py` et leurs routes/tests exclusifs. Conserver les protections et capacités de lecture utiles aux Vues, exports et assistant. Ne pas réintroduire l'éditeur SQL.
 - Étudier le logo institutionnel propre à une installation de production, stocké hors Git ; le logo fictif reste le défaut. À examiner dans le chantier de configuration pertinent après arbitrage.
 - Étudier les filtres spatiaux des sélecteurs de cours d'eau uniquement en réponse à des usages Web identifiés ; ne pas restreindre arbitrairement la liste ni inventer de rattachement.
 - Vérifier les réserves de qualification des services avancés et de l'assistant IA, notamment les accès réels aux fournisseurs et l'absence de données personnelles dans les projections, appels sortants, caches et journaux. Préserver les contrats documentés dans [GEMAPI-SERVICES.md](docs/GEMAPI-SERVICES.md) et AGENTS.md. Réintégrer seulement les écarts réellement ouverts dans les missions concernées.

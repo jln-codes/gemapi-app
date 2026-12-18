@@ -715,7 +715,7 @@ class VigicruesEndpointTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn('data-layer-toggle="vigicrues"', page)
-        self.assertIn("Stations hydrométriques", page)
+        self.assertIn("Stations Hub'Eau", page)
         self.assertIn('hydroToggle.addEventListener("change", loadHydro)', script)
         self.assertIn('read("/api/hydrometrie/sites", signal)', script)
         self.assertIn("configureVigicruesStation", script)
