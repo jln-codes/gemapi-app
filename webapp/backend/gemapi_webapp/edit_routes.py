@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import secrets
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 from typing import Literal
@@ -14,20 +15,26 @@ from fastapi import Depends, Path, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, StrictBool, ValidationError
 
 from .territorial_routes import register_territorial_routes
 from .sig_routes import register_sig_routes
 from .edit_media import register_media_routes
+from . import composition, reorganisation
+from .composition import Composition
 from . import axis_reference, editing, field_perimeter, field_scope, photo_records
 from .map_reads import FAMILIES, MapReader, fail
 from .protected_routes import PROTECTED_ROUTES
 
 
-class Changes(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class Changes(composition.Contract):
     champs: dict = Field(max_length=64)
-    capture_parent: bool = False
+    contexte: Literal["bureau", "terrain", "reprise"] | None = None
+    composition: Composition | None = None
+    categorie_prestation: UUID | None = None
+    revision_trace: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    revision_troncons: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    capture_parent: StrictBool = False
     revalider_decoupage: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     creation_id: UUID | None = None
     references: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=64)
@@ -94,6 +101,22 @@ def register_edit_routes(app, auth):
             fail(403, "Les droits PostgreSQL ne permettent pas cette opération.")
         except (psycopg.errors.ForeignKeyViolation, psycopg.errors.UniqueViolation):
             conflict("Rattachement absent, objet référencé ou identité déjà utilisée.")
+        except psycopg.errors.DatatypeMismatch:
+            fail(422, "Type de donnée incompatible.")
+        except psycopg.errors.NoDataFound:
+            conflict("L’objet ou une dépendance n’est plus disponible.")
+        except psycopg.errors.CheckViolation as exc:
+            message = exc.diag.message_primary
+            if message.startswith("Conservation explicite requise"):
+                fail(422, "Confirmez la conservation des valeurs spécifiques dans le commentaire.")
+            if message in {
+                "Retirer les composants avant de changer de principal", "Origine et contributeurs incompatibles",
+                "Retirer les contributions avant de changer de mode", "Le composant doit relever directement du principal",
+                "La géométrie capturée diffère du patrimoine sélectionné", "Tracé plus court que le découpage",
+                "Première borne obligatoire à zéro", "Début hors tracé", "Ordre ou origine du découpage modifié",
+            }:
+                fail(422, message)
+            fail(422, "Valeurs, géométrie ou filiation incompatibles avec le modèle.")
         except (psycopg.IntegrityError, psycopg.DataError, psycopg.errors.RaiseException):
             fail(
                 422,
@@ -159,6 +182,8 @@ def register_edit_routes(app, auth):
             result = {"champs": editing.describe(db, famille), "srid": db.crs.srid}
             if id:
                 result["objet"] = editing.snapshot(db, famille, id)
+                if famille in composition.COMPONENTS:
+                    result["associations"] = reorganisation.related(db, famille, id)
             return result
 
     @app.get("/api/edition/{famille}/options/{champ}")
@@ -169,9 +194,10 @@ def register_edit_routes(app, auth):
         q: str = Query("", max_length=128),
         offset: int = Query(0, ge=0),
         id: str | None = Query(None, max_length=128),
+        categorie: str | None = Query(None, max_length=128),
     ):
         with access(request, True) as db:
-            items = editing.options(db, famille, champ, q, offset, id)
+            items = editing.options(db, famille, champ, q, offset, id, category=categorie)
             return {"items": items[:50], "suite": offset + 50 if len(items) > 50 else None}
 
     @app.get("/api/edition/digues/{identifier}/axe")
@@ -184,7 +210,78 @@ def register_edit_routes(app, auth):
         with access(request, True) as db:
             return axis_reference.axis_position(db, identifier, signature, origine, distance, origine_fin, distance_fin)
 
-    def mutate(request, key, body, identifier=None):
+    @app.get("/api/edition/prestations/categories")
+    def categories(request: Request):
+        with access(request, True) as db:
+            return db.rows(f"SELECT id,libelle FROM {db.schema}.prestations_categorie ORDER BY ordre,id")
+
+    @app.get("/api/edition/prestations/candidats/{famille}")
+    def candidates(request: Request, famille: str, principal: str | None = None, id: UUID | None = None,
+                   debut: date | None = None, fin: date | None = None, sans_date: bool = False,
+                   q: str = Query("", max_length=128), offset: int = Query(0, ge=0)):
+        with access(request, True) as db:
+            return composition.candidates(db, famille, principal, id, debut, fin, sans_date, q, offset)
+
+    def plan(request, key, identifier, intent, evidence, preview):
+        payload = [request.headers.get("x-gemapi-context"), key, identifier,
+                   request.headers.get("if-match"), intent, evidence]
+        token = hmac.new(draft_key, composition.digest(payload).encode(), hashlib.sha256).hexdigest()
+        if not preview and not hmac.compare_digest(token.encode(), request.headers.get("if-plan", "").encode()):
+            fail(409, "Plan périmé ou modifié. Vérifiez à nouveau les conséquences.")
+        return token
+
+    def execute(db, request, key, identifier, intent, apply, preview, required):
+        if preview:
+            with db.db.transaction(force_rollback=True):
+                return apply()
+        if required and not request.headers.get("operation-id"):
+            fail(428, "Identifiant d’opération requis.")
+        return field_scope.with_receipt(db, request, key, identifier, intent, apply)
+
+    @app.get("/api/edition/{famille}/{identifier}/reclassement")
+    def destinations(request: Request, famille: str, identifier: UUID):
+        with access(request, True) as db:
+            reorganisation.require_rights(db, famille)
+            return reorganisation.inspect(db, famille, identifier)
+
+    @app.post("/api/edition/{famille}/{identifier}/reclassement", dependencies=[Depends(origin)])
+    async def reclassify(request: Request, famille: str, identifier: UUID,
+                         action: Literal["previsualiser", "confirmer"]):
+        if "x-gemapi-terrain" in request.headers:
+            fail(403, "Le reclassement est réservé au bureau connecté.")
+        body = await changes(request, famille, reorganisation.Reclassification)
+        preview = action == "previsualiser"
+        intent = {"reclassement": body.model_dump(mode="json")}
+
+        def write():
+            with access(request) as db:
+                reorganisation.require_rights(db, famille, body.destination)
+
+                def apply():
+                    def confirm(evidence):
+                        return plan(request, famille, identifier, intent, evidence, preview)
+
+                    result = reorganisation.reclassify(db, famille, identifier, body, confirm)
+                    if not preview:
+                        del result["avant"], result["plan"]
+                    return result
+
+                return execute(db, request, famille, identifier, intent, apply, preview, True)
+
+        return await run_in_threadpool(write)
+
+    def mutate(request, key, body, identifier=None, *, preview=False):
+        if key not in editing.FIELDS:
+            fail(404, "Famille inconnue.")
+        intent = body.model_dump(mode="json", exclude_unset=True)
+        target = identifier or body.creation_id
+        transfer = bool(identifier and key in composition.COMPONENTS and body.champs.keys() & editing.PARENTS[key].keys())
+        planned = body.composition is not None or "if-plan" in request.headers
+        if planned and not preview and not request.headers.get("if-plan"):
+            fail(428, "Prévisualisez la composition avant confirmation.")
+        if body.composition and not target:
+            fail(422, "UUID de création requis pour composer la prestation.")
+
         def write(db):
             allowed = editing.capabilities(db)[key]
             if not allowed["edition" if identifier else "creation"]:
@@ -193,18 +290,32 @@ def register_edit_routes(app, auth):
                 photo_records.require_access(db, identifier, "UPDATE")
 
             def apply():
-                if request.headers.get("X-Gemapi-Terrain") is not None:
+                if "x-gemapi-terrain" in request.headers:
                     field_scope.check_references(db, key, body)
-                return editing.save(db, key, identifier, body.champs, request.headers.get("if-match"),
-                                    capture_parent=body.capture_parent, creation_id=body.creation_id,
-                                    revalider_decoupage=body.revalider_decoupage)
+                evidence = {}
+                result = editing.save(db, key, identifier, body, request.headers.get("if-match"), evidence=evidence)
+                if transfer:
+                    result["associations"] = reorganisation.transfer(db, key, identifier, result["champs"], evidence)
+                if preview or planned:
+                    token = plan(request, key, target, intent, evidence, preview)
+                    if preview:
+                        result["plan"] = token
+                if body.contexte:
+                    result["contexte"] = body.contexte
+                return result
 
-            return field_scope.with_receipt(db, request, key, identifier or body.creation_id,
-                                            body.model_dump(mode="json", exclude_unset=True), apply)
+            return execute(db, request, key, target, intent, apply, preview,
+                           planned or transfer or key == "troncons_virtuels" or bool(body.revalider_decoupage))
 
         return write_sql(request, write)
 
-    async def changes(request, key):
+    @app.post("/api/edition/{famille}/previsualisation", dependencies=[Depends(origin)])
+    async def preview(request: Request, famille: str, id: UUID | None = None):
+        if famille not in {"prestations", "digues", "troncons_virtuels", *composition.COMPONENTS}:
+            fail(422, "Famille sans prévisualisation.")
+        return await run_in_threadpool(mutate, request, famille, await changes(request, famille), id, preview=True)
+
+    async def changes(request, key, model=Changes):
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
             fail(415, "Le formulaire attend un document JSON.")
         data = bytearray()
@@ -213,7 +324,11 @@ def register_edit_routes(app, auth):
                 fail(413, "La saisie dépasse 4 Mio.")
             data.extend(chunk)
         try:
-            body = Changes.model_validate_json(data)
+            body = model.model_validate_json(data)
+            # Y compris les valeurs libres de champs et de qualification.
+            json.dumps(body.champs if model is Changes else body.qualification, allow_nan=False)
+            if model is not Changes:
+                return body
             quantity = body.champs.get("quantite")
             if key == "prestations" and isinstance(quantity, float):
                 # Un client HTTP peut envoyer un littéral décimal au lieu du
@@ -223,7 +338,7 @@ def register_edit_routes(app, auth):
                 if isinstance(literal, str) and Decimal(literal) != Decimal(str(quantity)):
                     body.champs["quantite"] = literal
             return body
-        except (ValidationError, InvalidOperation, json.JSONDecodeError):
+        except (ValueError, InvalidOperation):
             fail(422, "Format de saisie invalide.")
 
     def create(key):
@@ -261,7 +376,16 @@ def register_edit_routes(app, auth):
             if family == "photos":
                 photo_records.require_access(db, identifier, "DELETE")
 
+            intent = {"suppression": True}
+            if family == "troncons_virtuels":
+                if not request.headers.get("operation-id"):
+                    fail(428, "Identifiant d’opération requis.")
+                intent.update(trace=request.headers.get("if-trace"), troncons=request.headers.get("if-troncons"))
+
             def apply():
+                if family == "troncons_virtuels":
+                    parent = editing.segment_parent(db, identifier)
+                    editing.check_division(db, parent, intent["trace"], intent["troncons"])
                 revision = request.headers.get("if-match")
                 if family == "photos":
                     # Le DELETE révisé prend son propre verrou. Un droit UPDATE sur
@@ -278,9 +402,13 @@ def register_edit_routes(app, auth):
                 state = editing.snapshot(db, family, identifier, True)
                 editing.require_revision(revision, state)
                 db.db.execute(f"DELETE FROM {db.schema}.{family} WHERE id=%s", (identifier,))
-                return {"id": identifier, "supprime": True, "revision": state["revision"]}
+                db.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                result = {"id": identifier, "supprime": True, "revision": state["revision"]}
+                if family == "troncons_virtuels":
+                    result["digue"] = editing.snapshot(db, "digues", parent)
+                return result
 
-            return field_scope.with_receipt(db, request, family, identifier, {"suppression": True}, apply)
+            return field_scope.with_receipt(db, request, family, identifier, intent, apply)
 
         return write_sql(request, write)
 

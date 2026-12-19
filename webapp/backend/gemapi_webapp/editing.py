@@ -2,10 +2,12 @@
 
 import math
 
+from fastapi.encoders import jsonable_encoder
+
 from psycopg.types.json import Jsonb
 
 from .base_reads import label
-from . import photo_records
+from . import composition, photo_records
 from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, display_name, fail
 from .prestation_quantity import writable_quantity
 
@@ -72,6 +74,13 @@ def capabilities(db):
     result = {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
     for key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT):
         result[key]["transfert"] = result[key]["edition"]
+    can_reclass, = db.db.execute(
+        "SELECT has_function_privilege(%s,'EXECUTE')",
+        (db.schema + ".reclasser(text,text,uuid,text,jsonb,boolean)",)).fetchone()
+    for key in composition.TARGET_KEYS:
+        result[key]["reclassement"] = can_reclass and result[key]["suppression"]
+    result["prestations"]["origines"] = [composition.OWN, composition.PARENT, composition.ASSOCIATED]
+    result["prestations"]["cibles"] = list(composition.TARGET_KEYS)
     parents = photo_records.parent_permissions(db)
     photos = result["photos"]
     photos.update(parents=parents["INSERT"], parents_par_operation=parents)
@@ -100,6 +109,8 @@ def describe(db, key):
         field["label"] = FAMILIES[field["reference"]].title if field["reference"] in FAMILIES else label(name)
         if key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "desordres", "observations", "prestations", "photos") and name in PARENTS[key]:
             field["parent_unique"] = True
+        if name == "designation" and key in composition.TARGET_KEYS:
+            field.update(required=False, automatique=True)
         if name in GEOMETRY:
             field["types"] = ALLOWED_SHAPES[key]
             if key == "prestations":
@@ -112,14 +123,14 @@ def describe(db, key):
     return result
 
 
-def options(db, key, field, query, offset, selected, *, descriptor=None):
+def options(db, key, field, query, offset, selected, *, descriptor=None, category=None):
     ref = next((c["reference"] for c in (descriptor if descriptor is not None else describe(db, key)) if c["name"] == field), None)
     if not ref:
         fail(404, "Sélecteur inconnu.")
-    return db.rows(*option_query(db, ref, query, offset, selected, proof=descriptor is not None))
+    return db.rows(*option_query(db, ref, query, offset, selected, proof=descriptor is not None, category=category))
 
 
-def option_query(db, ref, query, offset, selected, *, proof):
+def option_query(db, ref, query, offset, selected, *, proof, category=None):
     # Références validées par le DDL installé, sans accepter de table cliente.
     from .database import quote_identifier
 
@@ -131,17 +142,31 @@ def option_query(db, ref, query, offset, selected, *, proof):
         title = "t.nom"
     else:
         title = "coalesce(to_jsonb(t)->>'libelle', to_jsonb(t)->>'designation', t.id::text)"
+    condition = ""
+    params = []
     projection = ""
+    if ref in ACTIVE:
+        projection += ", t.actif"
+        if selected is None:
+            condition += " AND t.actif"
+    if ref in ("types_prestations", "types_desordre"):
+        projection += ", t.categorie_id"
+        if category is not None:
+            alternative = " OR t.code='IND'" if ref == "types_desordre" else ""
+            condition += f" AND (t.categorie_id=%s{alternative})"
+            params.append(category)
+    elif category is not None:
+        fail(422, "Ce sélecteur ne dépend pas d’une catégorie.")
     reference_join = ""
     if proof:
         reference_join = f"JOIN {db.schema}.{quote_identifier(ref)} original ON original.id=t.id"
-        projection = ", encode(sha256(record_send(original) || xidsend(original.xmin)), 'hex') AS revision"
+        projection += ", encode(sha256(record_send(original) || xidsend(original.xmin)), 'hex') AS revision"
     return (
         f"""SELECT t.id::text AS id, coalesce({title},t.id::text) AS label {projection}
         FROM {source} t {reference_join} WHERE (%s::text IS NULL OR t.id::text=%s)
-        AND (strpos(lower(coalesce({title},'')),lower(%s))>0 OR t.id::text=%s)
+        AND (strpos(lower(coalesce({title},'')),lower(%s))>0 OR t.id::text=%s) {condition}
         ORDER BY 2,1 OFFSET %s LIMIT 51""",
-        (selected, selected, query, query, offset),
+        (selected, selected, query, query, *params, offset),
     )
 
 
@@ -177,6 +202,14 @@ def snapshot(db, key, identifier, lock=False):
     extra = {}
     if key in photo_records.PARENT_COLUMNS:
         extra["photos"] = photo_records.children(db, key, identifier)
+    if key == "prestations":
+        extra["associations"] = composition.collection(db, identifier)
+        extra["mesures"] = db.rows(f"""SELECT nombre_points,longueur_m,surface_m2,surface_ha,
+            type_geometrie_postgis FROM {db.schema}.prestations WHERE id=%s""", (identifier,))[0]
+    if key == "troncons_virtuels":
+        parent = snapshot(db, "digues", state["digue_id"])
+        extra["division"] = {"revision_trace": parent["revision"],
+                             "revision_troncons": parent["decoupage"]["revision"]}
     if key == "digues":
         # La révision porte sur les lignes stockées. Seule la fin est dérivée.
         extra["decoupage"] = db.rows(f"""
@@ -261,19 +294,112 @@ def expression(db, name, value):
     return "%s", value
 
 
-def save(db, key, identifier, values, revision, *, capture_parent=False, creation_id=None, revalider_decoupage=None):
-    if not values.keys() <= set(fields(key)) or not (values or capture_parent):
+ACTIVE = {"types_prestations", "prestataires", "techniciens"}
+
+
+def check_selection(db, family, old, changes, category):
+    merged = {**old, **changes}
+    if family == "desordres":
+        kind = merged.get("type_desordre_id")
+        group = merged.get("categorie_desordre_id")
+        if kind and group and db.db.execute(f"""SELECT 1 FROM {db.schema}.types_desordre
+                WHERE id=%s AND code<>'IND' AND categorie_id IS DISTINCT FROM %s""", (kind, group)).fetchone():
+            fail(422, "Le type de désordre ne correspond pas à la catégorie.")
+    if category is not None and family != "prestations":
+        fail(422, "La catégorie de prestation est réservée aux prestations.")
+    if family != "prestations":
+        return
+    for name, table in (("technicien_id", "techniciens"), ("prestataire_id", "prestataires"),
+                        ("type_prestation_id", "types_prestations")):
+        value = merged.get(name)
+        changed = str(value) != str(old.get(name))
+        check_group = name == "type_prestation_id" and category is not None
+        if value and (changed or check_group):
+            row = db.db.execute(f"SELECT actif,to_jsonb(r)->>'categorie_id' FROM {db.schema}.{table} r WHERE id=%s",
+                                (value,)).fetchone()
+            if row and changed and not row[0]:
+                fail(422, "Une référence inactive peut seulement être conservée.")
+            if row and check_group and row[1] != str(category):
+                fail(422, "Le type de prestation ne correspond pas à la catégorie.")
+
+
+def validation(db, key, values, previous, context):
+    if context == "reprise" and previous:
+        fail(422, "La reprise concerne uniquement les créations.")
+    if context:
+        db.db.execute("SELECT set_config('gemapi.contexte_creation',%s,true)", (context,))
+    if "valid" not in FIELDS[key].split():
+        return values
+    if "valid" in values and values["valid"] is not None and type(values["valid"]) is not bool:
+        fail(422, "Validation booléenne attendue.")
+    if context == "bureau":
+        return values
+    if previous is None:
+        if context in ("terrain", "reprise"):
+            return {**values, "valid": False}
+        # Sans contexte établi, ne pas promouvoir une fiche via une valeur cliente.
+        if values.get("valid") is True:
+            fail(422, "Précisez le contexte de validation.")
+        return values
+    old = jsonable_encoder(previous["champs"])
+    values = dict(values)
+    requested = values.pop("valid", old["valid"])
+    if context is None and requested != old["valid"]:
+        fail(422, "Précisez le contexte de validation.")
+    significant = (GEOMETRY | set(PARENTS.get(key, {}))) & values.keys()
+    if key in ("desordres", "observations"):
+        significant |= values.keys() - {"designation", "commentaire"}
+    if context == "terrain" and any(values[field] != old[field] for field in significant):
+        values["valid"] = False
+    if not values:
+        fail(422, "La validation explicite relève du bureau.")
+    return values
+
+
+def save(db, key, identifier, body, revision, *, evidence):
+    values = body.champs
+    capture_parent = body.capture_parent
+    creation_id = body.creation_id
+    revalider_decoupage = body.revalider_decoupage
+    change = body.composition
+    if change and (key != "prestations" or capture_parent):
+        fail(422, "Précisez uniquement l’origine dans la composition de la prestation.")
+    if not values.keys() <= set(fields(key)) or not (values or capture_parent or change):
         fail(422, "Champ inconnu ou saisie vide.")
     if capture_parent and (key != "prestations" or "geom" in values):
         fail(422, "Choisissez un dessin propre ou une capture du patrimoine pour cette prestation.")
+    for name in values.keys() - GEOMETRY:
+        if name.endswith("_id") and values[name] is not None and not isinstance(values[name], str):
+            fail(422, "Identifiant de référence invalide.")
     if key == "observations" and "urgence_id" in values and values["urgence_id"] is None:
         fail(422, "L’urgence est obligatoire. Sélectionnez « Indéfini » si nécessaire.")
     if identifier and creation_id:
         fail(422, "L’identité d’un objet existant est immuable.")
+    if key == "troncons_virtuels":
+        parent = values.get("digue_id") if not identifier else segment_parent(db, identifier)
+        check_division(db, parent, body.revision_trace, body.revision_troncons)
+    elif body.revision_trace or body.revision_troncons:
+        fail(422, "Révisions réservées au découpage.")
     previous = None
     if identifier:
         previous = snapshot(db, key, identifier, lock=True)
         require_revision(revision, previous)
+    old = previous["champs"] if previous else {}
+    if key != "prestations":
+        check_selection(db, key, old, values, body.categorie_prestation)
+    values = validation(db, key, values, previous, body.contexte)
+    if previous:
+        evidence["revision"] = previous["revision"]
+    if key == "prestations" and not change and capture_parent:
+        merged = {**old, **values}
+        evidence["parent"] = composition.sources(db, {
+            family: {merged[name]} for name, family in PARENTS[key].items() if merged.get(name)
+        })
+    if change:
+        links = composition.Links(db, change, previous, {**old, **values})
+        evidence["sources"] = links.revision
+        if identifier:
+            links.withdraw(db, identifier)
     if key == "prestations" and "quantite" in values:
         try:
             quantity = writable_quantity(values["quantite"], previous["champs"]["quantite"] if previous else None)
@@ -303,13 +429,29 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
     if key == "prestations":
         # Une fiche copiée suit sa nouvelle cible seulement lors d'un changement
         # de rattachement. Une fiche dessinée conserve sa géométrie historique.
-        old = previous["champs"] if previous else {}
         new = {**old, **values}
         parents = PARENTS[key]
         changed = any(str(new.get(fk)) != str(old.get(fk)) for fk in parents)
         drawing = "geom" in values
-        copy = capture_parent or (changed and previous and not drawing
-                                  and previous["origine_mesures"] == "Patrimoine de rattachement")
+        original = previous["origine_mesures"] if previous else None
+        mode = change.origine if change else (
+            composition.PARENT if capture_parent else composition.OWN if drawing else original)
+        if drawing and mode != composition.OWN:
+            fail(422, "Le dessin est réservé à l’origine Prestation.")
+        if mode == composition.OWN and original != mode and not drawing:
+            fail(422, "Dessinez la géométrie de la prestation.")
+        copy = mode == composition.PARENT and (changed or capture_parent or original != mode)
+        if mode == composition.ASSOCIATED and mode != original:
+            columns.append("origine_mesures")
+            terms.append("%s")
+            args.append(mode)
+            if previous is None:
+                # NOT NULL avant clôture différée. Seule la capture finale sort de la transaction.
+                if not links.seed:
+                    fail(422, "Choisissez au moins un contributeur.")
+                columns.append("geom")
+                terms.append(f"(SELECT geometry FROM {db.schema}.{links.seed.famille} WHERE id=%s)")
+                args.append(links.seed.objet)
         if copy:
             targets = [(new[fk], family) for fk, family in parents.items() if new.get(fk)]
             if len(targets) != 1:
@@ -322,7 +464,7 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
             columns.extend(("origine_mesures", "capture_le"))
             terms.extend(("%s", "statement_timestamp()"))
             args.append("Patrimoine de rattachement" if copy else "Prestation")
-        elif previous is None:
+        elif previous is None and mode != composition.ASSOCIATED:
             fail(422, "Dessinez une géométrie ou demandez la capture du patrimoine.")
     if identifier is None:
         if creation_id:
@@ -332,8 +474,34 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
         identifier = db.rows(
             f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join(terms)}) RETURNING id", args
         )[0]["id"]
-    else:
+    elif columns:
         pairs = [f"{name}={term}" for name, term in zip(columns, terms)]
         db.db.execute(f"UPDATE {table} SET {','.join(pairs)} WHERE id=%s", [*args, identifier])
+    if change:
+        links.attach(db, identifier)
     db.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
-    return snapshot(db, key, identifier)
+    if change:
+        links.verify(db)
+    if key == "prestations":
+        check_selection(db, key, old, values, body.categorie_prestation)
+    result = snapshot(db, key, identifier)
+    if key == "troncons_virtuels":
+        result["digue"] = snapshot(db, "digues", parent)
+    return result
+
+
+def segment_parent(db, identifier):
+    row = db.db.execute(f"SELECT digue_id FROM {db.schema}.troncons_virtuels WHERE id=%s", (identifier,)).fetchone()
+    if not row:
+        fail(404, "Tronçon introuvable.")
+    return row[0]
+
+
+def check_division(db, parent, trace, segments):
+    if not parent:
+        fail(422, "Digue requise.")
+    if not trace or not segments:
+        fail(428, "Relisez le tracé et le découpage de la digue.")
+    state = snapshot(db, "digues", parent, lock=True)
+    if (trace, segments) != (state["revision"], state["decoupage"]["revision"]):
+        fail(409, "Le tracé ou ses subdivisions ont changé.")

@@ -6,7 +6,7 @@ const geometry = require("../frontend/js/entity-geometry-draft.js");
 
 function app() {
   const listeners = new Map(), writes = [];
-  const host = {window:{}, Headers, AbortController, DOMException,
+  const host = {window:{}, crypto:require("node:crypto"), Headers, AbortController, DOMException,
     addEventListener:(name, fn) => listeners.set(name, fn),
     fetch: async (url, options) => {
       writes.push({url, options});
@@ -72,13 +72,14 @@ test("les mutations des familles 901 conservent les UUID, la révision et l'inte
     assert.equal(options.method,"PUT");
     assert.equal(options.headers.get("If-Match"),'"revision-lue"');
     assert.equal(options.headers.get("X-Gemapi-Context"),"recette");
-    assert.deepEqual(JSON.parse(options.body),{champs:{}});
+    assert.deepEqual(JSON.parse(options.body),{champs:{},contexte:"bureau"});
+    if (family === "troncons_virtuels") assert.ok(options.headers.get("Operation-Id"));
   }
   await api.mutation("prestations",null,{digue_id:"d"},{capture_parent:true,creation_id:"p"});
   const create = writes.at(-1).options;
   assert.equal(create.method,"POST");
   assert.equal(create.headers.has("If-Match"),false);
-  assert.deepEqual(JSON.parse(create.body),{champs:{digue_id:"d"},capture_parent:true,creation_id:"p"});
+  assert.deepEqual(JSON.parse(create.body),{champs:{digue_id:"d"},contexte:"bureau",capture_parent:true,creation_id:"p"});
 });
 
 test("le dessin numérique conserve chaque sommet XY et exige une surface fermée", () => {

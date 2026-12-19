@@ -44,7 +44,7 @@
         const input = row.inputs[name] = control(label, type);
         input.dataset.photoField = name;
         const value = (fields || original?.champs)?.[name];
-        if (type === "checkbox") input.checked = !!value;
+        if (type === "checkbox") input.checked = value ?? !original;
         else input.value = value ?? "";
       }
       const upload = control(original?.reference_fichier ? "Remplacer l’original" : "Original", "file");
@@ -53,6 +53,7 @@
       fileName.textContent = row.file?.name || "";
       upload.onchange = () => {
         row.file = upload.files[0];
+        if (row.file && original?.reference_fichier) row.inputs.valid.checked = false;
         fileName.textContent = row.file?.name || "";
         upload.setCustomValidity(row.file?.size > 16 * 1024 * 1024 ? "Taille maximale de 16 Mio." : "");
         changed();

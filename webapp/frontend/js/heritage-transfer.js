@@ -39,7 +39,7 @@
     document.body.append(dialog);
     dialog.showModal();
     async function prepare() {
-      const {objet, champs} = await api.loadForm(family,id);
+      const {objet, champs, associations} = await api.loadForm(family,id);
       if (!alive()) return;
       const parents = champs.filter(f => f.parent_unique);
       const current = parents.find(f => objet.champs[f.name]);
@@ -69,6 +69,10 @@
           status.textContent = same ? "Cet objet est déjà le parent." :
             api.local ? "Le transfert sera conservé localement avant synchronisation."
               : "La géométrie, les caractéristiques et le suivi seront conservés.";
+          if (!same && select.value && associations) {
+            const outside = associations.filter(link => link.principal[field.name] !== select.value);
+            if (outside.length) status.textContent += " Liens de prestation conservés hors branche · " + outside.length;
+          }
         }
         select.onchange = preview;
         preview();

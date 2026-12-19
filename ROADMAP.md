@@ -33,9 +33,8 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | Statut | Travail restant / dépendance |
 |---|---|---|
-| GEMAPI-PG-01 | Clôturé le 19 décembre 2026 | Socle SQL 906 et Montagny 919 qualifiés sur bases jetables. Livraison technique, hors recette opérationnelle. |
-| GEMAPI-PG-02 | En attente de validation | Services de mutation, opérations transactionnelles, validation selon le contexte métier et conflits. |
-| GEMAPI-PG-03 | Prévu après PG-02 | Formulaires, fiches, cartographie et ergonomie. |
+| GEMAPI-PG-02 | Clôturé le 19 décembre 2026 | [Commandes transactionnelles 906](docs/GEMAPI-MUTATIONS.md) qualifiées sous les trois profils sur bases jetables. |
+| GEMAPI-PG-03 | En attente de validation | Formulaires, fiches, cartographie et ergonomie. |
 | GEMAPI-PG-04 | Prévu après PG-03 | Vues, statistiques, rapports et exports. |
 | GEMAPI-PG-05 | Prévu après PG-04 | PWA, concurrence et réconciliation terrain. |
 | GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |
@@ -59,13 +58,14 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ### Convergence — référence courante
 
-Le [contrat canonique GEMAPI 919 complet](https://github.com/jln-codes/gemapi-qgis/blob/363cf4132d502d51f2e11b72c7bf301a4a72bfe3/docs/CONTRAT-METIER-CANONIQUE.md) fixe le modèle métier. Pour les fiches concernées, appliquer la [clarification de validation](https://github.com/jln-codes/gemapi-qgis/commit/07a771c51081623b596d694ac8a79960676c3830). Bureau validé par défaut, collecte terrain, reprise à contrôler et reclassement à revoir. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
+Le [contrat canonique GEMAPI 919 complet](https://github.com/jln-codes/gemapi-qgis/blob/523691d9eb07534557fd9ac379bc417878813c3c/docs/CONTRAT-METIER-CANONIQUE.md) fixe le modèle métier. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
-- **PG-02 — prévu.** Protéger le choix du contexte, les séries et les liens historiques. Conserver la capture associative à contributeurs inchangés, y compris lors du reclassement à géométrie constante. Reprendre le nouveau principal en mode patrimoine et conserver le dessin propre.
+- **PG-03 — en attente de validation.** Raccorder le choix du contexte métier, les sélecteurs de types et d’associations, les trois origines d’emprise et les plans de réorganisation et de découpage. Présenter les conséquences avant confirmation et conserver l’intention en cas de réponse ambiguë.
+- **PG-04 — prévu.** Distinguer composants et désordres du pivot dans les Vues, statistiques, rapports et exports. Dédupliquer les prestations, restituer les mesures historiques par dimension et séparer les quantités déclarées.
 - **PG-03 et PG-04 — prévu.** Harmoniser fiches, sélecteurs, légendes, formulaires, rapports et notices. Regrouper « Digues et tronçons » et « Aménagements hydrauliques ». Employer Digues, Tronçons, Aménagements hydrauliques, Ouvrages AH, Zones de stockage AH, Cours d’eau AH, Cours d’eau et Ouvrages hydrauliques pour `digues`, `troncons_virtuels`, `ah`, `ah_ouvrage`, `ah_stockage`, `ah_sections`, `cours_eau` et `ouvrages_hydrauliques` et leurs vues. Retirer des interfaces « tronçons virtuels », « tracés propres des digues » et « sections AH » sans renommer le SQL.
-- **PG-03 — prévu.** Remplacer l’icône PostgreSQL par le SVG Tabler power fourni (24 × 24, trait currentColor de 2, extrémités arrondies, chemins `M7 6a7.75 7.75 0 1 0 10 0` et `M12 4l0 8`), à droite du réseau. Une seule commande de déconnexion avec retour direct à l’accueil.
+- **PG-03 — en attente de validation.** Remplacer l’icône PostgreSQL par le SVG Tabler power fourni (24 × 24, trait currentColor de 2, extrémités arrondies, chemins `M7 6a7.75 7.75 0 1 0 10 0` et `M12 4l0 8`), à droite du réseau. Une seule commande de déconnexion avec retour direct à l’accueil.
 - **PG-03 et PG-05 — prévu.** Aligner les acquisitions Web et PWA sur la convention photographique par filiation et UUID, créer les répertoires côté serveur et conserver références et originaux après transfert ou reclassement.
-- **PG-05 — prévu.** Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
+- **PG-05 — prévu.** Rapprocher la projection et les révisions des collections de liens et des découpages. Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
 - **Intégrations différées après stabilisation Web/PWA.** Kraaft en lecture seule et qualification métier, adaptateur IA OpenAI, Mistral et DeepSeek, IA-02, Pl@ntNet, Seek et iNaturalist, import photographique en masse non prioritaire, GEMAPI-SERVICES-01. Réexamen de QGIS/PostgreSQL suspendu jusqu’à arbitrage. Aucun de ces sujets ne conditionne la convergence.
 
 ### Autres arbitrages

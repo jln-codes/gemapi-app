@@ -172,11 +172,18 @@
                 return;
               editor.pending = true;
               try {
-                if (api.durable?.(key,state.id)) await api.remove(key,state);
+                const headers = { "If-Match": '"' + state.revision + '"' };
+                if (key === "troncons_virtuels") {
+                  const division = await api.division(api,state,{});
+                  headers["If-Trace"] = division.revision_trace;
+                  headers["If-Troncons"] = division.revision_troncons;
+                  headers["Operation-Id"] = crypto.randomUUID();
+                }
+                if (api.durable?.(key,state.id)) await api.remove(key,state,headers);
                 else if (key === "photos") await api.removePhoto(state);
                 else await api.send("/api/edition/" + key + "/" + state.id, {
                   method: "DELETE",
-                  headers: { "If-Match": '"' + state.revision + '"' },
+                  headers,
                 });
                 if (live()) {
                   discard(true);
@@ -283,6 +290,7 @@
             const multi = geom.types.every(t => t.startsWith("Multi"));
             Object.assign(changes, geometryEditor.changes(multi));
           }
+          if (key === "troncons_virtuels") Object.assign(extras, await api.division(api,state,changes));
           if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
             const intervals = state.decoupage.troncons.map(t => t.debut_m + "–" + t.fin_m + " m");
             if (!confirm("Conserver ces Tronçons virtuels sur le tracé modifié ? " + intervals.join(", "))) return;

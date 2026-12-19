@@ -138,8 +138,6 @@ def with_receipt(db, request, family, identifier, body, save):
     if identifier is None:
         fail(422, "Un UUID métier est requis pour ce reçu.")
     if scope is None:
-        if family != "photos":
-            fail(422, "Un dossier terrain est requis pour ce reçu.")
         scope = identity(db)["proprietaire"]
     try:
         operation = UUID(value)
@@ -148,6 +146,8 @@ def with_receipt(db, request, family, identifier, body, save):
     # La clé provient de l’identité calculée dans cette transaction, vérifiée
     # par check_replay() pour le terrain ou établie ici pour le bureau.
     intent = [request.method, family, str(identifier), request.headers.get("if-match"), body]
+    if "if-plan" in request.headers:
+        intent.append(request.headers["if-plan"])
     digest = hashlib.sha256(json.dumps(intent, sort_keys=True, separators=(",", ":"),
                                       allow_nan=False).encode()).hexdigest()
     db.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",

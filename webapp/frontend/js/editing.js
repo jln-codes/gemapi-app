@@ -239,7 +239,7 @@
     return send("/api/edition/" + key + "/formulaire" + (id ? "?id=" + id : ""));
   }
   // En cas de perte de réponse, représenter une fois la même intention, dans la session d’origine.
-  async function sendPhoto(url, options) {
+  async function sendWithReceipt(url, options) {
     const account = identity;
     options.headers = {...options.headers, "Operation-Id":crypto.randomUUID()};
     try {
@@ -249,17 +249,26 @@
       return send(url, options);
     }
   }
+  async function division(api, state, changes) {
+    if (state?.division) return state.division;
+    const id = state?.champs.digue_id || changes.digue_id;
+    if (!id) throw new Error("Choisissez une digue.");
+    const {objet} = await api.loadForm("digues", id);
+    if (!objet?.decoupage) throw new Error("Préparez le découpage de cette digue.");
+    return {revision_trace:objet.revision, revision_troncons:objet.decoupage.revision};
+  }
   function mutation(key, state, changes, extras = {}) {
-    const submit = key === "photos" ? sendPhoto : send;
+    const submit = key === "photos" || key === "troncons_virtuels" || extras.revalider_decoupage ||
+      (state && capabilities.get(key).transfert) ? sendWithReceipt : send;
     return submit(capabilities.get(key).path + (state ? "/" + state.id : ""), {
       method: state ? "PUT" : "POST",
       headers: state ? { "If-Match": '"' + state.revision + '"' } : {},
-      json: { champs: changes, ...extras },
+      json: { champs: changes, contexte:"bureau", ...extras },
     });
   }
   function removePhoto(state, {fileOnly = false} = {}) {
     const path = "/api/edition/photos/" + state.id;
-    return sendPhoto(fileOnly ? path + "/medias/original" : path, {
+    return sendWithReceipt(fileOnly ? path + "/medias/original" : path, {
       method:"DELETE", headers:{"If-Match": '"' + state.revision + '"'},
     });
   }
@@ -267,7 +276,7 @@
     const account = identity;
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     if (!account || identity !== account) throw stop();
-    return sendPhoto("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
+    return sendWithReceipt("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
       method: "PUT",
       body: file,
       headers: {
@@ -295,6 +304,7 @@
   }
   addEventListener("gemapi:session", (event) => reset(event.detail));
   window.GemapiEditing = {
+    division,
     compareLink,
     send,
     permissions,

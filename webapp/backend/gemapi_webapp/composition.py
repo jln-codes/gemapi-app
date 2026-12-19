@@ -1,0 +1,149 @@
+"""Composition différentielle. Les déclencheurs 906 décident de l'admission et de la capture."""
+
+from collections import defaultdict
+import hashlib
+import json
+from typing import Literal
+from uuid import UUID
+
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+from .heritage import LAND, PARENTS, TARGETS
+from .map_reads import fail
+
+
+COMPONENTS = {v: k for k, v in TARGETS.items() if k not in LAND}
+TARGET_KEYS = {**COMPONENTS, "desordres": "desordre_id"}
+ASSOCIATED = "Objets associés"
+PARENT = "Patrimoine de rattachement"
+OWN = "Prestation"
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Addition(Contract):
+    famille: str
+    objet: UUID
+    contribue_emprise: StrictBool
+
+
+class Composition(Contract):
+    origine: Literal["Prestation", "Patrimoine de rattachement", "Objets associés"]
+    revision: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+    ajouts: list[Addition] = Field(default_factory=list, max_length=500)
+    retraits: list[UUID] = Field(default_factory=list, max_length=500)
+    roles: dict[UUID, StrictBool] = Field(default_factory=dict, max_length=500)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(jsonable_encoder(value), sort_keys=True, allow_nan=False,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+def collection(db, identifier):
+    rows = db.rows(f"""
+        SELECT l.id,c.famille,(to_jsonb(l)->>c.cle)::uuid AS objet,l.contribue_emprise,
+               l.cree_par,l.cree_le,l.xmin::text AS transaction
+        FROM {db.schema}.prestations_objets l CROSS JOIN {db.schema}.cibles() c
+        WHERE l.prestation_id=%s AND to_jsonb(l)->>c.cle IS NOT NULL ORDER BY l.id
+    """, (identifier,))
+    revision = digest(rows)
+    for row in rows:
+        del row["transaction"]
+    return {"revision": revision, "liens": rows}
+
+
+def candidates(db, family, principal, identifier, start, end, undated, query, offset):
+    if family not in TARGET_KEYS:
+        fail(422, "Famille de liaison inconnue.")
+    where = ["strpos(lower(coalesce(t.designation,'')),lower(%s))>0"]
+    args = [query]
+    if family in COMPONENTS:
+        if principal not in PARENTS[family] or not identifier:
+            fail(422, "Choisissez un principal compatible avec cette famille.")
+        where.append(f"t.{principal}=%s")
+        args.append(identifier)
+    if start and end and start > end:
+        fail(422, "Période inversée.")
+    if start or end:
+        where.append("((t.date_debut IS NULL AND %s) OR t.date_debut BETWEEN "
+                     "coalesce(%s::date,'-infinity') AND coalesce(%s::date,'infinity'))")
+        args.extend([undated, start, end])
+    rows = db.rows(f"""SELECT t.id,t.designation,t.date_debut,GeometryType(t.geometry) AS forme
+        FROM {db.schema}.{family} t WHERE {' AND '.join(where)}
+        ORDER BY t.designation,t.id OFFSET %s LIMIT 51""", [*args, offset])
+    return {"items": rows[:50], "suite": offset + 50 if len(rows) > 50 else None}
+
+
+def sources(db, targets):
+    """Relire les versions des cibles par famille, même pour le profil sans UPDATE."""
+    versions = []
+    for family, ids in sorted(targets.items()):
+        rows = db.rows(f"""SELECT t.id,encode(sha256(record_send(t)||xidsend(t.xmin)),'hex') AS revision
+                FROM {db.schema}.{family} t WHERE t.id=ANY(%s::uuid[]) ORDER BY id""", (list(ids),))
+        if len(rows) != len(ids):
+            fail(409, "Une cible a disparu ou changé de famille.")
+        versions.append((family, rows))
+    return digest(versions)
+
+
+class Links:
+    def __init__(self, db, change, previous, fields):
+        self.change = change
+        current = previous["associations"] if previous else {"liens": [], "revision": None}
+        if current["revision"] != change.revision:
+            fail(409, "La collection d’associations a changé. Relisez la prestation.")
+        links = {item["id"]: item for item in current["liens"]}
+        removed = set(change.retraits)
+        if (len(removed) != len(change.retraits) or removed.intersection(change.roles)
+                or not removed.union(change.roles) <= links.keys()):
+            fail(422, "Retraits ou changements de rôle incohérents.")
+        targets = defaultdict(set)
+        self.seed = None
+        for item in links.values():
+            targets[item["famille"]].add(item["objet"])
+        for new in change.ajouts:
+            if new.famille not in TARGET_KEYS or new.objet in targets[new.famille]:
+                fail(422, "Cible inconnue ou déjà associée. Modifiez le rôle du lien existant.")
+            targets[new.famille].add(new.objet)
+            if new.contribue_emprise:
+                self.seed = new
+        for fk, family in PARENTS["prestations"].items():
+            if fields.get(fk):
+                try:
+                    targets[family].add(UUID(str(fields[fk])))
+                except ValueError:
+                    fail(422, "Identifiant de principal invalide.")
+        self.targets = targets
+        self.revision = sources(db, targets)
+
+    def withdraw(self, db, identifier):
+        if self.change.retraits:
+            db.db.execute(f"DELETE FROM {db.schema}.prestations_objets WHERE prestation_id=%s AND id=ANY(%s)",
+                          (identifier, self.change.retraits))
+        self.roles(db, identifier, False)
+
+    def roles(self, db, identifier, role):
+        ids = [key for key, value in self.change.roles.items() if value is role]
+        if ids:
+            db.db.execute(f"""UPDATE {db.schema}.prestations_objets SET contribue_emprise=%s
+                WHERE prestation_id=%s AND id=ANY(%s) AND contribue_emprise<>%s""",
+                (role, identifier, ids, role))
+
+    def attach(self, db, identifier):
+        self.roles(db, identifier, True)
+        additions = defaultdict(list)
+        for link in self.change.ajouts:
+            additions[TARGET_KEYS[link.famille]].append((link.objet, link.contribue_emprise))
+        for fk, pairs in sorted(additions.items()):
+            objects, roles = zip(*sorted(pairs))
+            db.db.execute(f"""INSERT INTO {db.schema}.prestations_objets(prestation_id,{fk},contribue_emprise)
+                SELECT %s,* FROM unnest(%s::uuid[],%s::boolean[])""", (identifier, list(objects), list(roles)))
+
+    def verify(self, db):
+        # Admission et capture ont maintenant pris leurs verrous FOR SHARE côté SQL.
+        if self.revision != sources(db, self.targets):
+            fail(409, "Une source a changé pendant la composition.")

@@ -129,7 +129,7 @@
       action: remove ? "delete" : media ? "media" : old ? "update" : "create",
       base: old?.revision || null,
       champs: fields,
-      extra,
+      extra: {contexte:"terrain", ...extra},
       media,
       status: "attente",
       deps: [],
@@ -274,12 +274,14 @@
       },
       mutation: (key, old, changes, extra, draftId) =>
         vault.update((d) => intent(d, key, old, changes, extra), [], draftId),
-      remove:(key,old) => vault.update(d => intent(d,key,old,{}, {},null,true)),
+      remove:(key,old,headers) => vault.update(d => intent(d,key,old,{}, {
+        revision_trace:headers?.["If-Trace"], revision_troncons:headers?.["If-Troncons"],
+      },null,true)),
       savePhoto(key,old,changes,extra,file,draftId) {
         const media = original(file);
         return vault.update(d => {
           const child = !old || Object.keys(changes).length ? intent(d,key,old,changes,extra) : old;
-          return intent(d,key,child,{}, {},media);
+          return intent(d,key,child,{}, {contexte:extra.contexte ?? "terrain"},media);
         }, [{id:media.ref,blob:file}],draftId);
       },
       // Le parent, ses intentions filles et les octets sont écrits ensemble.
@@ -290,19 +292,20 @@
             ? intent(d, family, old, changes, extra) : old;
           if (d.records[entity(family, state.id)]?.state.revision !== state.revision)
             throw new Error("La fiche locale a changé.");
+          const context = {contexte: extra.contexte ?? "terrain"};
           for (const {row, fields, remove} of photos) {
             let child = row.original;
             if (remove) {
-              intent(d, "photos", child, {}, {}, null, true);
+              intent(d, "photos", child, {}, context, null, true);
               continue;
             }
             if (Object.keys(fields).length) {
-              child = intent(d, "photos", child, fields, child ? {} : {creation_id:row.id});
+              child = intent(d, "photos", child, fields, child ? context : {...context,creation_id:row.id});
             }
             if (row.file) {
               const media = original(row.file);
               assets.push({id:media.ref, blob:row.file});
-              intent(d, "photos", child, {}, {}, media);
+              intent(d, "photos", child, {}, context, media);
             }
           }
           return state;
@@ -371,6 +374,10 @@
             let response;
             if (op.action === "delete") {
               same();
+              if (op.extra?.revision_trace) {
+                headers["If-Trace"] = op.extra.revision_trace;
+                headers["If-Troncons"] = op.extra.revision_troncons;
+              }
               response = await api.send("/api/edition/" + op.entity, {method:"DELETE", headers});
               if (!response.supprime) throw new Error("Retrait non confirmé.");
             } else if (op.media) {
@@ -380,6 +387,7 @@
                 (n) => n.toString(16).padStart(2, "0"),
               ).join("");
               headers["Content-Type"] = file.type;
+              if (op.extra?.contexte) headers["X-Gemapi-Saisie"] = op.extra.contexte;
               same();
               response = await api.send("/api/edition/" + op.entity + "/medias/" + op.media.slot, {
                 method: "PUT",

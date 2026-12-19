@@ -20,15 +20,53 @@ Une requête d’écriture porte le cookie HttpOnly de session, l’origine auto
 
 Les noms de famille dans les descripteurs sont les clés françaises du registre `editing.FIELDS`. Les capacités indiquent le chemin de collection à utiliser pour chaque famille. Chaque opération relit l’admission et les concessions effectives. Le corps JSON est limité à 4 Mio. Les champs calculés, l’auteur, la révision et les chemins du stockage sont exclus de la saisie. L’objet est verrouillé en écriture avant comparaison de l’empreinte SHA-256 de la ligne SQL et de son identifiant de transaction PostgreSQL. Le changement de parent d’un désordre actualise sa ligne et sa version dans la même écriture.
 
-L’absence de révision donne 428. Un conflit, une référence périmée ou une identité déjà occupée donnent 409. PostgreSQL refuse les écritures interdites (403) et les contraintes invalides (422). Une erreur annule toute la transaction. Après une interruption de transport, conserver la saisie et vérifier l’UUID de l’objet. Une intention terrain avec un `Operation-Id` peut retrouver sa réponse confirmée sous la même identité et les droits courants. Les reçus photographiques couvrent la modification SQL et identifient les octets transmis par empreinte. Un fichier publié avant un échec SQL reste à rapprocher.
+L’absence de révision donne 428. Un conflit, une référence périmée ou une identité déjà occupée donnent 409. PostgreSQL refuse les écritures interdites (403) et les contraintes invalides (422). Une erreur annule toute la transaction. Après une interruption de transport, conserver la saisie et vérifier l’UUID de l’objet. Une intention munie d’un `Operation-Id` peut retrouver sa réponse confirmée sous la même identité et les droits courants. Les reçus photographiques couvrent la modification SQL et identifient les octets transmis par empreinte. Un fichier publié avant un échec SQL reste à rapprocher.
 
 L’import SIG utilise la même session individuelle, avec une préparation bornée, une confirmation transactionnelle et un reçu propre au lot. [Contrat d’import SIG](GEMAPI-IMPORT-SIG.md) · [Traçabilité](GEMAPI-TRACABILITE.md)
+
+## Commandes et prévisualisations
+
+Le [contrat GEMAPI complet 919](https://github.com/jln-codes/gemapi-qgis/blob/523691d9eb07534557fd9ac379bc417878813c3c/docs/CONTRAT-METIER-CANONIQUE.md) s’applique aux commandes sur le modèle 906. `contexte` désigne le parcours de saisie selon les [règles de validation](GEMAPI-TRACABILITE.md). Il est indépendant du contexte de sécurité de la session.
+
+Envoyer `Operation-Id` (UUID stable) pour toute composition, tout transfert, tout reclassement, toute écriture de tronçon ou revalidation d’un tracé. À la création avec reçu, fournir aussi `creation_id`. La transaction relit les droits, réserve l’opération pour son propriétaire, force les contraintes différées et conserve le résultat définitif avec l’empreinte de l’intention. Une répétition exacte retrouve le reçu, y compris si la source a changé de famille. Toute modification du contenu, de la révision ou du plan sous le même identifiant provoque un conflit. Ne jamais régénérer les identifiants après une perte de réponse. Les identités d’installation et de génération doivent être configurées.
+
+Pour une prestation, une digue, un tronçon ou un composant, `POST /api/edition/{famille}/previsualisation` accepte le même corps que l’écriture. À la modification, ajouter `?id=UUID` et le même `If-Match`. Le serveur exécute la commande et ses contrôles dans un point de sauvegarde annulé. Seuls les résultats de la confirmation font foi pour les nouvelles identités de liens, instants et révisions. Renvoyer le jeton `plan` dans `If-Plan` avec la commande inchangée. Le jeton est obligatoire pour la composition et le reclassement. Il est lié à la session et aux preuves lues. Après un conflit, relire et soumettre le nouveau plan à l’opérateur. Après une coupure, tenter d’abord la reprise exacte du reçu.
+
+Les désignations marquées `automatique` peuvent être omises à la création. PostgreSQL réserve la série et attribue le numéro. Pour les deux sélecteurs de types, `categorie` filtre les options. Les catégories de prestation sont disponibles sur `GET /api/edition/prestations/categories`. La catégorie de prestation éventuellement choisie est transmise dans `categorie_prestation` pour contrôler le type. Seul le type est stocké. Le type Indéfini de désordre est proposé dans toutes les catégories. Une référence inactive de prestation reste lisible par son identifiant et conservable sur sa fiche.
+
+## Composition des prestations
+
+Le formulaire restitue `objet.associations` avec `revision` et `liens`, y compris pour une collection vide. La liste reste distincte des candidats. `GET /api/edition/prestations/candidats/{famille}` accepte `q`, `offset`, `debut`, `fin` et `sans_date`. Pour un composant, transmettre la clé du principal dans `principal` et son UUID dans `id`. Pour les désordres, la recherche traverse les branches. Les bornes inclusives portent sur la date de début. Les omettre désactive le filtre. Proposer la période de prestation élargie de sept jours de chaque côté pour les désordres et aucune période initiale pour les composants.
+
+Dans le POST ou PUT de prestation, joindre à `champs` une `composition` pour gérer simultanément le principal, l’origine et les liens. Les champs non modifiés et liens non mentionnés sont conservés. Une création omet la révision de collection. La modification reprend celle du formulaire.
+
+| Clé de composition | Sens |
+|---|---|
+| `origine` | `Prestation` (dessin dans `champs.geom`), `Patrimoine de rattachement` ou `Objets associés`. Seul le dessin accepte la géométrie cliente. |
+| `revision` | Empreinte de la collection initiale, distincte de la révision de fiche. |
+| `ajouts` | Liste de triplets nommés `famille`, `objet` (UUID), `contribue_emprise` (booléen). |
+| `retraits` | UUID de liens à retirer. |
+| `roles` | Correspondance entre UUID de liens conservés et nouveaux booléens. |
+
+Une promotion vérifie l’admission comme un ajout. Retirer explicitement les liens de composants avant changement de principal, dans la même commande. Pour retirer le dernier contributeur, choisir un autre mode. La réponse contient les liens définitifs, la géométrie, son origine et son instant ainsi que les `mesures` par dimension. Les modifications informatives et le déplacement ultérieur d’une source préservent la capture historique.
 
 ## Transfert patrimonial
 
 Pour les huit familles secondaires, la capacité `transfert` reprend le droit SQL de modification. Carte et Base proposent l’action depuis la fiche existante. Les formulaires ordinaires réservent les sélecteurs de ces parents à la création. Le dialogue de transfert relit la fiche et sa révision, résout la désignation du parent courant par sa FK et demande confirmation du nouveau parent. Le PUT existant transmet uniquement les FK de gestion, dont une seule renseignée. Un verrou et `If-Match` protègent l’unique UPDATE. Les données de suivi et les captures des prestations restent intactes.
 
 Dans le dossier terrain compatible, le même dialogue utilise les références préparées et crée une intention avec révision de la cible. La nouvelle filiation devient effective sur le serveur à la confirmation du replay. Une émission incertaine exige un rapprochement.
+
+Le formulaire d’un composant expose ses associations et le principal de chaque prestation. La prévisualisation et la réponse du transfert signalent les liens conservés `hors_branche`. Leur conservation ne permet pas une nouvelle promotion incompatible.
+
+## Reclassement individuel
+
+Sous les droits Patrimoine, au bureau connecté, lire `GET /api/edition/{famille}/{id}/reclassement`. Le bilan fournit source, support, attributs spécifiques, qualifications attendues, compatibilités de forme et de support par destination, collisions, urgences, dépendances, liens et captures. Les admissibilités définitives sont vérifiées par PostgreSQL.
+
+Sur ce même chemin, envoyer en POST `?action=previsualiser`, puis `?action=confirmer` après accord explicite avec `If-Plan` et `Operation-Id`. Le corps contient `destination`, `qualification` (exactement les champs attendus) et `conserver_details` (faux par défaut). Le serveur refuse toute perte de données spécifiques sans consentement à leur inscription dans le commentaire. Une urgence significative interdit la conversion du désordre. La cible reçoit le même UUID et sa propre révision. La commande refuse le transport différé terrain. Les notifications des familles modifiées sont émises à la validation de la transaction.
+
+## Découpage
+
+À la création ou modification d’un tronçon, fournir `revision_trace` et `revision_troncons` issues respectivement de la révision de la digue et de `decoupage.revision`. Une fiche de tronçon les restitue dans `division`. Le DELETE les transmet dans `If-Trace` et `If-Troncons`. Relire le découpage retourné dans `digue` avant l’acte suivant. Seule la borne de début est saisissable. Le dernier retrait laisse la digue sans découpage. La prévisualisation d’un changement du tracé restitue les intervalles résultants, sans recalage proportionnel.
 
 ## Formulaires de terrain
 

@@ -156,6 +156,7 @@
           onStateChange();
           if (!record || Object.keys(changes).length) {
             const extra = record ? {} : {creation_id:creationId};
+            if (key === "troncons_virtuels") Object.assign(extra, await api.division(api,record,changes));
             record = await api.mutation(key,record,changes,extra);
             if (!isCurrent()) return;
             current.committed = true;

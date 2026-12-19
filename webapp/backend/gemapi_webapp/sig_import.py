@@ -89,7 +89,7 @@ def descriptor(db, key):
     if key == "troncons_virtuels":
         geom = None
     shapes = editing.ALLOWED_SHAPES.get(key,())
-    fields = [field for field in editing.describe(db,key) if field["name"] != geom]
+    fields = [field for field in editing.describe(db,key) if field["name"] not in (geom, "valid")]
     fields.insert(0, {"name":"id","label":"UUID source","type":"uuid","required":False,"reference":None})
     return fields, geom, shapes
 
@@ -382,6 +382,7 @@ def apply(db, preview, rows, pinned):
             if "nom" in rows[0]:
                 db.db.execute(f"UPDATE {table(db,key)} SET nom=%s WHERE id=1",(rows[0]["nom"],))
         return {"effectif":result["effectif"],"precedent":result["precedent"],"identites":ids}
+    db.db.execute("SET LOCAL gemapi.contexte_creation = 'reprise'")
     fields, geom, _ = descriptor(db,key)
     columns = ["id", *[field["name"] for field in fields
                        if field["name"] != "id" and field["name"] in preview["champs"]]]

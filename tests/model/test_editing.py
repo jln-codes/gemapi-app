@@ -32,10 +32,18 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def save(self, c, key, fields, state=None, expect=None, **extra):
         url = path(key)
         headers = {}
+        if key == "troncons_virtuels":
+            parent = self.template(c, "digues", fields.get("digue_id") or state["champs"]["digue_id"])
+            extra.update(revision_trace=parent["revision"], revision_troncons=parent["decoupage"]["revision"])
+            if not state:
+                extra["creation_id"] = str(uuid4())
+        if key == "troncons_virtuels" or "revalider_decoupage" in extra or (
+                state and fields.keys() & PARENTS.get(key, {}).keys()):
+            headers["Operation-Id"] = str(uuid4())
         if state:
             url += "/" + state["id"]
             headers["If-Match"] = '"' + state["revision"] + '"'
-        res = c.request("PUT" if state else "POST", url, headers=headers, json={"champs": fields, **extra})
+        res = c.request("PUT" if state else "POST", url, headers=headers, json={"champs": fields, "contexte": "bureau", **extra})
         self.assertEqual(res.status_code, expect or (200 if state else 201), (key, res.text))
         self.assertEqual(res.headers["cache-control"], "private, no-store")
         return res.json()

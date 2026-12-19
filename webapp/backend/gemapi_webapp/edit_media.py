@@ -24,6 +24,15 @@ def register_media_routes(app, access, write_sql, origin):
         photo_records.require_access(db, identifier, "UPDATE")
 
     def associate(request, identifier, reference, intent, publish=None):
+        context = request.headers.get("x-gemapi-saisie")
+        if context not in (None, "bureau", "terrain"):
+            fail(422, "Contexte photographique invalide.")
+        review = request.headers.get("x-gemapi-reverifier")
+        if review not in (None, "1"):
+            fail(422, "Choix de vérification invalide.")
+        if context or review:
+            intent.update(contexte=context, reverifier=review)
+
         def write(db):
             authorized(db, identifier)
 
@@ -32,11 +41,13 @@ def register_media_routes(app, access, write_sql, origin):
                 editing.require_revision(request.headers.get("if-match"), state)
                 if publish:
                     publish()
-                changed = db.db.execute(f"UPDATE {db.schema}.photos SET storage_key=%s WHERE id=%s RETURNING id",
-                                        (reference, identifier)).fetchone()
+                changed = db.db.execute(f"""UPDATE {db.schema}.photos
+                    SET storage_key=%s, valid=CASE WHEN %s AND storage_key IS DISTINCT FROM %s
+                    THEN false ELSE valid END WHERE id=%s RETURNING id""",
+                    (reference, context == "terrain" or review == "1", reference, identifier)).fetchone()
                 if not changed:
                     fail(403, "Association photographique non autorisée.")
-                return editing.snapshot(db, "photos", identifier)
+                return {**editing.snapshot(db, "photos", identifier), "contexte": context}
 
             return field_scope.with_receipt(db, request, "photos", identifier, intent, apply)
 

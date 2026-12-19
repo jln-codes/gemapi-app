@@ -75,6 +75,7 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                 key=target["famille"]
                 with self.subTest(key=key):
                     fields=client.get(API+"/cibles/"+key).json()
+                    self.assertNotIn("valid", {f["name"] for f in fields["champs"]})
                     values = {}
                     for field in fields["champs"]:
                         name=field["name"]
@@ -121,6 +122,9 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                     if fields["geometrie"]:
                         self.assertEqual(self.admin.execute(f"SELECT ST_SRID({fields['geometrie']}) FROM {key} WHERE id=%s",
                                                             (identifier,)).fetchone()[0],2154)
+                    if key in {"systemes", "ah_sections", "reseaux_equipements", "equipements_mesure"}:
+                        self.assertFalse(self.admin.execute(f"SELECT valid FROM {key} WHERE id=%s",
+                                                            (identifier,)).fetchone()[0])
                     if key == "parties_physiques":
                         self.assertNotIn("cote_id",mapping)
                         self.assertEqual(self.admin.execute("SELECT cote_id FROM parties_physiques WHERE id=%s",
