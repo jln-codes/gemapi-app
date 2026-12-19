@@ -134,7 +134,7 @@ def load(db, body):
         selected = " AND id=ANY(%(objets)s::uuid[])"
     ctes += (f", page AS (SELECT id FROM scope_{family} "
              f"WHERE (%(apres)s::uuid IS NULL OR id>%(apres)s){selected} ORDER BY id LIMIT %(limite)s)")
-    columns = f"t.id, {editing.ROW_REVISION} AS revision" if body.revisions_seules else editing.snapshot_columns(family)
+    columns = f"t.id, {editing.ROW_REVISION} AS revision" if body.revisions_seules else editing.snapshot_columns(family, db.schema)
     rows = db.rows(
         f"{ctes} SELECT {columns} "
         f"FROM {db.schema}.{family} t JOIN page ON t.id=page.id ORDER BY t.id", args,
@@ -160,7 +160,7 @@ def estimate(db, ctes, args, counts, limit):
     """Mesurer la représentation JSON et les fichiers existants sans les lire."""
     projections = [
         f"SELECT coalesce(sum(octet_length(row_to_json(candidate)::text)),0) AS octets FROM "
-        f"(SELECT {editing.snapshot_columns(name)} FROM {db.schema}.{name} t "
+        f"(SELECT {editing.snapshot_columns(name, db.schema)} FROM {db.schema}.{name} t "
         f"JOIN scope_{name} USING (id)) candidate"
         for name, count in ((row["famille"], row["effectif"]) for row in counts) if count
     ]
@@ -171,7 +171,9 @@ def estimate(db, ctes, args, counts, limit):
         photos = db.rows(f"""
             {ctes} SELECT p.id, p.prestation_id, p.observation_id, p.storage_key
             FROM {db.schema}.photos p JOIN scope_photos USING (id) WHERE p.storage_key IS NOT NULL
-            ORDER BY p.prestation_id, p.observation_id, p.date_photo DESC NULLS LAST, p.id
+            ORDER BY p.prestation_id, p.observation_id, coalesce(p.date_photo,
+              (SELECT date_observation FROM {db.schema}.observations WHERE id=p.observation_id),
+              (SELECT date_fin FROM {db.schema}.prestations WHERE id=p.prestation_id)) DESC NULLS LAST, p.id
         """, args)
         for row in photos:
             album = row["prestation_id"], row["observation_id"]

@@ -509,7 +509,7 @@
       ["Systèmes d’endiguement", ["systemes", "digues", "troncons_virtuels"]],
       ["Aménagements hydrauliques", ["ah", "ah_ouvrage", "ah_sections", "ah_stockage"]],
       ["Sites et patrimoine secondaire", ["sites_terrestres", "parties_physiques", "structures_constitutives",
-        "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "cheminements", "vegetation"]],
+        "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation"]],
       ["Surveillance et interventions", ["desordres", "desordres_actifs", "desordres_archives", "observations", "photos", "prestations"]],
     ];
     const counts = data.effectifs, measurements = data.mesures || {};

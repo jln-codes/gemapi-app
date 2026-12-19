@@ -12,20 +12,20 @@ from .prestation_quantity import readable_quantity
 # Colonnes revues du DDL. Les textes libres, identités, URL, médias et champs de vues
 # peuvent transporter des renseignements personnels, même sur une famille patrimoniale.
 REFERENCES = frozenset("""prestations_categorie types_prestations statuts_prestations categories_desordre
-cotes fonctions_structure materiaux_structure positions rives sources_information
+natures_reseau services_reseau implantations_reseau cotes fonctions_structure materiaux_structure positions rives
 suites_apporter types_desordre types_equipement_mesure types_ouvrage_hydraulique types_ouvrage_particulier
 types_partie_physique urgences types_structure types_cheminement familles_vegetation""".split())
 ASSOCIATIONS = frozenset(link[0] for link in LINKS if link[0] not in {"prestations__ah","prestations__sites_terrestres"})
 TABLES = frozenset(FAMILIES) | REFERENCES | ASSOCIATIONS | {
-    "prestataires", "contour_administratif", "bassin_hydrographique"}
+    "prestations_objets", "prestataires", "contour_administratif", "bassin_hydrographique"}
 MEASURES = {
     "cours_eau": "section", "systemes": "population_protegee", "ah_stockage": "surface_ha",
     "troncons_virtuels": "debut_m fin_m",
-    "observations":"date_observation nombre_desordres",
+    "observations":"date_observation",
     "photos":"date_photo", "prestations":"date_debut date_fin longueur_m surface_m2 nombre_points",
-    "ouvrages_hydrauliques":"date_debut date_fin hauteur largeur_max longueur annee_construction",
-    "equipements_mesure":"date_debut date_fin dimension_horizontale dimension_verticale",
-    **dict.fromkeys(("desordres","vegetation","parties_physiques","structures_constitutives","cheminements","ouvrages_particuliers"),"date_debut date_fin"),
+    "ouvrages_hydrauliques":"date_debut date_fin",
+    "equipements_mesure":"date_debut date_fin",
+    **dict.fromkeys(("reseaux_equipements","desordres","vegetation","parties_physiques","structures_constitutives","cheminements","ouvrages_particuliers"),"date_debut date_fin"),
 }
 BUSINESS_STATES = {"prestations": ("statut_id", "statuts_prestations", "code",
                                     ("PLANIFIE","EN_COURS","TERMINE","ANNULE")),
@@ -110,10 +110,11 @@ def consultation(db, families, selection=None, *, examples=False):
                     continue
                 predicate = " WHERE " + " OR ".join(paths)
                 args = (selection.id,) * len(paths)
+        source = "troncons_virtuels_carte" if key == "troncons_virtuels" else key
         cols = ["count(*) AS effectif"]
         for column in MEASURES.get(key,"").split():
             cols += [f"{op}(t.{column}) AS {op}_{column}" for op in ("min","max")]
-        row = read(f"SELECT {', '.join(cols)} FROM {db.schema}.{key} t{predicate}", args)[0]
+        row = read(f"SELECT {', '.join(cols)} FROM {db.schema}.{source} t{predicate}", args)[0]
         result[key] = {name:safe_scalar(value) for name,value in row.items()}
         if examples and key in FAMILIES:
             scalar_columns = MEASURES.get(key, "").split()
@@ -123,7 +124,7 @@ def consultation(db, families, selection=None, *, examples=False):
             # ou d'objet, libellé libre ni attribut provenant du navigateur.
             projections.extend(f"(t.{fk} IS NOT NULL) AS lien_{fk}" for fk in targets)
             if projections:
-                sample = read(f"SELECT {', '.join(projections)} FROM {db.schema}.{key} t{predicate} ORDER BY t.id LIMIT 20",args)
+                sample = read(f"SELECT {', '.join(projections)} FROM {db.schema}.{source} t{predicate} ORDER BY t.id LIMIT 20",args)
                 result[key]["exemples"] = [
                     {**{name:safe_scalar(r[name]) for name in scalar_columns},
                      "rattachements":[target for fk,target in targets.items() if r["lien_"+fk]]} for r in sample]

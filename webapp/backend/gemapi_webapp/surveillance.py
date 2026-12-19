@@ -1,6 +1,6 @@
 """Chronologie utilisée par les projections et rapports de surveillance."""
 
-OBSERVATION_ORDER = "o.date_observation DESC, o.id DESC"
+OBSERVATION_ORDER = "o.date_observation DESC, o.id ASC"
 NEVER_OBSERVED = "jamais_observe"
 
 

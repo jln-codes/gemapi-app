@@ -28,6 +28,7 @@
     parties_physiques: Object.freeze({ color: "#5b6470", fillColor: "#89919a" }),
     desordres: Object.freeze({ color: "#c92f3c", fillColor: "#df6b75" }),
     "equipements-mesure": Object.freeze({ color: "#00838f", fillColor: "#36aab3" }),
+    "reseaux-equipements": Object.freeze({ color: "#995619", fillColor: "#dc923e" }),
     "ouvrages-particuliers": Object.freeze({ color: "#6f4a8e", fillColor: "#9670b3" }),
     cheminements: Object.freeze({ color: "#7a6f22", fillColor: "#a49a4c" }),
     vegetation: Object.freeze({ color: "#3f7d44", fillColor: "#67a66c" }),

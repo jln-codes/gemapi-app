@@ -63,9 +63,8 @@ def _metadata(row):
         ("Patrimoine de rattachement", _path(row)),
         ("Catégorie et type", " · ".join(filter(None, (row["categorie"],row["type"])))),
         ("État", " · ".join(filter(None,(row["etat"],period)))),
-        ("Localisation", " · ".join(filter(None,(row["lieu_dit"],communes,_location(row))))),
+        ("Localisation", " · ".join(filter(None,(communes,_location(row))))),
         ("Position", " · ".join(filter(None,(row["cote"],row["position"])))),
-        ("Source", row["source"]),
         ("Lien au périmètre", row.get("lien_perimetre")),
     ]
     content = [[_paragraph(label,TABLE_LABEL), _paragraph(value)] for label,value in values if value]
@@ -106,8 +105,7 @@ def _observation(row, photo_loader, checkpoint, *, latest=False):
     yield _paragraph(f"{heading} · {_date(row['date_observation'])}", SECTION)
     yield _paragraph(" · ".join(filter(None,(row["designation"],
                                              "Urgence · " + (row["urgence"] or "Non renseignée")))))
-    for title,key in (("Évolution","evolution"),("Suite","suite"),("Suite à apporter","suite_apporter"),
-                      ("Nombre de désordres","nombre_desordres")):
+    for title,key in (("Commentaire","commentaire"), ("Suite à apporter","suite_apporter")):
         if row[key] is not None and row[key] != "":
             yield _paragraph(f"{title} · {row[key]}")
     if row["photos"]:
@@ -147,7 +145,7 @@ def _registry_table(rows, path):
     header.append([_paragraph(label,TABLE_LABEL) for label in columns])
     values = [[_paragraph("\n".join(filter(None,(row["designation"],row["type"],row["etat"])))),
                _paragraph(_path(row)),
-               _paragraph("\n".join([row["lieu_dit"] or ", ".join(c["label"] for c in row["communes"]),
+               _paragraph("\n".join([", ".join(c["label"] for c in row["communes"]),
                                       _location(row)]).strip()),
                _paragraph(row["urgence"] + ("\n" + _date(row["date_observation"]) if row["date_observation"] else ""))]
               for row in rows]

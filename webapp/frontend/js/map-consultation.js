@@ -7,7 +7,7 @@
     "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages d’aménagement", ah_stockage:"Zones de stockage", ah_sections:"Sections AH"},
     "Sites terrestres": {sites_terrestres:"Sites terrestres"},
     "Éléments patrimoniaux": {parties_physiques:"Parties physiques", structures_constitutives:"Structures constitutives", vegetation:"Végétation", cheminements:"Cheminements"},
-    "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure"},
+    "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure", reseaux_equipements:"Réseaux et équipements"},
     "Interventions": {prestations:"Prestations"}, "Suivi": {desordres:"Désordres"},
     "Contexte": {communes:"Communes"},
   };
@@ -16,7 +16,7 @@
     "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
     "Hydrographie":["cours_eau"], "Sites terrestres":["sites_terrestres"],
     "Éléments patrimoniaux":["parties_physiques","structures_constitutives","vegetation","cheminements"],
-    "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"],
+    "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure","reseaux_equipements"],
     "Interventions":["prestations"], "Suivi":["desordres","observations","photos"],
   };
   const createLabels = {digues:"Digue", ah_sections:"Section hydraulique", photos:"Photographie"};
@@ -26,7 +26,7 @@
     key === "equipements_mesure" ? ["Point"] :
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
   const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
-    equipements_mesure:"equipements-mesure"})[key] || key;
+    equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
   const labels = {nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
     etat_reference:"État de la référence", origine_mesures:"Source des mesures",
     surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
@@ -276,7 +276,7 @@
       if (searchPicker.open && !searchPicker.hidden) perform(searchCommunePage());
     };
     const reportScopes = new Set(["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
-      "sites_terrestres","parties_physiques","structures_constitutives","equipements_mesure",
+      "sites_terrestres","parties_physiques","structures_constitutives","equipements_mesure","reseaux_equipements",
       "ouvrages_hydrauliques","ouvrages_particuliers","cheminements","vegetation"]);
     async function disorderReport(action, filters) {
       const context = identity?.context;

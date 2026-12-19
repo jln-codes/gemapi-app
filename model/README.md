@@ -1,6 +1,6 @@
-# Modèle PostgreSQL/PostGIS GEMAPI 905
+# Modèle PostgreSQL/PostGIS GEMAPI 906
 
-Le constructeur installe la version 0.9.5 dans un schéma neuf. PostgreSQL 16+, PostGIS 3.3+, Python 3 et le client psql sont requis. Les installations antérieures restent associées à leur version applicative. Le constructeur refuse un schéma occupé et la commande de permissions vérifie la présence du catalogue 905.
+Le constructeur installe la version 0.9.6 dans un schéma neuf. PostgreSQL 16+, PostGIS 3.3+, Python 3 et le client psql sont requis. Les installations antérieures restent associées à leur version applicative. Le constructeur refuse un schéma occupé et la commande de permissions vérifie la présence du catalogue 906.
 
 ```sh
 python3 model/install.py install --database territoire --schema "Patrimoine SIG" --srid 3946
@@ -10,18 +10,26 @@ python3 model/install.py permissions --database territoire --schema "Patrimoine 
 
 Le DBA installe PostGIS dans un schéma distinct, choisit les trois groupes et prépare leurs appartenances. Le constructeur réserve CREATE des schémas traversés par les fonctions à leurs propriétaires. Une destination déjà créée peut être attribuée au propriétaire d’installation. Une destination absente demande CREATE sur la base. Les paramètres libpq et le SCR de stockage sont indépendants. EPSG:2154 est le défaut et les codes 3942 à 3950 sont également admis. Le jeton `__STORAGE_SRID__` du DDL prend la valeur validée par le catalogue de SCR du produit.
 
-Le catalogue métier comprend 45 tables, 475 colonnes et 118 clés étrangères. Quatre vues exposent les fiches de prestations avec leurs libellés, les relations des prestations avec les AH et les sites terrestres, et la géométrie dérivée des tronçons virtuels. Chaque famille spatiale suit son contrat de type, validité et dimension. Les géométries enregistrées sont indexées par GiST. Les géométries des digues et sections AH sont des lignes propres. Les références facultatives au cours d’eau décrivent la digue ou l’AH. Le découpage métrique des tronçons virtuels porte sur la digue orientée. Les associations physiques et les cibles de suivi sont exprimées par FK et contraintes d’exclusivité. [DDL canonique](schema_v0.9.5.sql) · [Diagramme Mermaid](schema_v0.9.5.mmd) · [Dictionnaire PDF](schema_v0.9.5.pdf) · [Référentiels](references.sql)
+Le catalogue métier comprend 49 tables, 499 colonnes et 137 clés étrangères. Quatre vues exposent les fiches de prestations avec leurs libellés, les relations des prestations avec les AH et les sites terrestres, et la géométrie dérivée des tronçons virtuels. Chaque famille spatiale suit son contrat de type, validité et dimension. Les géométries enregistrées sont indexées par GiST. Les géométries des digues et sections AH sont des lignes propres. Les références facultatives au cours d’eau décrivent la digue ou l’AH. Le découpage métrique des tronçons virtuels porte sur la digue orientée. Les associations physiques et les cibles de suivi sont exprimées par FK et contraintes d’exclusivité. [DDL canonique](schema_v0.9.6.sql) · [Diagramme Mermaid](schema_v0.9.6.mmd) · [Dictionnaire PDF](schema_v0.9.6.pdf) · [Référentiels](references.sql)
 
-Les prestations enregistrent toujours une emprise, son origine et sa date de capture. Le trigger `tr_capture` vérifie la copie du patrimoine à la création et lors d’un changement de cible, de dessin, d’origine ou de date de capture. La vérification prend un verrou partagé sur la cible. Une simple édition attributaire préserve le cliché. Chaque mesure est une colonne PostgreSQL générée à partir de la seule géométrie enregistrée. La quantité saisie et son unité restent indépendantes de ces mesures.
+## Emprises et associations
 
-Pour corriger le tracé d’une digue découpée, retirer ses tronçons virtuels, corriger la ligne puis réinsérer les bornes retenues dans une transaction. Une contrainte différée vérifie les bornes et les chevauchements sur l’état final. La vue `troncons_virtuels_carte` calcule le dessin. La fonction `troncon_virtuel_a` attribue une borne commune au tronçon qui commence à cette abscisse et conserve les fins isolées.
+La prestation possède une seule géométrie XY et un seul principal. Son origine vaut `Prestation` (dessin), `Patrimoine de rattachement` (copie exacte verrouillée) ou `Objets associés`. Le pivot `prestations_objets` porte une FK parmi neuf et un rôle obligatoire par couple unique. Un désordre peut appartenir à une autre branche. Un nouveau lien vers un composant, y compris une promotion, exige son rattachement direct au principal. Un transfert du composant conserve ses liens. Pour modifier le principal de la prestation, retirer ses liens de composants avant de refaire les associations admissibles.
+
+Grouper le choix du mode et les écritures du pivot dans une transaction. Avant de quitter le mode associatif, retirer les contributions ou les rendre informatives. Le contrôle différé interdit un dernier retrait sans choix explicite. Exécuter `SET CONSTRAINTS ALL IMMEDIATE` avant la relecture du cliché. Les rôles informatifs et déplacements ultérieurs des sources laissent le cliché intact. Le déclencheur calcule la nouvelle capture si la composition change, même à géométrie identique. Une source unique conserve sa forme. Les unions multiples se font par dimension avant assemblage. Les colonnes générées extraient points, lignes et surfaces de la capture. Une dimension absente donne NULL. Quantité et unité déclarées sont indépendantes.
+
+## Découpage et réorganisation
+
+Une digue peut rester entière. Stocker uniquement des débuts distincts en mètres, depuis zéro et strictement avant la fin. La vue `troncons_virtuels_carte` calcule chaque fin et le sous-tracé orienté. Une insertion scinde l’intervalle. Un déplacement ne franchit pas un voisin. Supprimer le premier ramène le suivant à zéro, supprimer un élément intermédiaire partage sa longueur entre voisins, supprimer le dernier prolonge le précédent. La fonction `troncon_virtuel_a` attribue une borne commune au tronçon qui y commence.
+
+Avant de corriger un tracé découpé, appeler `confirmer_trace(digue_id, tracé_proposé, révision_du_découpage)` dans la même transaction. Le contrôle est consommé par la correction et invalidé par tout changement de découpage. Les bornes survivantes gardent leur abscisse et leur identité. Un tracé trop court est refusé.
+
+Le profil Patrimoine peut préparer une révision avec `revision_reclassement(famille, uuid)`, puis appeler `reclasser(source, destination, uuid, révision, qualification_jsonb, conserver_details)`. Seuls les huit composants sont des destinations. Les champs propres à qualifier dépendent de la cible. Une valeur spécifique non transposable impose l’accord de conservation dans le commentaire. La source et ses dépendances sont verrouillées et relues. La cible conserve la création et la géométrie. Elle reste à valider. Les urgences significatives et captures parentales divergentes bloquent la substitution. Le mandat limité à cet objet protège la réaffectation des liens sans nouvelle capture associative.
 
 La table technique `_verrous_traces` sérialise les mutations par digue, y compris en isolation REPEATABLE READ. Un conflit de sérialisation requiert le rejeu de la transaction avec une relecture. Cette table de clés est privée au propriétaire et disparaît par cascade à la suppression de la digue. Elle est incluse dans la sauvegarde du schéma et dans le TRUNCATE du reset de démonstration. La restauration autonome de Montagny utilise un chemin distinct réservé au propriétaire. Elle vérifie les fixtures puis suspend uniquement les triggers d’attribution et de comparaison des copies historiques pour les tables concernées.
 
-Le socle historique de la démonstration utilise `jln-codes/gemapi-qgis`, livraison `e613acd1110fc520023fd22af1e779c7a15da9bf`, notamment `model/schema.sql`, son dictionnaire et les témoins 901. L’adaptation reprend en PostgreSQL les types natifs, le contrôle d’intégrité et les références. La colonne virtuelle SQLite `prestations.controle_rattachement` est remplacée par une contrainte différée. Les dates de modification sont strictement croissantes pour un objet. Les six champs de mesures sont calculés par PostgreSQL. [Droits des profils](roles.md)
+Le contrat métier de référence est [GEMAPI complet 919](https://github.com/jln-codes/gemapi-qgis/blob/363cf4132d502d51f2e11b72c7bf301a4a72bfe3/docs/CONTRAT-METIER-CANONIQUE.md). Les six tables techniques sont `_verrous_traces`, les états transactionnels privés `_compositions` et `_reclassement`, `web_revisions`, `web_recus` et `web_imports`. Les deux états de travail ne conservent aucun historique. L’empreinte du catalogue est `b63f1a002847b90d1746bf341d25703d`. [Droits des profils](roles.md) · [Attribution](../docs/GEMAPI-TRACABILITE.md)
 
-
-Les métadonnées de création et de modification suivent le [contrat d’attribution](../docs/GEMAPI-TRACABILITE.md). Le catalogue comprend aussi quatre tables techniques, dont le journal des imports, ainsi que les quatre vues métier. La signature installée est `6e86aa2429ca6910afc3560420bf1857`.
 ## Reproduction du catalogue
 
 Depuis un clone disposant de psycopg2, ReportLab, PostgreSQL et PostGIS, la première commande initialise des clusters éphémères, teste les deux implantations de l’extension et construit les dix SCR. La seconde lit le catalogue d’un schéma de référence pour reproduire le dictionnaire et le diagramme.
@@ -29,42 +37,38 @@ Depuis un clone disposant de psycopg2, ReportLab, PostgreSQL et PostGIS, la prem
 ```sh
 .venv/bin/python tests/model/test_sirs_postgis.py
 .venv/bin/python model/documentation.py --database modele_jetable --schema gemapi \
-    --output model/schema_v0.9.5.pdf --diagram model/schema_v0.9.5.mmd
+    --output model/schema_v0.9.6.pdf --diagram model/schema_v0.9.6.mmd
 ```
 
 ## Filiation, désignation et localisation
 
-Les vingt familles de l’inventaire portent chacune une `designation`. Les quatre racines sont les systèmes d’endiguement, les aménagements hydrauliques, les sites terrestres et les cours d’eau. La filiation de chaque autre objet désigne exactement un parent. Les cours d’eau descriptifs des digues et des AH restent facultatifs. Les sept familles secondaires ont leur propre géométrie et se rattachent aux familles structurantes admises dans le diagramme. Les transferts remplacent les FK du parent dans une transaction. Une prestation peut passer par un état transitoire sans parent. La contrainte différée vérifie son état final.
+Les vingt-deux familles de l’inventaire portent chacune une `designation`. Les quatre racines sont les systèmes d’endiguement, les aménagements hydrauliques, les sites terrestres et les cours d’eau. La filiation de chaque autre objet désigne exactement un parent. Les cours d’eau descriptifs des digues et des AH restent facultatifs. Les huit familles secondaires ont leur propre géométrie et se rattachent aux familles structurantes admises dans le diagramme. Les transferts remplacent les FK du parent dans une transaction. Une prestation peut passer par un état transitoire sans parent. La contrainte différée vérifie son état final.
 
-Une section AH conserve une désignation facultative. L’interface emploie la désignation renseignée ou « Section » suivie d’une espace et des huit premiers caractères de son UUID. Le champ `longueur_m` est une colonne générée stockée qui mesure le tracé propre `geom_reference` en mètres. Le nom facultatif du tronçon virtuel complète son identification métrique par les bornes.
+Une section AH exige une désignation. Les composants et désordres sans désignation reçoivent un numéro à la création sous verrou transactionnel par famille, préfixe et périmètre (digue, site ou AH). Les cours d’eau gardent la qualification hydrographique calculée et une origine de la donnée facultative, sans dates de suivi. Pour les sections AH, la colonne générée stockée `longueur_m` mesure le tracé propre `geom_reference` en mètres. Le nom facultatif du tronçon virtuel complète son identification métrique par les bornes.
 
 | Famille | Localisation relative |
 |---|---|
 | Parties physiques | Côté |
-| Structures constitutives, ouvrages hydrauliques et particuliers, équipements de mesure, cheminements, végétation, désordres | Côté et position |
+| Structures constitutives, ouvrages hydrauliques et particuliers, équipements de mesure, réseaux et équipements, cheminements, végétation, désordres | Côté et position |
 | Prestations | Côté, position et rive |
 | Autres objets | Aucune de ces FK |
 
-Les clés des référentiels sont textuelles. Chaque FK applicable est obligatoire et prend par défaut la clé 99 de son propre catalogue. Le côté et la position d’un objet sont indépendants de ceux de son parent. Une rive définie sur une prestation exige un parent direct dans les cours d’eau. Un transfert vers un autre support rétablit explicitement `RefRive:99` dans la même transaction. La nature d’une partie physique reste distincte de sa localisation. Les référentiels `cotes`, `positions` et `rives` exposent les libellés dans `libelle`.
-
-La référence sémantique de ces règles et du scénario fictif est la révision `c1615aeb0cb0c2c97509c2f0ff88a133432b3647` de gemapi-qgis, documents `GEMAPI-MODELE-905-POSTGRESQL` et `GEMAPI-MODELE-906-POSTGRESQL`. La webapp utilise des FK et index PostgreSQL, une contrainte différée pour les prestations et une longueur générée par PostGIS. Le schéma neuf possède l’empreinte `c92acc1319768b83c2c4aa58045dceb6`, commune aux dix SCR métriques.
+Les clés des trois référentiels de localisation sont textuelles. Chaque FK de localisation applicable est obligatoire et prend par défaut la clé 99 de son propre catalogue. Le côté et la position d’un objet sont indépendants de ceux de son parent. Une rive définie sur une prestation exige un parent direct dans les cours d’eau. Un transfert vers un autre support rétablit explicitement `RefRive:99` dans la même transaction. La nature d’une partie physique reste distincte de sa localisation. Les référentiels `cotes`, `positions` et `rives` exposent les libellés dans `libelle`.
 
 ## Photographies des prestations et des observations
 
 Une prestation ou une observation peut recevoir plusieurs photographies. Chaque fiche `photos` possède son UUID et exactement un parent, désigné par `prestation_id` ou `observation_id`. La suppression d’un parent qui possède encore des photos est refusée. Le désordre donne accès aux photographies de ses observations.
 
-Le champ `ordre` contient un entier positif, initialement 1. Deux fiches peuvent avoir le même ordre. Pour un parent, les lectures et les rapports trient par `ordre, id`. Deux index sur la clé du parent, l’ordre et l’UUID servent cette lecture. Les deux premières fiches alimentent le rapport de prestation. La désignation, le commentaire, la date de prise de vue éventuelle, le photographe, la validation, la version et la traçabilité sont portés par la photo.
+Les photos suivent la date de prise de vue décroissante ou, à défaut, la date d’observation ou de fin de prestation. Le départage utilise l’UUID croissant. Le repli ne renseigne jamais la date conservée. Les rapports de prestation utilisent les deux premières fiches.
 
 Chaque chemin renseigné dans `storage_key` est unique et non vide. La valeur NULL permet de conserver une fiche historique sans fichier. Deux prises peuvent avoir des octets identiques sous deux chemins distincts. PostgreSQL conserve uniquement les métadonnées et la référence au fichier du serveur. La suppression d’une fiche conserve le fichier. Les révisions de la fiche et les compteurs d’invalidation sont transactionnels.
-
-Ces règles de relation, d’ordre et d’unicité servent la saisie terrain, la consultation et les rapports de la webapp. Les documents métier `GEMAPI-MODELE-907-POSTGRESQL` et `GEMAPI-MODELE-908-POSTGRESQL` décrivent le scénario de référence. Les droits d’écriture sont appliqués par PostgreSQL selon le parent. [Profils et politiques de ligne](roles.md)
 
 ## Mesures du patrimoine et suivi
 
 - La catégorie facultative et sans défaut est portée par l’AH. Celui-ci conserve trois relations enfants 1:N et reste dépourvu de géométrie propre ou de lien direct vers prestations, désordres et observations.
 - Les stockages calculent les surfaces en m², ha et km² à partir de leur polygone. Les contours administratif et hydrographique calculent leur surface en km² et conservent leurs noms facultatifs. Les colonnes générées ont le type `double precision`. Les valeurs sont conservées à pleine précision dans l’API et arrondies à l’affichage.
 - Les restitutions web calculent la surface d’un AH en additionnant les m² de ses stockages et en convertissant le total. Chaque stockage superposé contribue à la somme et un AH sans stockage affiche zéro. Le calcul à la lecture reflète les transactions sur les zones et leurs rattachements.
-- Toute observation porte une urgence du référentiel. Une insertion sans urgence prend `RefUrgence:99` (« Indéfini »). Le SQL refuse un NULL explicite. L’absence d’observation est un état distinct.
+- Toute observation porte une urgence du référentiel. Une insertion sans urgence prend `RefUrgence:99` (« Indéfini »). Le SQL refuse un NULL explicite et toute autre urgence hors désordre. L’absence d’observation est un état distinct.
 - Le projet et l’extension QGIS PostgreSQL conservés au dépôt ont été préparés pour 901. Leur qualification et leur distribution restent suspendues.
 
 [Notes de provenance de Montagny](../demo/data/SOURCES.md)

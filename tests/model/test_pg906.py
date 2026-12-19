@@ -1,0 +1,275 @@
+"""Intégrité métier 919 sur le catalogue 906, avec connexions SCRAM indépendantes."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from threading import Event
+import unittest
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from test_map_consultation import DisposableDemo, SCHEMA
+
+
+POINT = "POINT(2 2)"
+NETWORK = Jsonb(dict(nature_id="IND", service_id="IND", implantation_id="IND"))
+CAPTURE = """SELECT ST_AsEWKB(geom),capture_le,nombre_points,longueur_m,surface_m2,quantite,unite
+             FROM prestations WHERE id=%s"""
+
+
+class Catalogue906(DisposableDemo, unittest.TestCase):
+    def connect(self, login="patrimoine"):
+        db = psycopg.connect(host=self.admin.info.host, dbname=self.admin.info.dbname,
+                             user=login, password=self.password)
+        db.execute(f'SET search_path=pg_catalog,extensions,"{SCHEMA}"')
+        db.execute("SET LOCAL lock_timeout='5s'")
+        return db
+
+    def setUp(self):
+        self.db = self.connect()
+        self.addCleanup(self.db.close)  # annulation de la transaction de test
+        self.digue, self.autre = [row[0] for row in self.db.execute("SELECT id FROM digues ORDER BY id LIMIT 2")]
+
+    def one(self, sql, *args):
+        return self.db.execute(sql, args).fetchone()[0]
+
+    def check_end(self):
+        self.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.db.execute("SET CONSTRAINTS ALL DEFERRED")
+
+    def denied(self, sql, *args, error=psycopg.errors.CheckViolation):
+        with self.assertRaises(error), self.db.transaction():
+            self.db.execute(sql, args)
+            self.check_end()
+
+    def disorder(self, shape=POINT):
+        return self.one("""INSERT INTO desordres(digue_id,geometry)
+            VALUES (%s,ST_GeomFromText(%s,2154)) RETURNING id""", self.digue, shape)
+
+    def work(self, parent="digue_id", target=None):
+        return self.one(f"""INSERT INTO prestations({parent},type_prestation_id,prestataire_id,technicien_id,
+            statut_id,date_debut,date_fin,geom,origine_mesures,quantite,unite)
+            SELECT %s,type_prestation_id,prestataire_id,technicien_id,statut_id,date_debut,date_fin,
+              ST_GeomFromText('POINT(2 2)',2154),'Prestation',17,'u' FROM prestations LIMIT 1 RETURNING id""",
+                        target or self.digue)
+
+    def test_pivot_neuf_cibles(self):
+        families = self.db.execute("SELECT cle,famille FROM cibles()").fetchall()
+        self.assertEqual(len(families), 9)
+        for key, family in families:
+            with self.subTest(family=family):
+                obj, parent = self.db.execute(f"SELECT id,support(to_jsonb(o)) FROM {family} o LIMIT 1").fetchone()
+                pid = self.work(*next(iter(parent.items()))) if parent else self.work()
+                statement = f"""INSERT INTO prestations_objets(prestation_id,{key},contribue_emprise,cree_par)
+                                 VALUES (%s,%s,false,'faux') RETURNING id,cree_par"""
+                link, login = self.db.execute(statement, (pid, obj)).fetchone()
+                self.assertEqual(login, "patrimoine")
+                self.denied(statement, pid, obj, error=psycopg.errors.UniqueViolation)
+                self.denied(f"UPDATE prestations_objets SET {key}=gen_random_uuid() WHERE id=%s", link)
+                self.denied("UPDATE prestations_objets SET cree_le=now() WHERE id=%s", link)
+                self.denied("INSERT INTO prestations_objets(prestation_id,contribue_emprise) VALUES (%s,false)", pid)
+                self.denied("INSERT INTO prestations_objets(prestation_id,desordre_id,reseau_equipement_id,contribue_emprise)"
+                            " VALUES (%s,%s,(SELECT id FROM reseaux_equipements LIMIT 1),false)", pid, self.disorder())
+                self.denied(f"DELETE FROM {family} WHERE id=%s", obj, error=psycopg.errors.ForeignKeyViolation)
+                self.check_end()
+
+    def test_melange_et_historique(self):
+        pid = self.work()
+        self.db.execute("UPDATE prestations SET origine_mesures='Objets associés' WHERE id=%s", (pid,))
+        def link(obj, active=True):
+            return self.one("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+                               VALUES (%s,%s,%s) RETURNING id""", pid, obj, active)
+
+        def capture():
+            self.check_end()
+            return self.db.execute(CAPTURE, (pid,)).fetchone()
+
+        first = self.disorder("MULTIPOINT((2 2))")
+        link(first)
+        initial = capture()
+        self.assertEqual(initial[2:], (1, None, None, 17, "u"))
+        self.assertTrue(self.one("SELECT ST_AsEWKB(geometry)=%s FROM desordres WHERE id=%s", initial[0], first))
+        network = self.one("""INSERT INTO reseaux_equipements(digue_id,geometry)
+            VALUES (%s,ST_GeomFromText('LINESTRING(0 1,3 1)',2154)) RETURNING id""", self.digue)
+        self.db.execute("""INSERT INTO prestations_objets(prestation_id,reseau_equipement_id,contribue_emprise)
+                           VALUES (%s,%s,true)""", (pid, network))
+        for shape in ("LINESTRING(1 1,4 1)", "POLYGON((0 0,3 0,3 4,0 4,0 0))",
+                      "POLYGON((1 0,4 0,4 4,1 4,1 0))"):
+            link(self.disorder(shape))
+        mixed = capture()
+        self.assertEqual(mixed[2:], (1, 4, 16, 17, "u"))
+        link(self.disorder())
+        same = capture()
+        self.assertEqual(same[0], mixed[0])
+        self.assertGreater(same[1], mixed[1])
+        self.db.execute("UPDATE desordres SET geometry=ST_Translate(geometry,1,1) WHERE id=%s", (first,))
+        self.db.execute("UPDATE prestations SET description='Correction' WHERE id=%s", (pid,))
+        info = link(self.disorder(), False)
+        self.assertEqual(capture(), same)
+        self.db.execute("DELETE FROM prestations_objets WHERE id=%s", (info,))
+        self.assertEqual(capture(), same)
+        self.denied("UPDATE prestations SET geom=ST_Translate(geom,1,1) WHERE id=%s", pid)
+        self.denied("UPDATE prestations SET digue_id=%s WHERE id=%s", self.autre, pid)
+        self.denied("DELETE FROM prestations_objets WHERE prestation_id=%s", pid)
+        self.db.execute("DELETE FROM prestations_objets WHERE prestation_id=%s", (pid,))
+        self.db.execute("""UPDATE prestations SET origine_mesures='Prestation',
+                           geom=ST_SetSRID(ST_Point(1,1),2154) WHERE id=%s""", (pid,))
+        self.assertEqual(capture()[2:], initial[2:])
+
+    def test_transfert_et_promotion(self):
+        pid = self.work()
+        obj = self.one("""INSERT INTO reseaux_equipements(digue_id,geometry)
+            VALUES (%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id""", self.digue)
+        insert = """INSERT INTO prestations_objets(prestation_id,reseau_equipement_id,contribue_emprise)
+                    VALUES (%s,%s,false) RETURNING id"""
+        link = self.one(insert, pid, obj)
+        self.db.execute("UPDATE reseaux_equipements SET digue_id=%s WHERE id=%s", (self.autre,obj))
+        self.check_end()
+        self.denied("UPDATE prestations_objets SET contribue_emprise=true WHERE id=%s", link)
+        self.denied(insert, self.work(), obj)
+        self.assertEqual(self.one("SELECT reseau_equipement_id FROM prestations_objets WHERE id=%s",link),obj)
+
+    def test_reclassement_et_conflit(self):
+        obj = self.disorder()
+        revision = "SELECT revision_reclassement('desordres',%s)"
+        cmd = "SELECT reclasser('desordres','reseaux_equipements',%s,%s,%s,true)"
+        stale = self.one(revision, obj)
+        obs = self.one("""INSERT INTO observations(desordre_id,date_observation,urgence_id)
+                          VALUES (%s,CURRENT_DATE,'RefUrgence:4') RETURNING id""",obj)
+        self.denied(cmd, obj, stale, NETWORK, error=psycopg.errors.SerializationFailure)
+        self.denied(cmd, obj, self.one(revision,obj), NETWORK)
+        self.db.execute("UPDATE observations SET urgence_id='RefUrgence:99' WHERE id=%s", (obs,))
+        photo = self.one("INSERT INTO photos(observation_id,storage_key) VALUES (%s,'essai.jpg') RETURNING id",obs)
+        pid = self.work()
+        self.db.execute("UPDATE prestations SET origine_mesures='Objets associés' WHERE id=%s", (pid,))
+        link = self.one("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+                            VALUES (%s,%s,true) RETURNING id""", pid,obj)
+        self.check_end()
+        capture = self.db.execute(CAPTURE,(pid,)).fetchone()
+        self.db.execute("UPDATE desordres SET geometry=ST_Translate(geometry,10,10) WHERE id=%s", (obj,))
+        identity = "SELECT cree_le,cree_par,ST_AsEWKB(geometry),designation FROM {} WHERE id=%s"
+        expected = self.db.execute(identity.format("desordres"),(obj,)).fetchone()
+        self.one(cmd,obj,self.one(revision,obj),NETWORK)
+        self.check_end()
+        self.assertEqual(self.db.execute(identity.format("reseaux_equipements"),(obj,)).fetchone(),expected)
+        self.assertEqual(self.db.execute("SELECT valid,modifie_par FROM reseaux_equipements WHERE id=%s",
+                                         (obj,)).fetchone(),(False,"patrimoine"))
+        self.assertEqual(self.one("SELECT reseau_equipement_id FROM prestations_objets WHERE id=%s",link),obj)
+        self.assertEqual(self.one("""SELECT o.reseau_equipement_id FROM observations o JOIN photos p
+            ON p.observation_id=o.id WHERE p.id=%s AND o.id=%s AND p.storage_key='essai.jpg'""",photo,obs),obj)
+        self.assertEqual(self.db.execute(CAPTURE,(pid,)).fetchone(),capture)
+        self.one("""SELECT reclasser('reseaux_equipements','ouvrages_particuliers',%s,
+                 revision_reclassement('reseaux_equipements',%s),
+                 jsonb_build_object('type_id',(SELECT id FROM types_ouvrage_particulier LIMIT 1)),true)""",obj,obj)
+        self.check_end()
+        self.assertEqual(self.one("SELECT ouvrage_particulier_id FROM prestations_objets WHERE id=%s",link),obj)
+        self.assertEqual(self.db.execute(CAPTURE,(pid,)).fetchone(),capture)
+
+    def test_contexte_et_droits(self):
+        for context in ("bureau", "terrain", "reprise"):
+            self.db.execute("SELECT set_config('gemapi.contexte_creation',%s,true)",(context,))
+            result = self.one("INSERT INTO systemes(designation) VALUES ('Test') RETURNING valid")
+            self.assertEqual(result,context=="bureau")
+            if context!="bureau":
+                self.assertFalse(self.one("INSERT INTO systemes(designation,valid) VALUES ('Test',true) RETURNING valid"))
+        for user in ("lecture","prestation","patrimoine"):
+            with closing(self.connect(user)) as db:
+                for table in ("_reclassement","_compositions","_verrous_traces"):
+                    with self.assertRaises(psycopg.errors.InsufficientPrivilege),db.transaction():
+                        db.execute(f"DELETE FROM {table}")
+                self.assertEqual(db.execute("""SELECT has_function_privilege(
+                    'reclasser(text,text,uuid,text,jsonb,boolean)','EXECUTE')""").fetchone()[0],user=="patrimoine")
+                self.assertEqual(db.execute("SELECT has_table_privilege('prestations_objets','INSERT')").fetchone()[0],
+                                 user!="lecture")
+
+    def test_decoupage(self):
+        d = self.one("""INSERT INTO digues(systeme_endiguement_id,designation,geom)
+            SELECT systeme_endiguement_id,'Découpage',ST_GeomFromText('LINESTRING(0 0,100 0)',2154)
+            FROM digues LIMIT 1 RETURNING id""")
+        create = "INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,%s) RETURNING id"
+        self.denied(create,d,10)
+        a,b,c = [self.one(create,d,m) for m in (0,20,60)]
+        self.check_end()
+        self.denied(create,d,100)
+        self.denied(create,d,20,error=psycopg.errors.UniqueViolation)
+        self.denied("UPDATE troncons_virtuels SET debut_m=70 WHERE id=%s",b)
+        self.db.execute("DELETE FROM troncons_virtuels WHERE id=%s",(b,))
+        self.assertEqual(self.db.execute("""SELECT id,debut_m,fin_m,ST_Length(geom)
+            FROM troncons_virtuels_carte WHERE digue_id=%s ORDER BY debut_m""",(d,)).fetchall(),
+                         [(a,0,40,40),(c,40,100,60)])
+        self.denied("UPDATE digues SET geom=ST_Reverse(geom) WHERE id=%s",d)
+        self.db.execute("DELETE FROM troncons_virtuels WHERE id=%s",(a,))
+        self.assertEqual(self.one("SELECT debut_m FROM troncons_virtuels WHERE id=%s",c),0)
+        self.check_end()
+
+    def test_deux_createurs(self):
+        statement = """INSERT INTO reseaux_equipements(digue_id,geometry)
+            VALUES (%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id,designation"""
+        ready = Event()
+        def concurrent():
+            with closing(self.connect()) as other:
+                ready.set()
+                return other.execute(statement,(self.digue,)).fetchone()[1]
+        uid, name = self.db.execute(statement,(self.digue,)).fetchone()
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(concurrent)
+            self.assertTrue(ready.wait(5))
+            self.db.commit()
+            self.addCleanup(self.admin.execute,"DELETE FROM reseaux_equipements WHERE id=%s",(uid,))
+            self.assertNotEqual(name,future.result(timeout=10))
+
+
+    def test_premiere_dependance_concurrente(self):
+        obj = self.disorder()
+        self.db.commit()
+        self.addCleanup(self.admin.execute, "DELETE FROM desordres WHERE id=%s", (obj,))
+        self.addCleanup(self.admin.execute, "DELETE FROM observations WHERE desordre_id=%s", (obj,))
+        revision = "SELECT revision_reclassement('desordres',%s)"
+        cmd = "SELECT reclasser('desordres','reseaux_equipements',%s,%s,%s,true)"
+        initial = self.one(revision, obj)
+        add = "INSERT INTO observations(desordre_id,date_observation) VALUES (%s,CURRENT_DATE)"
+        with self.connect() as second:
+            second.execute(add, (obj,))
+        self.denied(cmd, obj, initial, NETWORK, error=psycopg.errors.SerializationFailure)
+        self.one(cmd, obj, self.one(revision, obj), NETWORK)
+        with closing(self.connect()) as second:
+            second.execute("SET LOCAL lock_timeout='300ms'")
+            with self.assertRaises(psycopg.errors.LockNotAvailable):
+                second.execute(add, (obj,))
+        self.db.rollback()
+        self.assertEqual(self.one("SELECT count(*) FROM observations WHERE desordre_id=%s", obj), 1)
+        self.assertEqual(self.one("SELECT count(*) FROM reseaux_equipements WHERE id=%s", obj), 0)
+
+    def test_principal_et_capture_divergente(self):
+        pid = self.work()
+        self.check_end()
+        initial = self.db.execute(CAPTURE, (pid,)).fetchone()
+        self.db.execute("UPDATE prestations SET digue_id=%s WHERE id=%s", (self.autre, pid))
+        self.assertEqual(self.db.execute(CAPTURE, (pid,)).fetchone(), initial)
+        self.db.execute("""UPDATE prestations p SET origine_mesures='Patrimoine de rattachement',geom=d.geom
+                           FROM digues d WHERE p.digue_id=d.id AND p.id=%s""", (pid,))
+        self.db.execute("UPDATE prestations SET digue_id=%s WHERE id=%s", (self.digue, pid))
+        self.assertEqual(self.one("SELECT ST_AsEWKB(geom) FROM digues WHERE id=%s", self.digue),
+                         self.db.execute(CAPTURE, (pid,)).fetchone()[0])
+        obj = self.one("""INSERT INTO reseaux_equipements(digue_id,geometry)
+            VALUES (%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id""", self.digue)
+        self.db.execute("UPDATE prestations SET digue_id=NULL,reseau_equipement_id=%s WHERE id=%s", (obj,pid))
+        self.check_end()
+        before = self.db.execute(CAPTURE, (pid,)).fetchone()
+        self.db.execute("UPDATE reseaux_equipements SET geometry=ST_Translate(geometry,1,1) WHERE id=%s", (obj,))
+        self.denied("""SELECT reclasser('reseaux_equipements','ouvrages_particuliers',%s,
+                    revision_reclassement('reseaux_equipements',%s),
+                    jsonb_build_object('type_id',(SELECT id FROM types_ouvrage_particulier LIMIT 1)),true)""", obj,obj)
+        self.assertEqual(self.db.execute(CAPTURE, (pid,)).fetchone(), before)
+        self.assertEqual(self.one("SELECT reseau_equipement_id FROM prestations WHERE id=%s", pid), obj)
+
+    def test_insertion_ignoree_sans_etat_residuel(self):
+        pid, obj = self.work(), self.disorder()
+        insert = """INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+                    VALUES (%s,%s,%s) ON CONFLICT DO NOTHING"""
+        self.db.execute(insert, (pid, obj, False))
+        self.check_end()
+        self.db.execute(insert, (pid, obj, True))
+        self.db.commit()
+        self.assertFalse(self.admin.execute("SELECT EXISTS(SELECT FROM _compositions WHERE prestation_id=%s)",
+                                            (pid,)).fetchone()[0])
+        self.assertFalse(self.one("SELECT contribue_emprise FROM prestations_objets WHERE prestation_id=%s", pid))

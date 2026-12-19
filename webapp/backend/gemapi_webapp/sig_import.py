@@ -26,7 +26,7 @@ STAGES = (
     ("digues", "ah_ouvrage", "ah_sections", "ah_stockage"),
     ("troncons_virtuels",),
     ("parties_physiques", "structures_constitutives", "equipements_mesure",
-     "ouvrages_particuliers", "ouvrages_hydrauliques", "cheminements", "vegetation"),
+     "ouvrages_particuliers", "ouvrages_hydrauliques", "cheminements", "vegetation", "reseaux_equipements"),
 )
 FAMILIES_SIG = {key: stage for stage, keys in enumerate(STAGES,1) for key in keys}
 CASTS = {"uuid": "uuid", "text": "text", "int4": "integer", "int2": "smallint",
@@ -250,22 +250,24 @@ def _check_troncons(db,rows,reject,invalid):
     positions = {row["id"]: i for i,row in enumerate(rows,1) if i not in invalid}
     results = db.rows(f"""
         WITH candidats AS (
-            SELECT t.*,max(fin_m) OVER (PARTITION BY digue_id ORDER BY debut_m,id
-                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS precedent
+            SELECT t.*, count(*) OVER (PARTITION BY digue_id,debut_m) AS occurrences,
+                   min(debut_m) OVER (PARTITION BY digue_id) AS premier
             FROM {_recordset(db,'troncons_virtuels')} t
         )
-        SELECT c.id::text AS id, c.fin_m > ST_Length(d.geom) AS hors_tracé,
-               coalesce(c.precedent>c.debut_m,false) OR EXISTS (
-                 SELECT FROM {table(db,'troncons_virtuels')} t
-                 WHERE t.digue_id=c.digue_id AND c.fin_m>t.debut_m AND c.debut_m<t.fin_m
-               ) AS chevauchement
+        SELECT c.id::text AS id, c.debut_m<0 OR c.debut_m>=ST_Length(d.geom) AS hors_tracé,
+               c.occurrences>1 OR EXISTS (SELECT FROM {table(db,'troncons_virtuels')} t
+                 WHERE t.digue_id=c.digue_id AND c.debut_m=t.debut_m) AS doublon,
+               c.premier<>0 AND NOT EXISTS (SELECT FROM {table(db,'troncons_virtuels')} t
+                 WHERE t.digue_id=c.digue_id AND t.debut_m=0) AS sans_origine
         FROM candidats c JOIN {table(db,'digues')} d ON c.digue_id=d.id
     """,(Jsonb(candidates),))
     for row in results:
         if row["hors_tracé"]:
-            reject(positions[row["id"]],"Le tronçon dépasse la longueur du tracé.","fin_m")
-        if row["chevauchement"]:
-            reject(positions[row["id"]],"Chevauchement de tronçons sur la même digue.","debut_m","fin_m")
+            reject(positions[row["id"]],"Le tronçon dépasse la longueur du tracé.","debut_m")
+        if row["sans_origine"]:
+            reject(positions[row["id"]],"Première borne obligatoire à zéro.","debut_m")
+        if row["doublon"]:
+            reject(positions[row["id"]],"Borne déjà présente sur la même digue.","debut_m")
 
 
 def validate(db,payload,selection,format_source="gpkg"):
@@ -387,9 +389,6 @@ def apply(db, preview, rows, pinned):
     if geom:
         columns.append(geom)
         expressions.append(f"ST_SetSRID(t.{quote_identifier(geom)},{db.crs.srid})")
-    if key == "ah_sections":
-        columns.extend(("valide_par","date_validation"))
-        expressions.extend(("session_user","statement_timestamp()"))
     result = db.rows(f"INSERT INTO {table(db,key)} ({','.join(map(quote_identifier,columns))}) "
                      f"SELECT {','.join(expressions)} FROM {_recordset(db,key)} t RETURNING id::text AS id",
                      (Jsonb(rows),))

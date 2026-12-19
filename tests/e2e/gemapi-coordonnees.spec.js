@@ -303,7 +303,7 @@ test("Observation rattachée, section AH indépendante et AH sans dessin en cons
     });
     const ah = await make("ah", { designation: "AH de recette", cours_eau_id:river.id });
     const section = await make("ah_sections", {
-      ah_id: ah.id, geom_reference: {type:"LineString",coordinates:[[3,50],[3.1,50.1]]},
+      ah_id: ah.id, designation:"Cours AH de recette", geom_reference: {type:"LineString",coordinates:[[3,50],[3.1,50.1]]},
     });
     await GemapiEditing.mutation("cours_eau", river, {
       geom: {

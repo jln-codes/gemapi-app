@@ -45,11 +45,11 @@ def reset_body():
         "equipements_mesure", "familles_vegetation", "fonctions_structure", "materiaux_structure",
         "observations", "ouvrages_hydrauliques", "ouvrages_particuliers", "parties_physiques", "photos",
         "positions", "prestataires", "prestations", "prestations_categorie", "rives", "sites_terrestres",
-        "sources_information", "statuts_prestations", "structures_constitutives", "suites_apporter",
+        "natures_reseau", "services_reseau", "implantations_reseau", "reseaux_equipements", "prestations_objets", "statuts_prestations", "structures_constitutives", "suites_apporter",
         "systemes", "techniciens", "troncons_virtuels", "types_cheminement", "types_desordre",
         "types_equipement_mesure", "types_ouvrage_hydraulique", "types_ouvrage_particulier",
         "types_partie_physique", "types_prestations", "types_structure",
-        "urgences", "vegetation", "_verrous_traces",
+        "urgences", "vegetation", "_verrous_traces", "_reclassement", "_compositions",
     )
     expected = ", ".join(map(literal, sorted(tables)))
     targets = ", ".join("ONLY gemapi." + identifier(name) for name in tables)

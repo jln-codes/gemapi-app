@@ -60,34 +60,34 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
         self.ids = []
         for shape in ("ST_StartPoint(geom)", "geom", "ST_Buffer(geom,1)"):
             identifier, = self.admin.execute(f"""
-                INSERT INTO desordres(digue_id,designation,geometry,lieu_dit)
+                INSERT INTO desordres(digue_id,designation,geometry,commentaire)
                 SELECT id,'Témoin homonyme',{shape},'Le Pré' FROM digues WHERE id=%s RETURNING id
             """, (self.digue,)).fetchone()
             self.ids.append(str(identifier))
         self.addCleanup(self.admin.execute,
                         "DELETE FROM desordres WHERE id=ANY(%s::uuid[])", (self.ids,))
         self.obs = []
-        old, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id,evolution)
+        old, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id,commentaire)
             VALUES (%s,'2025-01-01','RefUrgence:4','Témoin urgence historique') RETURNING id""", (self.ids[1],)).fetchone()
         self.obs.append(old)
-        new, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,evolution,suite)
-            VALUES (%s,'2026-01-01',%s,'Surveillance') RETURNING id""",
+        new, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,commentaire)
+            VALUES (%s,'2026-01-01',%s) RETURNING id""",
             (self.ids[1], "Commentaire intégral. " * 480 + " FIN-TEMOIN-CHRONOLOGIE")).fetchone()
         self.obs.append(new)
         defined, = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,urgence_id)
             VALUES (%s,'2026-01-01','RefUrgence:1') RETURNING id""", (self.ids[2],)).fetchone()
         self.obs.append(defined)
         self.addCleanup(self.admin.execute, "DELETE FROM observations WHERE id=ANY(%s)", (self.obs,))
-        self.admin.execute("""INSERT INTO photos(observation_id,commentaire,ordre,storage_key)
-            VALUES (%s,'Photo sans fichier',1,NULL),(%s,'Référence manquante',2,'temoin-absent.jpg')""", (new,new))
+        self.admin.execute("""INSERT INTO photos(observation_id,commentaire,date_photo,storage_key)
+            VALUES (%s,'Photo sans fichier',DATE '2026-01-09',NULL),(%s,'Référence manquante',DATE '2026-01-08','temoin-absent.jpg')""", (new,new))
         self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE observation_id=%s", (new,))
         for order, source in enumerate(sorted(Path("demo/photos").glob("*.jpg"))[:3],3):
             relative = f"photos/temoin-{new}-{order}.jpg"
             destination = self.media / relative
             copyfile(source, destination)
             self.addCleanup(destination.unlink)
-            self.admin.execute("""INSERT INTO photos(observation_id,commentaire,ordre,storage_key)
-                VALUES (%s,%s,%s,%s)""", (new,f"Légende {order} de l’album",order,relative))
+            self.admin.execute("""INSERT INTO photos(observation_id,commentaire,date_photo,storage_key)
+                VALUES (%s,%s,DATE '2026-01-10'-%s,%s)""", (new,f"Légende {order} de l’album",order,relative))
 
     def test_catalogue_criteres_droits_et_origine(self):
         path = REPORT + "/catalogue"
@@ -158,7 +158,7 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
 
     def test_pagination_longue_et_texte_litteral(self):
         ids = self.admin.execute("""
-            INSERT INTO observations(desordre_id,date_observation,evolution)
+            INSERT INTO observations(desordre_id,date_observation,commentaire)
             SELECT %s, date '2024-12-31' - n, repeat('Observation ' || lpad(n::text,3,'0') ||
                 ' avec <balises> & plusieurs mots. ',5)
             FROM generate_series(0,89) n RETURNING id

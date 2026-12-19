@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import sqlite3
 
-REFERENCE = "ef70da81ab670124fa30d461ba7ff4b2dbc719fdd026d2e99b283013b8fdd686"
+REFERENCE = "861d9909050b9fd76458d2c37f22c7dd7c97512f7e153b2bdbceb569d3adf0ea"
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 BATCHES = {
     "03_communes": ("communes",),
@@ -16,14 +16,14 @@ BATCHES = {
         "techniciens", "prestataires", "systemes", "ah", "digues", "ah_sections", "ah_stockage",
         "ah_ouvrage", "sites_terrestres", "parties_physiques", "structures_constitutives",
         "troncons_virtuels", "ouvrages_hydrauliques", "ouvrages_particuliers",
-        "equipements_mesure", "cheminements", "vegetation",
+        "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation",
     ),
     "15_prestations": ("prestations",),
-    "16_suivi": ("desordres", "observations", "photos"),
+    "16_suivi": ("desordres", "observations", "photos", "prestations_objets"),
 }
 METRICS = ("nombre_points", "longueur_m", "surface_m2", "surface_ha",
            "type_geometrie", "type_geometrie_postgis")
-BOOLEAN = {"direction", "valid", "actif"}
+BOOLEAN = {"direction", "valid", "actif", "invasive", "contribue_emprise"}
 
 
 def literal(value):
@@ -41,7 +41,7 @@ def table_sql(db, name):
     columns = []
     expressions = []
     for _, column, kind, _, _, _, generated in db.execute(f"PRAGMA table_xinfo({name})"):
-        if column in SQLITE_FIELDS | {"observateur","photographe"} or (generated and column != "geometry") or (name == "prestations" and column in METRICS):
+        if column in SQLITE_FIELDS or (generated and column != "geometry") or (name == "prestations" and column in METRICS):
             continue
         columns.append(column)
         if kind == "BLOB":
@@ -52,6 +52,9 @@ def table_sql(db, name):
             expressions.append(column)
     yield f"INSERT INTO gemapi.{name} ({', '.join(columns)}) VALUES"
     rows = db.execute(f"SELECT {', '.join(expressions)} FROM {name} ORDER BY id").fetchall()
+    if name == "prestataires":
+        # Indéfini est déjà livré sur toute installation neuve.
+        rows = [r for r in rows if r[columns.index("id")] != "aebba0c1-bc1e-54f1-96e6-04fdb65983e0"]
     for i, row in enumerate(rows):
         values = []
         for column, value in zip(columns, row, strict=True):
@@ -95,9 +98,9 @@ def reference(path, digest, version):
 
 
 def export(source, output, verify):
-    with reference(source, REFERENCE, 908) as db:
+    with reference(source, REFERENCE, 919) as db:
         for stem, tables in BATCHES.items():
-            lines = ["-- Montagny PostgreSQL 905, gemapi-qgis c1615ae. Provenance et licences : demo/data/SOURCES.md.",
+            lines = ["-- Montagny PostgreSQL 906, gemapi-qgis 363cf41. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]
             for table in tables:
                 lines.extend(table_sql(db, table))
@@ -115,7 +118,7 @@ def export(source, output, verify):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("sqlite", type=Path, help="montagny.sqlite livré dans le ZIP 0.9.18 de c1615ae")
+    cli.add_argument("sqlite", type=Path, help="montagny.sqlite GEMAPI complet généré depuis les sources de 363cf41")
     cli.add_argument("--output", type=Path, required=True, help="Répertoire des sept lots SQL")
     cli.add_argument("--verifier", action="store_true", help="Comparer les fichiers sans les écrire")
     args = cli.parse_args()

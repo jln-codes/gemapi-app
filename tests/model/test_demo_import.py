@@ -11,9 +11,9 @@ from psycopg2 import sql
 
 from test_demo_topologie import ROOT, territories
 
-ORACLE = ROOT / "tests/fixtures/montagny-905.json"
-SOURCE_HASH = "ef70da81ab670124fa30d461ba7ff4b2dbc719fdd026d2e99b283013b8fdd686"
-TECHNICAL = {"_verrous_traces", "web_revisions", "web_recus", "web_imports"}
+ORACLE = ROOT / "tests/fixtures/montagny-906.json"
+SOURCE_HASH = "861d9909050b9fd76458d2c37f22c7dd7c97512f7e153b2bdbceb569d3adf0ea"
+TECHNICAL = {"_compositions", "_reclassement", "_verrous_traces", "web_revisions", "web_recus", "web_imports"}
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 
 
@@ -55,15 +55,17 @@ def sqlite_reference(path):
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         names = db.execute("""SELECT name FROM pragma_table_list WHERE schema='main' AND strict=1
                               AND name NOT IN ('_ecriture','_qgis_types') ORDER BY name""").fetchall()
-        assert len(names) == 45
+        assert len(names) == 49
         for (table,) in names:
             types = {row[1]: row[2] for row in db.execute(f'PRAGMA table_xinfo("{table}")')
                      if row[1] not in SQLITE_FIELDS}
+            if table == "techniciens":
+                types["login"] = "TEXT"
             columns = sorted(types)
             geometry = [name for name, kind in types.items() if kind == "BLOB"]
             for column in geometry:
                 assert not db.execute(f'SELECT 1 FROM "{table}" WHERE ST_SRID("{column}") IS NOT 2154 LIMIT 1').fetchone()
-            fields = ", ".join(f'ST_AsBinary("{col}")' if col in geometry else f'"{col}"' for col in columns)
+            fields = ", ".join(f'ST_AsBinary("{col}")' if col in geometry else "NULL" if col == "login" else f'"{col}"' for col in columns)
             records[table] = normalized(db.execute(f'SELECT {fields} FROM "{table}" ORDER BY id'), columns)
             tables[table] = dict(columns=columns, geometry=sorted(geometry), count=len(records[table]),
                                  sha256=fingerprint(records[table]))
@@ -76,7 +78,7 @@ def check_database(cursor, schema, reference=None):
     actual = {}
     if reference:
         evidence, source_rows = sqlite_reference(reference)
-        assert evidence == json.loads((ORACLE.parent / "montagny-904.json").read_text()), "Les empreintes diffèrent de la référence SQLite figée"
+        assert evidence == oracle, "Les empreintes diffèrent de la référence SQLite figée"
     cursor.execute("SELECT relname FROM pg_class WHERE relnamespace=%s::regnamespace AND relkind='r'",
                    (sql.Identifier(schema).as_string(cursor),))
     names = {row[0] for row in cursor} - TECHNICAL
@@ -100,11 +102,7 @@ def check_database(cursor, schema, reference=None):
         cursor.execute(sql.SQL("SELECT {} FROM {} ORDER BY id").format(sql.SQL(",").join(fields), table))
         rows = normalized(cursor.fetchall(), columns)
         if reference:
-            source_columns = evidence[name]["columns"]
-            common = sorted(set(columns) & set(source_columns))
-            def project(entries, names):
-                return [tuple(row[names.index(field)] for field in common) for row in entries]
-            assert project(rows, columns) == project(source_rows[name], source_columns), name
+            assert rows == source_rows[name], name
         actual[name] = fingerprint(rows)
         assert (len(rows), actual[name]) == (expected["count"], expected["sha256"]), name
 

@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 19 décembre 2026 — socle PostgreSQL 905.**
+**État au 19 décembre 2026 — socle PostgreSQL 906, convergence applicative à poursuivre.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -14,14 +14,14 @@ Retirer les travaux abandonnés et les orientations remplacées. Les réserves e
 
 ## 1. Socle de reprise — référence courante
 
-- La branche `development` installe le modèle PostgreSQL 0.9.5 (905) sur schéma neuf. Le catalogue contient 45 tables, 475 colonnes, 118 clés étrangères et quatre vues métier.
+- La branche `development` installe le modèle PostgreSQL 0.9.6 (906) sur schéma neuf. Le catalogue métier contient 49 tables, 499 colonnes, 137 clés étrangères et quatre vues métier.
 - [Montagny](https://gemapi.dev) en EPSG:2154 et la [production privée](https://digues-app.fr) en EPSG:3950 exécutent la [distribution REC-12 128c8a9](https://github.com/jln-codes/gemapi-app/actions/runs/49122391007) derrière le [frontal HTTPS commun](docs/GEMAPI-DISTRIBUTION.md#frontal-https-externe). Le modèle 905, les données, les médias et les identités terrain ont été conservés. RECETTE-02 reste à mener sur téléphone physique et en situation multiutilisateur.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 905](model/schema_v0.9.5.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 906](model/schema_v0.9.6.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 
 ### Règles d'architecture — référence courante
 
-gemapi-app est une webapp/PWA autonome sur PostgreSQL/PostGIS et FastAPI (Apache-2.0). gemapi-qgis est un produit indépendant SQLite/SpatiaLite/QGIS. Seuls les concepts métier, nomenclatures, scénarios, règles de calcul et fonctionnalités pertinentes pour la webapp sont partageables. **Une évolution serait-elle justifiée si QGIS n'existait pas ?** Si non, elle ne doit pas être transposée.
+gemapi-app est une webapp/PWA autonome sur PostgreSQL/PostGIS et FastAPI (Apache-2.0). gemapi-qgis est un produit indépendant SQLite/SpatiaLite/QGIS. Les deux implémentations partagent un seul modèle métier canonique. Justifier chaque écart par une nécessité technique.
 
 Conserver les géométries natives PostGIS : une colonne `geom`, `geometry` ou `geom_reference` par table spatiale, contraintes de dimension/validité et index adaptés ; aucune division en colonnes points/lignes/polygones motivée par QGIS. Conserver les dix SCR métriques (2154, 3942 à 3950), les mesures générées et les calculs historiques. Ne pas importer les vues QGIS, contextes d'écriture SpatiaLite, schémas physiques ou numérotations SQLite. Les numéros de modèle restent indépendants. Pas de reprise de code GPL sans examen de licence.
 
@@ -33,12 +33,14 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Chantier | Statut | Travail restant / dépendance |
 |---|---|---|
-| Convergence PostgreSQL | En attente de validation | Valider le programme issu des deux audits et trancher les points de la section 4 avant toute implémentation. |
-| GEMAPI-SERVICES-01 | Différé | Reprendre les services avancés après stabilisation des parcours métier. Maintenir les contrôles de confidentialité. |
-| RECETTE-02 | Prévu | Qualification intégrale de la candidate, PWA physique et multiutilisateur. |
-| IA-02 | Différé | Reconnaissance vocale et saisie assistée de prestations et désordres après stabilisation des parcours métier, sans retarder la recette ni la livraison. |
-
-**GEMAPI-REUTILISATION-01 — clôturé le 19 décembre 2026.** Les formulaires, Vues et rapports sont réutilisables. La validation du programme dépend surtout des nouvelles opérations multi-objets et de leur reprise terrain.
+| GEMAPI-PG-01 | Clôturé le 19 décembre 2026 | Socle SQL 906 et Montagny 919 qualifiés sur bases jetables. Livraison technique, hors recette opérationnelle. |
+| GEMAPI-PG-02 | En attente de validation | Services de mutation, opérations transactionnelles, validation selon le contexte métier et conflits. |
+| GEMAPI-PG-03 | Prévu après PG-02 | Formulaires, fiches, cartographie et ergonomie. |
+| GEMAPI-PG-04 | Prévu après PG-03 | Vues, statistiques, rapports et exports. |
+| GEMAPI-PG-05 | Prévu après PG-04 | PWA, concurrence et réconciliation terrain. |
+| GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |
+| GEMAPI-CANONIQUE-01 | Prévu après PG-06 | Formaliser le modèle métier commun et les différences techniques justifiées après qualification des deux implémentations. |
+| RECETTE-02 | Prévu après GEMAPI-CANONIQUE-01 | Recette opérationnelle, PWA physique et multiutilisateur. |
 
 Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 
@@ -55,25 +57,16 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ## 4. Autres sujets ouverts à vérifier
 
-### Convergence PostgreSQL — en attente de validation
+### Convergence — référence courante
 
-La référence métier est le [contrat canonique GEMAPI 919, édition complète](https://github.com/jln-codes/gemapi-qgis/blob/363cf4132d502d51f2e11b72c7bf301a4a72bfe3/docs/CONTRAT-METIER-CANONIQUE.md) de la [révision qualifiée](https://github.com/jln-codes/gemapi-qgis/actions/runs/50345869608). Le modèle installé reste PostgreSQL 905.
+Le [contrat canonique GEMAPI 919 complet](https://github.com/jln-codes/gemapi-qgis/blob/363cf4132d502d51f2e11b72c7bf301a4a72bfe3/docs/CONTRAT-METIER-CANONIQUE.md) fixe le modèle métier. Pour les fiches concernées, appliquer la [clarification de validation](https://github.com/jln-codes/gemapi-qgis/commit/07a771c51081623b596d694ac8a79960676c3830). Bureau validé par défaut, collecte terrain, reprise à contrôler et reclassement à revoir. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
-**Décisions de cadrage — référence courante**
-
-- Adopter les nomenclatures 919, Réseaux et équipements et le découpage continu des tronçons virtuels. Exclure les cours d’eau des dates de suivi. Présenter leur source facultative comme « Origine de la donnée ». Retirer `sources_information` et ses quatre références sauf besoin Web autonome soumis au responsable.
-- Réunir composants et désordres dans `prestations_objets` avec neuf FK alternatives et une cible par lien. Distinguer admission, promotion et maintien des liens historiques. Conserver une géométrie PostGIS et traiter séparément les dimensions des captures mixtes.
-- Au changement de principal, conserver la forme propre, recopier le nouveau parent en mode patrimoine et recapturer en mode associatif uniquement si les contributeurs changent, même à résultat géométrique identique. Un reclassement à identité et géométrie constantes préserve la capture associative.
-- Protéger transferts et reclassements individuels, conserver UUID, création, dépendances admissibles et originaux. Refuser toute perte silencieuse, notamment d’urgence significative.
-- Sur les fiches soumises à validation, retenir la création ordinaire au bureau comme validée, la collecte terrain et la reprise historique à contrôler comme non validées. Revalider la cible après reclassement. La synchronisation ne valide rien. Le contexte métier est indépendant du terminal et du réseau.
-
-**Programme proposé — en attente de validation.** Définir un contrat cible unique et ses preuves sur Montagny, puis sécuriser les opérations transactionnelles avant de raccorder les formulaires, les fiches et la carte. Adapter en parallèle les Vues, statistiques et rapports sans double comptage. Qualifier la projection et le rejeu terrain avec les nouvelles dépendances avant RECETTE-02.
-
-**Décisions restantes — à arbitrer**
-
-- Fixer le numéro et les choix physiques PostgreSQL, les séries de désignation concurrentes, les descriptifs propres au 905, le tri chronologique des albums et les écarts de Montagny.
-- Préciser le choix du contexte dans Carte, la validation des imports SIG ordinaires et des modifications terrain, ainsi que l’attestation des sections AH. La création validée au bureau diverge de l’état initial non validé prévu par le contrat 919 pour ces sections.
-- Définir les droits sur les liens et le reclassement, le traitement d’un lien retiré puis recréé et la portée des restitutions par association. Fixer les preuves de continuité, les confirmations et le périmètre atomique du rejeu après changement de famille.
+- **PG-02 — prévu.** Protéger le choix du contexte, les séries et les liens historiques. Conserver la capture associative à contributeurs inchangés, y compris lors du reclassement à géométrie constante. Reprendre le nouveau principal en mode patrimoine et conserver le dessin propre.
+- **PG-03 et PG-04 — prévu.** Harmoniser fiches, sélecteurs, légendes, formulaires, rapports et notices. Regrouper « Digues et tronçons » et « Aménagements hydrauliques ». Employer Digues, Tronçons, Aménagements hydrauliques, Ouvrages AH, Zones de stockage AH, Cours d’eau AH, Cours d’eau et Ouvrages hydrauliques pour `digues`, `troncons_virtuels`, `ah`, `ah_ouvrage`, `ah_stockage`, `ah_sections`, `cours_eau` et `ouvrages_hydrauliques` et leurs vues. Retirer des interfaces « tronçons virtuels », « tracés propres des digues » et « sections AH » sans renommer le SQL.
+- **PG-03 — prévu.** Remplacer l’icône PostgreSQL par le SVG Tabler power fourni (24 × 24, trait currentColor de 2, extrémités arrondies, chemins `M7 6a7.75 7.75 0 1 0 10 0` et `M12 4l0 8`), à droite du réseau. Une seule commande de déconnexion avec retour direct à l’accueil.
+- **PG-03 et PG-05 — prévu.** Aligner les acquisitions Web et PWA sur la convention photographique par filiation et UUID, créer les répertoires côté serveur et conserver références et originaux après transfert ou reclassement.
+- **PG-05 — prévu.** Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
+- **Intégrations différées après stabilisation Web/PWA.** Kraaft en lecture seule et qualification métier, adaptateur IA OpenAI, Mistral et DeepSeek, IA-02, Pl@ntNet, Seek et iNaturalist, import photographique en masse non prioritaire, GEMAPI-SERVICES-01. Réexamen de QGIS/PostgreSQL suspendu jusqu’à arbitrage. Aucun de ces sujets ne conditionne la convergence.
 
 ### Autres arbitrages
 

@@ -1,4 +1,4 @@
-"""Maintenance explicite de la livraison 905. Python standard et psql 16+."""
+"""Maintenance explicite de la livraison 906. Python standard et psql 16+."""
 import argparse
 from pathlib import Path
 import re
@@ -70,7 +70,7 @@ END $guard$;
 def references(schema):
     # Nomenclatures livrées par l'installateur, sans attribution historique.
     source = (MODEL / "references.sql").read_text()
-    tables = ("types_prestations", "statuts_prestations")
+    tables = ("types_prestations", "statuts_prestations", "prestataires")
     before = [f"ALTER TABLE gemapi.{name} DISABLE TRIGGER tr_stamp;" for name in tables]
     after = [f"ALTER TABLE gemapi.{name} ENABLE TRIGGER tr_stamp;" for name in tables]
     return render("\n".join([*before, source, *after]), schema)

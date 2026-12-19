@@ -573,7 +573,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(found.objet.champs.designation).toBe("Intention multi-onglets");
 });
 
-for (const version of [800, 901, 902, 903, 904]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
+for (const version of [800, 901, 902, 903, 904, 905]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
@@ -653,7 +653,7 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
     const file = new File([Uint8Array.from(atob(image), c => c.charCodeAt(0))], "photo.jpg", {type:"image/jpeg"});
     const old = (await editor.loadForm("prestations",id)).objet;
     await editor.saveBundle("prestations",old,{description:"Dossier modifié"},{},[2,1].map(ordre => ({
-      row:{id:crypto.randomUUID(),file},fields:{prestation_id:id,ordre,designation:"Vue " + ordre},
+      row:{id:crypto.randomUUID(),file},fields:{prestation_id:id,date_photo:"2026-01-0"+(3-ordre),designation:"Vue " + ordre},
     })));
     const next = await vault.read();
     const entries = (await editor.loadForm("prestations",id)).objet.photos;
@@ -675,7 +675,7 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
     const parent = (await editor.loadForm("prestations",id)).objet;
     await editor.saveBundle("prestations",parent,{}, {},[
       {row:{original:parent.photos[0]},remove:true},
-      {row:{original:parent.photos[1]},fields:{ordre:1,commentaire:"Sur site"}},
+      {row:{original:parent.photos[1]},fields:{date_photo:"2026-02-01",commentaire:"Sur site"}},
     ]);
     const cut = {...api, async send(url,options) {
       const response = await api.send(url,options);
@@ -690,11 +690,11 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
     const retained = await vault.file(after.operations.find(o=>o.media).media);
     await vault.close();
     return {lost, statuses:after.operations.map(o=>o.status), retained:retained.size,
-      photos:photos.map(row=>[row.champs.ordre,row.champs.commentaire,row.reference_fichier])};
+      photos:photos.map(row=>[row.champs.date_photo,row.champs.commentaire,row.reference_fichier])};
   },setup);
   expect(result.lost).toBe(true);
   expect(result.statuses).toEqual(Array(7).fill("confirmee"));
-  expect(result.photos).toEqual([[1,"Sur site",true]]);
+  expect(result.photos).toEqual([["2026-02-01","Sur site",true]]);
   expect(result.retained).toBe(fs.statSync("demo/photos/photo_1x1.jpg").size);
 });
 

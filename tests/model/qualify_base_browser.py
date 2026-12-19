@@ -43,19 +43,19 @@ def prepare_base_fiches_fixture():
         VALUES ('00000000-0000-4000-8000-000000000810','Désordre de qualification',
                 DATE '2024-01-01', DATE '2024-12-31', TRUE, 'Commentaire de qualification',(SELECT id FROM digues ORDER BY id LIMIT 1),
                 (SELECT ST_StartPoint(geom) FROM digues ORDER BY id LIMIT 1));
-        INSERT INTO observations(id,desordre_id,date_observation,designation,evolution,suite,valid)
+        INSERT INTO observations(id,desordre_id,date_observation,designation,commentaire,valid)
         VALUES ('00000000-0000-4000-8000-000000000811','00000000-0000-4000-8000-000000000810',
-                DATE '2024-12-21','Suivi récent','Évolution renseignée','Contrôle',TRUE),
+                DATE '2024-12-21','Suivi récent','Évolution renseignée · Contrôle',TRUE),
                ('00000000-0000-4000-8000-000000000812','00000000-0000-4000-8000-000000000810',
-                DATE '2024-12-20','Suivi précédent',NULL,NULL,FALSE);
+                DATE '2024-12-20','Suivi précédent',NULL,FALSE);
         INSERT INTO observations(desordre_id,date_observation,designation)
         SELECT '00000000-0000-4000-8000-000000000810',DATE '2024-11-30'-n,'Historique '||n
         FROM generate_series(1,22) n;
-        INSERT INTO photos(observation_id,designation,storage_key,ordre,date_photo) VALUES
-         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',1,DATE '2024-12-21'),
-         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',2,NULL),
-         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',1,DATE '2024-12-23'),
-         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',2,DATE '2024-12-20');
+        INSERT INTO photos(observation_id,designation,storage_key,date_photo) VALUES
+         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',DATE '2024-12-22'),
+         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',NULL),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',DATE '2024-12-23'),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',DATE '2024-12-20');
         INSERT INTO photos(observation_id,designation,date_photo)
         SELECT o.id,'Archive '||n,DATE '2024-10-01'-n FROM observations o CROSS JOIN generate_series(1,18) n
         WHERE o.desordre_id='00000000-0000-4000-8000-000000000810' AND o.designation='Historique 22';

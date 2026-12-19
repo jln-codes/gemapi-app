@@ -74,21 +74,20 @@ def register_base_routes(app, read, verify_origin):
                 direct_parent = {"observations": "observation_id", "prestations": "prestation_id"}.get(famille)
                 if direct_parent:
                     predicate = f"p.{direct_parent}=%s"
-                    order = "ordre,id"
                 else:
                     parent = OBSERVATION_PARENTS.get(famille)
                     if not parent:
                         fail(404, "Cette famille ne porte pas de photographies directes ou de suivi.")
                     predicate = f"o.{parent}=%s"
-                    order = "coalesce(date_photo,date_observation) DESC,ordre,id"
                 rows = db.rows(f"""WITH photos AS (
-                    SELECT p.id,p.designation,p.ordre,p.date_photo,p.commentaire,p.prestation_id,
+                    SELECT p.id,p.designation,coalesce(p.date_photo,o.date_observation,pr.date_fin) AS chronologie,p.date_photo,p.commentaire,p.prestation_id,
                         p.observation_id,o.date_observation,o.designation AS observation,p.storage_key IS NOT NULL AS media
                     FROM {db.schema}.photos p LEFT JOIN {db.schema}.observations o ON o.id=p.observation_id
+                    LEFT JOIN {db.schema}.prestations pr ON pr.id=p.prestation_id
                     WHERE {predicate})
                     SELECT total,page.* FROM (SELECT count(*) AS total FROM photos) n
-                    LEFT JOIN (SELECT * FROM photos ORDER BY {order} LIMIT 20 OFFSET %s) page ON true
-                    ORDER BY {order}""", (id, offset))
+                    LEFT JOIN (SELECT * FROM photos ORDER BY chronologie DESC NULLS LAST,id LIMIT 20 OFFSET %s) page ON true
+                    ORDER BY chronologie DESC NULLS LAST,id""", (id, offset))
                 total = rows[0]["total"]
                 page = {"items": [{k: v for k, v in row.items() if k != "total"} for row in rows if row["id"]]}
                 if photographies:
@@ -100,8 +99,7 @@ def register_base_routes(app, read, verify_origin):
                 parent = OBSERVATION_PARENTS.get(famille)
                 if not parent:
                     fail(404, "Cette famille ne porte pas d’observations directes.")
-                sql = f"""SELECT o.id, o.designation, o.date_observation, o.evolution,
-                    o.suite, o.nombre_desordres, o.valid, u.libelle AS urgence, s.libelle AS suite_apporter
+                sql = f"""SELECT o.id, o.designation, o.date_observation, o.commentaire, o.valid, u.libelle AS urgence, s.libelle AS suite_apporter
                     FROM {db.schema}.observations o
                     LEFT JOIN {db.schema}.urgences u ON u.id=o.urgence_id
                     LEFT JOIN {db.schema}.suites_apporter s ON s.id=o.suite_apporter_id

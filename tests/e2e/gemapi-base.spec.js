@@ -572,9 +572,9 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
   await editor.locator('[name="desordre_id"]').focus();
   await expect(editor.locator('.base-editor-field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
-  await editor.locator('[name="evolution"]').fill("Évolution modifiée dans Base");
+  await editor.locator('[name="commentaire"]').fill("Évolution modifiée dans Base");
   await editor.getByRole("button",{name:"Enregistrer"}).click();
-  await expect(pane.locator('[data-field="evolution"]')).toHaveText("Évolution modifiée dans Base");
+  await expect(pane.locator('[data-field="commentaire"]')).toHaveText("Évolution modifiée dans Base");
   await technical.locator("summary").click();
   await pane.getByRole("button",{name:"Ajouter une photographie"}).click();
   await expectChildForm(pane,"Photo","Contexte parental");

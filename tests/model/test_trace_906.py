@@ -1,4 +1,4 @@
-"""Attribution 905 sous login natif, SET ROLE et fonctions privilégiées."""
+"""Attribution 906 sous login natif, SET ROLE et fonctions privilégiées."""
 
 from contextlib import closing
 import unittest
@@ -8,7 +8,7 @@ import psycopg
 from test_map_consultation import DisposableDemo, SCHEMA
 
 
-class Trace905(DisposableDemo, unittest.TestCase):
+class Trace906(DisposableDemo, unittest.TestCase):
     def test_trace_initiale_et_role_effectif(self):
         with closing(psycopg.connect(host=self.admin.info.host, dbname=self.admin.info.dbname,
                                     user="patrimoine", password=self.password, autocommit=True)) as db:
@@ -26,12 +26,12 @@ class Trace905(DisposableDemo, unittest.TestCase):
                 db.execute("UPDATE systemes SET cree_par='Un autre auteur' WHERE id=%s",(identifier,))
             with self.assertRaises(psycopg.errors.CheckViolation):
                 db.execute("UPDATE systemes SET cree_le=NULL WHERE id=%s",(identifier,))
-            self.admin.execute(f"""CREATE FUNCTION "{SCHEMA}".witness_trace_905(uuid) RETURNS void
+            self.admin.execute(f"""CREATE FUNCTION "{SCHEMA}".witness_trace_906(uuid) RETURNS void
                 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
                 UPDATE "{SCHEMA}".systemes SET commentaire='Témoin',modifie_par='Usurpé'
                 WHERE id=$1 $$""")
-            self.addCleanup(self.admin.execute,f'DROP FUNCTION "{SCHEMA}".witness_trace_905(uuid)')
-            db.execute("SELECT witness_trace_905(%s)",(identifier,))
+            self.addCleanup(self.admin.execute,f'DROP FUNCTION "{SCHEMA}".witness_trace_906(uuid)')
+            db.execute("SELECT witness_trace_906(%s)",(identifier,))
             row = db.execute("""SELECT cree_par,cree_le,modifie_par,date_modification,version FROM systemes
                                 WHERE id=%s""",(identifier,)).fetchone()
             self.assertEqual(row[:3],("patrimoine",created,"patrimoine"))

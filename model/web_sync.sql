@@ -26,7 +26,7 @@ DECLARE
 BEGIN
     FOR famille IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname=destination AND c.relkind='r'
-          AND c.relname NOT IN ('web_revisions','_verrous_traces') ORDER BY c.relname
+          AND c.relname NOT IN ('web_revisions','_verrous_traces','_reclassement','_compositions') ORDER BY c.relname
     LOOP
         INSERT INTO gemapi.web_revisions (famille) VALUES (famille);
         FOREACH evenement IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE'] LOOP

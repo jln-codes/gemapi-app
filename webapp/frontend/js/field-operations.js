@@ -3,7 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
-  const MODEL_VERSION = 905;
+  const MODEL_VERSION = 906;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
@@ -103,9 +103,11 @@
   }
   function children(data, family, id) {
     const link = family === "prestations" ? "prestation_id" : "observation_id";
+    const parent = data.records[entity(family,id)]?.state.champs;
+    const date = photo => photo.champs.date_photo || parent?.date_observation || parent?.date_fin || "";
     return Object.values(data.records)
       .filter(r => r.family === "photos" && !r.removed && !r.detached && r.state.champs[link] === id)
-      .map(r => r.state).sort((a,b) => a.champs.ordre - b.champs.ordre || a.id.localeCompare(b.id));
+      .map(r => r.state).sort((a,b) => date(b).localeCompare(date(a)) || a.id.localeCompare(b.id));
   }
   function intent(data, family, old, fields, extra, media, remove = false) {
     if (!compatible(data))

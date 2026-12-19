@@ -11,7 +11,7 @@
     "parties_physiques",
     "structures_constitutives",
     "troncons_virtuels",
-    "equipements_mesure",
+    "equipements_mesure", "reseaux_equipements",
     "ouvrages_particuliers",
     "cheminements",
     "vegetation",

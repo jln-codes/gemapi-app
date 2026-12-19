@@ -52,6 +52,8 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.save(client, "observations", {**values, "urgence_id": None}, expect=422)
             first = self.save(client, "observations", values)
             self.assertEqual(first["champs"]["urgence_id"], "RefUrgence:99")
+            self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"}, expect=422)
+            values = {"desordre_id": self.identifier("desordres"), "date_observation": "2027-01-01"}
             second = self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"})
             edited = self.save(client, "observations", {"designation": "Urgence conservée"}, second)
             self.assertEqual(edited["champs"]["urgence_id"], "RefUrgence:3")
@@ -111,14 +113,15 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     template[name] = self.identifier(parent)
                 self.save(client, family, template, expect=422)
 
-    def test_transfert_sept_familles_sous_revision(self):
+    def test_transfert_huit_familles_sous_revision(self):
         families = {"parties_physiques", "structures_constitutives", "cheminements", "vegetation",
-                    "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure"}
+                    "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure","reseaux_equipements"}
         def history():
             # Inclure les rattachements, dates, révisions et captures de tout le suivi,
             # y compris les descendants absents de la première page de relations.
             return self.admin.execute("""
-                SELECT (SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM prestations p),
+                SELECT (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM prestations_objets l),
+                       (SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM prestations p),
                        (SELECT array_agg(ST_AsEWKB(geom) ORDER BY id) FROM prestations),
                        (SELECT jsonb_agg(to_jsonb(d) ORDER BY id) FROM desordres d),
                        (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM observations o),
@@ -161,16 +164,16 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.assertFalse(any(row.get("transfert") for row in client.get("/api/edition/capacites").json().values()))
                 self.save(client, family, proposal, state, expect=403)
 
-    def test_designation_section_vide_et_longueur_generee(self):
+    def test_designation_section_obligatoire_et_longueur_generee(self):
         with self.login("patrimoine") as client:
             source = self.template(client, "ah_sections")["champs"]
-            section = self.save(client, "ah_sections", {**source, "designation": None})
+            self.save(client, "ah_sections", {**source, "designation": None}, expect=422)
+            section = self.save(client, "ah_sections", source)
             identifier = section["id"]
-            fallback = "Section " + identifier[:8]
-            for name in (None, "Section du seuil"):
-                if name:
+            for name in (source["designation"], "Section du seuil"):
+                if name != source["designation"]:
                     section = self.save(client, "ah_sections", {"designation": name}, section)
-                label = name or fallback
+                label = name
                 response = client.get("/api/consultation/ah_sections/" + identifier)
                 self.assertEqual(response.status_code, 200, response.text)
                 detail = response.json()
@@ -252,10 +255,12 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                         values["ah_id"] = self.save(c, "ah", {"designation": "AH stockage test"})["id"]
                     if key == "troncons_virtuels":
                         digue = self.save(c, "digues", self.template(c, "digues")["champs"])
-                        values.update(digue_id=digue["id"], debut_m=0, fin_m=1)
+                        values.pop("fin_m")
+                        values.update(digue_id=digue["id"], debut_m=0)
                     created = self.save(c, key, values)
                     if key == "troncons_virtuels":
-                        edit = {"fin_m": 2}
+                        self.save(c,key,{"fin_m":2},created,expect=422)
+                        edit = {"designation": "Tronçon de test"}
                     else:
                         name = next(k for k in ("commentaire", "nom", "designation", "description", "libelle")
                                     if k in values)
@@ -350,6 +355,8 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     with self.subTest(family=key, parent=parent):
                         fields = dict(values)
                         fields[col] = self.identifier(parent)
+                        if key == "observations" and parent != "desordres":
+                            fields["urgence_id"] = "RefUrgence:99"
                         if key == "prestations":
                             fields["geom"] = (
                                 {"type": "MultiPoint", "coordinates": [point["coordinates"]]}
@@ -475,7 +482,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 p = self.save(c, "prestations", self.template(c, "prestations")["champs"])
                 photos = []
                 for order in (2, 1, 2):
-                    state = self.save(c, "photos", {"prestation_id": p["id"], "ordre": order})
+                    state = self.save(c, "photos", {"prestation_id": p["id"], "date_photo": f"2026-01-0{3-order}"})
                     url = f"/api/edition/photos/{state['id']}/medias/original"
                     mutation = {**headers(state), "Operation-Id": str(uuid4())}
                     result = c.put(url, headers=mutation, content=data)
@@ -564,18 +571,21 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def test_trace_et_decoupage_revalides_dans_la_meme_transaction(self):
         with self.login("patrimoine") as editor, self.login("patrimoine") as bureau:
             digue = self.save(editor, "digues", self.template(editor,"digues")["champs"])
-            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "designation":"Tronçon du port", "debut_m":0, "fin_m":5})
+            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "designation":"Tronçon du port", "debut_m":0})
             first = self.template(editor,"digues",digue["id"])
             trace = {"type":"LineString","coordinates":[[4.73,45.61],[4.74,45.61]]}
             self.save(editor,"digues",{"geom":trace},first,expect=409)
-            self.save(bureau,"troncons_virtuels",{"fin_m":6},child)
+            second = self.save(bureau,"troncons_virtuels",{"digue_id":digue["id"],"debut_m":6})
             self.save(editor,"digues",{"geom":trace},first,revalider_decoupage=first["decoupage"]["revision"],expect=409)
             fresh = self.template(editor,"digues",digue["id"])
             tiny = {"type":"LineString","coordinates":[[4.73,45.61],[4.73000001,45.61]]}
             self.save(editor,"digues",{"geom":tiny},fresh,revalider_decoupage=fresh["decoupage"]["revision"],expect=422)
             self.assertEqual(self.template(editor,"digues",digue["id"]),fresh)
             saved = self.save(editor,"digues",{"geom":trace},fresh,revalider_decoupage=fresh["decoupage"]["revision"])
-            self.assertEqual(saved["decoupage"]["troncons"],[{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6}])
+            intervals = saved["decoupage"]["troncons"]
+            self.assertEqual(intervals[0],{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6})
+            self.assertEqual(intervals[1]["id"],second["id"])
+            self.assertGreater(intervals[1]["fin_m"],6)
             self.assertNotEqual(saved["revision"],fresh["revision"])
 
     def test_creation_identity_racing_writer_and_invalid_coordinates(self):

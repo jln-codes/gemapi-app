@@ -10,25 +10,26 @@ from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, di
 from .prestation_quantity import writable_quantity
 
 FIELDS = {
-    "systemes": "designation commentaire classement population_protegee niveau_protection valid",
-    "digues": "designation identifiant_externe commentaire source_trace geom",
-    "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin source_id cote_id geometry",
-    "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id source_id geometry",
-    "troncons_virtuels": "designation debut_m fin_m",
+    "systemes": "designation date_debut date_fin commentaire classement population_protegee niveau_protection valid",
+    "digues": "designation date_debut date_fin commentaire geom",
+    "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin cote_id geometry",
+    "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id geometry",
+    "troncons_virtuels": "designation date_debut date_fin debut_m",
     "cours_eau": "designation type_ecoulement direction source geom",
-    "ah": "designation categorie",
-    "ah_ouvrage": "designation geom",
-    "ah_stockage": "designation geom",
-    "ah_sections": "designation geom_reference commentaire",
-    "sites_terrestres": "designation geom",
-    "vegetation": "designation cote_id position_id famille_vegetation commentaire date_debut date_fin valid geometry",
+    "ah": "designation date_debut date_fin categorie",
+    "ah_ouvrage": "designation date_debut date_fin geom",
+    "ah_stockage": "designation date_debut date_fin geom",
+    "ah_sections": "designation date_debut date_fin geom_reference commentaire valid",
+    "sites_terrestres": "designation date_debut date_fin geom",
+    "vegetation": "designation cote_id position_id famille_vegetation invasive commentaire date_debut date_fin valid geometry",
     "cheminements": "designation cote_id position_id type_cheminement_id commentaire date_debut date_fin valid geometry",
     "ouvrages_particuliers": "designation cote_id position_id type_id commentaire date_debut date_fin valid geometry",
-    "equipements_mesure": "designation type_id commentaire date_debut date_fin cote_id position_id source_id dimension_horizontale dimension_verticale valid geometry",
-    "ouvrages_hydrauliques": "designation cote_id position_id type_id commentaire date_debut date_fin longueur largeur_max hauteur annee_construction valid geometry",
+    "equipements_mesure": "designation type_id commentaire date_debut date_fin cote_id position_id valid geometry",
+    "ouvrages_hydrauliques": "designation cote_id position_id type_id commentaire date_debut date_fin valid geometry",
+    "reseaux_equipements": "designation nature_id service_id implantation_id commentaire date_debut date_fin cote_id position_id valid geometry",
     "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id geom",
-    "desordres": "designation commentaire type_desordre_id categorie_desordre_id lieu_dit cote_id position_id source_id date_debut date_fin valid geometry",
-    "observations": "designation date_observation urgence_id evolution suite suite_apporter_id nombre_desordres valid",
+    "desordres": "designation commentaire type_desordre_id categorie_desordre_id cote_id position_id date_debut date_fin valid geometry",
+    "observations": "designation date_observation urgence_id commentaire suite_apporter_id valid",
     "photos": photo_records.PHOTO_FIELDS,
 }
 GEOMETRY = {"geom", "geometry", "geom_reference"}
@@ -42,7 +43,7 @@ ALLOWED_SHAPES = {
     "parties_physiques": (*LINES, *POLYGONS), "structures_constitutives": (*LINES, *POLYGONS),
     "equipements_mesure": POINTS, "cheminements": LINES,
     **dict.fromkeys(("ouvrages_hydrauliques", "ouvrages_particuliers", "vegetation",
-                     "desordres", "prestations"), GEOMETRY_TYPES),
+                     "reseaux_equipements", "desordres", "prestations"), GEOMETRY_TYPES),
 }
 LOCATION_DEFAULTS = {"cote_id": "RefCote:99", "position_id": "RefPosition:99", "rive_id": "RefRive:99"}
 DEFAULT_URGENCY = "RefUrgence:99"
@@ -103,8 +104,6 @@ def describe(db, key):
             field["types"] = ALLOWED_SHAPES[key]
             if key == "prestations":
                 field["capture_parent"] = True
-        if (key, name) == ("photos", "ordre"):
-            field.update(required=True, default=1, min=1)
         if name in LOCATION_DEFAULTS:
             field.update(required=True, default=LOCATION_DEFAULTS[name], default_label="Indéfini")
         if (key, name) == ("observations", "urgence_id"):
@@ -149,12 +148,14 @@ def option_query(db, ref, query, offset, selected, *, proof):
 ROW_REVISION = "encode(sha256(pg_catalog.record_send(t) || pg_catalog.xidsend(t.xmin)),'hex')"
 
 
-def snapshot_columns(key):
+def snapshot_columns(key, schema):
     names = fields(key)
     projection = [
         f"ST_AsGeoJSON(ST_Transform(t.{n},4326),15)::json AS {n}" if n in GEOMETRY else "t." + n
         for n in names
     ]
+    if key == "troncons_virtuels":
+        projection.append(f"(SELECT fin_m FROM {schema}.troncons_virtuels_carte WHERE id=t.id) AS fin_m")
     if key == "photos":
         projection.append("t.storage_key IS NOT NULL AS reference_fichier")
     if key == "prestations":
@@ -166,7 +167,7 @@ def snapshot_columns(key):
 
 def snapshot(db, key, identifier, lock=False):
     row = db.rows(
-        f"""SELECT {snapshot_columns(key)}
+        f"""SELECT {snapshot_columns(key, db.schema)}
         FROM {db.schema}.{key} t WHERE t.id=%s {'FOR UPDATE OF t' if lock else ''}""",
         (identifier,),
     )
@@ -177,13 +178,14 @@ def snapshot(db, key, identifier, lock=False):
     if key in photo_records.PARENT_COLUMNS:
         extra["photos"] = photo_records.children(db, key, identifier)
     if key == "digues":
-        # Même ordre de verrouillage pour le contrôle puis la réinsertion des UUID.
+        # La révision porte sur les lignes stockées. Seule la fin est dérivée.
         extra["decoupage"] = db.rows(f"""
             SELECT encode(sha256(convert_to(coalesce(string_agg(revision,'' ORDER BY id),''),'UTF8')),'hex') AS revision,
                    coalesce(json_agg(json_build_object('id',id,'designation',designation,'debut_m',debut_m,'fin_m',fin_m)
                                      ORDER BY debut_m,id),'[]') AS troncons
-            FROM (SELECT id,designation,debut_m,fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
-                  FROM {db.schema}.troncons_virtuels v WHERE digue_id=%s ORDER BY id
+            FROM (SELECT v.id,v.designation,v.debut_m,c.fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
+                  FROM {db.schema}.troncons_virtuels v JOIN {db.schema}.troncons_virtuels_carte c ON c.id=v.id
+                  WHERE v.digue_id=%s ORDER BY v.id
                   {'FOR UPDATE OF v' if lock else ''}) intervals
         """, (identifier,))[0]
     return snapshot_row(key, state, extra)
@@ -281,15 +283,11 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
     if (key == "prestations" and previous and previous["champs"].get("cours_eau_id")
             and "cours_eau_id" in values and not values["cours_eau_id"] and "rive_id" not in values):
         values = {**values, "rive_id": LOCATION_DEFAULTS["rive_id"]}
-    intervals = []
     if revalider_decoupage is not None:
         if key != "digues" or previous is None or "geom" not in values:
             fail(422, "La revalidation concerne une correction du tracé de digue.")
         if revalider_decoupage != previous["decoupage"]["revision"]:
             fail(409, "Le découpage a changé. Vérifiez à nouveau les bornes.")
-        intervals = previous["decoupage"]["troncons"]
-        db.db.execute(f"DELETE FROM {db.schema}.troncons_virtuels WHERE digue_id=%s AND id=ANY(%s::uuid[])",
-                      (identifier, [entry["id"] for entry in intervals]))
     elif key == "digues" and previous and "geom" in values and previous["decoupage"]["troncons"]:
         fail(409, "Revalidez les tronçons virtuels avant de modifier le tracé.")
     table = db.schema + "." + key
@@ -297,6 +295,9 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
     terms, args = [], []
     for name, value in values.items():
         term, arg = expression(db, name, value)
+        if name == "geom" and revalider_decoupage is not None:
+            db.db.execute(f"SELECT {db.schema}.confirmer_trace(%s,{term},%s)",
+                          (identifier, arg, revalider_decoupage))
         terms.append(term)
         args.append(arg)
     if key == "prestations":
@@ -324,9 +325,6 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
         elif previous is None:
             fail(422, "Dessinez une géométrie ou demandez la capture du patrimoine.")
     if identifier is None:
-        if key == "ah_sections":
-            columns.extend(("valide_par", "date_validation"))
-            terms.extend(("session_user", "statement_timestamp()"))
         if creation_id:
             columns.append("id")
             terms.append("%s")
@@ -337,9 +335,5 @@ def save(db, key, identifier, values, revision, *, capture_parent=False, creatio
     else:
         pairs = [f"{name}={term}" for name, term in zip(columns, terms)]
         db.db.execute(f"UPDATE {table} SET {','.join(pairs)} WHERE id=%s", [*args, identifier])
-    if intervals:
-        db.db.execute(f"""INSERT INTO {db.schema}.troncons_virtuels(id,digue_id,designation,debut_m,fin_m)
-                       SELECT id,%s,designation,debut_m,fin_m FROM jsonb_to_recordset(%s)
-                       t(id uuid,designation text,debut_m double precision,fin_m double precision)""",(identifier,Jsonb(intervals)))
     db.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
     return snapshot(db, key, identifier)

@@ -206,8 +206,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         for user in ("lecture", "prestation", "patrimoine"):
             with self.subTest(user=user), self.login(user) as c:
                 catalogue = c.get("/api/consultation/catalogue-carte").json()
-                self.assertEqual(len(catalogue), 21)
-                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 17)
+                self.assertEqual(len(catalogue), 22)
+                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 18)
                 self.assertEqual(sum(f["initial"] for f in catalogue), 6)
                 for family in catalogue:
                     key = family["famille"]
@@ -501,7 +501,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             code = self.admin.execute("SELECT insee FROM communes ORDER BY insee LIMIT 1").fetchone()[0]
             self.assertEqual(c.get("/api/consultation/recherche", params={"commune": code}).status_code, 200)
             photo, pid, key = next((photo, parent, key) for photo, parent, key in self.admin.execute(
-                "SELECT id,prestation_id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY ordre,id")
+                "SELECT id,prestation_id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY date_photo DESC NULLS LAST,id")
                 if (self.media / key).is_file())
             record = c.get("/api/prestations/" + str(pid)).json()
             self.assertTrue(next(p["reference_fichier"] for p in record["photos"] if p["id"] == str(photo)))

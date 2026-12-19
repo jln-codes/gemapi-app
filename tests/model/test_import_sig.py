@@ -1,4 +1,4 @@
-"""GeoPackages fictifs et recettes HTTP/SQL 905 sous droits individuels."""
+"""GeoPackages fictifs et recettes HTTP/SQL 906 sous droits individuels."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -84,8 +84,8 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                             values[name]="Témoin "+key
                         elif name=="insee":
                             values[name]="00001"
-                        elif name in {"debut_m","fin_m"}:
-                            values[name]=0 if name=="debut_m" else 10
+                        elif name=="debut_m":
+                            values[name]=0
                         elif field.get("reference") and name!="cours_eau_id":
                             reference=field["reference"]
                             if reference in parents and name in {"digue_id","systeme_endiguement_id","ah_id"}:
@@ -185,9 +185,9 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             parents.update(digue_id={"colonne":"digue"},ah_section_id={"colonne":"section"})
             rejected = self.preview(client,file["source"],"parties_physiques",parents)
             self.assertIn("Contrainte métier",str(rejected["erreurs"]))
-            file=self.upload(client,[("objets",ogr.wkbNone,[({"digue":digue,"debut":0,"fin":"999999"},None)])])
+            file=self.upload(client,[("objets",ogr.wkbNone,[({"digue":digue,"debut":"999999"},None)])])
             result=self.preview(client,file["source"],"troncons_virtuels",{
-                "digue_id":{"colonne":"digue"},"debut_m":{"colonne":"debut"},"fin_m":{"colonne":"fin"}})
+                "digue_id":{"colonne":"digue"},"debut_m":{"colonne":"debut"}})
             self.assertIn("dépasse",str(result["erreurs"]))
 
     def test_collision_et_rollback_transactionnel(self):

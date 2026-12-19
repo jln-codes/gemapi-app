@@ -28,7 +28,7 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             JOIN pg_attribute col ON col.attrelid=c.conrelid AND col.attnum=c.conkey[1]
             WHERE c.conrelid='observations'::regclass AND c.contype='f' AND col.atttypid='uuid'::regtype
             ORDER BY parent.relname""").fetchall()
-        self.assertEqual(len(parents), 13)
+        self.assertEqual(len(parents), 14)
         with self.login("lecture") as c:
             self.assertEqual(c.get("/api/data/view-catalog").json()["observation_parents"], dict(parents))
             for family, fk in parents:
@@ -106,7 +106,7 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             with self.login(user) as c:
                 cat = c.get("/api/data/view-catalog").json()
                 stats = c.get("/api/base-summary").json()["effectifs"]
-                self.assertEqual((len(cat["roots"]), cat["default_root"]), (20, "desordres"))
+                self.assertEqual((len(cat["roots"]), cat["default_root"]), (21, "desordres"))
                 self.assertEqual((stats["desordres_actifs"], stats["desordres_archives"]), (25, 75))
                 for t in cat["tables"]:
                     root = t["id"]
@@ -349,8 +349,8 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                 with self.admin.transaction():
                     self.admin.execute("DELETE FROM troncons_virtuels WHERE digue_id=%s",(digue,))
                     for first,last in intervals:
-                        self.admin.execute("INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m) VALUES (%s,%s,%s)",
-                                           (digue,first,last))
+                        self.admin.execute("INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,%s)",
+                                           (digue,first))
                 result = client.get(f"/api/base/digues/{digue}/bilan-troncons-virtuels")
                 self.assertEqual(result.status_code,200,result.text)
                 totals = result.json()
@@ -364,9 +364,9 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             self.assertEqual(other,baseline)
             self.assertEqual(sum(s["longueur"] for s in sectors),20)
             self.assertEqual(sum(s["points"] for s in sectors),2)
-            other,sectors = decoupe([(0,5)])
+            other,sectors = decoupe([(0,10)])
             self.assertEqual(other,baseline)
-            self.assertEqual(sectors[0]["points"],1)
+            self.assertEqual(sectors[0]["points"],2)
 
     def test_frontiere_et_revocation(self):
         with TestClient(create_app(),base_url=ORIGIN) as anonymous:

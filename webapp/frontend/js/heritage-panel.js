@@ -23,6 +23,7 @@
   const equipment = [
     ["ouvrages_hydrauliques", "Ouvrage hydraulique"], ["ouvrages_particuliers", "Ouvrage particulier"],
     ["equipements_mesure", "Équipement de mesure"],
+    ["reseaux_equipements", "Réseau ou équipement"],
   ];
   const families = new Set(["systemes", "digues", "parties_physiques", "structures_constitutives", "troncons_virtuels", "ah", "ah_stockage",
     "ah_ouvrage", "ah_sections", "cours_eau", "sites_terrestres", "vegetation", "cheminements",

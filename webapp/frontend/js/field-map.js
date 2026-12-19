@@ -55,12 +55,14 @@
         children.get(parent).push(row);
       }
     }
-    for (const list of children.values()) {
+    for (const [parent, list] of children) {
+      const fields = parent.state.champs;
+      const date = row => row.state.champs.date_photo || fields.date_observation || fields.date_fin || "";
       list.sort((a,b) => a.family.localeCompare(b.family) ||
-        (a.family === "photos" && a.state.champs.ordre - b.state.champs.ordre) ||
+        (a.family === "photos" && date(b).localeCompare(date(a))) ||
         (a.family === "observations" && String(b.state.champs.date_observation || "").localeCompare(
           String(a.state.champs.date_observation || ""))) ||
-        (a.family === "observations" ? b.state.id.localeCompare(a.state.id) : a.state.id.localeCompare(b.state.id)));
+        a.state.id.localeCompare(b.state.id));
     }
     function descendants(row) {
       return (children.get(row) || []).flatMap(child => [child, ...descendants(child)]);

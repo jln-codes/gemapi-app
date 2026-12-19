@@ -17,7 +17,7 @@ test("Vues · descendants filtrés, regroupements et exports",async ({page,conte
   const root = page.getByLabel("Famille principale");
   const rows = page.locator("#data-view-result-body tr");
   await expect(root).toHaveValue("desordres");
-  await expect(root.locator("option")).toHaveCount(18);
+  await expect(root.locator("option")).toHaveCount(19);
   await expect(page.locator("#heritage-panel")).toBeHidden();
   await root.selectOption("digues");
   await expect(rows).toHaveCount(5);

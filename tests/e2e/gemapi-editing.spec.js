@@ -233,7 +233,7 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   await login(page, "gestion");
   await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
   const counts = await page.evaluate(async () => {
-    const families = ["desordres","observations","prestations","vegetation","ouvrages_particuliers","cheminements","parties_physiques","structures_constitutives"];
+    const families = ["desordres","observations","prestations","vegetation","ouvrages_particuliers","cheminements","parties_physiques","structures_constitutives","reseaux_equipements"];
     const counts = [];
     // Le compte de recette possède une seule connexion PostgreSQL individuelle.
     for (const family of families) {
@@ -242,13 +242,13 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
     }
     return counts;
   });
-  expect(counts).toEqual([12,13,13,5,5,5,3,4]);
+  expect(counts).toEqual([13,14,14,5,5,5,3,4,5]);
   await page.locator("#toggle-create-menu").click();
   await page.locator('details:has([data-create-type=desordres]) > summary').click();
   await page.locator("[data-create-type=desordres]").click();
   const form = page.locator("#terrain-edition");
   const family = form.getByLabel("Famille patrimoniale");
-  await expect(family.locator("option")).toHaveCount(13);
+  await expect(family.locator("option")).toHaveCount(14);
   await form.locator("[name=designation]").fill("Rattachement de recette");
   await form.getByRole("button",{name:"Enregistrer"}).click();
   expect(await family.evaluate(el => el.validity.valueMissing)).toBe(true);
@@ -305,6 +305,7 @@ test("Album de prestation dans Base, trois fiches, modification, ordre, retrait 
   for (const [i, title] of ["Première","Deuxième","Troisième"].entries()) {
     await form.getByRole("button",{name:"Ajouter une photographie"}).click();
     const row = rows.nth(i);
+    await row.locator("[data-photo-field=date_photo]").fill("2026-01-0"+(3-i));
     await row.locator("[data-photo-field=designation]").fill(title);
     if (i !== 1) await row.locator("[type=file]").setInputFiles("demo/photos/photo_1x1.jpg");
     else await row.locator("textarea").fill("Commentaire historique");
@@ -313,7 +314,7 @@ test("Album de prestation dans Base, trois fiches, modification, ordre, retrait 
   await expect(album).toContainText("1 / 3",{timeout:30000});
   await expect(album).toContainText("Première");
   await edit.click();
-  await rows.first().locator("[data-photo-field=ordre]").fill("4");
+  await rows.first().locator("[data-photo-field=date_photo]").fill("2025-12-31");
   await rows.last().locator("[data-photo-field=designation]").fill("Cliché de terrain");
   page.once("dialog", dialog => dialog.accept());
   await rows.nth(1).getByRole("button",{name:"Retirer la photographie"}).click();

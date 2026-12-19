@@ -276,8 +276,7 @@
           if (badges) summary.append(view.node("small", null, badges));
           const body = view.node("div", "base-followup__observation-body");
           const details = view.node("div", "base-followup__observation-meta");
-          const fields = [["Évolution",row.evolution], ["Suite",row.suite], ["Suite à apporter",row.suite_apporter],
-            ["Nombre de désordres",row.nombre_desordres]];
+          const fields = [["Commentaire",row.commentaire], ["Suite à apporter",row.suite_apporter]];
           const list = view.node("dl", "base-detail__properties");
           for (const [title, value] of fields) if (value != null && value !== "") {
             const cell = view.node("div", title === "Évolution" || title === "Suite" ? "base-field--text" : "base-field--short");

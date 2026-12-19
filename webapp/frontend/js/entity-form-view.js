@@ -18,6 +18,7 @@
     systemes: ["Système d’endiguement", "Nouveau"], digues: ["Digue", "Nouvelle"],
     parties_physiques: ["Partie physique", "Nouvelle"], structures_constitutives: ["Structure constitutive", "Nouvelle"],
     troncons_virtuels: ["Tronçons virtuels", ""], desordres: ["Désordre", "Nouveau"],
+    reseaux_equipements: ["Réseau ou équipement", "Nouveau"],
     equipements_mesure: ["Équipement de mesure", "Nouvel"], ouvrages_particuliers: ["Ouvrage particulier", "Nouvel"],
     cheminements: ["Cheminement", "Nouveau"], vegetation: ["Végétation", "Nouvelle"],
     prestations: ["Prestation", "Nouvelle"], observations: ["Observation", "Nouvelle"], photos: ["Photo", "Nouvelle"],
@@ -33,6 +34,7 @@
     partie_physique_id: "parties_physiques", structure_id: "structures_constitutives",
     ouvrage_hydraulique_id: "ouvrages_hydrauliques", ouvrage_particulier_id: "ouvrages_particuliers",
     site_terrestre_id: "sites_terrestres", equipement_mesure_id: "equipements_mesure",
+    reseau_equipement_id: "reseaux_equipements",
     cheminement_id: "cheminements", vegetation_id: "vegetation", desordre_id: "desordres", observation_id: "observations",
   });
   function geometryStatus({ drawing = false, geometry = null, count = 0, minimum = 1 } = {}) {

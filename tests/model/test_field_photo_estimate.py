@@ -18,7 +18,7 @@ class FieldPhotoEstimateTest(DisposableDemo, unittest.TestCase):
         criteria = {"choix": [{"famille": "digues", "id": str(digue)}]}
         try:
             for album in albums:
-                self.admin.execute("INSERT INTO observations(id,digue_id,date_observation) VALUES (%s,%s,CURRENT_DATE)",
+                self.admin.execute("INSERT INTO observations(id,digue_id,date_observation) VALUES (%s,%s,'2024-01-01')",
                                    (album, digue))
             dates = ("2025-03-01", "2025-03-01", None, "2025-04-02", None, None)
             for index, (id_, date) in enumerate(zip(ids, dates)):
@@ -26,9 +26,9 @@ class FieldPhotoEstimateTest(DisposableDemo, unittest.TestCase):
                 key = f"photos/rec12-estimation-{id_}.jpg"
                 if index != 3:
                     (self.media / key).write_bytes(data)
-                self.admin.execute("INSERT INTO photos(id,observation_id,ordre,date_photo,storage_key)"
-                                   " VALUES (%s,%s,%s,%s,%s)",
-                                   (id_, albums[index >= 4], 20-index, date, key))
+                self.admin.execute("INSERT INTO photos(id,observation_id,date_photo,storage_key)"
+                                   " VALUES (%s,%s,%s,%s)",
+                                   (id_, albums[index >= 4], date, key))
 
             with self.login("lecture") as client:
                 def estimate(limit):

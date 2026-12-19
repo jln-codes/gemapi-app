@@ -31,7 +31,7 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
 });
 
 test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
-  const data = { identite: {version_modele:905,srid:3947}, forms:{},records:{} };
+  const data = { identite: {version_modele:906,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
   const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
   const result = spatialDetail(section, data);
@@ -45,7 +45,7 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   const target = record("desordres", {digue_id:"t",geometry:shape(0)}, {reperage_metrique:measures});
   const axis = record("digues", {}, {});
   Object.assign(axis.state, {id:"t", revision:"v1"});
-  const data = {identite:{srid:2154,version_modele:905}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
+  const data = {identite:{srid:2154,version_modele:906}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
     records:{"digues/t":axis,"desordres/d":target}};
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
   const api = adapter({update:apply => apply(data)}, () => data);
@@ -62,7 +62,7 @@ test("Un cliché terrain reste figé après le dessin du support et une modifica
   parent.state.id = "d";
   parent.state.revision = "original";
   const data = {
-    identite:{srid:2154,version_modele:905}, forms:{
+    identite:{srid:2154,version_modele:906}, forms:{
       prestations:{droits:{creation:true,edition:true}, champs:[{name:"digue_id",reference:"digues",parent_unique:true}]},
       digues:{droits:{edition:true},champs:[]},
     }, operations:[],records:{"digues/d":parent},
@@ -90,7 +90,7 @@ test("Le déverrouillage d'un ancien dossier conserve les fiches et refuse une n
 });
 
 test("Album terrain : intentions, liens, originaux, tri et retrait en une écriture du coffre", async () => {
-  const data = {identite:{version_modele:905,srid:2154}, records:{}, operations:[], forms:{
+  const data = {identite:{version_modele:906,srid:2154}, records:{}, operations:[], forms:{
     prestations:{droits:{creation:true,edition:true}, champs:[]},
     photos:{droits:{creation:true, edition:true, suppression:true},
       champs:[{name:"prestation_id",reference:"prestations",parent_unique:true}]},
@@ -110,9 +110,9 @@ test("Album terrain : intentions, liens, originaux, tri et retrait en une écrit
   const file = {size:200, name:"essai.jpg", type:"image/jpeg"};
   const entries = ["b","a","c"].map((id,i) => ({
     row:{id, file:i < 2 ? file : undefined},
-    fields:{prestation_id:"p", ordre:i === 2 ? 1 : 2, commentaire:"Texte " + id},
+    fields:{prestation_id:"p", date_photo:i === 2 ? null : "2026-03-01", commentaire:"Texte " + id},
   }));
-  const state = await editor.saveBundle("prestations",null,{geom:shape(4)},{creation_id:"p"},entries);
+  const state = await editor.saveBundle("prestations",null,{geom:shape(4),date_fin:"2026-03-02"},{creation_id:"p"},entries);
   assert.equal(commits.length,1);
   assert.equal(commits[0].length,2);
   assert.notEqual(commits[0][0].id,commits[0][1].id);
@@ -125,6 +125,7 @@ test("Album terrain : intentions, liens, originaux, tri et retrait en une écrit
   const album = async () => (await editor.loadForm("prestations","p")).objet.photos;
   const photos = await album();
   assert.equal(photos.map(p=>p.id).join(""),"cab");
+  assert.equal(photos[0].champs.date_photo,null);
   assert.deepEqual(spatialDetail(data.records["photos/b"], data).geometry,shape(4));
   const drop = {row:{original:photos[1]}, remove:true};
   assert.throws(() => editor.saveBundle("prestations",state,{designation:"Tentative"},{},[

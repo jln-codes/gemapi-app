@@ -109,7 +109,7 @@ def options(db):
     for key in STRUCTURAL:
         if key == "troncons_virtuels":
             reads.append(f"""SELECT '{key}', v.id::text, {display_name('troncons_virtuels','v')}, d.id, d.systeme_endiguement_id
-                FROM {schema}.troncons_virtuels v JOIN {schema}.digues d ON d.id=v.digue_id""")
+                FROM {schema}.troncons_virtuels_carte v JOIN {schema}.digues d ON d.id=v.digue_id""")
         else:
             reads.append(f"""SELECT '{key}', o.id::text, {display_name(key, 'o')}, NULL::uuid, NULL::uuid
                 FROM {schema}.{key} o""")
@@ -262,7 +262,7 @@ def _rows(db, identifiers, query):
             coalesce(a.parents,'[]'::jsonb) AS parents,coalesce(lieux.communes,'[]'::jsonb) AS communes,
             {contacts},
             ARRAY(SELECT jsonb_build_object('storage_key', ph.storage_key, 'commentaire', ph.commentaire)
-                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY ph.ordre,ph.id LIMIT 2) AS photos
+                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY coalesce(ph.date_photo,p.date_fin) DESC,ph.id LIMIT 2) AS photos
         FROM selected z JOIN {schema}.prestations p USING (id)
         JOIN {schema}.cotes cote ON cote.id=p.cote_id
         JOIN {schema}.positions pos ON pos.id=p.position_id

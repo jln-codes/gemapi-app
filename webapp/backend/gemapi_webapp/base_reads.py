@@ -19,7 +19,7 @@ GROUPS = {
     "Aménagements hydrauliques": ("ah", "ah_ouvrage", "ah_stockage", "ah_sections"),
     "Sites terrestres": ("sites_terrestres",),
     "Éléments patrimoniaux": ("parties_physiques", "structures_constitutives", "vegetation", "cheminements"),
-    "Ouvrages et équipements": ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure"),
+    "Ouvrages et équipements": ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements"),
     "Interventions": ("prestations",),
     "Suivi": ("desordres", "observations", "photos"),
 }
@@ -41,13 +41,13 @@ INITIAL_COLUMNS = {
     "parties_physiques": ["designation","type_partie","cote","valid"],
     "structures_constitutives": ["designation","type_structure","date_debut","valid"],
     "cheminements": ["designation","type_cheminement","date_debut","valid"],
-    "equipements_mesure": ["designation","type","dimension_horizontale","dimension_verticale"],
-    "ouvrages_hydrauliques": ["designation","type","longueur","hauteur"],
+    "equipements_mesure": ["designation","type","date_debut","valid"],
+    "ouvrages_hydrauliques": ["designation","type","date_debut","valid"],
     "ouvrages_particuliers": ["designation","type","date_debut","valid"],
 }
 LABELS.update({"categorie_desordre":"Catégorie", "type_desordre":"Type de désordre", "type_partie":"Type de partie physique",
                "cote":"Côté", "cote_id":"Côté", "position_id":"Position", "rive_id":"Rive", "famille_vegetation":"Famille de végétation", "type_prestation":"Type de prestation",
-               "statut_id":"Identifiant du statut", "valide_par":"Validé par", "evolution":"Évolution",
+               "statut_id":"Identifiant du statut", "source":"Origine de la donnée",
                "date_modification":"Dernière modification", "cree_le":"Créé le", "modifie_par":"Modifié par"})
 FIELDS = {key: list(dict.fromkeys([*INITIAL_COLUMNS.get(key, []), *FAMILIES[key].fields.split(), *DESIGNATIONS.get(key,[]), *(r.removesuffix("_id") for r in DETAIL_REFERENCES.get(key,{})), *EXTRA.get(key, "").split(), *DETAIL_FIELDS.get(key, "").split(), "id"]))
           for key in ROOTS}
@@ -102,7 +102,7 @@ def compatible(a, b):
 DATES = {"prestations": "date_debut", "desordres": "date_debut",
          "photos": "date_photo", "observations": "date_observation"}
 DISTRIBUTIONS = set("classement categorie famille_vegetation valid valide "
-                    "evolution type_ecoulement origine_mesures type_geometrie unite origine_suivi annee".split())
+                    "type_ecoulement origine_mesures type_geometrie unite origine_suivi annee".split())
 MEASURES = {"longueur_m", "surface_m2", "surface_ha", "surface_km2", "nombre_points"}
 LABELS.update(annee="Année", origine_suivi="Rattachement", effectif="Effectif", quantite="Quantité déclarée",
               nombre_points="Nombre de points")
@@ -117,7 +117,7 @@ for family, fields in FIELDS.items():
         calculated["origine_suivi"] = "CASE WHEN {a}.prestation_id IS NULL THEN 'Observation' ELSE 'Prestation' END"
     geom = "{a}." + FAMILIES[family].geom
     mixed = family in {"parties_physiques", "structures_constitutives", "ouvrages_hydrauliques",
-                       "ouvrages_particuliers", "vegetation", "desordres"}
+                       "ouvrages_particuliers", "reseaux_equipements", "vegetation", "desordres"}
     if mixed or family in {"digues", "cours_eau", "cheminements", "troncons_virtuels", "ah_ouvrage"}:
         calculated["longueur_m"] = f"CASE WHEN ST_Dimension({geom})=1 THEN ST_Length({geom}) END"
     if mixed or family == "sites_terrestres":

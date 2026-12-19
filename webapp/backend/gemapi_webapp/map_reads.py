@@ -44,7 +44,7 @@ FAMILIES = {
         parameter="systeme_id",
     ),
     "digues": Family(
-        "Digues", "designation", "designation identifiant_externe commentaire source_trace cours_eau_id",
+        "Digues", "designation", "designation commentaire cours_eau_id",
         "geom", path="digues", parameter="digue_id"
     ),
     "parties_physiques": Family(
@@ -85,7 +85,7 @@ FAMILIES = {
         path="cheminements",
     ),
     "ouvrages_hydrauliques": Family(
-        "Ouvrages hydrauliques", "designation", "designation type_id commentaire longueur valid", "geometry"
+        "Ouvrages hydrauliques", "designation", "designation type_id commentaire valid", "geometry"
     ),
     "ouvrages_particuliers": Family(
         "Ouvrages particuliers",
@@ -94,10 +94,15 @@ FAMILIES = {
         "geometry",
         path="ouvrages-particuliers",
     ),
+    "reseaux_equipements": Family(
+        "Réseaux et équipements", "designation",
+        "designation nature_id service_id implantation_id commentaire date_debut date_fin valid",
+        "geometry", path="reseaux-equipements",
+    ),
     "equipements_mesure": Family(
         "Équipements de mesure",
         "designation",
-        "designation type_id commentaire dimension_horizontale dimension_verticale valid",
+        "designation type_id commentaire valid",
         "geometry",
         path="equipements-mesure",
     ),
@@ -112,7 +117,7 @@ FAMILIES = {
     "desordres": Family(
         "Désordres",
         "designation",
-        "designation type_desordre_id categorie_desordre_id date_debut date_fin commentaire lieu_dit valid version",
+        "designation type_desordre_id categorie_desordre_id date_debut date_fin commentaire valid version",
         "geometry",
         path="desordres",
         parameter="desordre_id",
@@ -120,14 +125,14 @@ FAMILIES = {
     "observations": Family(
         "Observations",
         "designation",
-        "designation date_observation urgence_id evolution suite valid",
+        "designation date_observation urgence_id commentaire valid",
         path="observations",
         parameter="observation_id",
     ),
     "photos": Family(
         "Photographies",
         "designation",
-        "designation date_photo commentaire ordre prestation_id observation_id",
+        "designation date_photo commentaire prestation_id observation_id",
         path="photos",
         parameter="photo_id",
     ),
@@ -143,6 +148,8 @@ REFERENCE_FIELDS = {
     "observations": [("urgence_id", "urgences")],
     "structures_constitutives": [("type_structure_id", "types_structure")],
     "cheminements": [("type_cheminement_id", "types_cheminement")],
+    "reseaux_equipements": [("nature_id", "natures_reseau"), ("service_id", "services_reseau"),
+                            ("implantation_id", "implantations_reseau")],
     "equipements_mesure": [("type_id", "types_equipement_mesure")],
     "ouvrages_hydrauliques": [("type_id", "types_ouvrage_hydraulique")],
     "ouvrages_particuliers": [("type_id", "types_ouvrage_particulier")],
@@ -151,29 +158,28 @@ REFERENCE_FIELDS = {
 # Caractéristiques complémentaires de fiche et de tableau, hors chargement des couches.
 DETAIL_FIELDS = {
     "ah": "surface_m2 surface_ha surface_km2",
-    "parties_physiques": "source_id cote_id",
-    "structures_constitutives": "source_id cote_id position_id fonction_id materiau_id",
-    "ah_sections": "date_validation valide_par",
-    "ouvrages_hydrauliques": "hauteur largeur_max annee_construction date_debut date_fin",
+    "parties_physiques": "cote_id",
+    "structures_constitutives": "cote_id position_id fonction_id materiau_id",
+    "ah_sections": "valid",
+    "ouvrages_hydrauliques": "date_debut date_fin",
     "ouvrages_particuliers": "version", "equipements_mesure": "date_debut date_fin version",
     "vegetation": "valid version", "cheminements": "valid version",
-    "observations": "nombre_desordres suite_apporter_id version", "photos": "valid version",
+    "observations": "suite_apporter_id version", "photos": "valid version",
     "prestations": "surface_ha nombre_points cote_id position_id rive_id type_geometrie capture_le",
 }
 # Libellés supplémentaires des fiches détaillées, hors projections des couches.
 DETAIL_REFERENCES = {
     "observations": {"suite_apporter_id": "suites_apporter"},
     "parties_physiques": {
-        "source_id": "sources_information",
         "cote_id": "cotes",
     },
     "structures_constitutives": {
-        "source_id": "sources_information", "cote_id": "cotes", "position_id": "positions",
+        "cote_id": "cotes", "position_id": "positions",
         "fonction_id": "fonctions_structure", "materiau_id": "materiaux_structure",
     },
 }
 RELATIVE_LOCATION = ("structures_constitutives", "ouvrages_hydrauliques", "ouvrages_particuliers",
-                     "equipements_mesure", "cheminements", "vegetation", "desordres", "prestations")
+                     "reseaux_equipements", "equipements_mesure", "cheminements", "vegetation", "desordres", "prestations")
 for family in RELATIVE_LOCATION:
     references = DETAIL_REFERENCES.setdefault(family, {})
     references.update(cote_id="cotes", position_id="positions")
@@ -189,7 +195,7 @@ def display_name(family, alias):
     if family == "ah_sections":
         fallback = f"concat('Section ',left({alias}.id::text,8))"
     elif family == "photos":
-        fallback = f"concat('Photographie ',{alias}.ordre)"
+        fallback = f"concat('Photographie ',left({alias}.id::text,8))"
     elif family == "troncons_virtuels":
         fallback = f"concat({alias}.debut_m,' – ',{alias}.fin_m,' m')"
     else:
@@ -271,6 +277,8 @@ def fail(status, detail):
 def geometry_origin(family, measure_source, located):
     if not located:
         return "aucune"
+    if family == "prestations" and measure_source == "Objets associés":
+        return "associée"
     if family in ("observations", "photos") or (family == "prestations" and measure_source != "Prestation"):
         return "rattachement"
     if family == "troncons_virtuels":
@@ -329,7 +337,7 @@ class MapReader:
 
     def location(self, family):
         if family == "prestations":
-            return "CASE WHEN t.origine_mesures='Prestation' THEN 'propre' ELSE 'rattachement' END"
+            return "CASE WHEN t.origine_mesures='Prestation' THEN 'propre' WHEN t.origine_mesures='Objets associés' THEN 'associée' ELSE 'rattachement' END"
         return "'calculée'" if family == "troncons_virtuels" else "'propre'"
 
     def observation_location(self, family):
@@ -549,7 +557,10 @@ class MapReader:
         parts = []
 
         def add(target, join, predicate, nature):
-            order = "t.ordre" if target == "photos" else "NULL::integer"
+            order = "NULL::date"
+            if target == "photos":
+                order = (f"coalesce(t.date_photo, (SELECT date_observation FROM {self.schema}.observations WHERE id=t.observation_id),"
+                         f" (SELECT date_fin FROM {self.schema}.prestations WHERE id=t.prestation_id))")
             parts.append(
                 f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, {order} AS ordre, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
             )
@@ -583,7 +594,7 @@ class MapReader:
         rows = self.rows(
             "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens FROM ("
             + " UNION ALL ".join(parts)
-            + ") links GROUP BY famille,id,libelle,ordre ORDER BY famille,ordre,id OFFSET %(offset)s LIMIT %(limit)s",
+            + ") links GROUP BY famille,id,libelle,ordre ORDER BY famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
             {"id": identifier, "offset": offset, "limit": limit + 1},
         )
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None,

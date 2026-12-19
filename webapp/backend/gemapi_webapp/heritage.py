@@ -10,12 +10,12 @@ AH_SUPPORTS = {"digue_id": "digues", "ah_ouvrage_id": "ah_ouvrage", "ah_section_
 HYDRAULIC_SUPPORTS = {**AH_SUPPORTS, "ah_stockage_id": "ah_stockage"}
 LAND = {**HYDRAULIC_SUPPORTS, "site_terrestre_id": "sites_terrestres"}
 PATRIMONY_ELEMENTS = ("parties_physiques", "structures_constitutives", "cheminements", "vegetation")
-TREE_EQUIPMENT = ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure")
+TREE_EQUIPMENT = ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements")
 TARGETS = {
     **LAND, "partie_physique_id": "parties_physiques", "structure_id": "structures_constitutives",
     "cheminement_id": "cheminements", "vegetation_id": "vegetation",
     "equipement_mesure_id": "equipements_mesure", "ouvrage_hydraulique_id": "ouvrages_hydrauliques",
-    "ouvrage_particulier_id": "ouvrages_particuliers",
+    "ouvrage_particulier_id": "ouvrages_particuliers", "reseau_equipement_id": "reseaux_equipements",
 }
 
 # Chaque parent apparaît avant ses enfants. Un tronçon virtuel est un objet
@@ -26,7 +26,7 @@ MANAGEMENT_PARENTS = {
     "ah_sections": {"ah_id": "ah"}, "ah_stockage": {"ah_id": "ah"}, "ah_ouvrage": {"ah_id": "ah"},
     "parties_physiques": AH_SUPPORTS, "structures_constitutives": HYDRAULIC_SUPPORTS,
     "equipements_mesure": HYDRAULIC_SUPPORTS, "ouvrages_hydrauliques": HYDRAULIC_SUPPORTS,
-    "ouvrages_particuliers": LAND, "cheminements": LAND, "vegetation": LAND,
+    "reseaux_equipements": LAND, "ouvrages_particuliers": LAND, "cheminements": LAND, "vegetation": LAND,
     "troncons_virtuels": {"digue_id": "digues"},
     "desordres": TARGETS,
     "prestations": {**TARGETS, "cours_eau_id": "cours_eau"},

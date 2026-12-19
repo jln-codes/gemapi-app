@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const metadata = [
-    ["ordre", "Ordre", "number"], ["designation", "Désignation", "text"],
+    ["designation", "Désignation", "text"],
     ["commentaire", "Commentaire", "textarea"], ["date_photo", "Date de prise de vue", "date"],
     ["valid", "Validée", "checkbox"],
   ];
@@ -44,11 +44,6 @@
         const input = row.inputs[name] = control(label, type);
         input.dataset.photoField = name;
         const value = (fields || original?.champs)?.[name];
-        if (name === "ordre") {
-          input.min = input.step = "1";
-          input.max = "2147483647";
-          input.required = true;
-        }
         if (type === "checkbox") input.checked = !!value;
         else input.value = value ?? "";
       }
@@ -75,8 +70,7 @@
     for (const entry of held?.gallery || (parent?.photos || []).map(original => ({id:original.id, original})))
       add(entry);
     if (canCreate) block.append(api.button("Ajouter une photographie", () => {
-      const last = rows.reduce((max, row) => row.removed ? max : Math.max(max, Number(row.inputs.ordre.value)), 0);
-      add({fields:{ordre:last + 1}});
+      add({fields:{}});
       rows.at(-1).inputs.designation.focus();
       changed();
     }));

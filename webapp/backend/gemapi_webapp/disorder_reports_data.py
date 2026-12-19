@@ -22,8 +22,7 @@ REFERENCES = {
 STATES = {"actif": "Actif", "archive": "Archivé"}
 AXES = {"etat": "État", **{k: spec[2] for k, spec in REFERENCES.items()}, **STRUCTURAL}
 REPORT_TABLES = {*STRUCTURAL, *(t for t, _, _ in REFERENCES.values()),
-                 "desordres", "observations", "photos", "suites_apporter", "cotes", "positions",
-                 "sources_information"}
+                 "desordres", "observations", "photos", "suites_apporter", "cotes", "positions"}
 Codes = Annotated[list[Annotated[str, Field(min_length=1, max_length=80)]], Field(max_length=1000)]
 MAX_OBSERVATIONS = 3000
 MAX_PHOTOS = 600
@@ -47,6 +46,7 @@ class ReportFilters(BaseModel):
     parties_physiques: Ids = Field(default_factory=list)
     structures_constitutives: Ids = Field(default_factory=list)
     equipements_mesure: Ids = Field(default_factory=list)
+    reseaux_equipements: Ids = Field(default_factory=list)
     ouvrages_hydrauliques: Ids = Field(default_factory=list)
     ouvrages_particuliers: Ids = Field(default_factory=list)
     cheminements: Ids = Field(default_factory=list)
@@ -184,11 +184,10 @@ def _records(db, ids):
                array_agg(id ORDER BY rang) AS identities
         FROM parents GROUP BY subject_id)""")
     return db.rows(f"""WITH {', '.join(ctes)}
-        SELECT d.id::text, {display_name('desordres','d')} AS designation, d.commentaire, d.lieu_dit,
+        SELECT d.id::text, {display_name('desordres','d')} AS designation, d.commentaire,
           d.date_debut,d.date_fin,d.valid,d.modifie_par,d.date_modification,
           d.type_desordre_id AS type_id, d.categorie_desordre_id AS categorie_id,
           t.libelle AS type,c.libelle AS categorie, cote.libelle AS cote,pos.libelle AS position,
-          src.libelle AS source,
           CASE WHEN d.date_fin IS NULL THEN 'actif' ELSE 'archive' END AS etat_id,
           CASE WHEN d.date_fin IS NULL THEN 'Actif' ELSE 'Archivé' END AS etat,
           coalesce(obs.urgence_id,'{NEVER_OBSERVED}') AS urgence_id,
@@ -204,7 +203,6 @@ def _records(db, ids):
         LEFT JOIN {schema}.categories_desordre c ON c.id=d.categorie_desordre_id
         LEFT JOIN {schema}.cotes cote ON cote.id=d.cote_id
         LEFT JOIN {schema}.positions pos ON pos.id=d.position_id
-        LEFT JOIN {schema}.sources_information src ON src.id=d.source_id
         {latest_observation(schema, 'd')}
         LEFT JOIN LATERAL (
           SELECT jsonb_agg(jsonb_build_object('id',c.id,'label',c.nom) ORDER BY c.nom,c.id) AS communes
@@ -217,7 +215,7 @@ def _history(db, rows, photos):
     schema = db.schema
     ids = [row["id"] for row in rows]
     observations = db.rows(f"""SELECT o.id::text,o.desordre_id::text,o.designation,
-        o.date_observation,o.evolution,o.suite,o.nombre_desordres,u.libelle AS urgence,
+        o.date_observation,o.commentaire,u.libelle AS urgence,
         s.libelle AS suite_apporter FROM {schema}.observations o
         LEFT JOIN {schema}.urgences u ON u.id=o.urgence_id
         LEFT JOIN {schema}.suites_apporter s ON s.id=o.suite_apporter_id
@@ -234,8 +232,9 @@ def _history(db, rows, photos):
     if not photos or not observations:
         return
     by_observation = {o["id"]: o for o in observations}
-    images = db.rows(f"""SELECT observation_id::text,designation,storage_key,ordre,commentaire,date_photo
-        FROM {schema}.photos WHERE observation_id=ANY(%s::uuid[]) ORDER BY observation_id,ordre,id
+    images = db.rows(f"""SELECT observation_id::text,designation,storage_key,commentaire,date_photo
+        FROM {schema}.photos WHERE observation_id=ANY(%s::uuid[]) ORDER BY observation_id,
+        coalesce(date_photo,(SELECT date_observation FROM {schema}.observations WHERE id=observation_id)) DESC,id
         LIMIT {MAX_PHOTOS+1}""", (list(by_observation),))
     if len(images) > MAX_PHOTOS:
         fail(413, "Le rapport contient trop de photos. Réduisez le périmètre ou décochez les photos.")

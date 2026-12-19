@@ -213,7 +213,7 @@ real/
 !/plugin/gemapi_app/icons/icon.svg
 
 # Dictionnaire du modèle PostgreSQL courant
-!/model/schema_v0.9.5.pdf
+!/model/schema_v0.9.6.pdf
 
 # Fixture GeoTIFF du test de décodage LiDAR
 !/services/plan-ign-raster/test-fixtures/lidar-compressed-deflate.tif

@@ -238,8 +238,8 @@ def verify_sql(db, srid):
     ).fetchone()[0]
     ah = db.execute("INSERT INTO ah(designation,cours_eau_id) VALUES ('Essai',%s) RETURNING id",(river,)).fetchone()[0]
     section, stored, length = db.execute("""
-        INSERT INTO ah_sections(ah_id,geom_reference,valide_par,date_validation)
-        VALUES (%s,ST_GeomFromText('LINESTRING(20 30,260 350)',%s),session_user,statement_timestamp())
+        INSERT INTO ah_sections(ah_id,geom_reference,valid,designation)
+        VALUES (%s,ST_GeomFromText('LINESTRING(20 30,260 350)',%s),true,'Essai')
         RETURNING id, ST_SRID(geom_reference), ST_Length(geom_reference)""",(ah,srid)).fetchone()
     assert (stored,length) == (srid,400)
     before = db.execute("SELECT ST_AsEWKB(geom_reference),version FROM ah_sections WHERE id=%s",(section,)).fetchone()

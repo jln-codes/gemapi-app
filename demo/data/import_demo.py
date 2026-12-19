@@ -14,13 +14,13 @@ from install import execute, identifier, install, literal, render
 SQL = DIRECTORY.parent / "sql"
 # Chaque lot est figé avant tout traitement de restauration propriétaire.
 FILES = {
-    "03_communes.sql": "d9368c3a099a9364a91c5731adf6094549f249dcdda20f9102098cd81bcbe74f",
-    "06_contour_administratif.sql": "c8f67d457b9a1f74012987d2434ca68343b63762232883d708c9bcaf7c74827e",
-    "07_bassin_hydrographique.sql": "087dfcc3bbddf18f9cccf0fb5893870f93f723da16f6aceeea07e6c05f8d7986",
-    "11_cours_eau.sql": "ef70c9f22a2078f2413ca7f8194e8e42f67bcf20bc7538aca204fd082aba6729",
-    "14_patrimoine.sql": "2188dbf19ce00ef9826a33e59c737296265af298035642a3f823176b794670b3",
-    "15_prestations.sql": "180e04b731097d863823dd1d89afec714cba6766182139e4a79262dc32149b03",
-    "16_suivi.sql": "55c1d7ff797c13aa346adbb961202b5e8146942a4fd275dc079315909778d6a7",
+    "03_communes.sql": "386cc727fb1ee83802e3c323d63add0f9db252fbe7aa2ba35d546d9bbe9774c2",
+    "06_contour_administratif.sql": "b1c91e56c42ee40ef31a029621bb94ba2b30e93a6ea8b224618c514fd1de28f3",
+    "07_bassin_hydrographique.sql": "4c0917eb074a6791d226c75e5cf8041cbd53b601bfcc8f46942d0fa9204193c5",
+    "11_cours_eau.sql": "973a4286058610d1885ac81a38014bd341ac03a3f09f691f3d46d56932ac6f20",
+    "14_patrimoine.sql": "d1e0daeaf72a471f031ef9e55573cac3e9a812e5d8c482519c7ca21b28abbede",
+    "15_prestations.sql": "12cbef5defbd29e69bfbfe30f521eed46d40eae66ce5e45aabfa15b8abc1b25b",
+    "16_suivi.sql": "97e873b4ffbb349f771a6c7f38ebabebbe6016518b458fea536d508c95a11d23",
 }
 
 
@@ -93,7 +93,7 @@ BEGIN
     FOR t IN SELECT tab.relname, tr.tgname FROM pg_trigger tr
         JOIN pg_class tab ON tab.oid=tr.tgrelid
         WHERE tab.relnamespace=to_regnamespace(format('%I',current_setting('gemapi_install.destination')))
-          AND (tr.tgname IN ('tr_stamp','tr_version') OR (tab.relname='prestations' AND tr.tgname='tr_capture'))
+          AND (tr.tgname IN ('tr_stamp','tr_version') OR (tab.relname IN ('prestations','prestations_objets') AND tr.tgname='tr_capture'))
           AND NOT tr.tgisinternal
         ORDER BY tab.relname, tr.tgname
     LOOP
@@ -102,13 +102,7 @@ BEGIN
     END LOOP;
 END $restauration$;
 """
-    # Ces deux référentiels sont installés avec la signature du propriétaire.
-    # Les treize lignes du produit SQLite ont des métadonnées d'édition NULL.
-    initial_references = [
-        f"UPDATE {identifier(schema)}.{name} SET cree_le=NULL, cree_par=NULL, modifie_par=NULL, date_modification=NULL;"
-        for name in ("types_prestations", "statuts_prestations")
-    ]
-    return "\n".join([triggers(False), *initial_references, *statements,
+    return "\n".join([triggers(False), *statements,
                       "SET CONSTRAINTS ALL IMMEDIATE;", triggers(True)])
 
 

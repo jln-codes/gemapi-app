@@ -109,15 +109,15 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
             (SELECT FROM photos ph WHERE ph.prestation_id = p.id) ORDER BY id LIMIT 1
         """).fetchone()
         rows = self.admin.execute("""
-            INSERT INTO photos(prestation_id,ordre,commentaire)
-            SELECT %s,n,txt FROM (VALUES (3,'Dernière'),(1,'A'),(1,'B'),(1,'C')) AS v(n,txt)
-            RETURNING ordre,id,commentaire
+            INSERT INTO photos(prestation_id,date_photo,commentaire)
+            SELECT %s,CURRENT_DATE-n,txt FROM (VALUES (3,'Dernière'),(1,'A'),(1,'B'),(1,'C')) AS v(n,txt)
+            RETURNING CURRENT_DATE-date_photo,id,commentaire
         """,(parent,)).fetchall()
         self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE id=ANY(%s::uuid[])", ([r[1] for r in rows],))
         first = self.report()
         photo_list = next(r["photos"] for r in first["rows"] if r["id"] == str(parent))
         self.assertEqual(photo_list,[{"storage_key":None,"commentaire":r[2]} for r in sorted(rows)[:2]])
-        self.admin.execute("UPDATE photos SET ordre=4 WHERE id=%s", (min(rows)[1],))
+        self.admin.execute("UPDATE photos SET date_photo=CURRENT_DATE-4 WHERE id=%s", (min(rows)[1],))
         changed = self.report()
         self.assertNotEqual(first["revision"],changed["revision"])
         self.assertEqual(first["effectif"],changed["effectif"])
@@ -219,8 +219,8 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
             RETURNING id
         """, (system,)).fetchone()[0] for system in systems]
         segments = [self.admin.execute("""
-            INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m) VALUES (%s,%s,%s) RETURNING id::text
-        """, (levees[0], lower, upper)).fetchone()[0] for lower, upper in [(0, 250), (250, 500)]]
+            INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,%s) RETURNING id::text
+        """, (levees[0], lower)).fetchone()[0] for lower in [0, 250]]
 
         line = "LINESTRING(850200 6570000,850500 6570000)"
         crossing = self._prestation("digue_id", levees[0], line)

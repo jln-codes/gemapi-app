@@ -36,7 +36,7 @@ GRANT SELECT ON TABLE
     gemapi.prestations_categorie, gemapi.types_prestations, gemapi.statuts_prestations,
     gemapi.categories_desordre, gemapi.cotes, gemapi.fonctions_structure,
     gemapi.materiaux_structure, gemapi.types_structure, gemapi.positions, gemapi.rives,
-    gemapi.sources_information, gemapi.suites_apporter, gemapi.types_desordre,
+    gemapi.natures_reseau, gemapi.services_reseau, gemapi.implantations_reseau, gemapi.suites_apporter, gemapi.types_desordre,
     gemapi.types_equipement_mesure, gemapi.types_ouvrage_hydraulique,
     gemapi.types_ouvrage_particulier, gemapi.types_partie_physique,
     gemapi.urgences, gemapi.types_cheminement, gemapi.familles_vegetation, gemapi.techniciens,
@@ -45,21 +45,24 @@ GRANT SELECT ON TABLE
     gemapi.ah_sections, gemapi.parties_physiques, gemapi.cheminements, gemapi.vegetation,
     gemapi.ouvrages_particuliers, gemapi.equipements_mesure, gemapi.ouvrages_hydrauliques,
     gemapi.structures_constitutives, gemapi.desordres, gemapi.observations, gemapi.photos,
-    gemapi.prestations, gemapi.contour_administratif, gemapi.bassin_hydrographique,
+    gemapi.prestations, gemapi.prestations_objets, gemapi.reseaux_equipements, gemapi.contour_administratif, gemapi.bassin_hydrographique,
     gemapi.troncons_virtuels, gemapi.prestations_fiches,
     gemapi.prestations__ah,
     gemapi.prestations__sites_terrestres, gemapi.troncons_virtuels_carte
 TO milieux_consultation;
 GRANT INSERT, UPDATE, DELETE ON TABLE
-    gemapi.prestations, gemapi.photos
+    gemapi.prestations, gemapi.prestations_objets, gemapi.photos
 TO milieux_prestations;
 GRANT INSERT, UPDATE, DELETE ON TABLE
     gemapi.systemes, gemapi.digues, gemapi.ah, gemapi.ah_sections, gemapi.ah_ouvrage,
     gemapi.ah_stockage, gemapi.cours_eau, gemapi.sites_terrestres, gemapi.parties_physiques,
     gemapi.structures_constitutives, gemapi.ouvrages_hydrauliques, gemapi.ouvrages_particuliers,
     gemapi.equipements_mesure, gemapi.cheminements, gemapi.vegetation, gemapi.desordres,
-    gemapi.observations, gemapi.troncons_virtuels
+    gemapi.observations, gemapi.reseaux_equipements, gemapi.troncons_virtuels
 TO milieux_patrimoine;
 GRANT EXECUTE ON FUNCTION gemapi.photo_parent_editable(boolean,text) TO milieux_consultation;
 GRANT EXECUTE ON FUNCTION gemapi.troncon_virtuel_a(uuid,double precision) TO milieux_consultation;
+GRANT EXECUTE ON FUNCTION gemapi.confirmer_trace(uuid,geometry,text) TO milieux_patrimoine;
+GRANT EXECUTE ON FUNCTION gemapi.reclasser(text,text,uuid,text,jsonb,boolean),
+    gemapi.revision_reclassement(text,uuid) TO milieux_patrimoine;
 COMMIT;

@@ -17,3 +17,10 @@ test("les quatre catégories de prestations du QGZ partagé utilisent le rouge",
   assert.equal(categoryStyle("prestations").color,"#ff0000");
   assert.equal(categoryStyle("prestations").fillColor,"#ff0000");
 });
+
+test("la légende Réseaux et équipements accepte les trois dimensions", () => {
+  const style = categoryStyle("reseaux-equipements");
+  for (const shape of [style.point, style.path, style.polygon]) {
+    assert.match(shape.color, /^#[a-f0-9]{6}$/i);
+  }
+});

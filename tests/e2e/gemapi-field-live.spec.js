@@ -139,7 +139,7 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const data = await vault.read();
     const editor = FieldOperations.adapter(vault,()=>data);
     const id = crypto.randomUUID();
-    await editor.mutation("observations",null,{designation:"Reprise 905",digue_id:digue,
+    await editor.mutation("observations",null,{designation:"Reprise 906",digue_id:digue,
       urgence_id:"RefUrgence:99",date_observation:"2026-12-01"},{creation_id:id});
     await vault.close();
     return {code,id,digue};
@@ -164,7 +164,7 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const store = window.testStore = await FieldProjection.open(JSON.parse(localStorage.getItem("gemapi:projection-active")).identity);
     return [(await store.read()).operations.map(op => op.op),[prior.op],
       (await GemapiEditing.loadForm("observations",id)).objet.champs.designation];
-  },old).then(([ops,original,title])=>[ops.length,ops[0]===original[0],title])).toEqual([1,true,"Reprise 905"]);
+  },old).then(([ops,original,title])=>[ops.length,ops[0]===original[0],title])).toEqual([1,true,"Reprise 906"]);
   await context.setOffline(true);
   await expect(page.locator("#field-state")).toContainText("Hors connexion");
   const ids = await page.evaluate(async ({image,digue}) => {
@@ -177,7 +177,7 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
       const id = crypto.randomUUID();
       await editor.saveBundle("observations",null,{designation:"Visite "+n,desordre_id:disorder.id,
         urgence_id:"RefUrgence:99",date_observation:"2026-12-0"+n},{creation_id:id},[
-        {row:{id:crypto.randomUUID(),file},fields:{observation_id:id,ordre:1,designation:"Vue "+n}}]);
+        {row:{id:crypto.randomUUID(),file},fields:{observation_id:id,designation:"Vue "+n}}]);
       ids.push(id);
     }
     return ids;
