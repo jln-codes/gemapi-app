@@ -14,13 +14,13 @@ from install import execute, identifier, install, literal, render
 SQL = DIRECTORY.parent / "sql"
 # Chaque lot est figé avant tout traitement de restauration propriétaire.
 FILES = {
-    "03_communes.sql": "386cc727fb1ee83802e3c323d63add0f9db252fbe7aa2ba35d546d9bbe9774c2",
-    "06_contour_administratif.sql": "b1c91e56c42ee40ef31a029621bb94ba2b30e93a6ea8b224618c514fd1de28f3",
-    "07_bassin_hydrographique.sql": "4c0917eb074a6791d226c75e5cf8041cbd53b601bfcc8f46942d0fa9204193c5",
-    "11_cours_eau.sql": "973a4286058610d1885ac81a38014bd341ac03a3f09f691f3d46d56932ac6f20",
-    "14_patrimoine.sql": "d1e0daeaf72a471f031ef9e55573cac3e9a812e5d8c482519c7ca21b28abbede",
-    "15_prestations.sql": "12cbef5defbd29e69bfbfe30f521eed46d40eae66ce5e45aabfa15b8abc1b25b",
-    "16_suivi.sql": "97e873b4ffbb349f771a6c7f38ebabebbe6016518b458fea536d508c95a11d23",
+    "03_communes.sql": "e23835cf1f9064e0bc3e70c88461688969d79bd2e5253fdddcc742c36ba6552c",
+    "06_contour_administratif.sql": "51927b7d9f9c68a60573f1dacf42a6182f4c144246d8b51ad21dfb0aa3ce813c",
+    "07_bassin_hydrographique.sql": "6c52369d4c83a8aa6c48500de2e4c9655b6b106884f024e7b8b370143f3c3129",
+    "11_cours_eau.sql": "b1771e893cb45ee1bb6913db4a7d2508c8e4755a19754c06884652d985de21ce",
+    "14_patrimoine.sql": "3bc6f25b2af1826ab5d1d53bab28704da95dd3b0e0c9195dd9a0f451fea02f62",
+    "15_prestations.sql": "88c054435a3fa4b12aff57b9f4bd1b70f1d798480613393990f261c7f872e570",
+    "16_suivi.sql": "b85fa9a735372ac637e4dc4ccb45f1826ab5f4ba3e926113d5839376bb9b3537",
 }
 
 

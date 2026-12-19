@@ -12,8 +12,8 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 
 MODEL = Path(__file__).resolve().parent
-VERSION = "0.9.6"
-TECHNIQUES = {"_verrous_traces", "_reclassement", "_compositions", "web_revisions", "web_recus", "web_imports"}
+VERSION = "0.9.7"
+TECHNIQUES = {"_verrous_traces", "_verrous_chronologie", "_reclassement", "_compositions", "web_revisions", "web_recus", "web_imports"}
 STYLES = getSampleStyleSheet()
 STYLES.add(ParagraphStyle("Cell", fontSize=8, leading=10, splitLongWords=1))
 STYLES.add(ParagraphStyle("SmallTitle", parent=STYLES["Heading3"], spaceBefore=9))
@@ -112,7 +112,7 @@ def build(database, schema, output, diagram=None):
     fks = sum(k == "f" for o in tables for k, _ in o["constraints"])
     views = len(objects) - len(tables)
     counts = (len(tables), fields, fks, views)
-    if counts != (49, 499, 137, 4):
+    if counts != (49, 500, 137, 4):
         raise ValueError(f"Installation incompatible avec la référence v{VERSION} : {counts}")
     flow = [paragraph("Modèle patrimonial GEMAPI", "Title"),
             paragraph(f"Dictionnaire PostgreSQL/PostGIS · version {VERSION}", "Heading2"),

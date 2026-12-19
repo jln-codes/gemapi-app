@@ -85,6 +85,20 @@
         if (field.reference) api.attachOptions(input,`/api/edition/${key}/options/${field.name}`,
           isCurrent,msg => { status.textContent = msg; },undefined,{compact:true,label});
       }
+      let removeGeometry;
+      if (key === "observations") {
+        const notice = document.createElement("p");
+        notice.className = "help";
+        notice.textContent = record?.champs.geometry ? "Localisation propre. Modifier le dessin dans Carte." :
+          "Localisation héritée du rattachement. Pour ajouter une géométrie propre, utiliser Carte.";
+        grid.append(notice);
+        if (record?.champs.geometry) {
+          removeGeometry = document.createElement("input");
+          removeGeometry.type = "checkbox";
+          removeGeometry.checked = Boolean(held?.removeGeometry);
+          addField("retirer_geometrie", "Retirer la géométrie propre", removeGeometry, "wide");
+        }
+      }
       let fileInput;
       if (key === "photos" && api.capabilities.get(key).edition) {
         fileInput = document.createElement("input");
@@ -114,6 +128,7 @@
           business:business.snapshot(), gallery:gallery?.snapshot(uploads), uploads,
           key,id,creationId,parent,contextLabel,fixed,original:record,committed:current.committed,
           uncertain:current.pending || current.uncertain, file:fileInput?.files[0],
+          removeGeometry:removeGeometry?.checked,
           values:[...controls].map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
         });
       };
@@ -146,6 +161,7 @@
         if (!isCurrent() || current.pending || current.uncertain) return;
         const changes = api.changedFields(fields, controls, initial, !record);
         if (!record) Object.assign(changes, fixed);
+        if (removeGeometry?.checked) changes.geometry = null;
         const file = fileInput?.files[0];
         try {
           const extra = record ? {} : {creation_id:creationId};

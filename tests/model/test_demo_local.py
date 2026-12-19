@@ -23,7 +23,7 @@ from test_demo_import import check_database
 @contextmanager
 def private_server():
     bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
-    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-906-") as directory:
+    with tempfile.TemporaryDirectory(prefix="gemapi-montagny-907-") as directory:
         folder = Path(directory)
         data = folder / "data"
         subprocess.run([bindir / "initdb", "-D", data, "-U", "postgres", "-A", "trust",
@@ -42,7 +42,7 @@ def backup_restore(db, env, reference, expected_media):
     from demo_runtime import install_photos
 
     restored_db = "montagny_restaure_" + uuid4().hex[:12]
-    with tempfile.TemporaryDirectory(prefix="gemapi-sauvegarde-906-") as directory:
+    with tempfile.TemporaryDirectory(prefix="gemapi-sauvegarde-907-") as directory:
         folder = Path(directory)
         snapshot, restored = folder / "media-original", folder / "media-restaure"
         snapshot.mkdir()
@@ -82,7 +82,7 @@ def qualify(socket, port, user, reference, output):
     photos = verified_photos(ROOT / "demo/photos")
     media_proofs = []
     for _ in range(2):
-        with tempfile.TemporaryDirectory(prefix="gemapi-medias-906-") as directory:
+        with tempfile.TemporaryDirectory(prefix="gemapi-medias-907-") as directory:
             media = Path(directory)
             plan = photo_plan(ROOT / "demo/photos")
             install_photos(ROOT / "demo/photos", media / "photos", seed=True)
@@ -94,7 +94,7 @@ def qualify(socket, port, user, reference, output):
     assert media_proofs[0] == media_proofs[1]
     proofs = {}
     for schema, extension in (("gemapi", "public"), ("Territoire d'essai", "extensions")):
-        db = "montagny906_" + uuid4().hex[:12]
+        db = "montagny907_" + uuid4().hex[:12]
         subprocess.run(["createdb", "--template=template0", db], env=env, check=True)
         try:
             conn = psycopg2.connect(host=str(socket), port=port, user=user, dbname=db)
@@ -130,7 +130,7 @@ def qualify(socket, port, user, reference, output):
             # Ce nom aléatoire n'est enregistré qu'après un createdb réussi.
             subprocess.run(["dropdb", db], env=env, check=True)
     assert all(value == proofs["gemapi"] for value in proofs.values())
-    result = {"source_comparee": str(reference) if reference else "empreintes par identité du scénario métier PostgreSQL 906",
+    result = {"source_comparee": str(reference) if reference else "empreintes par identité du scénario métier PostgreSQL 907",
               "tables": len(proofs["gemapi"]), "photos": [p.name for p in photos],
               "comparaisons": proofs, "orphelins": 0, "fichiers_reconstruits": media_proofs[0],
               "cles_absentes": sorted(key for key, source in plan.items() if source is None)}
@@ -141,7 +141,7 @@ def qualify(socket, port, user, reference, output):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--sqlite", type=Path, help="montagny.sqlite de référence 919 figé pour une comparaison directe")
+    cli.add_argument("--sqlite", type=Path, help="montagny.sqlite de référence 920 figé pour une comparaison directe")
     cli.add_argument("--rapport", type=Path, help="Détail des empreintes par table")
     cli.add_argument("--socket-jetable", type=Path, help="Socket privé d'une recette en cours")
     cli.add_argument("--port", type=int, default=5432)

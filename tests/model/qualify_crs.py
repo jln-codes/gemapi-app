@@ -90,11 +90,11 @@ def verify_http(db, srid, controls, folder):
         assert owner["srid"] == srid
         parent = str(db.execute(
             """WITH site AS (
-                INSERT INTO sites_terrestres(designation,geom)
-                VALUES ('Site de recette', ST_Multi(ST_Transform(ST_MakeEnvelope(2.99,46.99,3.01,47.01,4326),%s)))
+                INSERT INTO milieux_naturels(date_debut,designation,geom)
+                VALUES ('2024-01-01','Site de recette', ST_Multi(ST_Transform(ST_MakeEnvelope(2.99,46.99,3.01,47.01,4326),%s)))
                 RETURNING id)
-            INSERT INTO ouvrages_particuliers(designation,geometry,site_terrestre_id)
-            SELECT 'Parent de recette',ST_Transform(ST_GeomFromText('POINT(3 47)',4326),%s),id
+            INSERT INTO ouvrages_particuliers(date_debut,designation,geometry,milieu_naturel_id)
+            SELECT '2024-01-01','Parent de recette',ST_Transform(ST_GeomFromText('POINT(3 47)',4326),%s),id
             FROM site RETURNING id""", (srid, srid),
         ).fetchone()[0])
         expected_xy = {}
@@ -103,7 +103,7 @@ def verify_http(db, srid, controls, folder):
             x, y = control["xy"]
             body = {
                 "champs": {
-                    "designation": "Contrôle analytique", "ouvrage_particulier_id": parent,
+                    "designation": "Contrôle analytique", "date_debut":"2024-01-01", "ouvrage_particulier_id": parent,
                     "geometry": {"type": "Point", "coordinates": [lon, lat]},
                 }
             }
@@ -162,7 +162,7 @@ def verify_http(db, srid, controls, folder):
         components = [owner["instance"], owner["generation"], base, schema, role, MODEL_SIGNATURE,
                       3950 if srid == 2154 else 2154]
         incompatible = hashlib.sha256(json.dumps(components).encode()).hexdigest()
-        body = {"creation_id": str(uuid4()), "champs": {"designation": "Replay", "ouvrage_particulier_id": parent,
+        body = {"creation_id": str(uuid4()), "champs": {"designation": "Replay", "date_debut":"2024-01-01", "ouvrage_particulier_id": parent,
                 "geometry": {"type": "Point", "coordinates": controls[0]["lonlat"]}}}
         parent_revision = api.get("/api/edition/ouvrages_particuliers/formulaire", params={"id": parent}).json()["objet"]["revision"]
         body["references"] = {"ouvrage_particulier_id": {parent: parent_revision}}
@@ -236,10 +236,10 @@ def verify_sql(db, srid):
         RETURNING id""",
         (srid,),
     ).fetchone()[0]
-    ah = db.execute("INSERT INTO ah(designation,cours_eau_id) VALUES ('Essai',%s) RETURNING id",(river,)).fetchone()[0]
+    ah = db.execute("INSERT INTO ah(date_debut,designation,cours_eau_id) VALUES ('2024-01-01','Essai',%s) RETURNING id",(river,)).fetchone()[0]
     section, stored, length = db.execute("""
-        INSERT INTO ah_sections(ah_id,geom_reference,valid,designation)
-        VALUES (%s,ST_GeomFromText('LINESTRING(20 30,260 350)',%s),true,'Essai')
+        INSERT INTO ah_sections(date_debut,ah_id,geom_reference,valid,designation)
+        VALUES ('2024-01-01',%s,ST_GeomFromText('LINESTRING(20 30,260 350)',%s),true,'Essai')
         RETURNING id, ST_SRID(geom_reference), ST_Length(geom_reference)""",(ah,srid)).fetchone()
     assert (stored,length) == (srid,400)
     before = db.execute("SELECT ST_AsEWKB(geom_reference),version FROM ah_sections WHERE id=%s",(section,)).fetchone()
@@ -252,14 +252,14 @@ def verify_sql(db, srid):
     ]:
         assert (
             db.execute(
-                "INSERT INTO desordres(geometry,ah_section_id) SELECT ST_GeomFromText(%s,%s),id FROM ah_sections LIMIT 1 "
+                "INSERT INTO desordres(date_debut,geometry,ah_section_id) SELECT '2024-01-01',ST_GeomFromText(%s,%s),id FROM ah_sections LIMIT 1 "
                 "RETURNING ST_Area(geometry)",
                 (wkt, srid),
             ).fetchone()[0]
             == area
         )
     try:
-        db.execute("INSERT INTO desordres(geometry,ah_section_id) SELECT 'SRID=4326;POINT(3 47)',id FROM ah_sections LIMIT 1")
+        db.execute("INSERT INTO desordres(date_debut,geometry,ah_section_id) SELECT '2024-01-01','SRID=4326;POINT(3 47)',id FROM ah_sections LIMIT 1")
     except psycopg.DataError:
         pass
     except psycopg.InternalError as exc:

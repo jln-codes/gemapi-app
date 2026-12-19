@@ -1,4 +1,4 @@
-"""Commandes 906 sous SCRAM, lecture indépendante des résultats PostgreSQL."""
+"""Commandes 907 sous SCRAM, lecture indépendante des résultats PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations
@@ -37,8 +37,8 @@ class Operations(DisposableDemo, unittest.TestCase):
         return self.check(client.get(f"/api/edition/{family}/formulaire?id={identifier}"))["objet"]
 
     def disorder(self, wkt="MULTIPOINT((1 1))"):
-        return str(self.one("""INSERT INTO desordres(digue_id,geometry,valid,commentaire)
-                VALUES(%s,ST_GeomFromText(%s,2154),true,'Description') RETURNING id""", self.parent, wkt))
+        return str(self.one("""INSERT INTO desordres(date_debut,digue_id,geometry,valid,commentaire)
+                VALUES('2024-01-01',%s,ST_GeomFromText(%s,2154),true,'Description') RETURNING id""", self.parent, wkt))
 
     def preview(self, client, body, state=None, status=200):
         query = "?id=" + state["id"] if state else ""
@@ -200,8 +200,8 @@ class Operations(DisposableDemo, unittest.TestCase):
                     self.transition(c, "desordres", src, identifier, qualifications)
                     self.assertEqual(invariant(src), initial)
                     fk = COMPONENTS[src]
-                    child = self.one(f"""INSERT INTO desordres({fk},geometry)
-                        SELECT id,geometry FROM {src} WHERE id=%s RETURNING id""", identifier)
+                    child = self.one(f"""INSERT INTO desordres(date_debut,{fk},geometry)
+                        SELECT '2024-01-01',id,geometry FROM {src} WHERE id=%s RETURNING id""", identifier)
                     main = self.admin.execute(f"""INSERT INTO prestations({fk},type_prestation_id,prestataire_id,
                             technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
                         SELECT %s,type_prestation_id,prestataire_id,technicien_id,statut_id,date_debut,date_fin,
@@ -290,7 +290,7 @@ class Operations(DisposableDemo, unittest.TestCase):
     def test_validation_references_and_series(self):
         with self.login("patrimoine") as a, self.login("patrimoine") as b:
             url = path("desordres")
-            attrs = {"digue_id":self.parent, "geometry":{"type":"Point","coordinates":[4.7,45.6]}}
+            attrs = {"date_debut":"2024-01-01","digue_id":self.parent, "geometry":{"type":"Point","coordinates":[4.7,45.6]}}
             def create(c, context, **fields):
                 return self.check(c.post(url, json={"champs": {**attrs, **fields}, "contexte":context}), 201)
 
@@ -339,7 +339,7 @@ class Operations(DisposableDemo, unittest.TestCase):
             line = {"type":"LineString","coordinates":[[4.73,45.61],[4.74,45.61]]}
             system = str(self.one("SELECT systeme_endiguement_id FROM digues WHERE id=%s", self.parent))
             state = self.check(c.post(path("digues"), json={"champs":{
-                "designation":"Découpage","geom":line,"systeme_endiguement_id":system}}),201)
+                "designation":"Découpage","date_debut":"2024-01-01","geom":line,"systeme_endiguement_id":system}}),201)
             url = path("troncons_virtuels")
 
             def division(digue):
@@ -380,7 +380,7 @@ class Operations(DisposableDemo, unittest.TestCase):
                 return self.check(c.post(path(family), json={"contexte":"bureau", "champs":values}), 201)
 
             ah = self.one("SELECT id FROM ah ORDER BY id LIMIT 1")
-            section = create("ah_sections", {"designation":"Affluent","ah_id":str(ah),
+            section = create("ah_sections", {"designation":"Affluent","date_debut":"2024-01-01","ah_id":str(ah),
                 "geom_reference":{"type":"LineString","coordinates":[[4.73,45.61],[4.74,45.61]]}})
             self.assertTrue(section["champs"]["valid"])
             visit = create("observations", {"date_observation":"2026-03-05","ah_section_id":section["id"]})
@@ -472,8 +472,8 @@ class Operations(DisposableDemo, unittest.TestCase):
     def test_transfer_during_admission(self):
         with self.login("prestation") as c, ThreadPoolExecutor(1) as pool:
             other = self.one("SELECT id FROM digues WHERE id<>%s LIMIT 1", self.parent)
-            obj = str(self.one("""INSERT INTO reseaux_equipements(digue_id,nature_id,service_id,implantation_id,geometry)
-                    SELECT %s,nature_id,service_id,implantation_id,geometry FROM reseaux_equipements LIMIT 1
+            obj = str(self.one("""INSERT INTO reseaux_equipements(date_debut,digue_id,nature_id,service_id,implantation_id,geometry)
+                    SELECT '2024-01-01',%s,nature_id,service_id,implantation_id,geometry FROM reseaux_equipements LIMIT 1
                     RETURNING id""", self.parent))
             body = self.compose([obj])
             body["composition"]["ajouts"][0]["famille"] = "reseaux_equipements"

@@ -1,4 +1,4 @@
-"""Intégrité métier 919 sur le catalogue 906, avec connexions SCRAM indépendantes."""
+"""Intégrité métier 919 sur le catalogue 907, avec connexions SCRAM indépendantes."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
@@ -16,7 +16,7 @@ CAPTURE = """SELECT ST_AsEWKB(geom),capture_le,nombre_points,longueur_m,surface_
              FROM prestations WHERE id=%s"""
 
 
-class Catalogue906(DisposableDemo, unittest.TestCase):
+class Catalogue907(DisposableDemo, unittest.TestCase):
     def connect(self, login="patrimoine"):
         db = psycopg.connect(host=self.admin.info.host, dbname=self.admin.info.dbname,
                              user=login, password=self.password)
@@ -42,8 +42,8 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
             self.check_end()
 
     def disorder(self, shape=POINT):
-        return self.one("""INSERT INTO desordres(digue_id,geometry)
-            VALUES (%s,ST_GeomFromText(%s,2154)) RETURNING id""", self.digue, shape)
+        return self.one("""INSERT INTO desordres(date_debut,digue_id,geometry)
+            VALUES ('2024-01-01',%s,ST_GeomFromText(%s,2154)) RETURNING id""", self.digue, shape)
 
     def work(self, parent="digue_id", target=None):
         return self.one(f"""INSERT INTO prestations({parent},type_prestation_id,prestataire_id,technicien_id,
@@ -88,8 +88,8 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
         initial = capture()
         self.assertEqual(initial[2:], (1, None, None, 17, "u"))
         self.assertTrue(self.one("SELECT ST_AsEWKB(geometry)=%s FROM desordres WHERE id=%s", initial[0], first))
-        network = self.one("""INSERT INTO reseaux_equipements(digue_id,geometry)
-            VALUES (%s,ST_GeomFromText('LINESTRING(0 1,3 1)',2154)) RETURNING id""", self.digue)
+        network = self.one("""INSERT INTO reseaux_equipements(date_debut,digue_id,geometry)
+            VALUES ('2024-01-01',%s,ST_GeomFromText('LINESTRING(0 1,3 1)',2154)) RETURNING id""", self.digue)
         self.db.execute("""INSERT INTO prestations_objets(prestation_id,reseau_equipement_id,contribue_emprise)
                            VALUES (%s,%s,true)""", (pid, network))
         for shape in ("LINESTRING(1 1,4 1)", "POLYGON((0 0,3 0,3 4,0 4,0 0))",
@@ -117,8 +117,8 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
 
     def test_transfert_et_promotion(self):
         pid = self.work()
-        obj = self.one("""INSERT INTO reseaux_equipements(digue_id,geometry)
-            VALUES (%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id""", self.digue)
+        obj = self.one("""INSERT INTO reseaux_equipements(date_debut,digue_id,geometry)
+            VALUES ('2024-01-01',%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id""", self.digue)
         insert = """INSERT INTO prestations_objets(prestation_id,reseau_equipement_id,contribue_emprise)
                     VALUES (%s,%s,false) RETURNING id"""
         link = self.one(insert, pid, obj)
@@ -167,13 +167,13 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
     def test_contexte_et_droits(self):
         for context in ("bureau", "terrain", "reprise"):
             self.db.execute("SELECT set_config('gemapi.contexte_creation',%s,true)",(context,))
-            result = self.one("INSERT INTO systemes(designation) VALUES ('Test') RETURNING valid")
+            result = self.one("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','Test') RETURNING valid")
             self.assertEqual(result,context=="bureau")
             if context!="bureau":
-                self.assertFalse(self.one("INSERT INTO systemes(designation,valid) VALUES ('Test',true) RETURNING valid"))
+                self.assertFalse(self.one("INSERT INTO systemes(date_debut,designation,valid) VALUES ('2024-01-01','Test',true) RETURNING valid"))
         for user in ("lecture","prestation","patrimoine"):
             with closing(self.connect(user)) as db:
-                for table in ("_reclassement","_compositions","_verrous_traces"):
+                for table in ("_reclassement","_compositions","_verrous_traces", "_verrous_chronologie"):
                     with self.assertRaises(psycopg.errors.InsufficientPrivilege),db.transaction():
                         db.execute(f"DELETE FROM {table}")
                 self.assertEqual(db.execute("""SELECT has_function_privilege(
@@ -182,8 +182,8 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
                                  user!="lecture")
 
     def test_decoupage(self):
-        d = self.one("""INSERT INTO digues(systeme_endiguement_id,designation,geom)
-            SELECT systeme_endiguement_id,'Découpage',ST_GeomFromText('LINESTRING(0 0,100 0)',2154)
+        d = self.one("""INSERT INTO digues(date_debut,systeme_endiguement_id,designation,geom)
+            SELECT '2024-01-01',systeme_endiguement_id,'Découpage',ST_GeomFromText('LINESTRING(0 0,100 0)',2154)
             FROM digues LIMIT 1 RETURNING id""")
         create = "INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,%s) RETURNING id"
         self.denied(create,d,10)
@@ -202,8 +202,8 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
         self.check_end()
 
     def test_deux_createurs(self):
-        statement = """INSERT INTO reseaux_equipements(digue_id,geometry)
-            VALUES (%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id,designation"""
+        statement = """INSERT INTO reseaux_equipements(date_debut,digue_id,geometry)
+            VALUES ('2024-01-01',%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id,designation"""
         ready = Event()
         def concurrent():
             with closing(self.connect()) as other:
@@ -250,8 +250,8 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
         self.db.execute("UPDATE prestations SET digue_id=%s WHERE id=%s", (self.digue, pid))
         self.assertEqual(self.one("SELECT ST_AsEWKB(geom) FROM digues WHERE id=%s", self.digue),
                          self.db.execute(CAPTURE, (pid,)).fetchone()[0])
-        obj = self.one("""INSERT INTO reseaux_equipements(digue_id,geometry)
-            VALUES (%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id""", self.digue)
+        obj = self.one("""INSERT INTO reseaux_equipements(date_debut,digue_id,geometry)
+            VALUES ('2024-01-01',%s,ST_SetSRID(ST_Point(1,2),2154)) RETURNING id""", self.digue)
         self.db.execute("UPDATE prestations SET digue_id=NULL,reseau_equipement_id=%s WHERE id=%s", (obj,pid))
         self.check_end()
         before = self.db.execute(CAPTURE, (pid,)).fetchone()
@@ -273,3 +273,101 @@ class Catalogue906(DisposableDemo, unittest.TestCase):
         self.assertFalse(self.admin.execute("SELECT EXISTS(SELECT FROM _compositions WHERE prestation_id=%s)",
                                             (pid,)).fetchone()[0])
         self.assertFalse(self.one("SELECT contribue_emprise FROM prestations_objets WHERE prestation_id=%s", pid))
+
+    def test_chronologie_et_geometries_observations(self):
+        periods = ("systemes", "digues", "ah", "ah_ouvrage", "ah_stockage", "ah_sections",
+                   "milieux_naturels", "parties_physiques", "structures_constitutives",
+                   "ouvrages_hydrauliques", "ouvrages_particuliers", "reseaux_equipements",
+                   "equipements_mesure", "cheminements", "vegetation", "desordres")
+        for family in periods:
+            with self.subTest(family=family):
+                self.denied(f"UPDATE {family} SET date_debut=NULL WHERE id=(SELECT id FROM {family} LIMIT 1)",
+                            error=psycopg.errors.NotNullViolation)
+                self.denied(f"UPDATE {family} SET date_fin=date_debut-1 WHERE id=(SELECT id FROM {family} LIMIT 1)")
+        own = self.one("""INSERT INTO observations(digue_id,date_observation) VALUES (%s,'2024-01-01')
+                          RETURNING id""", self.digue)
+        for wkt in ("POINT(1 1)", "MULTIPOINT((1 1))", "LINESTRING(1 1,2 2)",
+                    "MULTILINESTRING((1 1,2 2))", "POLYGON((0 0,1 0,1 1,0 0))",
+                    "MULTIPOLYGON(((0 0,1 0,1 1,0 0)))"):
+            self.db.execute("UPDATE observations SET geometry=ST_GeomFromText(%s,2154) WHERE id=%s", (wkt,own))
+            self.assertEqual(self.one("SELECT ST_AsText(geometry) FROM observations WHERE id=%s", own), wkt)
+        for wkt in ("POINT EMPTY", "GEOMETRYCOLLECTION(POINT(1 1))",
+                    "POLYGON((0 0,2 2,0 2,2 0,0 0))"):
+            self.denied("UPDATE observations SET geometry=ST_GeomFromText(%s,2154) WHERE id=%s", wkt, own)
+        disorder = self.disorder()
+        self.denied("UPDATE observations SET digue_id=NULL,desordre_id=%s WHERE id=%s", disorder, own)
+        self.db.execute("UPDATE observations SET digue_id=NULL,desordre_id=%s,geometry=NULL WHERE id=%s", (disorder,own))
+        self.denied("UPDATE observations SET date_observation='2023-12-31' WHERE id=%s", own)
+        self.denied("UPDATE desordres SET date_debut='2024-01-02' WHERE id=%s", disorder)
+        self.db.execute("UPDATE desordres SET date_fin='2024-01-01' WHERE id=%s", (disorder,))
+        self.db.execute("UPDATE observations SET date_observation='2025-01-01' WHERE id=%s", (own,))
+        self.assertIsNone(self.one("SELECT geometry FROM observations WHERE id=%s", own))
+
+    def test_chronologie_concurrente(self):
+        # Deux ordres et trois niveaux d'isolation, avec insertion,
+        # modification de date et changement de rattachement.
+        for isolation in ("READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"):
+            for operation in ("insert", "update", "reparent"):
+                for observation_first in (True, False):
+                    with self.subTest(isolation=isolation, operation=operation,
+                                      observation_first=observation_first):
+                        obj = self.disorder()
+                        parent = self.disorder() if operation == "reparent" else obj
+                        if operation == "insert":
+                            observe = ("INSERT INTO observations(desordre_id,date_observation) VALUES (%s,'2024-02-01')", (obj,))
+                        else:
+                            visit = self.one("""INSERT INTO observations(desordre_id,date_observation)
+                                VALUES (%s,%s) RETURNING id""", parent,
+                                "2024-04-01" if operation == "update" else "2024-02-01")
+                            observe = ("UPDATE observations SET date_observation='2024-02-01',desordre_id=%s WHERE id=%s", (obj,visit))
+                        self.db.commit()
+                        targets = list({obj,parent})
+                        self.addCleanup(self.admin.execute,
+                            "DELETE FROM desordres WHERE id=ANY(%s::uuid[])", (targets,))
+                        self.addCleanup(self.admin.execute,
+                            "DELETE FROM observations WHERE desordre_id=ANY(%s::uuid[])", (targets,))
+                        move = ("UPDATE desordres SET date_debut='2024-03-01' WHERE id=%s", (obj,))
+                        first, second = (observe,move) if observation_first else (move,observe)
+                        with closing(self.connect()) as a, closing(self.connect()) as b:
+                            b.rollback()
+                            b.execute("SET TRANSACTION ISOLATION LEVEL "+isolation)
+                            b.execute(f'SET LOCAL search_path=pg_catalog,extensions,"{SCHEMA}"')
+                            b.execute("SELECT date_debut FROM desordres WHERE id=%s",(obj,))
+                            a.execute(*first)
+                            with ThreadPoolExecutor(1) as pool:
+                                ready = Event()
+                                def competing():
+                                    ready.set()
+                                    try:
+                                        b.execute(*second)
+                                        b.commit()
+                                    except (psycopg.errors.CheckViolation,psycopg.errors.SerializationFailure) as exc:
+                                        b.rollback()
+                                        return exc.sqlstate
+                                    return "commis"
+                                future = pool.submit(competing)
+                                self.assertTrue(ready.wait(5))
+                                a.commit()
+                                self.assertIn(future.result(timeout=10),("23514","40001"))
+                        self.assertFalse(self.admin.execute("""SELECT EXISTS(SELECT FROM observations o
+                            JOIN desordres d ON d.id=o.desordre_id WHERE d.id=%s AND o.date_observation<d.date_debut)""",
+                            (obj,)).fetchone()[0])
+
+    def test_chronologie_rattachement_et_independance(self):
+        first, second = self.disorder(), self.disorder()
+        visit = self.one("""INSERT INTO observations(desordre_id,date_observation)
+                            VALUES (%s,'2024-02-01') RETURNING id""",first)
+        self.db.commit()
+        self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=ANY(%s::uuid[])",([first,second],))
+        self.addCleanup(self.admin.execute,"DELETE FROM observations WHERE id=%s",(visit,))
+        with closing(self.connect()) as a, closing(self.connect()) as b:
+            a.execute("UPDATE desordres SET date_debut='2024-03-01' WHERE id=%s",(second,))
+            # Le premier désordre reste modifiable indépendamment.
+            b.execute("UPDATE observations SET date_observation='2024-02-02' WHERE id=%s",(visit,))
+            b.commit()
+            a.commit()
+        self.denied("UPDATE observations SET desordre_id=%s WHERE id=%s",second,visit)
+        self.db.execute("UPDATE observations SET desordre_id=%s,date_observation='2024-03-02' WHERE id=%s",(second,visit))
+        self.denied("UPDATE desordres SET date_debut='2024-04-01' WHERE id=%s",second)
+        self.db.rollback()
+        self.assertEqual(self.one("SELECT desordre_id FROM observations WHERE id=%s",visit),first)

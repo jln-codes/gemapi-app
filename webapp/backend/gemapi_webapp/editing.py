@@ -22,7 +22,7 @@ FIELDS = {
     "ah_ouvrage": "designation date_debut date_fin geom",
     "ah_stockage": "designation date_debut date_fin geom",
     "ah_sections": "designation date_debut date_fin geom_reference commentaire valid",
-    "sites_terrestres": "designation date_debut date_fin geom",
+    "milieux_naturels": "designation date_debut date_fin geom",
     "vegetation": "designation cote_id position_id famille_vegetation invasive commentaire date_debut date_fin valid geometry",
     "cheminements": "designation cote_id position_id type_cheminement_id commentaire date_debut date_fin valid geometry",
     "ouvrages_particuliers": "designation cote_id position_id type_id commentaire date_debut date_fin valid geometry",
@@ -31,7 +31,7 @@ FIELDS = {
     "reseaux_equipements": "designation nature_id service_id implantation_id commentaire date_debut date_fin cote_id position_id valid geometry",
     "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id geom",
     "desordres": "designation commentaire type_desordre_id categorie_desordre_id cote_id position_id date_debut date_fin valid geometry",
-    "observations": "designation date_observation urgence_id commentaire suite_apporter_id valid",
+    "observations": "designation date_observation urgence_id commentaire suite_apporter_id valid geometry",
     "photos": photo_records.PHOTO_FIELDS,
 }
 GEOMETRY = {"geom", "geometry", "geom_reference"}
@@ -41,11 +41,11 @@ POLYGONS = ("Polygon", "MultiPolygon")
 GEOMETRY_TYPES = (*POINTS, *LINES, *POLYGONS)
 ALLOWED_SHAPES = {
     "digues": ("LineString",), "ah_sections": ("LineString",), "ah_ouvrage": ("LineString",),
-    "ah_stockage": ("Polygon",), "sites_terrestres": ("MultiPolygon",), "cours_eau": ("MultiLineString",),
+    "ah_stockage": ("Polygon",), "milieux_naturels": ("MultiPolygon",), "cours_eau": ("MultiLineString",),
     "parties_physiques": (*LINES, *POLYGONS), "structures_constitutives": (*LINES, *POLYGONS),
     "equipements_mesure": POINTS, "cheminements": LINES,
     **dict.fromkeys(("ouvrages_hydrauliques", "ouvrages_particuliers", "vegetation",
-                     "reseaux_equipements", "desordres", "prestations"), GEOMETRY_TYPES),
+                     "reseaux_equipements", "desordres", "prestations", "observations"), GEOMETRY_TYPES),
 }
 LOCATION_DEFAULTS = {"cote_id": "RefCote:99", "position_id": "RefPosition:99", "rive_id": "RefRive:99"}
 DEFAULT_URGENCY = "RefUrgence:99"
@@ -391,6 +391,12 @@ def save(db, key, identifier, body, revision, *, evidence):
     old = previous["champs"] if previous else {}
     if key != "prestations":
         check_selection(db, key, old, values, body.categorie_prestation)
+    merged = {**old, **values}
+    if key == "observations" and merged.get("desordre_id") and merged.get("geometry") is not None:
+        fail(422, "Retirez explicitement la géométrie propre avant de rattacher cette observation à un désordre.")
+    if "date_debut" in fields(key) and key not in ("troncons_virtuels", "prestations"):
+        if not merged.get("date_debut"):
+            fail(422, "La date de début est obligatoire.")
     values = validation(db, key, values, previous, body.contexte)
     if previous:
         evidence["revision"] = previous["revision"]

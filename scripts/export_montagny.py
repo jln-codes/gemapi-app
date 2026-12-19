@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import sqlite3
 
-REFERENCE = "861d9909050b9fd76458d2c37f22c7dd7c97512f7e153b2bdbceb569d3adf0ea"
+REFERENCE = "3a7955acfa380ea666542b0715a0eb5c4a01d9a1c33ff63e592ff90b8c6108d9"
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 BATCHES = {
     "03_communes": ("communes",),
@@ -14,7 +14,7 @@ BATCHES = {
     "11_cours_eau": ("cours_eau",),
     "14_patrimoine": (
         "techniciens", "prestataires", "systemes", "ah", "digues", "ah_sections", "ah_stockage",
-        "ah_ouvrage", "sites_terrestres", "parties_physiques", "structures_constitutives",
+        "ah_ouvrage", "milieux_naturels", "parties_physiques", "structures_constitutives",
         "troncons_virtuels", "ouvrages_hydrauliques", "ouvrages_particuliers",
         "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation",
     ),
@@ -45,7 +45,7 @@ def table_sql(db, name):
             continue
         columns.append(column)
         if kind == "BLOB":
-            if db.execute(f"SELECT 1 FROM {name} WHERE ST_SRID({column}) IS NOT 2154 LIMIT 1").fetchone():
+            if db.execute(f"SELECT 1 FROM {name} WHERE {column} IS NOT NULL AND ST_SRID({column}) IS NOT 2154 LIMIT 1").fetchone():
                 raise ValueError(f"{name}.{column} doit être en Lambert-93")
             expressions.append(f"ST_AsBinary({column})")
         else:
@@ -98,9 +98,9 @@ def reference(path, digest, version):
 
 
 def export(source, output, verify):
-    with reference(source, REFERENCE, 919) as db:
+    with reference(source, REFERENCE, 920) as db:
         for stem, tables in BATCHES.items():
-            lines = ["-- Montagny PostgreSQL 906, gemapi-qgis 363cf41. Provenance et licences : demo/data/SOURCES.md.",
+            lines = ["-- Montagny PostgreSQL 907, gemapi-qgis 5db49bd. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]
             for table in tables:
                 lines.extend(table_sql(db, table))
@@ -118,7 +118,7 @@ def export(source, output, verify):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("sqlite", type=Path, help="montagny.sqlite GEMAPI complet généré depuis les sources de 363cf41")
+    cli.add_argument("sqlite", type=Path, help="montagny.sqlite GEMAPI complet généré depuis les sources de 5db49bd")
     cli.add_argument("--output", type=Path, required=True, help="Répertoire des sept lots SQL")
     cli.add_argument("--verifier", action="store_true", help="Comparer les fichiers sans les écrire")
     args = cli.parse_args()

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 AH_SUPPORTS = {"digue_id": "digues", "ah_ouvrage_id": "ah_ouvrage", "ah_section_id": "ah_sections"}
 HYDRAULIC_SUPPORTS = {**AH_SUPPORTS, "ah_stockage_id": "ah_stockage"}
-LAND = {**HYDRAULIC_SUPPORTS, "site_terrestre_id": "sites_terrestres"}
+LAND = {**HYDRAULIC_SUPPORTS, "milieu_naturel_id": "milieux_naturels"}
 PATRIMONY_ELEMENTS = ("parties_physiques", "structures_constitutives", "cheminements", "vegetation")
 TREE_EQUIPMENT = ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements")
 TARGETS = {
@@ -21,7 +21,7 @@ TARGETS = {
 # Chaque parent apparaît avant ses enfants. Un tronçon virtuel est un objet
 # d'analyse de sa digue, sans descendance métier.
 MANAGEMENT_PARENTS = {
-    "systemes": {}, "cours_eau": {}, "ah": {}, "sites_terrestres": {},
+    "systemes": {}, "cours_eau": {}, "ah": {}, "milieux_naturels": {},
     "digues": {"systeme_endiguement_id": "systemes"},
     "ah_sections": {"ah_id": "ah"}, "ah_stockage": {"ah_id": "ah"}, "ah_ouvrage": {"ah_id": "ah"},
     "parties_physiques": AH_SUPPORTS, "structures_constitutives": HYDRAULIC_SUPPORTS,

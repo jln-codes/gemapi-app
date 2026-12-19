@@ -93,7 +93,7 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             links = cat["dependances_vue"]
             self.assertIn("digues", links["troncons_virtuels"]["troncons_virtuels"])
             self.assertNotIn("photos", links["digues"]["digues"])
-            self.assertIn("cheminements", links["sites_terrestres"]["prestations"])
+            self.assertIn("cheminements", links["milieux_naturels"]["prestations"])
             self.assertIn("ah_sections", links["ah"]["prestations"])
             self.assertIn("types_structure", links["structures_constitutives"]["structures_constitutives"])
             self.assertIn("observations", cat["dependances_selection"]["photos"]["digues"])
@@ -303,8 +303,8 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             GROUP BY systeme_endiguement_id HAVING count(*)>1 LIMIT 1""").fetchone()
         unrelated = uuid4()
         self.admin.execute("""
-            INSERT INTO desordres(id,site_terrestre_id,designation,geometry)
-            SELECT %s,(SELECT id FROM sites_terrestres LIMIT 1),'Intersection sans relation',ST_PointOnSurface(geom)
+            INSERT INTO desordres(date_debut,id,milieu_naturel_id,designation,geometry)
+            SELECT '2024-01-01',%s,(SELECT id FROM milieux_naturels LIMIT 1),'Intersection sans relation',ST_PointOnSurface(geom)
             FROM digues WHERE id=ANY(%s) LIMIT 1""", (unrelated,digues))
         self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=%s",(unrelated,))
         self.assertTrue(self.admin.execute("SELECT geometry IS NOT NULL FROM desordres WHERE id=%s",(unrelated,)).fetchone()[0])
@@ -332,8 +332,8 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             self.assertEqual({r["id"] for r in rows},{r["id"] for r in catalogue})
 
     def test_mesures_historiques_et_bornes_communes(self):
-        digue = self.admin.execute("""INSERT INTO digues(designation,systeme_endiguement_id,geom)
-            SELECT 'Bilan de recette',id,ST_GeomFromText('LINESTRING(0 0,10 0)',2154)
+        digue = self.admin.execute("""INSERT INTO digues(date_debut,designation,systeme_endiguement_id,geom)
+            SELECT '2024-01-01','Bilan de recette',id,ST_GeomFromText('LINESTRING(0 0,10 0)',2154)
             FROM systemes LIMIT 1 RETURNING id""").fetchone()[0]
         self.addCleanup(self.admin.execute,"DELETE FROM digues WHERE id=%s",(digue,))
         self.addCleanup(self.admin.execute,"DELETE FROM prestations WHERE digue_id=%s",(digue,))
@@ -387,12 +387,12 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
 
     def test_volume_et_performances(self):
         with self.login("lecture") as c:
-            q = payload("sites_terrestres", ("sites_terrestres","designation"),("vegetation","designation"),page_size=100)
-            obj = self.admin.execute("SELECT id FROM sites_terrestres ORDER BY id LIMIT 1").fetchone()[0]
+            q = payload("milieux_naturels", ("milieux_naturels","designation"),("vegetation","designation"),page_size=100)
+            obj = self.admin.execute("SELECT id FROM milieux_naturels ORDER BY id LIMIT 1").fetchone()[0]
             calls = {"statistiques": lambda:c.get("/api/base-summary"),
                      "vue": lambda:c.post("/api/data/view-query",json=q),
-                     "fiche": lambda:c.get(f"/api/consultation/sites_terrestres/{obj}"),
-                     "relations": lambda:c.get(f"/api/consultation/sites_terrestres/{obj}/relations"),
+                     "fiche": lambda:c.get(f"/api/consultation/milieux_naturels/{obj}"),
+                     "relations": lambda:c.get(f"/api/consultation/milieux_naturels/{obj}/relations"),
                      "csv": lambda:c.post("/api/data/export-csv",json=q),
                      "gpkg": lambda:c.post("/api/data/export-gpkg",json=q)}
             for op, run in calls.items():
@@ -402,11 +402,11 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                     self.assertEqual(run().status_code,200)
                     durations.append((time.perf_counter()-start)*1000)
                 print("Base",op,"médiane ms",round(sorted(durations)[2],1))
-            self.admin.execute("INSERT INTO sites_terrestres(designation,geom) SELECT 'volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s")
+            self.admin.execute("INSERT INTO milieux_naturels(date_debut,designation,geom) SELECT '2024-01-01','volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM milieux_naturels LIMIT 1)s")
             try:
                 start=time.perf_counter()
                 page = c.post("/api/data/view-query",json={**q,"offset":3900,"sort":0}).json()
                 self.assertEqual((page["total"],len(page["rows"])),(4005,100))
                 print("Base 4005 sites, page 40 avec végétation, ms",round((time.perf_counter()-start)*1000,1))
             finally:
-                self.admin.execute("DELETE FROM sites_terrestres WHERE designation LIKE 'volume-07c-%'")
+                self.admin.execute("DELETE FROM milieux_naturels WHERE designation LIKE 'volume-07c-%'")

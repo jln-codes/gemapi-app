@@ -164,7 +164,14 @@
       const family = controls.get(field.name);
       if (!restored) family.value = parents.find(f => controls.get(f.name).value)?.name || "";
       const bank = controls.get("rive_id");
+      const urgency = key === "observations" ? controls.get("urgence_id") : null;
+      function updateUrgency() {
+        if (!urgency) return;
+        const direct = family.value && family.value !== "desordre_id";
+        urgency.closest("label, .base-editor-field").hidden = Boolean(direct && urgency.value === "RefUrgence:99");
+      }
       function select() {
+        updateUrgency();
         if (bank) {
           const enabled = family.value === "cours_eau_id";
           bank.closest("label, .base-editor-field").hidden = !enabled;
@@ -181,6 +188,7 @@
         }
       }
       select();
+      urgency?.addEventListener("change", updateUrgency);
       family.addEventListener("input", select);
       family.addEventListener("change", select);
     }

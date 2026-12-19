@@ -11,9 +11,9 @@ from psycopg2 import sql
 
 from test_demo_topologie import ROOT, territories
 
-ORACLE = ROOT / "tests/fixtures/montagny-906.json"
-SOURCE_HASH = "861d9909050b9fd76458d2c37f22c7dd7c97512f7e153b2bdbceb569d3adf0ea"
-TECHNICAL = {"_compositions", "_reclassement", "_verrous_traces", "web_revisions", "web_recus", "web_imports"}
+ORACLE = ROOT / "tests/fixtures/montagny-907.json"
+SOURCE_HASH = "3a7955acfa380ea666542b0715a0eb5c4a01d9a1c33ff63e592ff90b8c6108d9"
+TECHNICAL = {"_compositions", "_reclassement", "_verrous_traces", "_verrous_chronologie", "web_revisions", "web_recus", "web_imports"}
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 
 
@@ -64,7 +64,7 @@ def sqlite_reference(path):
             columns = sorted(types)
             geometry = [name for name, kind in types.items() if kind == "BLOB"]
             for column in geometry:
-                assert not db.execute(f'SELECT 1 FROM "{table}" WHERE ST_SRID("{column}") IS NOT 2154 LIMIT 1').fetchone()
+                assert not db.execute(f'SELECT 1 FROM "{table}" WHERE "{column}" IS NOT NULL AND ST_SRID("{column}") IS NOT 2154 LIMIT 1').fetchone()
             fields = ", ".join(f'ST_AsBinary("{col}")' if col in geometry else "NULL" if col == "login" else f'"{col}"' for col in columns)
             records[table] = normalized(db.execute(f'SELECT {fields} FROM "{table}" ORDER BY id'), columns)
             tables[table] = dict(columns=columns, geometry=sorted(geometry), count=len(records[table]),
@@ -95,7 +95,7 @@ def check_database(cursor, schema, reference=None):
         for column in columns:
             field = sql.Identifier(column)
             if column in expected["geometry"]:
-                cursor.execute(sql.SQL("SELECT id FROM {} WHERE ST_SRID({}) IS DISTINCT FROM 2154").format(table, field))
+                cursor.execute(sql.SQL("SELECT id FROM {} WHERE {} IS NOT NULL AND ST_SRID({}) IS DISTINCT FROM 2154").format(table, field, field))
                 assert not cursor.fetchall(), f"SCR inattendu : {name}.{column}"
                 field = sql.SQL("ST_AsBinary({}, 'NDR')").format(field)
             fields.append(field)

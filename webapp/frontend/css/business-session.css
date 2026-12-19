@@ -85,7 +85,7 @@ body[data-offline-write="false"] [data-requires="offline.write"] { display: none
 #field-estimate { font-variant-numeric: tabular-nums; white-space: pre-line; }
 #field-archive a { display: block; overflow-wrap: anywhere; }
 
-/* Opérations 906 partagées entre les fiches Base et Carte. */
+/* Opérations 907 partagées entre les fiches Base et Carte. */
 .business-controls {
   grid-column: 1 / -1;
   display: grid;

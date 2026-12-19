@@ -29,6 +29,7 @@ test("Patrimoine crée dans Carte et modifie la même identité dans la fiche de
   await page.locator('[data-create-type="systemes"]').click();
   const form = page.locator("#terrain-edition");
   await form.locator('[name="designation"]').fill("Système E2E");
+  await form.locator('[name="date_debut"]').fill("2024-01-01");
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/systemes-endiguement") && r.request().method() === "POST",
   );
@@ -100,6 +101,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   await page.locator('details:has([data-create-type=desordres]) > summary').click();
   await page.locator("[data-create-type=desordres]").click();
   await form.locator("[name=designation]").fill("Position simulée");
+  await form.locator('[name="date_debut"]').fill("2024-01-01");
   await form.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
   const parent = form.locator("[name=ouvrage_particulier_id]");
   await parent.focus();
@@ -120,9 +122,10 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   expect(point.coordinates[0]).toBeCloseTo(2.6, 5);
   await page.setViewportSize({ width: 1100, height: 850 });
   await page.locator("#toggle-create-menu").click();
-  await page.locator('details:has([data-create-type=sites_terrestres]) > summary').click();
-  await page.locator("[data-create-type=sites_terrestres]").click();
+  await page.locator('details:has([data-create-type=milieux_naturels]) > summary').click();
+  await page.locator("[data-create-type=milieux_naturels]").click();
   await form.locator("[name=designation]").fill("Site dessiné dans Chromium");
+  await form.locator('[name="date_debut"]').fill("2024-01-01");
   await form.locator("[data-role=draw]").click();
   const map = page.locator("#map");
   for (const [x, y] of [
@@ -133,7 +136,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
     await map.click({ position: { x, y } });
   await page.locator("#finish-editor-map-interaction").click();
   const polygon = page.waitForResponse(
-    (r) => r.request().method() === "POST" && r.url().includes("/api/sites-terrestres"),
+    (r) => r.request().method() === "POST" && r.url().includes("/api/milieux-naturels"),
   );
   await form.getByRole("button", { name: "Enregistrer" }).click();
   const saved = await polygon;
@@ -141,7 +144,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   const site = await saved.json();
   expect(site.champs.geom.type).toBe("MultiPolygon");
   // Le scénario Montagny utilise ensuite le même cluster pour compter les cinq sites d'origine.
-  await page.evaluate(({id, revision}) => GemapiEditing.send("/api/edition/sites_terrestres/" + id, {
+  await page.evaluate(({id, revision}) => GemapiEditing.send("/api/edition/milieux_naturels/" + id, {
     method:"DELETE", headers:{"If-Match":`"${revision}"`},
   }), site);
 });
@@ -250,6 +253,7 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   const family = form.getByLabel("Famille patrimoniale");
   await expect(family.locator("option")).toHaveCount(14);
   await form.locator("[name=designation]").fill("Rattachement de recette");
+  await form.locator('[name="date_debut"]').fill("2024-01-01");
   await form.getByRole("button",{name:"Enregistrer"}).click();
   expect(await family.evaluate(el => el.validity.valueMissing)).toBe(true);
   await family.selectOption("digue_id");

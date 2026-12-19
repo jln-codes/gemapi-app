@@ -7,11 +7,11 @@ from .heritage import HeritageTarget, descendant_ctes, descendant_families, desc
 from .map_reads import HeritageScope, display_name, fail
 from .territoire import CONTOURS
 
-CONTEXT_FAMILIES = ("systemes", "digues", "ah", "sites_terrestres")
+CONTEXT_FAMILIES = ("systemes", "digues", "ah", "milieux_naturels")
 
 
 class StatisticsTarget(HeritageTarget):
-    famille: Literal["systemes", "digues", "ah", "sites_terrestres"]
+    famille: Literal["systemes", "digues", "ah", "milieux_naturels"]
 
 
 class StatisticsRequest(HeritageScope):

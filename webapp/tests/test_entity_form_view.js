@@ -53,7 +53,7 @@ test('une géométrie déclarative et les commandes spatiales ne peuvent pas com
 
 test('chaque famille active possède un libellé et admet la composition de ses champs', () => {
   for (const family of ['systemes','digues','cours_eau','ah','ah_sections','ah_ouvrage','ah_stockage',
-    'sites_terrestres','structures_constitutives','parties_physiques','troncons_virtuels',
+    'milieux_naturels','structures_constitutives','parties_physiques','troncons_virtuels',
     'ouvrages_hydrauliques','ouvrages_particuliers','equipements_mesure','cheminements','vegetation','reseaux_equipements',
     'desordres','prestations','observations','photos']) {
     assert.ok(View.familyLabel(family));

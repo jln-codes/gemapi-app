@@ -35,12 +35,12 @@ def timed(call, *args, **kwargs):
 
 
 def seed_contacts(db):
-    se = db.execute("INSERT INTO systemes(designation) VALUES ('SE fictif') RETURNING id").fetchone()[0]
+    se = db.execute("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','SE fictif') RETURNING id").fetchone()[0]
     axis = "LINESTRING(700000 6600000,701000 6600000)"
     ids = []
     for name in ("Digue fictive", "Autre digue"):
-        ids.append(db.execute("""INSERT INTO digues(systeme_endiguement_id,designation,geom)
-            VALUES (%s,%s,ST_GeomFromText(%s,2154)) RETURNING id""", (se,name,axis)).fetchone()[0])
+        ids.append(db.execute("""INSERT INTO digues(date_debut,systeme_endiguement_id,designation,geom)
+            VALUES ('2024-01-01',%s,%s,ST_GeomFromText(%s,2154)) RETURNING id""", (se,name,axis)).fetchone()[0])
     digue, other = ids
     sectors = [db.execute("""INSERT INTO troncons_virtuels(digue_id,debut_m)
         VALUES (%s,%s) RETURNING id""", (digue,a)).fetchone()[0]
@@ -62,12 +62,12 @@ def seed_contacts(db):
 
 
 def seed_gallery(db):
-    site = db.execute("""INSERT INTO sites_terrestres(designation,geom)
-        SELECT 'Site fictif des photographies',geom FROM sites_terrestres ORDER BY id LIMIT 1
+    site = db.execute("""INSERT INTO milieux_naturels(date_debut,designation,geom)
+        SELECT '2024-01-01','Site fictif des photographies',geom FROM milieux_naturels ORDER BY id LIMIT 1
         RETURNING id""").fetchone()[0]
     originals = sorted(p.name for p in (ROOT / "demo/photos").glob("*.jpg"))
     for number, total in enumerate((0, 1, 2, 3, 4, 2)):
-        pid = db.execute("""INSERT INTO prestations(site_terrestre_id,geom,origine_mesures,capture_le,date_debut,date_fin,
+        pid = db.execute("""INSERT INTO prestations(milieu_naturel_id,geom,origine_mesures,capture_le,date_debut,date_fin,
                designation,description,type_prestation_id,prestataire_id,technicien_id,statut_id)
            SELECT %s,ST_PointOnSurface(geom),'Prestation',CURRENT_TIMESTAMP,'2026-03-15','2026-03-15',
                %s, %s,type_prestation_id,prestataire_id,technicien_id,statut_id FROM prestations ORDER BY id LIMIT 1 RETURNING id""",
@@ -114,7 +114,7 @@ def produce(output, fixture):
         ("synthese-troncons_virtuels","synthese",{"troncons_virtuels":[sector]},["systemes","digues","troncons_virtuels"]),
         ("synthese-plusieurs-troncons","synthese",{"troncons_virtuels":sectors},["systemes","digues","troncons_virtuels"]),
         ("synthese-axes-metier","synthese",{"ah":[ah]},["annee","statut","prestataire"]),
-        ("fiches-photographies","fiches",{"sites_terrestres":[gallery]},[]),
+        ("fiches-photographies","fiches",{"milieux_naturels":[gallery]},[]),
     )
     metrics = {}
     logo = (ROOT / "webapp/frontend/branding/cartouche.png").read_bytes()

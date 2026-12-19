@@ -1,4 +1,4 @@
-"""Plans individuels de réorganisation sur les familles du catalogue 906."""
+"""Plans individuels de réorganisation sur les familles du catalogue 907."""
 
 from psycopg.types.json import Jsonb
 from pydantic import Field, StrictBool

@@ -7,8 +7,8 @@ from test_map_consultation import DisposableDemo
 
 class AxisReferenceTest(DisposableDemo, unittest.TestCase):
     def test_metric_axis(self):
-        uid = self.admin.execute("""INSERT INTO digues(designation,systeme_endiguement_id,cours_eau_id,geom)
-            SELECT 'Axe de recette',systeme_endiguement_id,(SELECT id FROM cours_eau LIMIT 1),geom FROM digues
+        uid = self.admin.execute("""INSERT INTO digues(date_debut,designation,systeme_endiguement_id,cours_eau_id,geom)
+            SELECT '2024-01-01','Axe de recette',systeme_endiguement_id,(SELECT id FROM cours_eau LIMIT 1),geom FROM digues
             ORDER BY id LIMIT 1 RETURNING id""").fetchone()[0]
         path = f"/api/edition/digues/{uid}/axe"
 
@@ -42,8 +42,8 @@ class AxisReferenceTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(pair[0],pair[1])
             xy = self.admin.execute("SELECT ST_AsGeoJSON(ST_Transform(ST_SetSRID(ST_Point(700030,6600000),2154),4326),15)::json").fetchone()[0]
             self.assertEqual(pair[0],xy)
-            target = self.admin.execute("""INSERT INTO desordres(digue_id,geometry)
-                VALUES (%s,ST_GeomFromText('POINT(700010 6600005)',2154)) RETURNING id""",(uid,)).fetchone()[0]
+            target = self.admin.execute("""INSERT INTO desordres(date_debut,digue_id,geometry)
+                VALUES ('2024-01-01',%s,ST_GeomFromText('POINT(700010 6600005)',2154)) RETURNING id""",(uid,)).fetchone()[0]
             detail = reader.get(f"/api/desordres/{target}").json()
             measure, = detail["reperage_metrique"]
             self.assertAlmostEqual(measure["depuis_debut_m"],10)

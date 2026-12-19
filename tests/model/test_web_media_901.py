@@ -93,8 +93,8 @@ class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
 
     def test_network_photo_keeps_branch_after_reclassification(self):
         uid, digue = self.admin.execute("""
-            INSERT INTO reseaux_equipements(digue_id,nature_id,service_id,implantation_id,geometry)
-            SELECT d.id,r.nature_id,r.service_id,r.implantation_id,r.geometry
+            INSERT INTO reseaux_equipements(date_debut,digue_id,nature_id,service_id,implantation_id,geometry)
+            SELECT '2024-01-01',d.id,r.nature_id,r.service_id,r.implantation_id,r.geometry
             FROM reseaux_equipements r CROSS JOIN digues d LIMIT 1 RETURNING id,digue_id
         """).fetchone()
         obs, = self.admin.execute("""
@@ -175,3 +175,30 @@ class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
             self.assertEqual(answer.status_code,409,answer.text)
             self.assertEqual(occupied[0].read_bytes(),b"fichier a rapprocher")
             self.assertEqual(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (uid,)).fetchone()[0], previous)
+
+    def test_milieux_naturels_conservent_les_chemins_enregistres(self):
+        milieu, = self.admin.execute("SELECT id FROM milieux_naturels ORDER BY id LIMIT 1").fetchone()
+        obs, = self.admin.execute("""INSERT INTO observations(milieu_naturel_id,date_observation)
+                                      VALUES (%s,CURRENT_DATE) RETURNING id""",(milieu,)).fetchone()
+        self.addCleanup(self.admin.execute,"DELETE FROM observations WHERE id=%s",(obs,))
+        historic = f"medias/sites_terrestres/{milieu}/{uuid4()}.png"
+        picture, = self.admin.execute("INSERT INTO photos(observation_id,storage_key) VALUES(%s,%s) RETURNING id",
+                                      (obs,historic)).fetchone()
+        self.addCleanup(self.admin.execute,"DELETE FROM photos WHERE observation_id=%s",(obs,))
+        with (tempfile.TemporaryDirectory() as volume, patch.dict(os.environ, {"MEDIA_ROOT":volume}),
+              self.login("patrimoine") as writer, self.login("lecture") as reader):
+            original = Path(volume)/historic
+            original.parent.mkdir(parents=True)
+            content = image_bytes((10,20,30))
+            original.write_bytes(content)
+            self.assertEqual(reader.get(f"/api/photos/{picture}/content").content,content)
+            new = writer.post(path("photos"),json={"champs":{"observation_id":str(obs)}})
+            self.assertEqual(new.status_code,201,new.text)
+            state = new.json()
+            uploaded = writer.put(f"/api/edition/photos/{state['id']}/medias/original",
+                                  headers=headers(state["revision"],content),content=content)
+            self.assertEqual(uploaded.status_code,200,uploaded.text)
+            key, = self.admin.execute("SELECT storage_key FROM photos WHERE id=%s",(state["id"],)).fetchone()
+            self.assertTrue(key.startswith(f"medias/milieux_naturels/{milieu}/"))
+            self.assertEqual(original.read_bytes(),content)
+            self.assertEqual(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s",(picture,)).fetchone()[0],historic)

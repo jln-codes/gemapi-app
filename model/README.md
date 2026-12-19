@@ -1,6 +1,6 @@
-# Modèle PostgreSQL/PostGIS GEMAPI 906
+# Modèle PostgreSQL/PostGIS GEMAPI 907
 
-Le constructeur installe la version 0.9.6 dans un schéma neuf. PostgreSQL 16+, PostGIS 3.3+, Python 3 et le client psql sont requis. Les installations antérieures restent associées à leur version applicative. Le constructeur refuse un schéma occupé et la commande de permissions vérifie la présence du catalogue 906.
+Le constructeur installe la version 0.9.7 dans un schéma neuf. PostgreSQL 16+, PostGIS 3.3+, Python 3 et le client psql sont requis. Les installations antérieures restent associées à leur version applicative. Le constructeur refuse un schéma occupé et la commande de permissions vérifie la présence du catalogue 907.
 
 ```sh
 python3 model/install.py install --database territoire --schema "Patrimoine SIG" --srid 3946
@@ -10,7 +10,7 @@ python3 model/install.py permissions --database territoire --schema "Patrimoine 
 
 Le DBA installe PostGIS dans un schéma distinct, choisit les trois groupes et prépare leurs appartenances. Le constructeur réserve CREATE des schémas traversés par les fonctions à leurs propriétaires. Une destination déjà créée peut être attribuée au propriétaire d’installation. Une destination absente demande CREATE sur la base. Les paramètres libpq et le SCR de stockage sont indépendants. EPSG:2154 est le défaut et les codes 3942 à 3950 sont également admis. Le jeton `__STORAGE_SRID__` du DDL prend la valeur validée par le catalogue de SCR du produit.
 
-Le catalogue métier comprend 49 tables, 499 colonnes et 137 clés étrangères. Quatre vues exposent les fiches de prestations avec leurs libellés, les relations des prestations avec les AH et les sites terrestres, et la géométrie dérivée des tronçons virtuels. Chaque famille spatiale suit son contrat de type, validité et dimension. Les géométries enregistrées sont indexées par GiST. Les géométries des digues et sections AH sont des lignes propres. Les références facultatives au cours d’eau décrivent la digue ou l’AH. Le découpage métrique des tronçons virtuels porte sur la digue orientée. Les associations physiques et les cibles de suivi sont exprimées par FK et contraintes d’exclusivité. [DDL canonique](schema_v0.9.6.sql) · [Diagramme Mermaid](schema_v0.9.6.mmd) · [Dictionnaire PDF](schema_v0.9.6.pdf) · [Référentiels](references.sql)
+Le catalogue métier comprend 49 tables, 500 colonnes et 137 clés étrangères. Quatre vues exposent les fiches de prestations avec leurs libellés, les relations des prestations avec les AH et les milieux naturels, et la géométrie dérivée des tronçons virtuels. Chaque famille spatiale suit son contrat de type, validité et dimension. Les géométries enregistrées sont indexées par GiST. Les géométries des digues et sections AH sont des lignes propres. Les références facultatives au cours d’eau décrivent la digue ou l’AH. Le découpage métrique des tronçons virtuels porte sur la digue orientée. Les associations physiques et les cibles de suivi sont exprimées par FK et contraintes d’exclusivité. [DDL canonique](schema_v0.9.7.sql) · [Diagramme Mermaid](schema_v0.9.7.mmd) · [Dictionnaire PDF](schema_v0.9.7.pdf) · [Référentiels](references.sql)
 
 ## Emprises et associations
 
@@ -28,7 +28,11 @@ Le profil Patrimoine peut préparer une révision avec `revision_reclassement(fa
 
 La table technique `_verrous_traces` sérialise les mutations par digue, y compris en isolation REPEATABLE READ. Un conflit de sérialisation requiert le rejeu de la transaction avec une relecture. Cette table de clés est privée au propriétaire et disparaît par cascade à la suppression de la digue. Elle est incluse dans la sauvegarde du schéma et dans le TRUNCATE du reset de démonstration. La restauration autonome de Montagny utilise un chemin distinct réservé au propriétaire. Elle vérifie les fixtures puis suspend uniquement les triggers d’attribution et de comparaison des copies historiques pour les tables concernées.
 
-Le contrat métier de référence est [GEMAPI complet 919](https://github.com/jln-codes/gemapi-qgis/blob/523691d9eb07534557fd9ac379bc417878813c3c/docs/CONTRAT-METIER-CANONIQUE.md). Les six tables techniques sont `_verrous_traces`, les états transactionnels privés `_compositions` et `_reclassement`, `web_revisions`, `web_recus` et `web_imports`. Les deux états de travail ne conservent aucun historique. L’empreinte du catalogue est `b63f1a002847b90d1746bf341d25703d`. [Droits des profils](roles.md) · [Attribution](../docs/GEMAPI-TRACABILITE.md)
+Le contrat métier de référence est [GEMAPI complet 920](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md). Les sept tables techniques sont `_verrous_traces`, `_verrous_chronologie`, les états transactionnels privés `_compositions` et `_reclassement`, `web_revisions`, `web_recus` et `web_imports`. Les deux états de travail ne conservent aucun historique. L’empreinte du catalogue est `08953103b11ab0cf16b074c77eb4d592`. [Droits des profils](roles.md) · [Attribution](../docs/GEMAPI-TRACABILITE.md)
+
+Les quinze familles patrimoniales datées et les désordres exigent une date de début. La fin est facultative et ne précède pas le début. Les tronçons et les cours d’eau génériques conservent leurs contrats. L’observation d’un désordre peut être postérieure à sa fin, jamais antérieure à son début. Le verrou transactionnel matérialisé par désordre protège cette règle dans les deux sens, y compris sous isolation à instantané répété. Il ne modifie aucun auteur ni aucune révision du désordre.
+
+Une observation patrimoniale directe peut porter sa propre géométrie XY (points, lignes et surfaces simples ou multiples). Une observation de désordre utilise exclusivement la géométrie de ce désordre. En l’absence de géométrie propre, la localisation effective est calculée lors de la lecture à partir de la filiation.
 
 ## Reproduction du catalogue
 
@@ -37,12 +41,12 @@ Depuis un clone disposant de psycopg2, ReportLab, PostgreSQL et PostGIS, la prem
 ```sh
 .venv/bin/python tests/model/test_sirs_postgis.py
 .venv/bin/python model/documentation.py --database modele_jetable --schema gemapi \
-    --output model/schema_v0.9.6.pdf --diagram model/schema_v0.9.6.mmd
+    --output model/schema_v0.9.7.pdf --diagram model/schema_v0.9.7.mmd
 ```
 
 ## Filiation, désignation et localisation
 
-Les vingt-deux familles de l’inventaire portent chacune une `designation`. Les quatre racines sont les systèmes d’endiguement, les aménagements hydrauliques, les sites terrestres et les cours d’eau. La filiation de chaque autre objet désigne exactement un parent. Les cours d’eau descriptifs des digues et des AH restent facultatifs. Les huit familles secondaires ont leur propre géométrie et se rattachent aux familles structurantes admises dans le diagramme. Les transferts remplacent les FK du parent dans une transaction. Une prestation peut passer par un état transitoire sans parent. La contrainte différée vérifie son état final.
+Les vingt-deux familles de l’inventaire portent chacune une `designation`. Les quatre racines sont les systèmes d’endiguement, les aménagements hydrauliques, les milieux naturels et les cours d’eau. La filiation de chaque autre objet désigne exactement un parent. Les cours d’eau descriptifs des digues et des AH restent facultatifs. Les huit familles secondaires ont leur propre géométrie et se rattachent aux familles structurantes admises dans le diagramme. Les transferts remplacent les FK du parent dans une transaction. Une prestation peut passer par un état transitoire sans parent. La contrainte différée vérifie son état final.
 
 Une section AH exige une désignation. Les composants et désordres sans désignation reçoivent un numéro à la création sous verrou transactionnel par famille, préfixe et périmètre (digue, site ou AH). Les cours d’eau gardent la qualification hydrographique calculée et une origine de la donnée facultative, sans dates de suivi. Pour les sections AH, la colonne générée stockée `longueur_m` mesure le tracé propre `geom_reference` en mètres. Le nom facultatif du tronçon virtuel complète son identification métrique par les bornes.
 

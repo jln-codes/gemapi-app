@@ -13,7 +13,7 @@
     communes: ["Commune", "Nouvelle"], cours_eau: ["Cours d’eau", "Nouveau"],
     ah: ["Aménagement hydraulique", "Nouvel"], ah_stockage: ["Zone de stockage AH", "Nouvelle"],
     ah_ouvrage: ["Ouvrage AH", "Nouvel"], ah_sections: ["Cours d’eau AH", "Nouveau"],
-    sites_terrestres: ["Site terrestre", "Nouveau"],
+    milieux_naturels: ["Milieu naturel", "Nouveau"],
     ouvrages_hydrauliques: ["Ouvrage hydraulique", "Nouvel"],
     systemes: ["Système d’endiguement", "Nouveau"], digues: ["Digue", "Nouvelle"],
     parties_physiques: ["Partie physique", "Nouvelle"], structures_constitutives: ["Structure constitutive", "Nouvelle"],
@@ -33,7 +33,7 @@
     ah_id: "ah", ah_ouvrage_id: "ah_ouvrage", ah_section_id: "ah_sections", ah_stockage_id: "ah_stockage",
     partie_physique_id: "parties_physiques", structure_id: "structures_constitutives",
     ouvrage_hydraulique_id: "ouvrages_hydrauliques", ouvrage_particulier_id: "ouvrages_particuliers",
-    site_terrestre_id: "sites_terrestres", equipement_mesure_id: "equipements_mesure",
+    milieu_naturel_id: "milieux_naturels", equipement_mesure_id: "equipements_mesure",
     reseau_equipement_id: "reseaux_equipements",
     cheminement_id: "cheminements", vegetation_id: "vegetation", desordre_id: "desordres", observation_id: "observations",
   });

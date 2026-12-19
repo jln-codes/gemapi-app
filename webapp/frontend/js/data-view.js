@@ -13,7 +13,7 @@
   const status = $("#status"), selectionSync = $("#sync-heritage-selection");
   const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help"),$("#url-content-mode")];
   const definitions = Object.create(null);
-  const statisticsRoots = new Set(["systemes", "digues", "ah", "sites_terrestres"]);
+  const statisticsRoots = new Set(["systemes", "digues", "ah", "milieux_naturels"]);
   const statisticNumber = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 3});
   let statisticsDirty = false;
   let statisticsScope = null, statisticsScopeLabel = "", statisticsSources = null;
@@ -510,7 +510,7 @@
       ["Territoire et hydrographie", ["communes", "cours_eau"]],
       ["Systèmes d’endiguement", ["systemes", "digues", "troncons_virtuels"]],
       ["Aménagements hydrauliques", ["ah", "ah_ouvrage", "ah_sections", "ah_stockage"]],
-      ["Sites et patrimoine secondaire", ["sites_terrestres", "parties_physiques", "structures_constitutives",
+      ["Sites et patrimoine secondaire", ["milieux_naturels", "parties_physiques", "structures_constitutives",
         "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation"]],
       ["Surveillance et interventions", ["desordres", "desordres_actifs", "desordres_archives", "observations", "photos", "prestations"]],
     ];

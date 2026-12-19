@@ -42,7 +42,7 @@ class ReportFilters(BaseModel):
     ah_ouvrage: Ids = Field(default_factory=list)
     ah_sections: Ids = Field(default_factory=list)
     ah_stockage: Ids = Field(default_factory=list)
-    sites_terrestres: Ids = Field(default_factory=list)
+    milieux_naturels: Ids = Field(default_factory=list)
     parties_physiques: Ids = Field(default_factory=list)
     structures_constitutives: Ids = Field(default_factory=list)
     equipements_mesure: Ids = Field(default_factory=list)

@@ -92,8 +92,10 @@
         onSubmit: save,
       });
       const live = () => current === editor && seq === generation;
+      let updateObservationGeometry = () => {};
       const changed = () => {
         if (!live() || restoring) return;
+        updateObservationGeometry();
         editor.dirty = true;
         if (api.local || api.durable?.(key,id)) editor.hold?.();
       };
@@ -188,6 +190,11 @@
             }),
           );
       }
+      const observationOwnAllowed = () => {
+        if (key !== "observations") return true;
+        const family = view.controls.get("famille_patrimoniale")?.value;
+        return Boolean(family && family !== "desordre_id" && !view.controls.get("desordre_id")?.value);
+      };
       if (geom)
         geometryEditor = MapGeometryEditor.create({
           map,
@@ -200,7 +207,7 @@
           key,
           button: api.button,
           original: () => key==="prestations" && state?.origine_mesures!=="Prestation" ? null : state?.champs[geom.name] || null,
-          available: () => live() && !editor.pending && !editor.uncertain,
+          available: () => live() && !editor.pending && !editor.uncertain && observationOwnAllowed(),
           changed,
         });
       editor.hold = () => {
@@ -266,6 +273,29 @@
       }
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
+      if (key === "observations" && geometryEditor) {
+        const removeGeometry = api.button("Retirer la géométrie propre", () => {
+          if (confirm("Retirer la géométrie propre de cette observation ?")) {
+            geometryEditor.clear();
+            updateObservationGeometry();
+          }
+        });
+        const notice = document.createElement("p");
+        notice.className = "help";
+        updateObservationGeometry = () => {
+          const allowed = observationOwnAllowed();
+          view.geometry.block.hidden = !allowed;
+          removeGeometry.hidden = !geometryEditor.hasGeometry();
+          notice.textContent = allowed
+            ? (geometryEditor.hasGeometry() ? "Localisation propre." : "Sans géométrie propre, la localisation est héritée du patrimoine.")
+            : (geometryEditor.hasGeometry() ? "Retirez explicitement la géométrie propre avant de choisir un désordre." : "Localisation héritée du désordre.");
+          geometryEditor.refresh();
+        };
+        view.extensions.append(notice, removeGeometry);
+        view.form.addEventListener("change", updateObservationGeometry);
+        view.form.addEventListener("input", updateObservationGeometry);
+        updateObservationGeometry();
+      }
       const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,
         changed,report:msg=>view.setStatus(msg,true),geometry:view.geometry?.block});
       async function save(event) {

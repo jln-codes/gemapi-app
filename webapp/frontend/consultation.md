@@ -1,6 +1,6 @@
 # Consulter le patrimoine dans Base
 
-Statistiques présente les effectifs et les mesures de l’instance. Dans le panneau Patrimoine, utilisez le bouton **Stat.** sur un système d’endiguement, une digue, un aménagement hydraulique ou un site terrestre. Le nom de l’objet indique le périmètre actif. **Revenir à l’ensemble du territoire** rétablit la synthèse globale.
+Statistiques présente les effectifs et les mesures de l’instance. Dans le panneau Patrimoine, utilisez le bouton **Stat.** sur un système d’endiguement, une digue, un aménagement hydraulique ou un milieu naturel. Le nom de l’objet indique le périmètre actif. **Revenir à l’ensemble du territoire** rétablit la synthèse globale.
 
 Cliquez sur un effectif pour ouvrir les lignes correspondantes dans Vues. Le périmètre de la statistique et le filtre Actifs ou Archivés du compteur restent appliqués. La vue peut ensuite être triée, filtrée et exportée. Chaque ligne correspond à un objet de la **Famille principale** tant qu’aucun regroupement n’est choisi.
 
@@ -28,7 +28,7 @@ Dans le panneau Patrimoine de Carte, les cases définissent le périmètre affic
 
 Les cases se combinent avec les couches de Légende. Elles agissent uniquement sur Carte. La préférence de synchronisation partage la fiche consultée entre Carte et Base et les cases de visibilité entre cartes. Les statistiques de Base restent sur le périmètre choisi. Les résultats partiels portent le nom du patrimoine concerné.
 
-Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un site terrestre, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection.
+Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection.
 
 ## Saisir et réorganiser
 

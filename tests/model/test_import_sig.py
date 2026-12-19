@@ -1,4 +1,4 @@
-"""GeoPackages fictifs et recettes HTTP/SQL 906 sous droits individuels."""
+"""GeoPackages fictifs et recettes HTTP/SQL 907 sous droits individuels."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,12 +49,19 @@ class ImportSig(DisposableDemo, unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
 
     def upload(self,client,layers,crs=4326,expected=200,payload=None):
+        if payload is None:
+            layers = [(name, kind, [({"date_debut":"2024-01-01", **values}, wkt)
+                                     for values,wkt in rows]) for name,kind,rows in layers]
         data = payload if payload is not None else gpkg(Path(self.temp.name)/(str(uuid4())+".gpkg"),layers,crs)
         response = client.post(API+"/source",params={"fichier":"temoin.gpkg"},content=data)
         self.assertEqual(response.status_code,expected,response.text[:500])
         return response.json()
 
-    def preview(self,client,source_id,family,fields,layer="objets",expected=200):
+    def preview(self,client,source_id,family,fields,layer="objets",expected=200, map_date=True):
+        if map_date and family in {"systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
+            "milieux_naturels","parties_physiques","structures_constitutives","ouvrages_hydrauliques",
+            "ouvrages_particuliers","reseaux_equipements","equipements_mesure","cheminements","vegetation"}:
+            fields = {"date_debut":{"colonne":"date_debut"},**fields}
         response = client.post(API+f"/source/{source_id}/prevalider",
                                json={"famille":family,"couche":layer,"champs":fields})
         self.assertEqual(response.status_code,expected,response.text[:600])
@@ -85,6 +92,8 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                             values[name]="Témoin "+key
                         elif name=="insee":
                             values[name]="00001"
+                        elif name=="date_debut":
+                            values[name]="2024-01-01"
                         elif name=="debut_m":
                             values[name]=0
                         elif field.get("reference") and name!="cours_eau_id":
@@ -141,7 +150,7 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             title="Même libellé à résoudre"
             uuid_a=uuid4()
             other, unique = uuid4(), uuid4()
-            self.admin.execute("INSERT INTO systemes(id,designation) VALUES (%s,%s),(%s,%s),(%s,%s)",
+            self.admin.execute("INSERT INTO systemes(date_debut,id,designation) VALUES ('2024-01-01',%s,%s),('2024-01-01',%s,%s),('2024-01-01',%s,%s)",
                                (uuid_a,title,other,title,unique,"Rattachement par libellé exact"))
             file=self.upload(client,[("objets",ogr.wkbLineString,[({
                 "nom":"Témoin","cible":title,"parent_absent":uuid4(),"parent_valide":uuid_a,
@@ -174,7 +183,7 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             self.confirm(client,prepared,409)
             self.assertFalse(self.admin.execute("SELECT EXISTS(SELECT FROM web_imports WHERE operation=%s)",
                                                 (prepared["operation"],)).fetchone()[0])
-            result = self.preview(client,file["source"],"sites_terrestres",{"designation":{"colonne":"nom"}})
+            result = self.preview(client,file["source"],"milieux_naturels",{"designation":{"colonne":"nom"}})
             self.assertIn("Type géométrique incompatible",str(result["erreurs"]))
             good=self.preview(client,file["source"],"digues",fields)
             digue=self.confirm(client,good)["identites"][0]
@@ -224,8 +233,8 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             self.assertEqual(prepared["admissibles"],2,prepared)
             self.assertEqual(prepared["avertissements"],[])
             self.assertEqual(prepared["apercu"]["lignes"],[
-                {"ligne":1,"valeurs":["Avec texte vide",""]},
-                {"ligne":2,"valeurs":["Avec texte inconnu",None]},
+                {"ligne":1,"valeurs":["Avec texte vide","2024-01-01",""]},
+                {"ligne":2,"valeurs":["Avec texte inconnu","2024-01-01",None]},
             ])
             ids = self.confirm(client,prepared)["identites"]
             actual = self.admin.execute("SELECT distinct commentaire,version FROM systemes WHERE id=ANY(%s::uuid[])",
@@ -264,7 +273,7 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             uploaded = client.post(API + "/source?fichier=contour.zip",content=archive.read_bytes())
             self.assertEqual(uploaded.status_code,200)
             source_id = uploaded.json()["source"]
-            self.preview(client,source_id,"sites_terrestres",{},layer="",expected=422)
+            self.preview(client,source_id,"milieux_naturels",{},layer="",expected=422)
             prepared = self.preview(client,source_id,"contour_administratif",{},layer="")
             self.assertEqual(prepared["couche"],"contour")
             receipt = self.confirm(client,prepared)
@@ -276,7 +285,7 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             ):
                 with self.subTest(message=message):
                     file = self.upload(client,[("objets",kind,[({"nom":"Diagnostic"},wkt)])],crs=crs)
-                    result = self.preview(client,file["source"],"sites_terrestres",{"designation":{"colonne":"nom"}},
+                    result = self.preview(client,file["source"],"milieux_naturels",{"designation":{"colonne":"nom"}},
                                           expected=status)
                     self.assertIn(message,str(result))
                     self.assertNotIn("operation",result)
@@ -286,14 +295,32 @@ class ImportSig(DisposableDemo, unittest.TestCase):
             file=self.upload(client,[("objets",ogr.wkbPolygon,[({"designation":f"Témoin {i}"},POLYGON)
                                                              for i in range(2500)])])
             start=perf_counter()
-            result=self.preview(client,file["source"],"sites_terrestres",{"designation":{"colonne":"designation"}})
+            result=self.preview(client,file["source"],"milieux_naturels",{"designation":{"colonne":"designation"}})
             ready=perf_counter()
             self.assertEqual(result["admissibles"],2500,result)
             receipt=self.confirm(client,result)
             finished=perf_counter()
             self.assertEqual(len(set(receipt["identites"])),2500)
-            self.assertEqual(self.admin.execute("SELECT count(*) FROM sites_terrestres WHERE id=ANY(%s::uuid[]) "
+            self.assertEqual(self.admin.execute("SELECT count(*) FROM milieux_naturels WHERE id=ANY(%s::uuid[]) "
                                                 "AND ST_SRID(geom)=2154 AND ST_IsValid(geom)",
                                                 (receipt["identites"],)).fetchone()[0],2500)
             self.assertEqual(self.confirm(client,result),receipt)
             print(f"SIG 2500 lignes · prévalidation {(ready-start)*1000:.0f} ms · confirmation {(finished-ready)*1000:.0f} ms")
+
+    def test_date_patrimoniale_obligatoire(self):
+        with self.login("patrimoine") as client:
+            file = self.upload(client,[("objets",ogr.wkbNone,[({"nom":"Sans date"},None)])])
+            result = self.preview(client,file["source"],"systemes",
+                                  {"designation":{"colonne":"nom"}},map_date=False,expected=422)
+            self.assertIn("Date de début",str(result))
+            file = self.upload(client,[("objets",ogr.wkbNone,[({"nom":"Date NULL","date_debut":None},None)])])
+            result = self.preview(client,file["source"],"systemes",{"designation":{"colonne":"nom"}})
+            self.assertEqual(result["admissibles"],0)
+            self.assertNotIn("operation",result)
+            self.assertIn("Date de début",str(result["erreurs"]))
+            file = self.upload(client,[("objets",ogr.wkbNone,[({"nom":"Période inversée",
+                "date_debut":"2024-01-02","fin":"2024-01-01"},None)])])
+            result = self.preview(client,file["source"],"systemes",
+                                  {"designation":{"colonne":"nom"},"date_fin":{"colonne":"fin"}})
+            self.assertEqual(result["admissibles"],0)
+            self.assertIn("date de fin",str(result["erreurs"]))

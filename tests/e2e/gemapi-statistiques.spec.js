@@ -109,8 +109,8 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await chooseScope(page,"digues",{expandSystem:true});
     await expect(metric(page,"digues_km")).toBeVisible();
     await returnGlobal(page);
-    await chooseScope(page,"sites_terrestres");
-    await expect(metric(page,"sites_terrestres")).toBeVisible();
+    await chooseScope(page,"milieux_naturels");
+    await expect(metric(page,"milieux_naturels")).toBeVisible();
     await returnGlobal(page);
 
     await page.setViewportSize({width:740,height:900});

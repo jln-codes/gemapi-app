@@ -28,14 +28,14 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await login(page,"lecteur");
   await page.locator("#toggle-map-legend").click();
   const layers = page.locator("[data-map-layer]");
-  await expect(layers).toHaveCount(18);
+  await expect(layers).toHaveCount(19);
   await expect(page.locator('[data-map-layer="reseaux_equipements"]')).toHaveCount(1);
   const division = page.locator("#legend-business-layers > details")
     .filter({has:page.getByText("Digues et tronçons",{exact:true})});
   expect(await division.locator("[data-map-layer]").evaluateAll(nodes=>nodes.map(n=>n.dataset.mapLayer)))
     .toEqual(["digues","troncons_virtuels"]);
   expect(await layers.evaluateAll(nodes => nodes.filter(n=>n.checked).map(n=>n.dataset.mapLayer).sort()))
-    .toEqual(["ah_ouvrage","ah_stockage","cours_eau","digues","parties_physiques","sites_terrestres"]);
+    .toEqual(["ah_ouvrage","ah_stockage","cours_eau","digues","parties_physiques","milieux_naturels"]);
   const elements = page.locator("#legend-business-layers > details")
     .filter({has:page.getByText("Éléments patrimoniaux",{exact:true})});
   expect(await elements.locator("[data-map-layer]").evaluateAll(nodes => nodes.map(n=>n.dataset.mapLayer).sort()))
@@ -115,7 +115,7 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   await expect(page.locator("#lightbox-image")).toBeVisible({timeout:30000});
   await page.locator("#close-lightbox").click();
   await page.locator("#map-read-detail [data-role=close]").click();
-  await find("sites_terrestres");
+  await find("milieux_naturels");
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
   const tab = await context.newPage();
   await tab.goto("/");

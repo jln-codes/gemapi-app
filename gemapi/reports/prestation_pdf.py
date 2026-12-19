@@ -25,11 +25,11 @@ AXES = {
     "cours_eau": "Cours d’eau", "systemes": "Systèmes d’endiguement", "digues": "Digues",
     "troncons_virtuels": "Tronçons virtuels", "ah": "Aménagements hydrauliques",
     "ah_ouvrage": "Ouvrages constitutifs AH", "ah_sections": "Sections AH", "ah_stockage": "Stockages AH",
-    "sites_terrestres": "Sites terrestres",
+    "milieux_naturels": "Milieux naturels",
 }
 SUPPORT_LABELS = {
     "cours_eau": "cours d’eau", "digues": "digue", "ah_ouvrage": "ouvrage constitutif AH",
-    "ah_sections": "section AH", "ah_stockage": "stockage AH", "sites_terrestres": "site terrestre",
+    "ah_sections": "section AH", "ah_stockage": "stockage AH", "milieux_naturels": "milieu naturel",
     "parties_physiques": "partie physique", "structures_constitutives": "structure constitutive",
     "ouvrages_hydrauliques": "ouvrage hydraulique", "ouvrages_particuliers": "ouvrage particulier",
     "equipements_mesure": "équipement de mesure", "cheminements": "cheminement", "vegetation": "végétation",

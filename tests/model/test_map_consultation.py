@@ -207,7 +207,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             with self.subTest(user=user), self.login(user) as c:
                 catalogue = c.get("/api/consultation/catalogue-carte").json()
                 self.assertEqual(len(catalogue), 22)
-                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 18)
+                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 19)
                 self.assertEqual(sum(f["initial"] for f in catalogue), 6)
                 for family in catalogue:
                     key = family["famille"]
@@ -308,11 +308,11 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         with self.login("lecture") as c:
             features = c.get("/api/prestations").json()["features"]
             self.assertEqual(
-                Counter(f["properties"]["origine"] for f in features), {"propre": 88, "rattachement": 12}
+                Counter(f["properties"]["origine"] for f in features), {"propre": 83, "rattachement": 12, "associée": 5}
             )
             self.assertEqual(
                 {f["geometry"]["type"].removeprefix("Multi") for f in features},
-                {"Point", "LineString", "Polygon"},
+                {"Point", "LineString", "Polygon", "GeometryCollection"},
             )
             page = c.get("/api/prestations?limite=3").json()
             next_page = c.get("/api/prestations", params={"curseur": page["suite"], "limite": 3}).json()
@@ -334,13 +334,15 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             }).json()["items"]
             self.assertCountEqual([row["id"] for row in matches], [row[0] for row in truth])
             self.assertEqual({f["geometry"]["type"].removeprefix("Multi") for f in result},
-                             {"Point", "LineString", "Polygon"})
+                             {r[0].removeprefix("ST_").removeprefix("Multi") for r in self.admin.execute(
+                                "SELECT DISTINCT ST_GeometryType(geom) FROM prestations WHERE id=ANY(%s::uuid[])",
+                                ([f["id"] for f in result],)).fetchall()})
             self.assertIn("rattachement", {f["properties"]["origine"] for f in result})
             parent, code = self.admin.execute(
-                "SELECT s.id,c.insee FROM sites_terrestres s JOIN communes c ON ST_Intersects(s.geom,c.geom) LIMIT 1"
+                "SELECT s.id,c.insee FROM milieux_naturels s JOIN communes c ON ST_Intersects(s.geom,c.geom) LIMIT 1"
             ).fetchone()
             witness = uuid4()
-            self.admin.execute("INSERT INTO desordres(id,designation,site_terrestre_id,geometry) SELECT %s,'Témoin',id,geom FROM sites_terrestres WHERE id=%s",
+            self.admin.execute("INSERT INTO desordres(date_debut,id,designation,milieu_naturel_id,geometry) SELECT '2024-01-01',%s,'Témoin',id,geom FROM milieux_naturels WHERE id=%s",
                                (witness, parent))
             self.addCleanup(self.admin.execute, "DELETE FROM desordres WHERE id=%s", (witness,))
             for commune, expected in ((code, 1), ("00000", 0)):
@@ -381,11 +383,11 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         keys = {
             "systemes": "systemes", "digues": "digues", "parties_physiques": "parties_physiques", "troncons_virtuels": "troncons_virtuels",
             "amenagements_hydrauliques": "ah", "ouvrages": "ah_ouvrage", "zones_stockage": "ah_stockage",
-            "sections": "ah_sections", "cours_eau": "cours_eau", "sites_terrestres": "sites_terrestres",
+            "sections": "ah_sections", "cours_eau": "cours_eau", "milieux_naturels": "milieux_naturels",
             "vegetation": "vegetation", "structures_constitutives": "structures_constitutives", "cheminements": "cheminements",
         }
         # Un regroupement vide reste sélectionnable dans le même arbre.
-        empty = self.admin.execute("INSERT INTO systemes (designation) VALUES ('Groupe vide') RETURNING id").fetchone()[0]
+        empty = self.admin.execute("INSERT INTO systemes (date_debut,designation) VALUES ('2024-01-01','Groupe vide') RETURNING id").fetchone()[0]
         self.addCleanup(self.admin.execute, "DELETE FROM systemes WHERE id=%s", (empty,))
         checked = set()
         with self.login("lecture") as client:
@@ -413,7 +415,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             "cheminements": ("type_cheminement_id", "types_cheminement"),
         }
         parents = {
-            "site_terrestre_id": "sites_terrestres",
+            "milieu_naturel_id": "milieux_naturels",
             "digue_id": "digues",
             "ah_ouvrage_id": "ah_ouvrage",
             "ah_stockage_id": "ah_stockage",
@@ -428,9 +430,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
 
         def insert(family, fks, identifier):
             type_column, reference = families[family]
-            columns = ("id", "designation", type_column, "geometry", *fks)
+            columns = ("date_debut", "id", "designation", type_column, "geometry", *fks)
             statement = sql.SQL(
-                "INSERT INTO {} ({}) VALUES (%s,%s,(SELECT id FROM {} ORDER BY id LIMIT 1),"
+                "INSERT INTO {} ({}) VALUES ('2024-01-01',%s,%s,(SELECT id FROM {} ORDER BY id LIMIT 1),"
                 "ST_GeomFromText('LINESTRING(834000 6507000,834010 6507010)',2154){})"
             ).format(
                 sql.Identifier(family), sql.SQL(",").join(map(sql.Identifier, columns)),
@@ -514,7 +516,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
     def test_recent_urgency_and_archives(self):
         id = uuid4()
         self.admin.execute(
-            "INSERT INTO desordres(id,digue_id,designation,geometry,date_fin) VALUES (%s,(SELECT id FROM digues LIMIT 1),'Témoin',ST_SetSRID(ST_MakePoint(810000,6400000),2154),current_date)",
+            "INSERT INTO desordres(date_debut,id,digue_id,designation,geometry,date_fin) VALUES ('2024-01-01',%s,(SELECT id FROM digues LIMIT 1),'Témoin',ST_SetSRID(ST_MakePoint(810000,6400000),2154),current_date)",
             (id,),
         )
         try:
@@ -531,8 +533,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                         (f"00000000-0000-0000-0000-{number:012d}", id, day, f"RefUrgence:{level}"),
                     )
                 recent = c.get(uri).json()["champs"]
-                self.assertEqual(recent["dernier_niveau_urgence_id"], "RefUrgence:99")
-                self.assertTrue(recent["derniere_observation_id"].endswith("003"))
+                self.assertEqual(recent["dernier_niveau_urgence_id"], "RefUrgence:3")
+                self.assertTrue(recent["derniere_observation_id"].endswith("002"))
                 self.assertNotIn(str(id), {f["id"] for f in c.get("/api/desordres").json()["features"]})
                 self.assertIn(str(id), {f["id"] for f in c.get("/api/desordres?archives=true").json()["features"]})
 
@@ -543,9 +545,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 with self.assertRaises(psycopg.errors.NotNullViolation):
                     self.admin.execute("UPDATE observations SET urgence_id=NULL WHERE id=%s",
                                        (recent["derniere_observation_id"],))
-                self.assertEqual(layer_properties()["urgence_recente"], "Indéfini")
+                self.assertEqual(layer_properties()["urgence_recente"], "Intermédiaire")
                 self.admin.execute("DELETE FROM observations WHERE id=%s", (recent["derniere_observation_id"],))
-                self.assertEqual(layer_properties()["dernier_niveau_urgence_id"], "RefUrgence:3")
+                self.assertEqual(layer_properties()["dernier_niveau_urgence_id"], "RefUrgence:99")
                 self.admin.execute("DELETE FROM observations WHERE desordre_id=%s", (id,))
                 self.assertEqual(layer_properties()["urgence_recente"], "Sans observation")
         finally:
@@ -579,14 +581,14 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 print(path, "médiane ms", sorted(times)[3], "max", max(times))
             # Les données synthétiques vivent uniquement dans ce cluster privé.
             self.admin.execute(
-                "INSERT INTO sites_terrestres(designation,geom) SELECT 'volume-07b-'||n,s.geom FROM generate_series(1,4000) n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s"
+                "INSERT INTO milieux_naturels(date_debut,designation,geom) SELECT '2024-01-01','volume-07b-'||n,s.geom FROM generate_series(1,4000) n CROSS JOIN (SELECT geom FROM milieux_naturels LIMIT 1)s"
             )
             try:
                 start = time.perf_counter()
-                first = c.get("/api/consultation/couches/sites_terrestres?limite=500").json()
+                first = c.get("/api/consultation/couches/milieux_naturels?limite=500").json()
                 self.assertEqual(len(first["features"]), 500)
                 second = c.get(
-                    "/api/consultation/couches/sites_terrestres",
+                    "/api/consultation/couches/milieux_naturels",
                     params={"curseur": first["suite"], "limite": 500},
                 ).json()
                 self.assertFalse(
@@ -594,4 +596,4 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 )
                 print("4003 sites, deux pages de 500, ms", round((time.perf_counter() - start) * 1000, 1))
             finally:
-                self.admin.execute("DELETE FROM sites_terrestres WHERE designation LIKE 'volume-07b-%'")
+                self.admin.execute("DELETE FROM milieux_naturels WHERE designation LIKE 'volume-07b-%'")

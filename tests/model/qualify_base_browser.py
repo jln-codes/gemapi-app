@@ -59,15 +59,15 @@ def prepare_base_fiches_fixture():
         INSERT INTO photos(observation_id,designation,date_photo)
         SELECT o.id,'Archive '||n,DATE '2024-10-01'-n FROM observations o CROSS JOIN generate_series(1,18) n
         WHERE o.desordre_id='00000000-0000-4000-8000-000000000810' AND o.designation='Historique 22';
-        INSERT INTO sites_terrestres(id,designation,geom)
-        SELECT '00000000-0000-4000-8000-000000000813','Site de qualification',geom FROM sites_terrestres ORDER BY id LIMIT 1;
-        INSERT INTO sites_terrestres(id,designation,geom)
-        SELECT '00000000-0000-4000-8000-000000000814','Site sans observation',geom FROM sites_terrestres ORDER BY id LIMIT 1;
-        INSERT INTO observations(site_terrestre_id,date_observation,designation)
+        INSERT INTO milieux_naturels(date_debut,id,designation,geom)
+        SELECT '2024-01-01','00000000-0000-4000-8000-000000000813','Site de qualification',geom FROM milieux_naturels ORDER BY id LIMIT 1;
+        INSERT INTO milieux_naturels(date_debut,id,designation,geom)
+        SELECT '2024-01-01','00000000-0000-4000-8000-000000000814','Site sans observation',geom FROM milieux_naturels ORDER BY id LIMIT 1;
+        INSERT INTO observations(milieu_naturel_id,date_observation,designation)
         VALUES ('00000000-0000-4000-8000-000000000813',DATE '2024-12-15','Observation directe du site');
-        INSERT INTO sites_terrestres(id,designation,geom)
-        SELECT '00000000-0000-4000-8000-000000000815','Site photographié',geom FROM sites_terrestres ORDER BY id LIMIT 1;
-        INSERT INTO observations(id,site_terrestre_id,date_observation,designation)
+        INSERT INTO milieux_naturels(date_debut,id,designation,geom)
+        SELECT '2024-01-01','00000000-0000-4000-8000-000000000815','Site photographié',geom FROM milieux_naturels ORDER BY id LIMIT 1;
+        INSERT INTO observations(id,milieu_naturel_id,date_observation,designation)
         VALUES ('00000000-0000-4000-8000-000000000816','00000000-0000-4000-8000-000000000815',DATE '2024-11-15','Visite du site');
         INSERT INTO photos(observation_id,designation,storage_key)
         VALUES ('00000000-0000-4000-8000-000000000816','Vue du site','photos/recette-site.jpg');"""
@@ -85,17 +85,17 @@ def main():
             """)
         if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
             Fixture.admin.execute("""
-                INSERT INTO digues(id,designation,geom,systeme_endiguement_id)
-                SELECT '00000000-0000-4000-8000-000000000910','Digue PG03',geom,systeme_endiguement_id
+                INSERT INTO digues(date_debut,id,designation,geom,systeme_endiguement_id)
+                SELECT '2024-01-01','00000000-0000-4000-8000-000000000910','Digue PG03',geom,systeme_endiguement_id
                 FROM digues ORDER BY id LIMIT 1;
-                INSERT INTO desordres(id,digue_id,designation,geometry,type_desordre_id)
-                SELECT ('00000000-0000-4000-8000-0000000009'||n)::uuid,id,'Témoin PG03 '||n,
+                INSERT INTO desordres(date_debut,id,digue_id,designation,geometry,type_desordre_id)
+                SELECT '2024-01-01',('00000000-0000-4000-8000-0000000009'||n)::uuid,id,'Témoin PG03 '||n,
                        ST_StartPoint(geom),'RefTypeDesordre:99'
                 FROM digues CROSS JOIN generate_series(11,65) n WHERE designation='Digue PG03';
                 INSERT INTO observations(desordre_id,date_observation,urgence_id)
                 VALUES ('00000000-0000-4000-8000-000000000912',CURRENT_DATE,'RefUrgence:4');
-                INSERT INTO reseaux_equipements(digue_id,nature_id,service_id,implantation_id,geometry)
-                SELECT d.id,r.nature_id,r.service_id,r.implantation_id,d.geom
+                INSERT INTO reseaux_equipements(date_debut,digue_id,nature_id,service_id,implantation_id,geometry)
+                SELECT '2024-01-01',d.id,r.nature_id,r.service_id,r.implantation_id,d.geom
                 FROM digues d CROSS JOIN reseaux_equipements r WHERE d.designation='Digue PG03' LIMIT 1;
                 INSERT INTO prestations(id,digue_id,designation,type_prestation_id,prestataire_id,
                     technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
@@ -144,8 +144,8 @@ def main():
                     "FROM cours_eau ORDER BY id"
                 )
                 gpkg(witness, [
-                    ("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium","id":system},None)]),
-                    ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium",
+                    ("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium","id":system,"date_debut":"2024-01-01"},None)]),
+                    ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium","date_debut":"2024-01-01",
                                                  "parent":system,"parent_absent":uuid4()},LINE)]),
                     ("cours_eau",ogr.wkbMultiLineString,[
                         ({"designation":name,"type_ecoulement":kind,"direction":direction,"source":source},wkt)

@@ -107,6 +107,10 @@ def register_edit_routes(app, auth):
             conflict("L’objet ou une dépendance n’est plus disponible.")
         except psycopg.errors.CheckViolation as exc:
             message = exc.diag.message_primary
+            if exc.diag.constraint_name == "observation_date_desordre":
+                fail(422, message)
+            if exc.diag.constraint_name and exc.diag.constraint_name.endswith("_periode"):
+                fail(422, "La date de fin doit être supérieure ou égale à la date de début.")
             if message.startswith("Conservation explicite requise"):
                 fail(422, "Confirmez la conservation des valeurs spécifiques dans le commentaire.")
             if message in {

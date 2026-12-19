@@ -89,8 +89,8 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
     const download=page.waitForEvent("download"); await page.locator("#data-view-export-"+kind).click();
     expect((await download).suggestedFilename()).toContain(kind);
   }
-  const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="sites_terrestres");
-  await root.selectOption("sites_terrestres");
+  const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="milieux_naturels");
+  await root.selectOption("milieux_naturels");
   expect((await sitesLoaded).status()).toBe(200);
   await expect(rows).toHaveCount(expected.sites);
   const link=rows.first().getByRole("button",{name:"Fiche",exact:true}); const id=await link.getAttribute("data-entity-id");
@@ -323,10 +323,10 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await expectValidation(pane,"valid",false);
   await expect(pane.locator("[data-field=date_observation]")).toHaveText("20/12/2024");
   await pane.getByRole("button",{name:"Retour",exact:true}).click();
-  await directFiche(page,"sites_terrestres",ficheId(813));
+  await directFiche(page,"milieux_naturels",ficheId(813));
   await page.locator("[data-observation-id] summary").click();
   await expect(page.getByText("Aucune photographie.")).toBeVisible();
-  await directFiche(page,"sites_terrestres",ficheId(814));
+  await directFiche(page,"milieux_naturels",ficheId(814));
   await expect(page.getByText("Aucune observation.")).toBeVisible();
   const checks = await page.evaluate(async () => {
     const catalog = await BaseAccess.json("/api/data/view-catalog");
@@ -336,14 +336,14 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
       cache:refused.headers.get("cache-control")};
   });
   expect(checks.parents).toEqual(["ah_ouvrage","ah_sections","ah_stockage","cheminements","desordres","digues","equipements_mesure",
-    "ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","sites_terrestres","structures_constitutives","vegetation"]);
+    "ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","milieux_naturels","structures_constitutives","vegetation"]);
   expect(checks.status).toBe(404);
   expect(checks.cache).toContain("no-store");
   await directFiche(page,"systemes",checks.id);
   await expect(page.locator("[data-section=suivi]")).toHaveCount(0);
   await page.getByRole("button",{name:/Se déconnecter$/}).click();
   await openBase(page,"prestataire");
-  await directFiche(page,"sites_terrestres",ficheId(813));
+  await directFiche(page,"milieux_naturels",ficheId(813));
   await expect(page.getByText("Observation directe du site")).toBeVisible();
   await expect(page.getByRole("button",{name:"Ajouter une observation"})).toHaveCount(0);
 });
@@ -422,7 +422,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await previous.click(); await expect(counter).toHaveText("21 / 22");
   await previous.click(); await expect(counter).toHaveText("20 / 22");
   expect(media.filter(s=>s==="")).toHaveLength(1);
-  await directFiche(page,"sites_terrestres",ficheId(815));
+  await directFiche(page,"milieux_naturels",ficheId(815));
   await cards.first().locator("summary").click();
   await checkPhoto(cards.first().locator("figure"),9/16);
   await expect(cards.first().locator(".base-followup__navigation")).toBeHidden();
@@ -433,7 +433,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await checkPhoto(slide,9/16);
   await capture(page,"carrousel-date-observation-720");
   await expect(slide.locator("figcaption").getByRole("button")).toHaveText(["Fiche ↗"]);
-  await directFiche(page,"sites_terrestres",ficheId(814));
+  await directFiche(page,"milieux_naturels",ficheId(814));
   await mode.click(); await expect(globalAlbum.getByText("Aucune photographie.")).toBeVisible();
   await expect(slide).toBeHidden();
   await expect(globalAlbum.locator(".base-followup__navigation")).toBeHidden();
@@ -471,7 +471,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
   await expect(navigation).toBeHidden();
   await expect(slide.locator("figcaption").getByRole("button")).toHaveText(["Fiche ↗"]);
   await capture(page,"observation-photo-unique-portrait");
-  const emptyObservation = await page.evaluate(async id => (await BaseAccess.json(`/api/base/suivi/sites_terrestres/${id}?offset=0`)).items[0].id, ficheId(813));
+  const emptyObservation = await page.evaluate(async id => (await BaseAccess.json(`/api/base/suivi/milieux_naturels/${id}?offset=0`)).items[0].id, ficheId(813));
   await directFiche(page,"observations",emptyObservation);
   await expect(album.getByText("Aucune photographie.")).toBeVisible();
   await expect(navigation).toBeHidden();
@@ -605,7 +605,7 @@ test("Fiches de Base, substitution depuis un site et un album d’observation",a
   test.skip(!process.env.GEMAPI_TEST_BASE_FICHES,"Jeu de qualification des fiches requis.");
   await openBase(page,"gestion");
   const pane = page.locator("#data-entity-detail"), editor = pane.locator(".base-detail-editor");
-  await directFiche(page,"sites_terrestres",ficheId(815));
+  await directFiche(page,"milieux_naturels",ficheId(815));
   const technical = pane.locator("[data-section=technical]");
   await technical.locator("summary").click();
   await pane.getByRole("button",{name:"Ajouter une observation"}).click();

@@ -22,7 +22,7 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
   de filiation du modèle. La visibilité des couches relève de Carte. Base
   conserve son propre objet consulté et ses périmètres d’analyse.
 - `POST /api/base/statistiques` calcule le bilan territorial ou celui d’un
-  système, d’une digue, d’un aménagement hydraulique ou d’un site terrestre.
+  système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel.
   Les compteurs ouvrent Vues avec le périmètre et les critères du bilan.
 - `GET /api/base/suivi/{famille}/{id}` pagine les observations directement
   rattachées, de la plus récente à la plus ancienne. Pour une observation ou

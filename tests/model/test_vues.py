@@ -37,8 +37,8 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.digues = [str(row[0]) for row in self.admin.execute("""
-            INSERT INTO digues(systeme_endiguement_id,designation,geom)
-            SELECT d.systeme_endiguement_id,'Homonyme', d.geom
+            INSERT INTO digues(date_debut,systeme_endiguement_id,designation,geom)
+            SELECT '2024-01-01',d.systeme_endiguement_id,'Homonyme', d.geom
             FROM (SELECT * FROM digues LIMIT 1) d CROSS JOIN generate_series(1,2)
             RETURNING id""")]
         self.addCleanup(self.admin.execute,"DELETE FROM digues WHERE id=ANY(%s::uuid[])",(self.digues,))
@@ -51,8 +51,8 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
                    technicien_id,'Prestation',now(),2,CASE WHEN n%%2=1 THEN 'm' ELSE 'kg' END
             FROM (SELECT * FROM prestations LIMIT 1) p CROSS JOIN generate_series(1,8)n""",(self.digues[0],))
         self.addCleanup(self.admin.execute,"DELETE FROM prestations WHERE digue_id=%s",(self.digues[0],))
-        self.admin.execute("""INSERT INTO desordres(digue_id,designation,geometry)
-                              SELECT id,'Témoin',ST_StartPoint(geom) FROM digues CROSS JOIN generate_series(1,5)
+        self.admin.execute("""INSERT INTO desordres(date_debut,digue_id,designation,geometry)
+                              SELECT '2024-01-01',id,'Témoin',ST_StartPoint(geom) FROM digues CROSS JOIN generate_series(1,5)
                               WHERE id=%s""",(self.digues[0],))
         self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE digue_id=%s",(self.digues[0],))
 
@@ -115,8 +115,8 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
             self.assertEqual([query(dict(page,offset=i))["rows"][0]["values"][0] for i in range(2)],
                              ["2026","2025"])
             query(payload("digues",("prestations","date_debut")),422)
-            self.admin.execute("""INSERT INTO desordres(digue_id,designation,geometry)
-                                 SELECT id,'Témoin',ST_StartPoint(geom) FROM digues WHERE id=%s""",(self.digues[1],))
+            self.admin.execute("""INSERT INTO desordres(date_debut,digue_id,designation,geometry)
+                                 SELECT '2024-01-01',id,'Témoin',ST_StartPoint(geom) FROM digues WHERE id=%s""",(self.digues[1],))
             self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE digue_id=%s",(self.digues[1],))
             same = query(payload("desordres",axes=["digues","categorie_desordre"],
                                  filters=[{"table":"digues","field":"designation","value":"Homonyme"}]))

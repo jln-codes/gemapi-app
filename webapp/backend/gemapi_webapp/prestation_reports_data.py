@@ -22,7 +22,7 @@ STRUCTURAL = {
     "ah_ouvrage": "Ouvrages constitutifs AH",
     "ah_sections": "Sections AH",
     "ah_stockage": "Stockages AH",
-    "sites_terrestres": "Sites terrestres",
+    "milieux_naturels": "Milieux naturels",
 }
 AXES = {
     "annee": "Année",
@@ -72,7 +72,7 @@ class ReportFilters(BaseModel):
     ah_ouvrage: Ids = Field(default_factory=list)
     ah_sections: Ids = Field(default_factory=list)
     ah_stockage: Ids = Field(default_factory=list)
-    sites_terrestres: Ids = Field(default_factory=list)
+    milieux_naturels: Ids = Field(default_factory=list)
 
 
 class ReportQuery(BaseModel):

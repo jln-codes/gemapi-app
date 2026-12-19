@@ -68,7 +68,7 @@ async function start(page, standalone, shape = null) {
         GemapiEditing.mutation(
           "desordres",
           null,
-          { designation: "Témoin géométrique", ouvrage_particulier_id: parent, geometry: shape },
+          { date_debut: "2024-01-01", designation: "Témoin géométrique", ouvrage_particulier_id: parent, geometry: shape },
           { creation_id: crypto.randomUUID() },
         ),
       { parent, shape },
@@ -84,6 +84,7 @@ async function start(page, standalone, shape = null) {
   const form = page.locator("#terrain-edition");
   await form.locator("[name=designation]").fill("Attribut conservé");
   if (!shape) {
+    await form.locator('[name="date_debut"]').fill("2024-01-01");
     await form.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
     const select = form.locator("[name=ouvrage_particulier_id]");
     await select.focus();
@@ -368,7 +369,7 @@ for (const [family, kind] of [
           geom: { type: "MultiPoint", coordinates: [[2.6, 48.2]] },
         };
         for (const field of [
-          "site_terrestre_id",
+          "milieu_naturel_id",
           "type_prestation_id",
           "statut_id",
           "prestataire_id",
@@ -378,7 +379,7 @@ for (const [family, kind] of [
         id = (await GemapiEditing.mutation(family, null, fields, { creation_id: crypto.randomUUID() })).id;
       } else if (family === "digues") {
         id = (await GemapiEditing.mutation("digues",null,{
-          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), designation:"Digue GPS",
+          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), designation:"Digue GPS",date_debut:"2024-01-01",
           geom:{type:"LineString",coordinates:[[2,48],[2.1,48.1]]},
         },{creation_id:crypto.randomUUID()})).id;
       } else {
@@ -430,7 +431,7 @@ for (const [family, kind] of [
     expect(coords).toHaveLength(kind === "Polygon" ? 4 : 2);
     expect(coords[1][0]).toBeCloseTo(2.6003, 8);
     expect(Object.keys(writes[0].postDataJSON().champs)).toEqual([field]);
-    for (const parent of ["site_terrestre_id", "ah_id", "digue_id"])
+    for (const parent of ["milieu_naturel_id", "ah_id", "digue_id"])
       if (fixture.original[parent]) expect(stored[parent]).toBe(fixture.original[parent]);
   });
 

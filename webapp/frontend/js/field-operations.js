@@ -3,7 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
-  const MODEL_VERSION = 906;
+  const MODEL_VERSION = 907;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
@@ -69,6 +69,7 @@
       origine: own ? (record.state.origine_mesures === "Patrimoine de rattachement" ? "rattachement" : "propre")
         : (derived || geometry ? prepared.origine : "aucune"),
       spatialNotice: !own && prepared?.spatialNotice,
+      ...(record.family === "observations" ? {geometry_propre:own ?? null} : {}),
     };
     const pendingAxis = data.operations?.some(op => op.status !== "confirmee" &&
       op.family === "digues" && op.id === fields.digue_id && "geom" in op.champs);
@@ -120,6 +121,19 @@
       prior = data.records[key];
     if (prior?.removed || (old && old.revision !== prior?.state.revision) || (!old && prior))
       throw new Error("La fiche locale a changé.");
+    const merged = {...old?.champs, ...fields};
+    if (!remove && !media) {
+      const start = data.forms[family].champs.find(field => field.name === "date_debut");
+      if (start?.required && !merged.date_debut) throw new Error("La date de début est obligatoire.");
+      if (start?.required && merged.date_fin && merged.date_fin < merged.date_debut)
+        throw new Error("La date de fin doit être supérieure ou égale à la date de début.");
+      if (family === "observations" && merged.desordre_id) {
+        if (merged.geometry) throw new Error("Retirez explicitement la géométrie propre avant de rattacher cette observation à un désordre.");
+        const parent = data.records[entity("desordres", merged.desordre_id)]?.state.champs;
+        if (parent?.date_debut && merged.date_observation < parent.date_debut)
+          throw new Error("Une observation ne peut pas précéder le début de son désordre.");
+      }
+    }
     const op = {
       op: crypto.randomUUID(),
       entity: key,

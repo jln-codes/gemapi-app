@@ -74,7 +74,7 @@
     }
     function hierarchy() {
       const slots = {ah:"amenagements_hydrauliques",ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages",ah_sections:"sections"};
-      const tree = {systemes:[],amenagements_hydrauliques:[],cours_eau:[],sites_terrestres:[]};
+      const tree = {systemes:[],amenagements_hydrauliques:[],cours_eau:[],milieux_naturels:[]};
       function append(parent,row) {
         const node = {...link(row), digues:[]};
         (parent[slots[row.family] || row.family] ||= []).push(node);
@@ -112,10 +112,10 @@
       return {...view,...link(row),champs,localisable:!!view.geometry || children.has(row),
         parent:parents.has(row) ? link(parents.get(row)) : null};
     }
-    function features(list) {
+    function features(list, onlyOwnObservations = false) {
       return list.flatMap(row => {
         const item = details(row);
-        return item.geometry ? [{type:"Feature",id:item.id,geometry:item.geometry,properties:{...link(row),...item.champs}}] : [];
+        return item.geometry && (!onlyOwnObservations || row.family !== "observations" || item.origine === "propre") ? [{type:"Feature",id:item.id,geometry:item.geometry,properties:{...link(row),...item.champs}}] : [];
       });
     }
     async function read(url, body) {
@@ -146,7 +146,7 @@
         const visible = row => !excluded[row.family]?.includes(row.state.id) &&
           (row.family !== "desordres" || !row.state.champs.date_fin || q.get("archives")==="true");
         const filtered = rows.filter(row => row.family === layer.famille && visible(row) && ancestry(row).every(visible));
-        return {features:features(filtered),suite:null};
+        return {features:features(filtered, true),suite:null};
       }
       const spec = catalogue.find(s => path.startsWith(s.fiche) && path.slice(s.fiche.length).length===36);
       const row = data.records[spec ? spec.famille+"/"+parts.at(-1) : parts[3]+"/"+parts[4]];

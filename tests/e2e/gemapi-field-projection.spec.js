@@ -7,7 +7,7 @@ test("projection IndexedDB atomique et réutilisation des originaux estimés", a
   await page.addScriptTag({path:path.resolve("webapp/frontend/js/field-projection.js")});
   const result = await page.evaluate(async () => {
     const identity = {
-      proprietaire: "a".repeat(64), modele:"b".repeat(32), version_modele:906, srid:2154,
+      proprietaire: "a".repeat(64), modele:"b".repeat(32), version_modele:907, srid:2154,
       instance:crypto.randomUUID(), generation:crypto.randomUUID(),
     };
     const owners = [identity, {...identity, proprietaire:"c".repeat(64)}];
@@ -74,7 +74,7 @@ test("projection IndexedDB atomique et réutilisation des originaux estimés", a
     oldAccountRejected:true, otherOwner:null, option:"RefUrgence:99"});
 });
 
-test("estimation et préparation réellement servies par PostgreSQL 906", async ({page,context,baseURL}) => {
+test("estimation et préparation réellement servies par PostgreSQL 907", async ({page,context,baseURL}) => {
   test.skip(!process.env.GEMAPI_TEST_PASSWORD, "PostgreSQL éphémère requis.");
   test.setTimeout(180000);
   const headers = {Origin:baseURL,"X-Gemapi-CSRF":"1"};

@@ -29,10 +29,10 @@
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
-      adjust.hidden = !effective();
+      adjust.hidden = !effective() || !available();
       if (appendButton) {
         const type = controls.type.value;
-        appendButton.hidden = effective()?.type.replace(/^Multi/, "") !== type ||
+        appendButton.hidden = !available() || effective()?.type.replace(/^Multi/, "") !== type ||
           !field.types.includes("Multi" + type);
       }
       gps?.refresh();
@@ -385,6 +385,9 @@
       restore,
       dispose,
       active: () => !!active,
+      hasGeometry: () => Boolean(effective()),
+      clear: () => { if (!active && !disposed) commit(null); },
+      refresh,
       changes(multi) {
         const result = {};
         const shape = effective();

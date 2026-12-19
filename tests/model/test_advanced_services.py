@@ -100,7 +100,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
         person_id = str(self.admin.execute("SELECT id FROM techniciens ORDER BY id LIMIT 1").fetchone()[0])
         schema_tables = {r[0] for r in self.admin.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname=%s", (SCHEMA,))}
-        self.assertTrue(schema_tables - {"techniciens", "_reclassement", "_compositions", "_verrous_traces", "web_revisions", "web_recus", "web_imports"} <= TABLES)
+        self.assertTrue(schema_tables - {"techniciens", "_reclassement", "_compositions", "_verrous_traces", "_verrous_chronologie", "web_revisions", "web_recus", "web_imports"} <= TABLES)
         def capture(messages, **options):
             outbound = json.dumps(messages,ensure_ascii=False)
             for marker in ("TemoinPrive",one,person_id,SCHEMA,"voisin.prive"):

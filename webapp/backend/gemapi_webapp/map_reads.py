@@ -69,7 +69,7 @@ FAMILIES = {
     "ah_sections": Family(
         "Cours d’eau AH", "designation", "designation ah_id longueur_m commentaire version", "geom_reference"
     ),
-    "sites_terrestres": Family("Sites terrestres", "designation", "designation", "geom"),
+    "milieux_naturels": Family("Milieux naturels", "designation", "designation", "geom"),
     "vegetation": Family(
         "Végétation",
         "designation",
@@ -126,7 +126,7 @@ FAMILIES = {
         "Observations",
         "designation",
         "designation date_observation urgence_id commentaire valid",
-        path="observations",
+        "geometry", path="observations",
         parameter="observation_id",
     ),
     "photos": Family(
@@ -167,6 +167,15 @@ DETAIL_FIELDS = {
     "observations": "suite_apporter_id version", "photos": "valid version",
     "prestations": "surface_ha nombre_points cote_id position_id rive_id type_geometrie capture_le",
 }
+# Périodes patrimoniales dans les fiches et les Vues.
+for family in ("systemes", "digues", "ah", "ah_ouvrage", "ah_stockage", "ah_sections",
+               "milieux_naturels", "parties_physiques", "structures_constitutives",
+               "ouvrages_hydrauliques", "ouvrages_particuliers", "reseaux_equipements",
+               "equipements_mesure", "cheminements", "vegetation"):
+    present = FAMILIES[family].fields.split()
+    detail = DETAIL_FIELDS.get(family, "").split()
+    DETAIL_FIELDS[family] = " ".join(dict.fromkeys([*detail, *(f for f in ("date_debut", "date_fin") if f not in present)]))
+
 # Libellés supplémentaires des fiches détaillées, hors projections des couches.
 DETAIL_REFERENCES = {
     "observations": {"suite_apporter_id": "suites_apporter"},
@@ -204,11 +213,11 @@ def display_name(family, alias):
 
 
 LAYERS = {key for key, spec in FAMILIES.items() if spec.geom}
-INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "sites_terrestres")
+INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "milieux_naturels")
 
 LINKS = [
     ("prestations__ah", "prestation_id", "prestations", "ah_id", "ah"),
-    ("prestations__sites_terrestres", "prestation_id", "prestations", "site_terrestre_id", "sites_terrestres"),
+    ("prestations__milieux_naturels", "prestation_id", "prestations", "milieu_naturel_id", "milieux_naturels"),
 ]
 
 
@@ -279,6 +288,8 @@ def geometry_origin(family, measure_source, located):
         return "aucune"
     if family == "prestations" and measure_source == "Objets associés":
         return "associée"
+    if family == "observations" and measure_source == "propre":
+        return "propre"
     if family in ("observations", "photos") or (family == "prestations" and measure_source != "Prestation"):
         return "rattachement"
     if family == "troncons_virtuels":
@@ -347,7 +358,7 @@ class MapReader:
         for fk, key in PARENTS["observations"].items():
             column = FAMILIES[key].geom
             parts.append(
-                f"SELECT '{key}' AS famille, obj.id,obj.{column} AS geom FROM {self.source(key)} obj "
+                f"SELECT '{key}' AS famille, obj.id,coalesce({observation}.geometry,obj.{column}) AS geom FROM {self.source(key)} obj "
                 f"WHERE obj.id={observation}.{fk}"
             )
         joins = ""
@@ -359,12 +370,12 @@ class MapReader:
     def territorial_match(self, family, *, include_parent=False):
         column = FAMILIES[family].geom
         shapes = []
-        if column:
-            shapes = [f"SELECT t.{column} AS geom"]
-        elif family in ("observations", "photos"):
+        if family in ("observations", "photos"):
             join = self.observation_location(family)
             # Une ligne de départ permet de conserver les références corrélées au sujet.
             shapes = [f"SELECT cible.geom FROM (VALUES (1)) anchor(n) {join}"]
+        elif column:
+            shapes = [f"SELECT t.{column} AS geom"]
         elif family in ("systemes", "digues", "ah"):
             shapes = [self.children_sql(family, "t.id")]
         if not shapes:
@@ -493,6 +504,8 @@ class MapReader:
             joins += " " + self.observation_location(family)
             geo = "ST_AsGeoJSON(ST_Transform(cible.geom,4326),15)::json"
             fields += ", cible.famille AS famille_cible, cible.id AS id_cible"
+            if family == "observations":
+                fields += ", ST_AsGeoJSON(ST_Transform(t.geometry,4326),15)::json AS geometry_propre"
         if family in ("systemes", "digues", "ah"):
             fields += f", EXISTS ({self.children_sql(family, 't.id')}) AS descendants_localisables"
         if family in PATRIMONY_ELEMENTS:
@@ -520,7 +533,8 @@ class MapReader:
 
         photos = {"photos": photo_records.children(self, family, identifier)} if family in photo_records.PARENT_COLUMNS else {}
         positions = row.pop("reperage_metrique", None)
-        origin = geometry_origin(family, row.get("origine_mesures"), geometry is not None)
+        own_geometry = row.pop("geometry_propre", None)
+        origin = geometry_origin(family, "propre" if own_geometry is not None else row.get("origine_mesures"), geometry is not None)
         return {
             "famille": family,
             "id": row.pop("id"),
@@ -529,6 +543,7 @@ class MapReader:
             **photos,
             **({"derniere_observation": last_observation} if family == "desordres" else {}),
             "geometry": geometry,
+            **({"geometry_propre": own_geometry} if family == "observations" else {}),
             "localisable": localisable,
             "origine": origin,
             "srid": self.crs.srid,
@@ -580,9 +595,9 @@ class MapReader:
             for current, target, key, other in ((a, b, left, right), (b, a, right, left)):
                 if current == family:
                     predicate = f"link.{key}=%(id)s"
-                    if table == "prestations__sites_terrestres":
+                    if table == "prestations__milieux_naturels":
                         predicate += (f" AND NOT EXISTS (SELECT FROM {self.schema}.prestations direct "
-                                      "WHERE direct.id=link.prestation_id AND direct.site_terrestre_id=link.site_terrestre_id)")
+                                      "WHERE direct.id=link.prestation_id AND direct.milieu_naturel_id=link.milieu_naturel_id)")
                     add(
                         target,
                         f"JOIN {self.schema}.{table} link ON link.{other}=t.id",
@@ -632,7 +647,7 @@ class MapReader:
             "ah_ouvrage": ("ah_id",),
             "ah_sections": ("ah_id",),
             "cours_eau": (),
-            "sites_terrestres": (),
+            "milieux_naturels": (),
             **{key: tuple(PARENTS[key]) for key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT)},
         }
         parts = []
@@ -691,7 +706,7 @@ class MapReader:
             },
             "systemes": groups["systemes"],
             "amenagements_hydrauliques": groups["ah"],
-            "sites_terrestres": groups["sites_terrestres"],
+            "milieux_naturels": groups["milieux_naturels"],
             "cours_eau": groups["cours_eau"],
         }
 

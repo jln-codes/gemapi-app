@@ -17,7 +17,7 @@ GROUPS = {
     "Hydrographie": ("cours_eau",),
     "Systèmes d’endiguement": ("systemes", "digues", "troncons_virtuels"),
     "Aménagements hydrauliques": ("ah", "ah_ouvrage", "ah_stockage", "ah_sections"),
-    "Sites terrestres": ("sites_terrestres",),
+    "Milieux naturels": ("milieux_naturels",),
     "Éléments patrimoniaux": ("parties_physiques", "structures_constitutives", "vegetation", "cheminements"),
     "Ouvrages et équipements": ("ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements"),
     "Interventions": ("prestations",),
@@ -120,7 +120,7 @@ for family, fields in FIELDS.items():
                        "ouvrages_particuliers", "reseaux_equipements", "vegetation", "desordres"}
     if mixed or family in {"digues", "cours_eau", "cheminements", "troncons_virtuels", "ah_ouvrage"}:
         calculated["longueur_m"] = f"CASE WHEN ST_Dimension({geom})=1 THEN ST_Length({geom}) END"
-    if mixed or family == "sites_terrestres":
+    if mixed or family == "milieux_naturels":
         calculated["surface_m2"] = f"CASE WHEN ST_Dimension({geom})=2 THEN ST_Area({geom}) END"
     COMPUTED[family] = calculated
     fields.extend(calculated)
@@ -220,7 +220,7 @@ def detail_sources(family):
         sources.update(("observations", "photos", "urgences"))
     if family in ("observations", "photos"):
         sources.update(PARENTS["observations"].values())
-    if family in ("systemes", "digues", "ah", "sites_terrestres"):
+    if family in ("systemes", "digues", "ah", "milieux_naturels"):
         sources.update(descendant_families(family))
     if family in ("systemes", "digues", "ah"):
         sources.update(child for child in FAMILIES if any(lineage(child, family)))
@@ -471,14 +471,16 @@ def view(db, req, *, export=False, spatial=False):
         if root == "prestations":
             joins.append(f"JOIN {db.source(root)} g ON g.id=t.id")
             geometry = "g.geom"
-        elif column:
-            geometry = f"t.{column}"
         elif root in ("observations", "photos"):
             joins.append(db.observation_location(root))
             geometry = "cible.geom"
+        elif column:
+            geometry = f"t.{column}"
     if spatial:
         if root == "prestations":
             projections.append("t.origine_mesures AS measure_source")
+        elif root == "observations":
+            projections.append("CASE WHEN t.geometry IS NOT NULL THEN 'propre' ELSE 'rattachement' END AS measure_source")
         projections.append(f"ST_AsBinary({geometry}::geometry) AS wkb")
     projections.append("t.id")
     basis = "members"

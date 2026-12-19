@@ -30,7 +30,7 @@ def media_branch(db, fields):
         family, identifier = links[0]
         if family not in {"observations", "prestations", "desordres"}:
             parts[0:0] = [family, str(identifier)]
-        if family in {"digues", "ah", "sites_terrestres", "cours_eau"}:
+        if family in {"digues", "ah", "milieux_naturels", "cours_eau"}:
             return parts
         keys = ",".join(MANAGEMENT_PARENTS[family])
         rows = db.rows(f"SELECT {keys} FROM {db.schema}.{family} WHERE id=%s", (identifier,))

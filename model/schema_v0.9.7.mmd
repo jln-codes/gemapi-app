@@ -82,7 +82,7 @@ erDiagram
         date date_fin
         geometry geometry
         uuid ah_ouvrage_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         uuid ah_stockage_id FK
         uuid ah_section_id FK
         boolean valid
@@ -100,8 +100,8 @@ erDiagram
     ah_stockage |o--o{ cheminements : "ah_stockage_id"
     cotes ||--o{ cheminements : "cote_id"
     digues |o--o{ cheminements : "digue_id"
+    milieux_naturels |o--o{ cheminements : "milieu_naturel_id"
     positions ||--o{ cheminements : "position_id"
-    sites_terrestres |o--o{ cheminements : "site_terrestre_id"
     types_cheminement ||--o{ cheminements : "type_cheminement_id"
     communes {
         uuid id PK
@@ -152,7 +152,7 @@ erDiagram
         uuid ah_ouvrage_id FK
         uuid ah_section_id FK
         uuid ah_stockage_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         uuid id PK
         text type_desordre_id FK
         text categorie_desordre_id FK
@@ -181,12 +181,12 @@ erDiagram
     cotes ||--o{ desordres : "cote_id"
     digues |o--o{ desordres : "digue_id"
     equipements_mesure |o--o{ desordres : "equipement_mesure_id"
+    milieux_naturels |o--o{ desordres : "milieu_naturel_id"
     ouvrages_hydrauliques |o--o{ desordres : "ouvrage_hydraulique_id"
     ouvrages_particuliers |o--o{ desordres : "ouvrage_particulier_id"
     parties_physiques |o--o{ desordres : "partie_physique_id"
     positions ||--o{ desordres : "position_id"
     reseaux_equipements |o--o{ desordres : "reseau_equipement_id"
-    sites_terrestres |o--o{ desordres : "site_terrestre_id"
     structures_constitutives |o--o{ desordres : "structure_id"
     types_desordre |o--o{ desordres : "type_desordre_id"
     vegetation |o--o{ desordres : "vegetation_id"
@@ -254,12 +254,24 @@ erDiagram
         text code
         text libelle
     }
+    milieux_naturels {
+        date date_debut
+        date date_fin
+        uuid id PK
+        text designation
+        geometry geom
+        timestamp_with_time_zone cree_le
+        text modifie_par
+        timestamp_with_time_zone date_modification
+        text cree_par
+    }
     natures_reseau {
         text id PK
         text code
         text libelle
     }
     observations {
+        geometry geometry
         uuid reseau_equipement_id FK
         text commentaire
         uuid id PK
@@ -282,7 +294,7 @@ erDiagram
         uuid ah_ouvrage_id FK
         uuid ah_stockage_id FK
         uuid ah_section_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         uuid digue_id FK
         uuid structure_id FK
         text cree_par
@@ -294,11 +306,11 @@ erDiagram
     desordres |o--o{ observations : "desordre_id"
     digues |o--o{ observations : "digue_id"
     equipements_mesure |o--o{ observations : "equipement_mesure_id"
+    milieux_naturels |o--o{ observations : "milieu_naturel_id"
     ouvrages_hydrauliques |o--o{ observations : "ouvrage_hydraulique_id"
     ouvrages_particuliers |o--o{ observations : "ouvrage_particulier_id"
     parties_physiques |o--o{ observations : "partie_physique_id"
     reseaux_equipements |o--o{ observations : "reseau_equipement_id"
-    sites_terrestres |o--o{ observations : "site_terrestre_id"
     structures_constitutives |o--o{ observations : "structure_id"
     suites_apporter |o--o{ observations : "suite_apporter_id"
     urgences ||--o{ observations : "urgence_id"
@@ -349,7 +361,7 @@ erDiagram
         uuid ah_ouvrage_id FK
         uuid ah_stockage_id FK
         uuid ah_section_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         text cree_par
     }
     ah_ouvrage |o--o{ ouvrages_particuliers : "ah_ouvrage_id"
@@ -357,8 +369,8 @@ erDiagram
     ah_stockage |o--o{ ouvrages_particuliers : "ah_stockage_id"
     cotes ||--o{ ouvrages_particuliers : "cote_id"
     digues |o--o{ ouvrages_particuliers : "digue_id"
+    milieux_naturels |o--o{ ouvrages_particuliers : "milieu_naturel_id"
     positions ||--o{ ouvrages_particuliers : "position_id"
-    sites_terrestres |o--o{ ouvrages_particuliers : "site_terrestre_id"
     types_ouvrage_particulier |o--o{ ouvrages_particuliers : "type_id"
     parties_physiques {
         uuid id PK
@@ -420,7 +432,7 @@ erDiagram
         uuid digue_id FK
         uuid ah_stockage_id FK
         uuid ah_ouvrage_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         uuid partie_physique_id FK
         uuid cheminement_id FK
         uuid vegetation_id FK
@@ -465,6 +477,7 @@ erDiagram
     cours_eau |o--o{ prestations : "cours_eau_id"
     digues |o--o{ prestations : "digue_id"
     equipements_mesure |o--o{ prestations : "equipement_mesure_id"
+    milieux_naturels |o--o{ prestations : "milieu_naturel_id"
     ouvrages_hydrauliques |o--o{ prestations : "ouvrage_hydraulique_id"
     ouvrages_particuliers |o--o{ prestations : "ouvrage_particulier_id"
     parties_physiques |o--o{ prestations : "partie_physique_id"
@@ -472,7 +485,6 @@ erDiagram
     prestataires ||--o{ prestations : "prestataire_id"
     reseaux_equipements |o--o{ prestations : "reseau_equipement_id"
     rives ||--o{ prestations : "rive_id"
-    sites_terrestres |o--o{ prestations : "site_terrestre_id"
     statuts_prestations ||--o{ prestations : "statut_id"
     structures_constitutives |o--o{ prestations : "structure_id"
     techniciens ||--o{ prestations : "technicien_id"
@@ -530,7 +542,7 @@ erDiagram
         uuid ah_ouvrage_id FK
         uuid ah_stockage_id FK
         uuid ah_section_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         text cree_par
     }
     ah_ouvrage |o--o{ reseaux_equipements : "ah_ouvrage_id"
@@ -539,10 +551,10 @@ erDiagram
     cotes ||--o{ reseaux_equipements : "cote_id"
     digues |o--o{ reseaux_equipements : "digue_id"
     implantations_reseau ||--o{ reseaux_equipements : "implantation_id"
+    milieux_naturels |o--o{ reseaux_equipements : "milieu_naturel_id"
     natures_reseau ||--o{ reseaux_equipements : "nature_id"
     positions ||--o{ reseaux_equipements : "position_id"
     services_reseau ||--o{ reseaux_equipements : "service_id"
-    sites_terrestres |o--o{ reseaux_equipements : "site_terrestre_id"
     rives {
         text id PK
         text libelle
@@ -551,17 +563,6 @@ erDiagram
         text id PK
         text code
         text libelle
-    }
-    sites_terrestres {
-        date date_debut
-        date date_fin
-        uuid id PK
-        text designation
-        geometry geom
-        timestamp_with_time_zone cree_le
-        text modifie_par
-        timestamp_with_time_zone date_modification
-        text cree_par
     }
     statuts_prestations {
         uuid id PK
@@ -712,7 +713,7 @@ erDiagram
         date date_fin
         geometry geometry
         uuid ah_ouvrage_id FK
-        uuid site_terrestre_id FK
+        uuid milieu_naturel_id FK
         uuid ah_stockage_id FK
         uuid ah_section_id FK
         boolean valid
@@ -731,5 +732,5 @@ erDiagram
     cotes ||--o{ vegetation : "cote_id"
     digues |o--o{ vegetation : "digue_id"
     familles_vegetation ||--o{ vegetation : "famille_vegetation"
+    milieux_naturels |o--o{ vegetation : "milieu_naturel_id"
     positions ||--o{ vegetation : "position_id"
-    sites_terrestres |o--o{ vegetation : "site_terrestre_id"

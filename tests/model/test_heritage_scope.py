@@ -21,19 +21,19 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
         other_root, = db.execute("SELECT id FROM ah WHERE id<>%s ORDER BY id LIMIT 1", (root,)).fetchone()
         # Le même UUID dans deux familles désigne deux objets distincts.
         equipment, other_equipment = zone, uuid4()
-        db.execute("""INSERT INTO equipements_mesure(id,type_id,geometry,ah_stockage_id)
-                      SELECT %s,(SELECT id FROM types_equipement_mesure ORDER BY id LIMIT 1),
+        db.execute("""INSERT INTO equipements_mesure(date_debut,id,type_id,geometry,ah_stockage_id)
+                      SELECT DATE '2024-01-01',%s,(SELECT id FROM types_equipement_mesure ORDER BY id LIMIT 1),
                          ST_PointOnSurface(geom),id FROM ah_stockage WHERE id=%s""", (equipment, zone))
-        db.execute("""INSERT INTO equipements_mesure(id,type_id,geometry,digue_id)
-                      SELECT %s,type_id,geometry,(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s""", (other_equipment, equipment))
+        db.execute("""INSERT INTO equipements_mesure(date_debut,id,type_id,geometry,digue_id)
+                      SELECT DATE '2024-01-01',%s,type_id,geometry,(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s""", (other_equipment, equipment))
         active, archived, outside = uuid4(), uuid4(), uuid4()
-        db.execute("""INSERT INTO desordres(id,equipement_mesure_id,designation,geometry,date_fin)
-                      SELECT %s,id,'Désordre actif de recette',geometry,NULL FROM equipements_mesure WHERE id=%s
+        db.execute("""INSERT INTO desordres(date_debut,id,equipement_mesure_id,designation,geometry,date_fin)
+                      SELECT DATE '2024-01-01',%s,id,'Désordre actif de recette',geometry,NULL FROM equipements_mesure WHERE id=%s
                       UNION ALL
-                      SELECT %s,id,'Désordre archivé de recette',geometry,'2026-01-01'::date
+                      SELECT DATE '2024-01-01',%s,id,'Désordre archivé de recette',geometry,'2026-01-01'::date
                         FROM equipements_mesure WHERE id=%s
                       UNION ALL
-                      SELECT %s,id,'Désordre hors périmètre de recette',geometry,NULL FROM equipements_mesure WHERE id=%s""",
+                      SELECT DATE '2024-01-01',%s,id,'Désordre hors périmètre de recette',geometry,NULL FROM equipements_mesure WHERE id=%s""",
                    (active, equipment, archived, equipment, outside, other_equipment))
         observation, photo = uuid4(), uuid4()
         db.execute("INSERT INTO observations(id,desordre_id,date_observation) VALUES (%s,%s,CURRENT_DATE)",

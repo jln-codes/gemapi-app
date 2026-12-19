@@ -15,7 +15,7 @@
     "ouvrages_particuliers",
     "cheminements",
     "vegetation",
-    "prestations", "cours_eau", "ah", "ah_stockage", "ah_ouvrage", "ah_sections", "sites_terrestres",
+    "prestations", "cours_eau", "ah", "ah_stockage", "ah_ouvrage", "ah_sections", "milieux_naturels",
     "ouvrages_hydrauliques", "desordres", "observations", "photos", "communes",
   ]);
   const classes = new Set(ENTITY_CLASSES);

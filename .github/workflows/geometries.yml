@@ -49,7 +49,7 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
       - name: Qualifier les opérations transactionnelles, la traçabilité et l’import SIG
         run: |
-          PYTHONPATH=tests/model python -m unittest test_pg906 test_pg02 test_trace_906 test_import_sig
+          PYTHONPATH=tests/model python -m unittest test_pg907 test_pg02 test_trace_907 test_import_sig test_editing.EditingTest.test_observation_geometrie_propre_et_heritee
           python tests/model/qualify_base_browser.py gemapi-import-sig.spec.js
       - name: Qualifier les rapports métier et leur accès privé
         run: |
@@ -62,11 +62,12 @@ jobs:
             test_base_consultation.BaseConsultationTest.test_exports_selection_geometry_and_media \
             test_base_consultation.BaseConsultationTest.test_reports_scopes_and_individual \
             test_web_media_901.WebMedia904.test_network_photo_keeps_branch_after_reclassification \
+            test_web_media_901.WebMedia904.test_milieux_naturels_conservent_les_chemins_enregistres \
             test_web_media_901.WebMedia904.test_visit_original_preview_pdf_concurrent_replace_and_detach
           python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
-      - name: Interfaces transactionnelles du modèle 906
+      - name: Interfaces transactionnelles du modèle 907
         run: python tests/model/qualify_base_browser.py gemapi-pg03.spec.js
       - name: Vérifier les actualisations SSE et le replay sur une grande branche isolée
         run: python tests/model/qualify_base_browser.py gemapi-field-live.spec.js

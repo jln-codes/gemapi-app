@@ -12,7 +12,7 @@
     ["cours_eau", "Cours d’eau"], ["systemes", "Systèmes d’endiguement"], ["digues", "Digues"],
     ["troncons_virtuels", "Tronçons"], ["ah", "Aménagements hydrauliques"],
     ["ah_ouvrage", "Ouvrages AH"], ["ah_sections", "Cours d’eau AH"],
-    ["ah_stockage", "Zones de stockage AH"], ["sites_terrestres", "Sites terrestres"],
+    ["ah_stockage", "Zones de stockage AH"], ["milieux_naturels", "Milieux naturels"],
   ];
   const prestationCriteria = [...businessCriteria, ...heritageCriteria];
   const structural = new Set(heritageCriteria.map(([key]) => key));

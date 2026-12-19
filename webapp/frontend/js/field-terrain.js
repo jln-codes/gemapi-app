@@ -253,7 +253,7 @@
     const focus = selected?.();
     limit.value = current?.pointer.photoLimit ?? 0;
     for (const [family,slot] of Object.entries({systemes:"systemes",ah:"amenagements_hydrauliques",
-      cours_eau:"cours_eau",sites_terrestres:"sites_terrestres",digues:"digues",ah_sections:"sections",
+      cours_eau:"cours_eau",milieux_naturels:"milieux_naturels",digues:"digues",ah_sections:"sections",
       ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages"})) {
       const items = tree[slot] || (family==="digues" ? tree.systemes : tree.amenagements_hydrauliques)
         .flatMap(row => row[slot] || []);

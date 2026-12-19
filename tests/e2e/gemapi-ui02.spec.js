@@ -98,7 +98,7 @@ test("familles de création, outils de présentation et préparation hors ligne"
       expect(groups).toEqual(role === "gestion" ? {
         "Systèmes d’endiguement":["systemes","digues","troncons_virtuels"],
         "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
-        Hydrographie:["cours_eau"], "Sites terrestres":["sites_terrestres"],
+        Hydrographie:["cours_eau"], "Milieux naturels":["milieux_naturels"],
         "Éléments patrimoniaux":["parties_physiques","structures_constitutives","vegetation","cheminements"],
         "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"],
         ...interventions, Suivi:["desordres","observations","photos"],
@@ -183,7 +183,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   const map=await popup;await expect(map.locator("#toggle-map-search")).toBeEnabled({timeout:30000});
   await expect(map.locator("#map-read-detail")).toContainText("Aménagement hydraulique",{timeout:30000});
   await map.locator("#toggle-heritage").click();
-  const site=map.locator('[data-object-resource="sites_terrestres"]').first();
+  const site=map.locator('[data-object-resource="milieux_naturels"]').first();
   await site.click();const id=await site.getAttribute("data-object-id");
   await expect(site).toHaveAttribute("aria-current","true",{timeout:30000});
   await expect.poll(()=>new URL(page.url()).searchParams.get("id"), {timeout:30000}).toBe(id);

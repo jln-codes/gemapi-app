@@ -8,7 +8,7 @@ test.use({trace:"off"});
 test.afterEach(closeTestSession);
 
 const resources = ["systemes","digues","parties_physiques","structures_constitutives","troncons_virtuels","ah",
-  "ah_stockage","ah_sections","ah_ouvrage","cours_eau","sites_terrestres","vegetation",
+  "ah_stockage","ah_sections","ah_ouvrage","cours_eau","milieux_naturels","vegetation",
   "cheminements","ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure"];
 const rowFor = (page, resource, id) => page.locator(".tree-row").filter({
   has:page.locator(`.tree-name[data-object-resource="${resource}"]${id ? '[data-object-id="'+id+'"]' : ''}`),
@@ -116,7 +116,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     // Le filtrage n'active aucune couche que la légende a masquée.
     const layers = page.locator("[data-map-layer]:checked");
     const enabled = await layers.evaluateAll(nodes => nodes.map(n => n.dataset.mapLayer));
-    const site = rowFor(page,"sites_terrestres");
+    const site = rowFor(page,"milieux_naturels");
     const id = await site.locator(".tree-name").getAttribute("data-object-id");
     const extent = page.waitForResponse(r => r.url().endsWith("/"+id+"/emprise"));
     await site.locator(".tree-zoom").click();
@@ -124,10 +124,10 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:30000});
     const polygons = page.locator('#map path[fill="#b2df8a"]');
     await expect(polygons.first()).toBeAttached();
-    const stat = base.locator(".base-summary-item").filter({has:base.getByText("Sites terrestres",{exact:true})}).locator("dd");
+    const stat = base.locator(".base-summary-item").filter({has:base.getByText("Milieux naturels",{exact:true})}).locator("dd");
     const siteTotal = Number(await stat.textContent());
-    const filtered = page.waitForResponse(r=>r.url().includes("/api/consultation/couches/sites_terrestres?") &&
-      r.request().method()==="POST" && r.request().postDataJSON().heritage_exclusions.sites_terrestres?.includes(id));
+    const filtered = page.waitForResponse(r=>r.url().includes("/api/consultation/couches/milieux_naturels?") &&
+      r.request().method()==="POST" && r.request().postDataJSON().heritage_exclusions.milieux_naturels?.includes(id));
     await site.getByRole("checkbox").uncheck();
     const layer = await filtered;
     expect(layer.status()).toBe(200);
@@ -142,8 +142,8 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(base.locator("#toggle-heritage")).toBeHidden();
     await expect(base.locator("#heritage-panel")).toBeHidden();
     const result = base.waitForResponse(r=>r.url().endsWith("/api/data/view-query") &&
-      r.request().postDataJSON().root==="sites_terrestres");
-    await base.locator("#data-view-root").selectOption("sites_terrestres");
+      r.request().postDataJSON().root==="milieux_naturels");
+    await base.locator("#data-view-root").selectOption("milieux_naturels");
     expect((await (await result).json()).rows.map(row=>row.id)).toContain(id);
     for (const kind of ["csv","gpkg"]) {
       const exported = base.waitForResponse(r=>r.url().endsWith("/export-"+kind));

@@ -5,23 +5,23 @@
     "Hydrographie": {cours_eau:"Cours d’eau"},
     "Digues et tronçons": {digues:"Digues", troncons_virtuels:"Tronçons"},
     "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages AH", ah_stockage:"Zones de stockage AH", ah_sections:"Cours d’eau AH"},
-    "Sites terrestres": {sites_terrestres:"Sites terrestres"},
+    "Milieux naturels": {milieux_naturels:"Milieux naturels"},
     "Éléments patrimoniaux": {parties_physiques:"Parties physiques", structures_constitutives:"Structures constitutives", vegetation:"Végétation", cheminements:"Cheminements"},
     "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure", reseaux_equipements:"Réseaux et équipements"},
-    "Interventions": {prestations:"Prestations"}, "Suivi": {desordres:"Désordres"},
+    "Interventions": {prestations:"Prestations"}, "Suivi": {desordres:"Désordres", observations:"Observations localisées"},
     "Contexte": {communes:"Communes"},
   };
   const createGroups = {
     "Systèmes d’endiguement":["systemes","digues","troncons_virtuels"],
     "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
-    "Hydrographie":["cours_eau"], "Sites terrestres":["sites_terrestres"],
+    "Hydrographie":["cours_eau"], "Milieux naturels":["milieux_naturels"],
     "Éléments patrimoniaux":["parties_physiques","structures_constitutives","vegetation","cheminements"],
     "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure","reseaux_equipements"],
     "Interventions":["prestations"], "Suivi":["desordres","observations","photos"],
   };
   const createLabels = {digues:"Digue", ah_sections:"Cours d’eau AH", photos:"Photographie"};
   const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues", "troncons_virtuels", "cheminements"];
-  const polygons = ["communes", "sites_terrestres", "ah_stockage"];
+  const polygons = ["communes", "milieux_naturels", "ah_stockage"];
   const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
     key === "equipements_mesure" ? ["Point"] :
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
@@ -279,7 +279,7 @@
       if (searchPicker.open && !searchPicker.hidden) perform(searchCommunePage());
     };
     const reportScopes = new Set(["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
-      "sites_terrestres","parties_physiques","structures_constitutives","equipements_mesure","reseaux_equipements",
+      "milieux_naturels","parties_physiques","structures_constitutives","equipements_mesure","reseaux_equipements",
       "ouvrages_hydrauliques","ouvrages_particuliers","cheminements","vegetation"]);
     async function disorderReport(action, filters) {
       const context = identity?.context;

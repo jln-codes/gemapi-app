@@ -7,7 +7,7 @@ test.afterEach(closeTestSession);
 test.beforeEach(async ({page})=>{ page.setDefaultTimeout(25000); });
 const id = n => "00000000-0000-4000-8000-000000000"+n;
 const action = (host,name) => host.getByRole("button",{name,exact:true});
-const shot = (page,name) => page.screenshot({path:"audits/GEMAPI-PG-03/"+name+".png"});
+const shot = (page,name) => page.screenshot({path:(process.env.GEMAPI_PG_CAPTURES || "audits/GEMAPI-PG-920")+"/"+name+".png"});
 async function login(page,user="gestion") {
   page.on("pageerror",e=>console.error(e.message));
   await page.route("**/*",route=>new URL(route.request().url()).origin === process.env.GEMAPI_E2E_URL
@@ -153,6 +153,7 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await page.locator('[data-create-type="systemes"]').click();
   const form = page.locator("#terrain-edition");
   await form.locator("[name=designation]").fill("Création terrain");
+  await form.locator('[name="date_debut"]').fill("2024-01-01");
   const panel = page.locator("#editor-panel");
   const intent = panel.getByRole("combobox",{name:"Saisie",exact:true});
   const validation = form.locator("[name=valid]");
@@ -180,7 +181,7 @@ test("Transfert d’un réseau et détection d’une révision périmée",async 
     const api = GemapiEditing;
     const candidate = (await api.send("/api/edition/prestations/candidats/reseaux_equipements?principal=digue_id&id="+digue)).items[0];
     const {nature_id,service_id,implantation_id} = (await api.loadForm("reseaux_equipements",candidate.id)).objet.champs;
-    return api.mutation("reseaux_equipements",null,{nature_id,service_id,implantation_id,digue_id:digue,
+    return api.mutation("reseaux_equipements",null,{nature_id,service_id,implantation_id,digue_id:digue,date_debut:"2024-01-01",
       geometry:{type:"Point",coordinates:[4.8,45.6]}},{creation_id:crypto.randomUUID()});
   },id(910));
   expect(network.champs.designation).toBeTruthy();
@@ -235,4 +236,43 @@ test("Catégories de désordres et type Indéfini dans Base",async ({page})=>{
   const fields = (await read(page,"desordres",913)).champs;
   expect(fields.categorie_desordre_id).toBe(group);
   expect(fields.type_desordre_id).toBe("RefTypeDesordre:99");
+});
+
+test("907 · observation localisée et retrait explicite",async ({page})=>{
+  test.setTimeout(120000);
+  await login(page);
+  await page.locator("#toggle-create-menu").click();
+  const entry = page.locator('[data-create-type="observations"]');
+  await entry.evaluate(button => button.closest("details").open = true);
+  await entry.click();
+  const form = page.locator("#terrain-edition");
+  await form.locator("[name=designation]").fill("Observation 920");
+  await form.locator("[name=date_observation]").fill("2027-01-01");
+  const family = form.locator("[name=famille_patrimoniale]");
+  await family.selectOption("digue_id");
+  const parent=form.locator("[name=digue_id]");
+  await parent.focus();
+  await expect(parent.locator("option").nth(1)).toBeAttached({timeout:20000});
+  await parent.selectOption({index:1});
+  await form.locator('input[type=radio][value=lonlat]').check();
+  await form.locator('[name=coordinate_start_1]').fill("4.8");
+  await form.locator('[name=coordinate_start_2]').fill("45.6");
+  await action(form,"Confirmer les coordonnées").click();
+  await expect(action(page.locator("#editor-panel"),"Retirer la géométrie propre")).toBeVisible();
+  const response=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/observations"));
+  await action(form,"Enregistrer").click();
+  const result=await response;
+  expect(result.status()).toBe(201);
+  const object=await result.json();
+  expect(object.champs.geometry.type).toBe("Point");
+  await page.goto("/base?entity=observations&id="+object.id);
+  await page.locator("#data-entity-detail-edit").click();
+  const base=page.locator(".base-detail-editor");
+  await base.getByLabel("Retirer la géométrie propre").check();
+  const update=page.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/api/observations/"+object.id));
+  await action(base,"Enregistrer").click();
+  expect((await (await update).json()).champs.geometry).toBeNull();
+  const after=await page.evaluate(async uid=>GemapiEditing.send("/api/observations/"+uid),object.id);
+  expect(after.origine).toBe("rattachement");
+  expect(after.geometry_propre).toBeNull();
 });

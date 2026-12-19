@@ -32,7 +32,7 @@ async function openRecord(page, family, id) {
   await expect(page.locator("#map-read-detail")).toBeVisible({ timeout: 25000 });
 }
 const {prepare,panel} = require("./fixtures/prepare-field");
-const roots = ["systemes","ah","cours_eau","sites_terrestres"];
+const roots = ["systemes","ah","cours_eau","milieux_naturels"];
 async function createFromMap(page,family) {
   await page.locator("#toggle-create-menu").click();
   const entry = page.locator('[data-create-type="'+family+'"]');
@@ -166,7 +166,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     const created = await live.mutation(
       "systemes",
       null,
-      { designation: "Témoin de conflit terrain" },
+      { date_debut:"2024-01-01", designation: "Témoin de conflit terrain" },
       { creation_id: crypto.randomUUID() },
     );
     const pack = await live.send("/api/terrain/preparation/systemes/" + created.id);
@@ -178,7 +178,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     await adapter.mutation("systemes", created, { commentaire: "Écriture préparée" }, {});
     await live.mutation("systemes", created, { commentaire: "Autre rédacteur" }, {});
     const id = crypto.randomUUID();
-    await adapter.mutation("systemes", null, { designation: "Réponse perdue" }, { creation_id: id });
+    await adapter.mutation("systemes", null, { date_debut:"2024-01-01", designation: "Réponse perdue" }, { creation_id: id });
     let sent = 0;
     const interrupted = {
       ...live,
@@ -270,7 +270,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
     GemapiEditing.mutation(
       "desordres",
       null,
-      { designation: "Désordre initial GPS", geometry: {type:"Point", coordinates:[2.6,50.2]}, ouvrage_particulier_id:
+      { date_debut:"2024-01-01", designation: "Désordre initial GPS", geometry: {type:"Point", coordinates:[2.6,50.2]}, ouvrage_particulier_id:
         (await GemapiEditing.send("/api/edition/desordres/options/ouvrage_particulier_id")).items[0].id },
       { creation_id: crypto.randomUUID() },
     ),
@@ -508,7 +508,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
     const system = await api.mutation(
       "systemes",
       null,
-      { designation: "Préparation multi-onglets" },
+      { date_debut:"2024-01-01", designation: "Préparation multi-onglets" },
       { creation_id: crypto.randomUUID() },
     );
     const pack = await api.send("/api/terrain/preparation/systemes/" + system.id);
@@ -518,7 +518,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
       id = crypto.randomUUID();
     await ops
       .adapter(vault, () => data)
-      .mutation("systemes", null, { designation: "Intention multi-onglets" }, { creation_id: id });
+      .mutation("systemes", null, { date_debut:"2024-01-01", designation: "Intention multi-onglets" }, { creation_id: id });
     await vault.close();
     return { code, id };
   });
@@ -573,7 +573,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(found.objet.champs.designation).toBe("Intention multi-onglets");
 });
 
-for (const version of [800, 901, 902, 903, 904, 905]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
+for (const version of [800, 901, 902, 903, 904, 905, 906]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
@@ -587,6 +587,7 @@ for (const version of [800, 901, 902, 903, 904, 905]) test(`Une intention du dos
     const operation = {op: crypto.randomUUID(), id: crypto.randomUUID(), action: "update", status: "a_verifier", media,
       ...(version === 901 ? {family: "ah_stockage", champs: {categorie: "ZEC", surface_ha: 2}} :
         version === 904 ? {family: "photos", champs: {photographe:"Photographe fictif conservé", ordre:2}} :
+        version === 906 ? {family:"sites_terrestres",champs:{designation:"Milieu historique conservé",date_debut:null}} :
         {family: "troncons", champs: {ancienne_cote: "12,34", indices_anciens: [3, 5, 8]}})};
     await vault.update(data => { data.operations.push(operation); }, [{id: media.ref, blob: original}]);
     await vault.close();

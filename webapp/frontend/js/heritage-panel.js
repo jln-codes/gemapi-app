@@ -26,7 +26,7 @@
     ["reseaux_equipements", "Réseau ou équipement"],
   ];
   const families = new Set(["systemes", "digues", "parties_physiques", "structures_constitutives", "troncons_virtuels", "ah", "ah_stockage",
-    "ah_ouvrage", "ah_sections", "cours_eau", "sites_terrestres", "vegetation", "cheminements",
+    "ah_ouvrage", "ah_sections", "cours_eau", "milieux_naturels", "vegetation", "cheminements",
     ...equipment.map(([key]) => key)]);
   function breadcrumb(path, current, title, navigate) {
     const nav = document.createElement("nav");
@@ -349,7 +349,7 @@
       }
       for (const [key,title,kind,children] of [
         ["cours_eau","Hydrographie","Cours d’eau",navigationOnly ? [] : [["digues","Digue","digues"],["ah","Aménagement hydraulique","ah"]]],
-        ["sites_terrestres","Sites terrestres","Site terrestre",[]]
+        ["milieux_naturels","Milieux naturels","Milieu naturel",[]]
       ]) {
         if (!data[key]) continue;
         const group=branch(title);

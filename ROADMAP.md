@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 19 décembre 2026 — socle PostgreSQL 906, convergence vers le contrat 920 prévue en parallèle de GEMAPI-QGIS.**
+**État au 20 décembre 2026 — socle PostgreSQL 907, contrat métier GEMAPI 920.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -14,10 +14,10 @@ Retirer les travaux abandonnés et les orientations remplacées. Les réserves e
 
 ## 1. Socle de reprise — référence courante
 
-- La branche `development` installe le modèle PostgreSQL 0.9.6 (906) sur schéma neuf. Le catalogue métier contient 49 tables, 499 colonnes, 137 clés étrangères et quatre vues métier.
+- La branche `development` installe le modèle PostgreSQL 0.9.7 (907) sur schéma neuf. Le catalogue métier contient 49 tables, 500 colonnes, 137 clés étrangères et quatre vues métier.
 - [Montagny](https://gemapi.dev) en EPSG:2154 et la [production privée](https://digues-app.fr) en EPSG:3950 exécutent la [distribution REC-12 128c8a9](https://github.com/jln-codes/gemapi-app/actions/runs/49122391007) derrière le [frontal HTTPS commun](docs/GEMAPI-DISTRIBUTION.md#frontal-https-externe). Le modèle 905, les données, les médias et les identités terrain ont été conservés. RECETTE-02 reste à mener sur téléphone physique et en situation multiutilisateur.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 906](model/schema_v0.9.6.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 907](model/schema_v0.9.7.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 
 ### Règles d'architecture — référence courante
 
@@ -34,8 +34,8 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | Chantier | Statut | Travail restant / dépendance |
 |---|---|---|
 | GEMAPI-PG-03 | Clôturé le 19 décembre 2026 | [Interfaces Base et Carte](docs/GEMAPI-MUTATIONS.md) raccordées aux commandes 906, captures mixtes et acquisitions photographiques par filiation. |
-| GEMAPI-PG-920 | Prévu en parallèle de GEMAPI-MODELE-920 | Converger vers le contrat 920 : observations patrimoniales localisables, milieux naturels et contraintes chronologiques des patrimoines, désordres et observations. Qualifier SQL, API, Base, Carte, PWA et non-régression ; vérifier la concordance finale après qualification SQLite 920. |
-| GEMAPI-PG-04 | Prévu après GEMAPI-PG-920 | Réutiliser les liens, mesures et libellés de Base et Carte pour les Vues, statistiques, rapports et exports du modèle convergé. |
+| GEMAPI-PG-920 | Clôturé le 20 décembre 2026 | Modèle PostgreSQL 907 aligné sur GEMAPI 920, reconstruction de Montagny et interfaces sur le modèle courant. |
+| GEMAPI-PG-04 | Prévu après validation de GEMAPI-PG-920 | Réutiliser les liens, mesures et libellés de Base et Carte pour les Vues, statistiques, rapports et exports du modèle convergé. |
 | GEMAPI-PG-05 | Prévu après PG-04 | PWA, concurrence et réconciliation terrain. |
 | GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |
 | GEMAPI-CANONIQUE-01 | Prévu après PG-06 | Formaliser le modèle métier commun et les différences techniques justifiées après qualification des deux implémentations. |
@@ -58,10 +58,8 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ### Convergence — référence courante
 
-Jusqu'à la publication et qualification du modèle SQLite 920, le [contrat canonique GEMAPI 919 complet](https://github.com/jln-codes/gemapi-qgis/blob/523691d9eb07534557fd9ac379bc417878813c3c/docs/CONTRAT-METIER-CANONIQUE.md) reste la référence mise en œuvre. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
+Le [contrat canonique GEMAPI 920 complet](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) est la référence de convergence, qualifiée côté SQLite le 20 décembre 2026. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
-- **GEMAPI-PG-920 — prévu en parallèle de GEMAPI-MODELE-920.** Conserver la table `observations` et ses parents exclusifs ; géométrie propre facultative uniquement pour une observation directement patrimoniale, ponctuelle, linéaire ou surfacique, simple ou multiple, dans le SCR métier. Aucun stockage du repli géométrique du parent ; distinguer la géométrie saisie de la localisation héritée. Renommer `sites_terrestres` et `site_terrestre_id` en `milieux_naturels` et `milieu_naturel_id`, sans alias ni nouvelle famille. Imposer `desordres.date_debut` non NULL, fin facultative >= début, observation datée et jamais antérieure au début du désordre ; observations postérieures à la date de fin autorisées. Garantir les contrôles SQL dans les deux sens et sous concurrence. Auditer Montagny et les bases jetables ; qualification des données historiques réelles hors dépôt, après inventaire autorisé, sans correction silencieuse ni dérogation. Conserver UUID, filiation, urgences, permissions, captures, médias et intentions. Adapter les API, formulaires, lectures et projections, vérifier la non-régression avant PG-04. Ne pas élargir le périmètre aux tronçons, aux cours d'eau génériques ou à la GEMA naturaliste. La concordance finale des deux modèles exige les ressources SQLite 920 qualifiées ; aucun déploiement n'est autorisé par le chantier.
-- **GEMAPI-PG-920 — chronologie patrimoniale.** Imposer `date_debut NOT NULL`, `date_fin` facultative et fin >= début dans `systemes`, `digues`, `ah`, `ah_ouvrage`, `ah_stockage`, `ah_sections`, `milieux_naturels`, `parties_physiques`, `structures_constitutives`, `ouvrages_hydrauliques`, `ouvrages_particuliers`, `reseaux_equipements`, `equipements_mesure`, `cheminements` et `vegetation`. Répercuter la règle dans Base, Carte et PWA. Exclure `troncons_virtuels` et `cours_eau`. Aucune chronologie imposée entre parents et enfants ni entre patrimoine et prestations, désordres ou observations directes. Les contraintes des désordres et de leurs observations restent inchangées par ce complément. Les 76 objets de ces familles dans Montagny 906 ont une date de début NULL ; reprendre les dates fictives qualifiées du modèle 920 pour la démonstration. La correction des historiques réels relève du chantier externe (dont CABBALR-DATES-01), sans dates inventées ni dérogations.
 - **PG-04 — prévu.** Distinguer composants et désordres du pivot dans les Vues, statistiques, rapports et exports. Dédupliquer les prestations, restituer les mesures historiques par dimension et séparer les quantités déclarées.
 - **PG-04 — prévu.** Reprendre dans les rapports et notices les groupes « Digues et tronçons » et « Aménagements hydrauliques » et les libellés Digues, Tronçons, Aménagements hydrauliques, Ouvrages AH, Zones de stockage AH, Cours d’eau AH, Cours d’eau et Ouvrages hydrauliques. Conserver les identifiants SQL.
 - **PG-05 — prévu.** Qualifier le rejeu des originaux PWA vers l’arborescence Web par filiation et UUID, les interruptions et la conservation des références lors des transferts et reclassements.

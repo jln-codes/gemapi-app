@@ -22,7 +22,7 @@ TERRITORIES = {"communes": "communes", "contour_administratif": "administratif",
                "bassin_hydrographique": "bassin"}
 STAGES = (
     tuple(TERRITORIES),
-    ("cours_eau", "systemes", "ah", "sites_terrestres"),
+    ("cours_eau", "systemes", "ah", "milieux_naturels"),
     ("digues", "ah_ouvrage", "ah_sections", "ah_stockage"),
     ("troncons_virtuels",),
     ("parties_physiques", "structures_constitutives", "equipements_mesure",
@@ -240,7 +240,9 @@ def _check_constraints(db,key,rows,reject,invalid):
     constraint_fields = {check["conname"]:check["champs"] for check in checks}
     for row in results:
         for constraint in row["violations"]:
-            reject(positions[row["id"]],f"Contrainte métier « {constraint} ».",*constraint_fields[constraint])
+            message = ("La date de fin doit être supérieure ou égale à la date de début."
+                       if constraint.endswith("_periode") else f"Contrainte métier « {constraint} ».")
+            reject(positions[row["id"]], message, *constraint_fields[constraint])
 
 
 def _check_troncons(db,rows,reject,invalid):

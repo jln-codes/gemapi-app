@@ -22,12 +22,12 @@ from test_map_consultation import DisposableDemo, SCHEMA
 # Inventaire des objets dont la FK constitue un lien de gestion.
 FAMILIES = (
     "cours_eau", "systemes", "digues", "ah", "ah_ouvrage", "ah_sections",
-    "ah_stockage", "sites_terrestres", "parties_physiques", "structures_constitutives",
+    "ah_stockage", "milieux_naturels", "parties_physiques", "structures_constitutives",
     "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure",
     "cheminements", "vegetation", "prestations",
 )
 FILTERS = ("cours_eau", "systemes", "digues", "ah", "ah_ouvrage", "ah_sections",
-           "ah_stockage", "sites_terrestres")
+           "ah_stockage", "milieux_naturels")
 
 
 class ReportDataTest(DisposableDemo, unittest.TestCase):
@@ -183,14 +183,14 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
     def test_secondaires_de_deux_racines_gardent_leur_veritable_rattachement(self):
         zone, ah = self.admin.execute("SELECT id,ah_id FROM ah_stockage ORDER BY id LIMIT 1").fetchone()
         secondary = self.admin.execute("""
-            INSERT INTO equipements_mesure(ah_stockage_id,type_id,geometry,designation)
-            SELECT s.id,(SELECT id FROM types_equipement_mesure LIMIT 1),
+            INSERT INTO equipements_mesure(date_debut,ah_stockage_id,type_id,geometry,designation)
+            SELECT '2024-01-01',s.id,(SELECT id FROM types_equipement_mesure LIMIT 1),
                    ST_PointOnSurface(s.geom),'Mesure sous un stockage'
             FROM ah_stockage s WHERE s.id=%s RETURNING id
         """, (zone,)).fetchone()[0]
         levee_equipment = self.admin.execute("""
-            INSERT INTO equipements_mesure(type_id,geometry,designation,digue_id)
-            SELECT type_id,geometry,'Mesure sur digue',(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s RETURNING id
+            INSERT INTO equipements_mesure(date_debut,type_id,geometry,designation,digue_id)
+            SELECT '2024-01-01',type_id,geometry,'Mesure sur digue',(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s RETURNING id
         """, (secondary,)).fetchone()[0]
         attached = self._prestation("equipement_mesure_id", secondary, "POINT(850220 6570000)")
         outside = self._prestation("equipement_mesure_id", levee_equipment, "POINT(850220 6570000)")
@@ -211,11 +211,11 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
         self.admin.execute("DELETE FROM equipements_mesure WHERE id=ANY(%s)", ([secondary, levee_equipment],))
 
     def test_troncons_recouvrements_geometrie_historique_et_decimales(self):
-        systems = [self.admin.execute("INSERT INTO systemes(designation) VALUES ('Homonyme') RETURNING id").fetchone()[0]
+        systems = [self.admin.execute("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','Homonyme') RETURNING id").fetchone()[0]
                    for _ in range(2)]
         levees = [self.admin.execute("""
-            INSERT INTO digues(systeme_endiguement_id,designation,geom)
-            VALUES (%s,'Digue des segments',ST_GeomFromText('LINESTRING(850000 6570000,850500 6570000)',2154))
+            INSERT INTO digues(date_debut,systeme_endiguement_id,designation,geom)
+            VALUES ('2024-01-01',%s,'Digue des segments',ST_GeomFromText('LINESTRING(850000 6570000,850500 6570000)',2154))
             RETURNING id
         """, (system,)).fetchone()[0] for system in systems]
         segments = [self.admin.execute("""

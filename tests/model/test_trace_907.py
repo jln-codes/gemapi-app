@@ -1,4 +1,4 @@
-"""Attribution 906 sous login natif, SET ROLE et fonctions privilégiées."""
+"""Attribution 907 sous login natif, SET ROLE et fonctions privilégiées."""
 
 from contextlib import closing
 import unittest
@@ -8,14 +8,14 @@ import psycopg
 from test_map_consultation import DisposableDemo, SCHEMA
 
 
-class Trace906(DisposableDemo, unittest.TestCase):
+class Trace907(DisposableDemo, unittest.TestCase):
     def test_trace_initiale_et_role_effectif(self):
         with closing(psycopg.connect(host=self.admin.info.host, dbname=self.admin.info.dbname,
                                     user="patrimoine", password=self.password, autocommit=True)) as db:
             db.execute(f'SET search_path=pg_catalog,extensions,"{SCHEMA}"')
             db.execute("SET ROLE milieux_patrimoine")
-            result = db.execute("""INSERT INTO systemes(designation,cree_par,modifie_par,cree_le,date_modification)
-                VALUES ('Témoin','autre','autre','2000-01-01','2000-01-01')
+            result = db.execute("""INSERT INTO systemes(date_debut,designation,cree_par,modifie_par,cree_le,date_modification)
+                VALUES ('2024-01-01','Témoin','autre','autre','2000-01-01','2000-01-01')
                 RETURNING id,cree_par,cree_le,modifie_par,date_modification,version""").fetchone()
             identifier,creator,created,actor,timestamp,version = result
             self.assertEqual((creator,actor,version),("patrimoine","patrimoine",1))
@@ -26,12 +26,12 @@ class Trace906(DisposableDemo, unittest.TestCase):
                 db.execute("UPDATE systemes SET cree_par='Un autre auteur' WHERE id=%s",(identifier,))
             with self.assertRaises(psycopg.errors.CheckViolation):
                 db.execute("UPDATE systemes SET cree_le=NULL WHERE id=%s",(identifier,))
-            self.admin.execute(f"""CREATE FUNCTION "{SCHEMA}".witness_trace_906(uuid) RETURNS void
+            self.admin.execute(f"""CREATE FUNCTION "{SCHEMA}".witness_trace_907(uuid) RETURNS void
                 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
                 UPDATE "{SCHEMA}".systemes SET commentaire='Témoin',modifie_par='Usurpé'
                 WHERE id=$1 $$""")
-            self.addCleanup(self.admin.execute,f'DROP FUNCTION "{SCHEMA}".witness_trace_906(uuid)')
-            db.execute("SELECT witness_trace_906(%s)",(identifier,))
+            self.addCleanup(self.admin.execute,f'DROP FUNCTION "{SCHEMA}".witness_trace_907(uuid)')
+            db.execute("SELECT witness_trace_907(%s)",(identifier,))
             row = db.execute("""SELECT cree_par,cree_le,modifie_par,date_modification,version FROM systemes
                                 WHERE id=%s""",(identifier,)).fetchone()
             self.assertEqual(row[:3],("patrimoine",created,"patrimoine"))

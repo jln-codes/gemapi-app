@@ -31,7 +31,7 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
 });
 
 test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
-  const data = { identite: {version_modele:906,srid:3947}, forms:{},records:{} };
+  const data = { identite: {version_modele:907,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
   const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
   const result = spatialDetail(section, data);
@@ -45,7 +45,7 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   const target = record("desordres", {digue_id:"t",geometry:shape(0)}, {reperage_metrique:measures});
   const axis = record("digues", {}, {});
   Object.assign(axis.state, {id:"t", revision:"v1"});
-  const data = {identite:{srid:2154,version_modele:906}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
+  const data = {identite:{srid:2154,version_modele:907}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
     records:{"digues/t":axis,"desordres/d":target}};
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
   const api = adapter({update:apply => apply(data)}, () => data);
@@ -62,7 +62,7 @@ test("Un cliché terrain reste figé après le dessin du support et une modifica
   parent.state.id = "d";
   parent.state.revision = "original";
   const data = {
-    identite:{srid:2154,version_modele:906}, forms:{
+    identite:{srid:2154,version_modele:907}, forms:{
       prestations:{droits:{creation:true,edition:true}, champs:[{name:"digue_id",reference:"digues",parent_unique:true}]},
       digues:{droits:{edition:true},champs:[]},
     }, operations:[],records:{"digues/d":parent},
@@ -90,7 +90,7 @@ test("Le déverrouillage d'un ancien dossier conserve les fiches et refuse une n
 });
 
 test("Album terrain : intentions, liens, originaux, tri et retrait en une écriture du coffre", async () => {
-  const data = {identite:{version_modele:906,srid:2154}, records:{}, operations:[], forms:{
+  const data = {identite:{version_modele:907,srid:2154}, records:{}, operations:[], forms:{
     prestations:{droits:{creation:true,edition:true}, champs:[]},
     photos:{droits:{creation:true, edition:true, suppression:true},
       champs:[{name:"prestation_id",reference:"prestations",parent_unique:true}]},
@@ -138,4 +138,18 @@ test("Album terrain : intentions, liens, originaux, tri et retrait en une écrit
   assert.equal(data.operations.at(-1).action,"delete");
   assert.equal(data.operations.at(-1).base,photos[1].revision);
   assert.equal(data.records["photos/a"].medias.original.ref,commits[0][1].id);
+});
+
+test("Une observation patrimoniale conserve sa localisation propre et retrouve celle du parent après retrait explicite", () => {
+  const parent = record("digues", {geom:shape(1)}, {origine:"propre"});
+  const observation = record("observations", {digue_id:"d",geometry:shape(2)}, {origine:"propre",geometry:shape(2)});
+  const data = {identite:{srid:2154},forms:{observations:{champs:[
+    {name:"digue_id",reference:"digues",parent_unique:true}]}},records:{"digues/d":parent}};
+  assert.equal(spatialDetail(observation,data).origine,"propre");
+  parent.state.champs.geom = shape(3);
+  assert.deepEqual(spatialDetail(observation,data).geometry,shape(2));
+  observation.state.champs.geometry = null;
+  assert.equal(spatialDetail(observation,data).geometry_propre,null);
+  assert.equal(spatialDetail(observation,data).origine,"rattachement");
+  assert.deepEqual(spatialDetail(observation,data).geometry,shape(3));
 });

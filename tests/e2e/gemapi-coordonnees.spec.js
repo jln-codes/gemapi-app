@@ -40,7 +40,7 @@ async function create(page, shape) {
       GemapiEditing.mutation(
         "desordres",
         null,
-        { designation: "Qualification coordonnées", ouvrage_particulier_id: parent, geometry },
+        { date_debut: "2024-01-01", designation: "Qualification coordonnées", ouvrage_particulier_id: parent, geometry },
         { creation_id: crypto.randomUUID() },
       ),
     { parent, geometry: shape },
@@ -181,7 +181,7 @@ test("Partie physique en PWA : saisie des sommets 2D et conservation du tracé",
   const id = await page.evaluate(async () => {
     const parent = (await GemapiEditing.send("/api/edition/parties_physiques/options/digue_id")).items[0].id;
     const record = await GemapiEditing.mutation("parties_physiques", null, {
-      type_partie_id:"RISBERME", digue_id:parent, designation:"Essai de sommets",
+      type_partie_id:"RISBERME", digue_id:parent, designation:"Essai de sommets",date_debut:"2024-01-01",
       geometry:{type:"LineString", coordinates:[[3,50],[3.1,50.1]]},
     }, {creation_id:crypto.randomUUID()});
     return record.id;
@@ -257,7 +257,7 @@ test("Carte hors réseau, lecture projetée et reprise de la saisie numérique",
   const rec = await create(page, { type: "Point", coordinates: [3, 50] });
   await open(page, "desordres", rec.id);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await require("./fixtures/prepare-field").prepare(page,["systemes","ah","sites_terrestres","cours_eau"]);
+  await require("./fixtures/prepare-field").prepare(page,["systemes","ah","milieux_naturels","cours_eau"]);
   await context.setOffline(true);
   try {
     await page.goto("/carte?entity=desordres&id="+rec.id);
@@ -296,14 +296,14 @@ test("Observation rattachée, section AH indépendante et AH sans dessin en cons
       date_observation: "2026-01-01",
       designation: "Observation repérée",
     });
-    const empty = await make("ah", { designation: "AH sans composant" });
+    const empty = await make("ah", { designation: "AH sans composant", date_debut: "2024-01-01" });
     const river = await make("cours_eau", {
       designation: "Cours descriptif", source: "Synthétique", direction: true,
       geom: {type:"MultiLineString",coordinates:[[[3,48],[3.1,48.1]]]},
     });
-    const ah = await make("ah", { designation: "AH de recette", cours_eau_id:river.id });
+    const ah = await make("ah", { designation: "AH de recette", date_debut: "2024-01-01", cours_eau_id:river.id });
     const section = await make("ah_sections", {
-      ah_id: ah.id, designation:"Cours AH de recette", geom_reference: {type:"LineString",coordinates:[[3,50],[3.1,50.1]]},
+      ah_id: ah.id, designation:"Cours AH de recette", date_debut:"2024-01-01", geom_reference: {type:"LineString",coordinates:[[3,50],[3.1,50.1]]},
     });
     await GemapiEditing.mutation("cours_eau", river, {
       geom: {
@@ -344,7 +344,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
     const parent = (await GemapiEditing.send("/api/edition/digues/options/systeme_endiguement_id")).items[0].id;
     const digue = await GemapiEditing.mutation(
       "digues", null, {
-        systeme_endiguement_id: parent, designation: "Tracé métrique de recette",
+        systeme_endiguement_id: parent, designation: "Tracé métrique de recette", date_debut:"2024-01-01",
         geom: {
           type: "LineString",
           coordinates: [
@@ -360,7 +360,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
       "desordres",
       null,
       {
-        designation: "Bornage de recette",
+        designation: "Bornage de recette", date_debut:"2024-01-01",
         digue_id: digue.id,
         geometry: {
           type: "LineString",

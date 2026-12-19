@@ -65,7 +65,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             second = self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"})
             edited = self.save(client, "observations", {"designation": "Urgence conservée"}, second)
             self.assertEqual(edited["champs"]["urgence_id"], "RefUrgence:3")
-            ah = self.save(client, "ah", {"designation": "Surface de qualification", "categorie": "ZEC"})
+            ah = self.save(client, "ah", {"designation": "Surface de qualification", "categorie": "ZEC", "date_debut":"2024-01-01"})
             path = "/api/amenagements-hydrauliques/" + ah["id"]
             detail = client.get(path).json()["champs"]
             self.assertEqual(detail["categorie"], "ZEC")
@@ -260,7 +260,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     old = self.template(c, key)
                     values = old["champs"].copy()
                     if key == "ah_stockage":
-                        values["ah_id"] = self.save(c, "ah", {"designation": "AH stockage test"})["id"]
+                        values["ah_id"] = self.save(c, "ah", {"designation": "AH stockage test", "date_debut":"2024-01-01"})["id"]
                     if key == "troncons_virtuels":
                         digue = self.save(c, "digues", self.template(c, "digues")["champs"])
                         values.pop("fin_m")
@@ -292,8 +292,9 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                        "desordre_id": target["id"]}, "references": {
                        "desordre_id": {target["id"]: target["revision"]}}}
             with self.admin.transaction():
-                # Immobiliser la première tentative après la lecture des preuves.
-                self.admin.execute("SELECT revision FROM web_revisions WHERE famille='observations' FOR UPDATE")
+                # Immobiliser la première tentative au verrou chronologique du parent,
+                # après la lecture des preuves, dans l'ordre des verrous du modèle.
+                self.admin.execute("SELECT id FROM desordres WHERE id=%s FOR NO KEY UPDATE",(target["id"],))
                 pending = pool.submit(client.post, path("observations"), json=payload,
                                       headers={"X-Gemapi-Terrain": scope, "Operation-Id": operation})
                 until = monotonic() + 30
@@ -363,12 +364,14 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     with self.subTest(family=key, parent=parent):
                         fields = dict(values)
                         fields[col] = self.identifier(parent)
+                        if key == "observations" and parent == "desordres":
+                            fields["date_observation"] = "2099-01-01"
                         if key == "observations" and parent != "desordres":
                             fields["urgence_id"] = "RefUrgence:99"
                         if key == "prestations":
                             fields["geom"] = (
                                 {"type": "MultiPoint", "coordinates": [point["coordinates"]]}
-                                if col == "site_terrestre_id"
+                                if col == "milieu_naturel_id"
                                 else point
                             )
                         result = self.save(c, key, fields)
@@ -377,7 +380,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.save(c, "desordres", {"designation": "Sans parent"}, expect=422)
             target_eq = self.identifier("equipements_mesure")
             self.save(c, "desordres", {"equipement_mesure_id": target_eq}, expect=422)
-            state = self.save(c, "desordres", {"equipement_mesure_id": target_eq, "geometry": point})
+            state = self.save(c, "desordres", {"equipement_mesure_id": target_eq, "geometry": point, "date_debut":"2024-01-01"})
             self.assertEqual(state["champs"]["geometry"]["type"], "Point")
             target = self.identifier("ouvrages_particuliers")
             state = self.save(c, "desordres", {"equipement_mesure_id": None, "ouvrage_particulier_id": target}, state)
@@ -605,7 +608,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
         with self.login("patrimoine") as client:
             identifier = str(uuid4())
-            values = {"designation": "Écriture concurrente"}
+            values = {"designation": "Écriture concurrente", "date_debut":"2024-01-01"}
             created = self.save(client, "systemes", values, creation_id=identifier)
             self.assertEqual(created["id"], identifier)
             self.save(client, "systemes", values, creation_id=identifier, expect=409)
@@ -638,3 +641,27 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                         {"geometry": {"type": "Point", "coordinates": coords}},
                         expect=422,
                     )
+
+    def test_observation_geometrie_propre_et_heritee(self):
+        digue = self.identifier("digues")
+        with self.login("patrimoine") as client:
+            values = {"digue_id":digue,"date_observation":"2027-01-01"}
+            shape = {"type":"Point","coordinates":[4.83,45.74]}
+            state = self.save(client,"observations",{**values,"geometry":shape})
+            url = "/api/observations/"+state["id"]
+            original = client.get(url).json()
+            self.assertEqual(original["origine"],"propre")
+            self.assertEqual(original["geometry"],original["geometry_propre"])
+            state = self.save(client,"observations",{"commentaire":"Précision"},state)
+            self.assertEqual(client.get(url).json()["geometry"],original["geometry"])
+            self.assertIn(state["id"],[f["id"] for f in client.get("/api/observations").json()["features"]])
+            state = self.save(client,"observations",{"geometry":None},state)
+            inherited = client.get(url).json()
+            self.assertEqual(inherited["origine"],"rattachement")
+            self.assertIsNone(inherited["geometry_propre"])
+            self.assertEqual(inherited["geometry"],client.get("/api/digues/"+digue).json()["geometry"])
+            disorder = self.identifier("desordres")
+            self.save(client,"observations",{"digue_id":None,"desordre_id":disorder,"geometry":shape},state,expect=422)
+            self.save(client,"observations",{"digue_id":None,"desordre_id":disorder,
+                                            "date_observation":"1900-01-01"},state,expect=422)
+            self.save(client,"desordres",{"digue_id":digue,"geometry":shape},expect=422)

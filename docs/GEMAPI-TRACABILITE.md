@@ -1,6 +1,6 @@
 # Attribution des écritures et reprise
 
-Le modèle PostgreSQL 906 conserve les référentiels indépendants Prestataires et Techniciens. Une prestation identifie la structure qui intervient et le technicien chargé du suivi. Le login facultatif et unique d’un technicien sert de correspondance. L’auteur informatique reste le texte de `session_user`, y compris quand une écriture s’exécute après `SET ROLE` ou par une fonction `SECURITY DEFINER`.
+Le modèle PostgreSQL 907 conserve les référentiels indépendants Prestataires et Techniciens. Une prestation identifie la structure qui intervient et le technicien chargé du suivi. Le login facultatif et unique d’un technicien sert de correspondance. L’auteur informatique reste le texte de `session_user`, y compris quand une écriture s’exécute après `SET ROLE` ou par une fonction `SECURITY DEFINER`.
 
 Les vingt-deux familles métier, les communes et les deux contours, les techniciens, les prestataires et les référentiels modifiables de type et statut de prestation portent les quatre colonnes de traçabilité. Les nomenclatures fixes et les tables techniques gardent leurs propres contrats. Le déclencheur affecte les auteurs et dates à l’insertion. À la modification il refuse un changement des métadonnées de création, réattribue l’auteur et avance la date de modification ainsi que la révision selon le mécanisme de la famille. Les champs sont protégés dans les formulaires et dans les imports. Une trace de création inconnue peut rester à NULL dans une reprise propriétaire.
 

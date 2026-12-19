@@ -60,8 +60,8 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
         self.ids = []
         for shape in ("ST_StartPoint(geom)", "geom", "ST_Buffer(geom,1)"):
             identifier, = self.admin.execute(f"""
-                INSERT INTO desordres(digue_id,designation,geometry,commentaire)
-                SELECT id,'Témoin homonyme',{shape},'Le Pré' FROM digues WHERE id=%s RETURNING id
+                INSERT INTO desordres(date_debut,digue_id,designation,geometry,commentaire)
+                SELECT '2024-01-01',id,'Témoin homonyme',{shape},'Le Pré' FROM digues WHERE id=%s RETURNING id
             """, (self.digue,)).fetchone()
             self.ids.append(str(identifier))
         self.addCleanup(self.admin.execute,

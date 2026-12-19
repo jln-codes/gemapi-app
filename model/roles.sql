@@ -41,21 +41,21 @@ GRANT SELECT ON TABLE
     gemapi.types_ouvrage_particulier, gemapi.types_partie_physique,
     gemapi.urgences, gemapi.types_cheminement, gemapi.familles_vegetation, gemapi.techniciens,
     gemapi.communes, gemapi.prestataires, gemapi.cours_eau, gemapi.ah, gemapi.ah_stockage,
-    gemapi.ah_ouvrage, gemapi.sites_terrestres, gemapi.systemes, gemapi.digues,
+    gemapi.ah_ouvrage, gemapi.milieux_naturels, gemapi.systemes, gemapi.digues,
     gemapi.ah_sections, gemapi.parties_physiques, gemapi.cheminements, gemapi.vegetation,
     gemapi.ouvrages_particuliers, gemapi.equipements_mesure, gemapi.ouvrages_hydrauliques,
     gemapi.structures_constitutives, gemapi.desordres, gemapi.observations, gemapi.photos,
     gemapi.prestations, gemapi.prestations_objets, gemapi.reseaux_equipements, gemapi.contour_administratif, gemapi.bassin_hydrographique,
     gemapi.troncons_virtuels, gemapi.prestations_fiches,
     gemapi.prestations__ah,
-    gemapi.prestations__sites_terrestres, gemapi.troncons_virtuels_carte
+    gemapi.prestations__milieux_naturels, gemapi.troncons_virtuels_carte
 TO milieux_consultation;
 GRANT INSERT, UPDATE, DELETE ON TABLE
     gemapi.prestations, gemapi.prestations_objets, gemapi.photos
 TO milieux_prestations;
 GRANT INSERT, UPDATE, DELETE ON TABLE
     gemapi.systemes, gemapi.digues, gemapi.ah, gemapi.ah_sections, gemapi.ah_ouvrage,
-    gemapi.ah_stockage, gemapi.cours_eau, gemapi.sites_terrestres, gemapi.parties_physiques,
+    gemapi.ah_stockage, gemapi.cours_eau, gemapi.milieux_naturels, gemapi.parties_physiques,
     gemapi.structures_constitutives, gemapi.ouvrages_hydrauliques, gemapi.ouvrages_particuliers,
     gemapi.equipements_mesure, gemapi.cheminements, gemapi.vegetation, gemapi.desordres,
     gemapi.observations, gemapi.reseaux_equipements, gemapi.troncons_virtuels

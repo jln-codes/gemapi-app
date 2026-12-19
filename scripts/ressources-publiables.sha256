@@ -26,7 +26,7 @@ fcc7ae77a3c4073f0294c058337da51741415386ed2d962a9767863764d5b1e5  webapp/fronten
 
 # Démonstration fictive Montagny et fonds redistribuables
 a502b6161c7ac9a08e8649c3cb6395ac9e16fea96e3b9fb09cbb8165a51889bc  demo/data/cours_eau_identites.csv
-6d018e5ba7a7a73201c6ccc63f82e1519a987c4e33f96050ce7c713adf8df876  demo/data/extension_montagny.csv
+8f31668bbb8e0788ed2f926af296afeab1335d6c06bcdd011bd3f8c7934f91e7  demo/data/extension_montagny.csv
 2ec1a637d5d769205bc0e36bd7e1de2c1719c559935e3256a01ff92e256250f6  demo/data/prestataires_montagny.csv
 d5e1fbfc9cb2ea8d8d76c3eee0a6be6c4f0024d6e5882bdaa8316719abcdd560  demo/data/supports_montagny.csv
 9490b12b788aa15167be6390400a3973fb9afc58f56f94801013f69caf5e1462  demo/gpkg/bassin_versant.gpkg
@@ -53,7 +53,7 @@ d7785e9254bc1fea70b7b1c522bd0f021f3fdc3c8324293da932851c36e3e24b  plugin/gemapi_
 f1ca7e6a02229ca1ddadda37d7547c621ced3d7427c1ca5d4fe09dbf5b091fa3  plugin/gemapi_app/icons/icon.svg
 
 # Dictionnaire du modèle PostgreSQL courant
-23c894c5f1ea82a85d4b04eb63d290d5637f1d898366beebcaf51ed0fb0158f0  model/schema_v0.9.6.pdf
+babbaea350981f209827047c87f01174d36a4543d6086f742b52938e46d57688  model/schema_v0.9.7.pdf
 
 # Fixture GeoTIFF du test de décodage LiDAR
 60f46db2a7574a65fc7c4d2e2701bd727fb9da7dde7acc63c1cefa1e390aa283  services/plan-ign-raster/test-fixtures/lidar-compressed-deflate.tif

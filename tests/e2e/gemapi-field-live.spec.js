@@ -64,7 +64,8 @@ test("Préparation en ligne, modification externe et coupures répétées", asyn
       };
       const creation_id=crypto.randomUUID();
       await FieldTerrain.editor.mutation("observations",null,{designation:"Perte REC-12",
-        date_observation:"2026-12-10",digue_id:digue,urgence_id:"RefUrgence:99"},{creation_id});
+        date_observation:"2026-12-10",digue_id:digue,urgence_id:"RefUrgence:99",
+        geometry:{type:"Point",coordinates:[4.8,45.6]}},{creation_id});
       return creation_id;
     },first.digue);
     await expect.poll(()=>page.evaluate(()=>attempts.length),{timeout:60000}).toBe(2);
@@ -81,13 +82,17 @@ test("Préparation en ligne, modification externe et coupures répétées", asyn
       await page.evaluate(async ({id,value})=>{
         const api=FieldTerrain.editor;
         const {objet}=await api.loadForm("observations",id);
-        await api.mutation("observations",objet,{designation:value},{});
+        await api.mutation("observations",objet,{designation:value,geometry:value==="Terrain 0" ? {type:"Point",coordinates:[4.81,45.61]} : null},{});
       },{id,value});
+      const local = await page.evaluate(async id=>(await FieldTerrain.editor.loadForm("observations",id)).objet.champs.geometry,id);
+      expect(local?.type ?? null).toBe(i===0 ? "Point" : null);
       const sync=Date.now();
       await context.setOffline(false);
       await expect(page.locator("[data-count=synced]")).toHaveText(String(i+2),{timeout:90000});
       metrics["sync"+i]=elapsed(sync);
-      expect(await office.evaluate(async id=>(await GemapiEditing.loadForm("observations",id)).objet.champs.designation,id)).toBe(value);
+      const confirmed = await office.evaluate(async id=>(await GemapiEditing.loadForm("observations",id)).objet.champs,id);
+      expect(confirmed.designation).toBe(value);
+      expect(confirmed.geometry?.type ?? null).toBe(i===0 ? "Point" : null);
     }
     // La suppression confirmée disparaît aussi de la génération téléchargée.
     await expect.poll(()=>page.evaluate(async id=>(await testStore.get("observations",id))?.champs.designation,id),
@@ -139,7 +144,7 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const data = await vault.read();
     const editor = FieldOperations.adapter(vault,()=>data);
     const id = crypto.randomUUID();
-    await editor.mutation("observations",null,{designation:"Reprise 906",digue_id:digue,
+    await editor.mutation("observations",null,{designation:"Reprise 907",digue_id:digue,
       urgence_id:"RefUrgence:99",date_observation:"2026-12-01"},{creation_id:id});
     await vault.close();
     return {code,id,digue};
@@ -164,12 +169,12 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const store = window.testStore = await FieldProjection.open(JSON.parse(localStorage.getItem("gemapi:projection-active")).identity);
     return [(await store.read()).operations.map(op => op.op),[prior.op],
       (await GemapiEditing.loadForm("observations",id)).objet.champs.designation];
-  },old).then(([ops,original,title])=>[ops.length,ops[0]===original[0],title])).toEqual([1,true,"Reprise 906"]);
+  },old).then(([ops,original,title])=>[ops.length,ops[0]===original[0],title])).toEqual([1,true,"Reprise 907"]);
   await context.setOffline(true);
   await expect(page.locator("#field-state")).toContainText("Hors connexion");
   const ids = await page.evaluate(async ({image,digue}) => {
     const editor = FieldTerrain.editor;
-    const disorder = await editor.mutation("desordres",null,{designation:"Visite hors connexion",digue_id:digue,
+    const disorder = await editor.mutation("desordres",null,{designation:"Visite hors connexion",date_debut:"2024-01-01",digue_id:digue,
       geometry:{type:"Point",coordinates:[2.6,50.2]}},{creation_id:crypto.randomUUID()});
     const ids = [];
     for (const n of [1,2]) {

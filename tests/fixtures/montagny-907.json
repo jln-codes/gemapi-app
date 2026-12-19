@@ -12,9 +12,9 @@
       "id",
       "modifie_par"
     ],
-    "count": 5,
     "geometry": [],
-    "sha256": "053fa8c46f3016a65272255f7d7b04a4854ff5c0202663d36db493355e450db4"
+    "count": 5,
+    "sha256": "03228b9a6b7713aea63e47cc6a0f0a361b5b977a2b61f9db6107ea79917a4c9e"
   },
   "ah_ouvrage": {
     "columns": [
@@ -29,11 +29,11 @@
       "id",
       "modifie_par"
     ],
-    "count": 6,
     "geometry": [
       "geom"
     ],
-    "sha256": "b6783b93fdefd08f9e7410ac6c7ad999100393285e5c376790cdfb599c1e4966"
+    "count": 6,
+    "sha256": "88ea6a70405685980cccdbb56149de229cbd89f8fb7b7ba5c017ee04c99fbf84"
   },
   "ah_sections": {
     "columns": [
@@ -52,11 +52,11 @@
       "valid",
       "version"
     ],
-    "count": 5,
     "geometry": [
       "geom_reference"
     ],
-    "sha256": "761b2a5b98221e3fc91ec08d7bcba81fd3163146ddcb73dfc433003d8a292796"
+    "count": 5,
+    "sha256": "ff3abe0a86bb864cd284d027ce7e28d20799b4ecb45564848327998494007675"
   },
   "ah_stockage": {
     "columns": [
@@ -74,11 +74,11 @@
       "surface_km2",
       "surface_m2"
     ],
-    "count": 5,
     "geometry": [
       "geom"
     ],
-    "sha256": "da10f7a615918d1b54813748d5e091595ededd5984816e6bde38065777965ee5"
+    "count": 5,
+    "sha256": "b26a35468c8a336265c404238e02d0eefeb0c0f14b73e28b191586dcf2695c7f"
   },
   "bassin_hydrographique": {
     "columns": [
@@ -92,10 +92,10 @@
       "surface_km2",
       "version"
     ],
-    "count": 1,
     "geometry": [
       "geom"
     ],
+    "count": 1,
     "sha256": "f72802ef4ac8b410982d04efdf6c3838fa129944fd5d06d9c069ccc9389a3bff"
   },
   "categories_desordre": {
@@ -103,8 +103,8 @@
       "id",
       "libelle"
     ],
-    "count": 10,
     "geometry": [],
+    "count": 10,
     "sha256": "4e4fed524fa3b76a3371960890c32369105361e04b6477d5675dfac53c1ebf0f"
   },
   "cheminements": {
@@ -123,18 +123,18 @@
       "digue_id",
       "geometry",
       "id",
+      "milieu_naturel_id",
       "modifie_par",
       "position_id",
-      "site_terrestre_id",
       "type_cheminement_id",
       "valid",
       "version"
     ],
-    "count": 9,
     "geometry": [
       "geometry"
     ],
-    "sha256": "0ad0b3cffdfab5affd03f4d7fd9276def33064b010491b69149dc9644a0d8a3d"
+    "count": 9,
+    "sha256": "01a51a3ffd5fc414658304c511463dec37447d58319649606cc9c51eb8976f2b"
   },
   "communes": {
     "columns": [
@@ -147,10 +147,10 @@
       "modifie_par",
       "nom"
     ],
-    "count": 64,
     "geometry": [
       "geom"
     ],
+    "count": 64,
     "sha256": "473a8478c69a4342bcc6f74800c041966dc98cdb386c149d2d30707653be00d5"
   },
   "contour_administratif": {
@@ -165,10 +165,10 @@
       "surface_km2",
       "version"
     ],
-    "count": 1,
     "geometry": [
       "geom"
     ],
+    "count": 1,
     "sha256": "14e75e7ad9c056c86e4d6e321fed37fe12ad91604e5f93b2a57cb796185943f0"
   },
   "cotes": {
@@ -176,8 +176,8 @@
       "id",
       "libelle"
     ],
-    "count": 4,
     "geometry": [],
+    "count": 4,
     "sha256": "27c98b5e8417f2363a5ad4fa64f759592e6caff47491569cad53bbb4d0e485ff"
   },
   "cours_eau": {
@@ -195,10 +195,10 @@
       "type_ecoulement",
       "valide"
     ],
-    "count": 105,
     "geometry": [
       "geom"
     ],
+    "count": 105,
     "sha256": "9ee3cc869b31654181318a0accb5ac334ff0615b14e18dcee8bcf27d34804a30"
   },
   "desordres": {
@@ -220,24 +220,24 @@
       "equipement_mesure_id",
       "geometry",
       "id",
+      "milieu_naturel_id",
       "modifie_par",
       "ouvrage_hydraulique_id",
       "ouvrage_particulier_id",
       "partie_physique_id",
       "position_id",
       "reseau_equipement_id",
-      "site_terrestre_id",
       "structure_id",
       "type_desordre_id",
       "valid",
       "vegetation_id",
       "version"
     ],
-    "count": 100,
     "geometry": [
       "geometry"
     ],
-    "sha256": "1ec4bc60bf8d906bde3bb86151ec9f5ea9399b64a1fa18a520be0c2c857ae8c3"
+    "count": 100,
+    "sha256": "4e2ef9bb7adb6e88790b0a7c707e2b73c66d83509f2f79bca01c0d4ae78999c7"
   },
   "digues": {
     "columns": [
@@ -254,11 +254,11 @@
       "modifie_par",
       "systeme_endiguement_id"
     ],
-    "count": 5,
     "geometry": [
       "geom"
     ],
-    "sha256": "16235ca44548e1bce04a97dd235f2470c3927d11f209a233313c06613fc7df7f"
+    "count": 5,
+    "sha256": "1d8b3babf1ec2e801539f261041c191a07658919524b048fce36322b5ce5c41a"
   },
   "equipements_mesure": {
     "columns": [
@@ -282,11 +282,11 @@
       "valid",
       "version"
     ],
-    "count": 3,
     "geometry": [
       "geometry"
     ],
-    "sha256": "b01f973f28690fab86490d61f4ee6737bec0be1ad31683904ac67b954259b4f0"
+    "count": 3,
+    "sha256": "18d2fee10490cb16595923403bf7ff1cd5c91b567d0106f1594866657c1b76c9"
   },
   "familles_vegetation": {
     "columns": [
@@ -294,8 +294,8 @@
       "id",
       "libelle"
     ],
-    "count": 7,
     "geometry": [],
+    "count": 7,
     "sha256": "5209a8763fac4b2400bfc1b93ffcb306410bad20223311ef3723f662895225b2"
   },
   "fonctions_structure": {
@@ -304,8 +304,8 @@
       "id",
       "libelle"
     ],
-    "count": 12,
     "geometry": [],
+    "count": 12,
     "sha256": "a1fc773fa9b00c880139fb5440f423e08abe494492ee377b8337554a3254358f"
   },
   "implantations_reseau": {
@@ -314,8 +314,8 @@
       "id",
       "libelle"
     ],
-    "count": 4,
     "geometry": [],
+    "count": 4,
     "sha256": "a52e5e12bf12d6bce72d811460e4afed3b9f1d3bd93493f0447702321e967a8b"
   },
   "materiaux_structure": {
@@ -324,9 +324,27 @@
       "id",
       "libelle"
     ],
-    "count": 24,
     "geometry": [],
+    "count": 24,
     "sha256": "464fbf384b48553c1b1fbd049d382889f846ec7a3b835ace262af1ca663f4e7f"
+  },
+  "milieux_naturels": {
+    "columns": [
+      "cree_le",
+      "cree_par",
+      "date_debut",
+      "date_fin",
+      "date_modification",
+      "designation",
+      "geom",
+      "id",
+      "modifie_par"
+    ],
+    "geometry": [
+      "geom"
+    ],
+    "count": 5,
+    "sha256": "4f0bba97b8465ca8e0fc5e17e5254099dbb760d0e155384eaf321e274300b6ae"
   },
   "natures_reseau": {
     "columns": [
@@ -334,8 +352,8 @@
       "id",
       "libelle"
     ],
-    "count": 12,
     "geometry": [],
+    "count": 12,
     "sha256": "de6c16445fc3bf765427e554a315a78d27a4f0275e04b1a31e0cfaff5d96eec0"
   },
   "observations": {
@@ -353,13 +371,14 @@
       "desordre_id",
       "digue_id",
       "equipement_mesure_id",
+      "geometry",
       "id",
+      "milieu_naturel_id",
       "modifie_par",
       "ouvrage_hydraulique_id",
       "ouvrage_particulier_id",
       "partie_physique_id",
       "reseau_equipement_id",
-      "site_terrestre_id",
       "structure_id",
       "suite_apporter_id",
       "urgence_id",
@@ -367,9 +386,11 @@
       "vegetation_id",
       "version"
     ],
+    "geometry": [
+      "geometry"
+    ],
     "count": 161,
-    "geometry": [],
-    "sha256": "ce4944977857c0cfe39853ba7649754b2e7210ff6d3ebe1824d11bdf40724e83"
+    "sha256": "4f3caec94650a0db967c38302d2f83fb6034b20661f3fc38cd0c6ff9d72199f0"
   },
   "ouvrages_hydrauliques": {
     "columns": [
@@ -392,11 +413,11 @@
       "type_id",
       "valid"
     ],
-    "count": 1,
     "geometry": [
       "geometry"
     ],
-    "sha256": "db6897193c8c2db2d730ab9e353b410f0ed536b9d52cfd88240864d39c2d6ab4"
+    "count": 1,
+    "sha256": "b1048527b814891436e69b0758cd6a80521f68d2e18cf0d6f0a7f04931f04a17"
   },
   "ouvrages_particuliers": {
     "columns": [
@@ -414,18 +435,18 @@
       "digue_id",
       "geometry",
       "id",
+      "milieu_naturel_id",
       "modifie_par",
       "position_id",
-      "site_terrestre_id",
       "type_id",
       "valid",
       "version"
     ],
-    "count": 6,
     "geometry": [
       "geometry"
     ],
-    "sha256": "efd083bbb7bffb786de5672b018f81683384a0aee8884732512887e488ef3b42"
+    "count": 6,
+    "sha256": "ce04676e9a867b465e17088efb45ee36a6a6a0daead6125001c24bf250d43b75"
   },
   "parties_physiques": {
     "columns": [
@@ -447,11 +468,11 @@
       "valid",
       "version"
     ],
-    "count": 10,
     "geometry": [
       "geometry"
     ],
-    "sha256": "2b363a991123e5b7592c18a0ae1e78ff82af18d4405ac0d83992577195446d2d"
+    "count": 10,
+    "sha256": "a6eaa497c2b9f69318a2976b122c3ea2ff43ca836050846eafd1bce2c728afbc"
   },
   "photos": {
     "columns": [
@@ -469,8 +490,8 @@
       "valid",
       "version"
     ],
-    "count": 110,
     "geometry": [],
+    "count": 110,
     "sha256": "8bad2037d8c217681b24a86feed8c28e485d60e8ccaaa6f09e147c00fa062a95"
   },
   "positions": {
@@ -478,8 +499,8 @@
       "id",
       "libelle"
     ],
-    "count": 11,
     "geometry": [],
+    "count": 11,
     "sha256": "f2fa1cade066c6fd8992f8d9c5e7db519d97472ff7cb392bfc63ed677c5669d2"
   },
   "prestataires": {
@@ -492,8 +513,8 @@
       "modifie_par",
       "nom"
     ],
-    "count": 7,
     "geometry": [],
+    "count": 7,
     "sha256": "c25256377cb66857ef2aadafe00e2ace390e2c41df99eb74cbd1611a5aa94f4d"
   },
   "prestations": {
@@ -517,6 +538,7 @@
       "geom",
       "id",
       "longueur_m",
+      "milieu_naturel_id",
       "modifie_par",
       "nombre_points",
       "origine_mesures",
@@ -528,7 +550,6 @@
       "quantite",
       "reseau_equipement_id",
       "rive_id",
-      "site_terrestre_id",
       "statut_id",
       "structure_id",
       "surface_ha",
@@ -540,11 +561,11 @@
       "unite",
       "vegetation_id"
     ],
-    "count": 100,
     "geometry": [
       "geom"
     ],
-    "sha256": "f37b615bc2ecd0bec751aab1d3c3045980683eaf545512ac672156b2e174b7ba"
+    "count": 100,
+    "sha256": "02043cbe698d690745305754e4c8e84f3edb6f3102452a0fcf7f25b4742995cb"
   },
   "prestations_categorie": {
     "columns": [
@@ -552,8 +573,8 @@
       "libelle",
       "ordre"
     ],
-    "count": 7,
     "geometry": [],
+    "count": 7,
     "sha256": "2af323414987a5af4dd0554575192c0a1513ff6dc81191020333f00107762147"
   },
   "prestations_objets": {
@@ -573,8 +594,8 @@
       "structure_id",
       "vegetation_id"
     ],
-    "count": 11,
     "geometry": [],
+    "count": 11,
     "sha256": "7fefd296fe8fac4ad05299606148ede8f1a6f9838ef50722d4643463cfa40027"
   },
   "reseaux_equipements": {
@@ -594,27 +615,27 @@
       "geometry",
       "id",
       "implantation_id",
+      "milieu_naturel_id",
       "modifie_par",
       "nature_id",
       "position_id",
       "service_id",
-      "site_terrestre_id",
       "valid",
       "version"
     ],
-    "count": 3,
     "geometry": [
       "geometry"
     ],
-    "sha256": "1a337c438532043843ddbcbc91d4fc83e3fbbe584910cf69711bc46b49a5fea4"
+    "count": 3,
+    "sha256": "d908224fd0c07b294ab8a3f018f9691247a78d8e231e69761631b285c4e2d00e"
   },
   "rives": {
     "columns": [
       "id",
       "libelle"
     ],
-    "count": 4,
     "geometry": [],
+    "count": 4,
     "sha256": "6b9a57aa6bdc7d91496c50318505c9bf25a3cf3f6f2c5a9284c2374d7ea5dd9c"
   },
   "services_reseau": {
@@ -623,27 +644,9 @@
       "id",
       "libelle"
     ],
-    "count": 14,
     "geometry": [],
+    "count": 14,
     "sha256": "030d515c0d7422106970acaf10a51b3ccf380023beccca3dd0022ec755d2e3f6"
-  },
-  "sites_terrestres": {
-    "columns": [
-      "cree_le",
-      "cree_par",
-      "date_debut",
-      "date_fin",
-      "date_modification",
-      "designation",
-      "geom",
-      "id",
-      "modifie_par"
-    ],
-    "count": 5,
-    "geometry": [
-      "geom"
-    ],
-    "sha256": "82a656f60a0c09396b4405fd9432afeb64b5afc5697dbf84b045f6affb213911"
   },
   "statuts_prestations": {
     "columns": [
@@ -655,8 +658,8 @@
       "libelle",
       "modifie_par"
     ],
-    "count": 4,
     "geometry": [],
+    "count": 4,
     "sha256": "c20a62a7dcd2021f1391bf03c7556b4049382087c31d9ea1d72efa170d76ca71"
   },
   "structures_constitutives": {
@@ -683,19 +686,19 @@
       "valid",
       "version"
     ],
-    "count": 3,
     "geometry": [
       "geometry"
     ],
-    "sha256": "f9c97932c40b34902727813c15d61cef19e3da3c183b063224a3aeeb07d48c3f"
+    "count": 3,
+    "sha256": "7a5ea06082fb4117e0c0428a57ad7ab30924cf3cfd5cbe78de973f1c554d3b27"
   },
   "suites_apporter": {
     "columns": [
       "id",
       "libelle"
     ],
-    "count": 7,
     "geometry": [],
+    "count": 7,
     "sha256": "5d406c1568b39d1910bef9208ccec6de4cb25ad6b95f7e4695cdbd987650102e"
   },
   "systemes": {
@@ -715,9 +718,9 @@
       "valid",
       "version"
     ],
-    "count": 4,
     "geometry": [],
-    "sha256": "5d656ae089f463f6de869f24caae5fe072d1985e6f44e2d097f18b1773a68a48"
+    "count": 4,
+    "sha256": "c5d5f444288738eea19993da120052ba7fa357cd2e47365c5e75371569f40e86"
   },
   "techniciens": {
     "columns": [
@@ -731,8 +734,8 @@
       "nom",
       "prenom"
     ],
-    "count": 4,
     "geometry": [],
+    "count": 4,
     "sha256": "78bcbeff6ab3112681abd315385a95eaf622a6ec954392a0a563045d7fc43d56"
   },
   "troncons_virtuels": {
@@ -749,8 +752,8 @@
       "modifie_par",
       "version"
     ],
-    "count": 5,
     "geometry": [],
+    "count": 5,
     "sha256": "ee60e395c95f04a11dad4cdfa0bc24551b4d94a009e20982d759429e34e51987"
   },
   "types_cheminement": {
@@ -759,8 +762,8 @@
       "id",
       "libelle"
     ],
-    "count": 8,
     "geometry": [],
+    "count": 8,
     "sha256": "f42dbd2450b86784ef8118616e77704531581b5398a3890e5de5a6d5a28fa751"
   },
   "types_desordre": {
@@ -770,8 +773,8 @@
       "id",
       "libelle"
     ],
-    "count": 68,
     "geometry": [],
+    "count": 68,
     "sha256": "54c577fc2e5d03f104ab41b74b47b0ef493b9468a333bf63bacf3e6b7f5eb59b"
   },
   "types_equipement_mesure": {
@@ -780,8 +783,8 @@
       "id",
       "libelle"
     ],
-    "count": 9,
     "geometry": [],
+    "count": 9,
     "sha256": "32f93ed8fa27fd2cb9304c11b0b1aca10a0cfe0cfb0510fddd6de92008919be1"
   },
   "types_ouvrage_hydraulique": {
@@ -790,8 +793,8 @@
       "id",
       "libelle"
     ],
-    "count": 22,
     "geometry": [],
+    "count": 22,
     "sha256": "7e5938f6b5b3f8ab523ea2a8e18441464a102676b8887ed54cdc3d4919a8c3d0"
   },
   "types_ouvrage_particulier": {
@@ -800,8 +803,8 @@
       "id",
       "libelle"
     ],
-    "count": 12,
     "geometry": [],
+    "count": 12,
     "sha256": "8541cd690d9cf8b225bdcc6846679f03f2baa2158258530e3489a3f709484704"
   },
   "types_partie_physique": {
@@ -810,8 +813,8 @@
       "id",
       "libelle"
     ],
-    "count": 7,
     "geometry": [],
+    "count": 7,
     "sha256": "cbec9587bf8e8c8a0db5653ced69e043732a50f925116f2172c82a8e0782e154"
   },
   "types_prestations": {
@@ -826,8 +829,8 @@
       "libelle",
       "modifie_par"
     ],
-    "count": 63,
     "geometry": [],
+    "count": 63,
     "sha256": "626a570edb02b215355e452aa5e75b704db9c002c05696f1e0446577fbfaa1bb"
   },
   "types_structure": {
@@ -836,8 +839,8 @@
       "id",
       "libelle"
     ],
-    "count": 11,
     "geometry": [],
+    "count": 11,
     "sha256": "e6ba38f86733996ab9428fde301509bd68a26c0293731494a548a25afd4a4d46"
   },
   "urgences": {
@@ -845,8 +848,8 @@
       "id",
       "libelle"
     ],
-    "count": 4,
     "geometry": [],
+    "count": 4,
     "sha256": "09a57299ab4eb1491de15fc89879902ed3997e2da37e5364f254a42aba1b947e"
   },
   "vegetation": {
@@ -867,16 +870,16 @@
       "geometry",
       "id",
       "invasive",
+      "milieu_naturel_id",
       "modifie_par",
       "position_id",
-      "site_terrestre_id",
       "valid",
       "version"
     ],
-    "count": 6,
     "geometry": [
       "geometry"
     ],
-    "sha256": "1227f1b2359e621966b504de539975ecf9ebd3b5722153a4d3648f606623ab79"
+    "count": 6,
+    "sha256": "7a77cdecebafcfcc8452ad9f159990836a3245a405d23c290f9435af0f0bd1d7"
   }
 }

@@ -26,7 +26,7 @@ test("Fiches structurantes et périmètre des compteurs", async ({page},info) =>
   await page.locator("#toggle-heritage").click();
   await expect(page.locator("#heritage-tree .tree-name").first()).toBeVisible();
   const metrics = page.locator(".heritage-metrics");
-  for (const key of ["systemes","digues","sites_terrestres","ah"]) {
+  for (const key of ["systemes","digues","milieux_naturels","ah"]) {
     if (key === "digues") await familyRow(page,"systemes").locator("..").locator(".tree-toggle").click();
     const row = familyRow(page,key);
     const id = await row.getAttribute("data-object-id");

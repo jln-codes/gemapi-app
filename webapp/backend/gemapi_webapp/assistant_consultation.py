@@ -15,7 +15,7 @@ REFERENCES = frozenset("""prestations_categorie types_prestations statuts_presta
 natures_reseau services_reseau implantations_reseau cotes fonctions_structure materiaux_structure positions rives
 suites_apporter types_desordre types_equipement_mesure types_ouvrage_hydraulique types_ouvrage_particulier
 types_partie_physique urgences types_structure types_cheminement familles_vegetation""".split())
-ASSOCIATIONS = frozenset(link[0] for link in LINKS if link[0] not in {"prestations__ah","prestations__sites_terrestres"})
+ASSOCIATIONS = frozenset(link[0] for link in LINKS if link[0] not in {"prestations__ah","prestations__milieux_naturels"})
 TABLES = frozenset(FAMILIES) | REFERENCES | ASSOCIATIONS | {
     "prestations_objets", "prestataires", "contour_administratif", "bassin_hydrographique"}
 MEASURES = {
@@ -49,7 +49,7 @@ def topics(message):
     if "photo" in requested and "photos" not in families:
         families.append("photos")
     aliases = {"zec":"ah_stockage","amenagement":"ah","troncon":"troncons_virtuels",
-               "section":"ah_sections","site":"sites_terrestres","bassin":"bassin_hydrographique"}
+               "section":"ah_sections","site":"milieux_naturels","bassin":"bassin_hydrographique"}
     for word, family in aliases.items():
         if word in requested and family not in families:
             families.append(family)

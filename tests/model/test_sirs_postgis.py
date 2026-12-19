@@ -26,7 +26,7 @@ ALL = set(SHAPES)
 CONTRACT = {
     "digues": ("geom", {"ligne"}), "ah_sections": ("geom_reference", {"ligne"}),
     "ah_ouvrage": ("geom", {"ligne"}), "ah_stockage": ("geom", {"surface"}),
-    "sites_terrestres": ("geom", {"surfaces"}),
+    "milieux_naturels": ("geom", {"surfaces"}),
     "parties_physiques": ("geometry", {"ligne","lignes","surface","surfaces"}),
     "structures_constitutives": ("geometry", {"ligne","lignes","surface","surfaces"}),
     "equipements_mesure": ("geometry", {"point","points"}),
@@ -37,6 +37,8 @@ CONTRACT = {
 
 
 def insert(cursor, table, **fields):
+    if table.rsplit(".",1)[-1] in {'ouvrages_particuliers', 'equipements_mesure', 'ah_stockage', 'vegetation', 'systemes', 'digues', 'ah_sections', 'milieux_naturels', 'ah', 'parties_physiques', 'structures_constitutives', 'desordres', 'reseaux_equipements', 'ouvrages_hydrauliques', 'cheminements', 'ah_ouvrage'} and "date_debut" not in fields:
+        fields["date_debut"] = "2024-01-01"
     columns = ", ".join(fields)
     params = ", ".join(["%s"] * len(fields))
     values = f"({columns}) VALUES ({params})" if fields else "DEFAULT VALUES"
@@ -69,7 +71,7 @@ def business_fields(table, ids):
         "digues": {"systeme_endiguement_id":ids["systeme_endiguement_id"], "designation":"Essai"},
         "ah_sections": {"ah_id":ids["ah_id"], "designation":"Section","valid":True},
         "ah_ouvrage":{"ah_id":ids["ah_id"],"designation":"Témoin"}, "ah_stockage":{"ah_id":ids["ah_id"],"designation":"Stockage"},
-        "sites_terrestres":{"designation":"Site"}, "parties_physiques":{**target,"type_partie_id":"RISBERME"},
+        "milieux_naturels":{"designation":"Site"}, "parties_physiques":{**target,"type_partie_id":"RISBERME"},
         "structures_constitutives":{**target,"type_structure_id":ids["type_structure_id"]},
         "equipements_mesure":{**target,"type_id":ids["type_id"]},
         "ouvrages_hydrauliques":target, "ouvrages_particuliers":target,
@@ -224,7 +226,7 @@ class Qualification:
     def test_localisation_et_designation(self):
         secondaires = {"structures_constitutives", "ouvrages_hydrauliques", "ouvrages_particuliers",
                        "equipements_mesure", "cheminements", "vegetation", "reseaux_equipements"}
-        familles = {"systemes", "cours_eau", "ah", "sites_terrestres", "digues", "ah_sections", "ah_ouvrage",
+        familles = {"systemes", "cours_eau", "ah", "milieux_naturels", "digues", "ah_sections", "ah_ouvrage",
                     "ah_stockage", "troncons_virtuels", "parties_physiques", "desordres", "observations",
                     "prestations", "photos"} | secondaires
         self.assertEqual(len(familles), 21)
@@ -261,10 +263,10 @@ class Qualification:
         # Matrice métier contrôlée indépendamment de la configuration de l'éditeur HTTP.
         parties = {"digues","ah_sections","ah_ouvrage"}
         quatre = parties | {"ah_stockage"}
-        cinq = quatre | {"sites_terrestres"}
+        cinq = quatre | {"milieux_naturels"}
         treize = cinq | {"parties_physiques","structures_constitutives","ouvrages_hydrauliques","ouvrages_particuliers",
                         "equipements_mesure","cheminements","vegetation","reseaux_equipements"}
-        parents = {"systemes":set(),"ah":set(),"cours_eau":set(),"sites_terrestres":set(),
+        parents = {"systemes":set(),"ah":set(),"cours_eau":set(),"milieux_naturels":set(),
                    "digues":{"systemes"},"troncons_virtuels":{"digues"},
                    "ah_sections":{"ah"},"ah_ouvrage":{"ah"},"ah_stockage":{"ah"},"parties_physiques":parties,
                    "structures_constitutives":quatre,"ouvrages_hydrauliques":quatre,"equipements_mesure":quatre,
@@ -451,7 +453,7 @@ class Qualification:
     def test_supports_et_cles(self):
         supports = {
             "digues":"digue_id", "ah_ouvrage":"ah_ouvrage_id", "ah_stockage":"ah_stockage_id",
-            "ah_sections":"ah_section_id", "sites_terrestres":"site_terrestre_id",
+            "ah_sections":"ah_section_id", "milieux_naturels":"milieu_naturel_id",
             "parties_physiques":"partie_physique_id", "structures_constitutives":"structure_id",
             "ouvrages_hydrauliques":"ouvrage_hydraulique_id", "ouvrages_particuliers":"ouvrage_particulier_id",
             "reseaux_equipements":"reseau_equipement_id", "equipements_mesure":"equipement_mesure_id", "cheminements":"cheminement_id","vegetation":"vegetation_id",
@@ -477,7 +479,7 @@ class Qualification:
             ("desordres",{"geometry":"SRID=3950;"+SHAPES["ligne"]}),
             ("observations",{"date_observation":"2026-01-01"}),
         ]:
-            for targets in ({},{"digue_id":ids["digue_id"],"site_terrestre_id":ids["site_terrestre_id"]}):
+            for targets in ({},{"digue_id":ids["digue_id"],"milieu_naturel_id":ids["milieu_naturel_id"]}):
                 with self.subTest(table=table, targets=list(targets)), self.rejected("23514"):
                     insert(self.c,table,**fields,**targets)
         with self.rejected("23503"):
@@ -555,16 +557,16 @@ class Qualification:
 
     def test_catalogue_et_profils(self):
         self.assertEqual(self.rows(MODEL_STRUCTURE, ("gemapi",)), [(MODEL_SIGNATURE, True)])
-        technical = ("web_revisions","web_recus","web_imports","_verrous_traces","_compositions","_reclassement")
+        technical = ("web_revisions","web_recus","web_imports","_verrous_traces", "_verrous_chronologie","_compositions","_reclassement")
         self.assertEqual(self.one("""SELECT count(*) FROM information_schema.columns c
             JOIN information_schema.tables t USING (table_catalog,table_schema,table_name)
             WHERE c.table_schema='gemapi' AND t.table_type='BASE TABLE' AND c.table_name NOT IN %s""",
-            (technical,)), 499)
+            (technical,)), 500)
         business = self.rows("""SELECT c.relname,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
             WHERE n.nspname='gemapi' AND c.relkind IN ('r','v') AND c.relname NOT IN %s""",(technical,))
         self.assertEqual(Counter(kind for _,kind in business), {"r": 49, "v": 4})
         self.assertEqual({name for name, kind in business if kind == "v"}, {
-            "prestations_fiches", "prestations__ah", "prestations__sites_terrestres", "troncons_virtuels_carte",
+            "prestations_fiches", "prestations__ah", "prestations__milieux_naturels", "troncons_virtuels_carte",
         })
         self.assertEqual(self.rows("SELECT (SELECT count(*) FROM types_cheminement),(SELECT count(*) FROM types_ouvrage_particulier),(SELECT count(*) FROM types_ouvrage_hydraulique)"),[(8,12,22)])
         mutable = set(CONTRACT) | {"ah","systemes","cours_eau","observations","photos","troncons_virtuels","communes"}
@@ -631,9 +633,9 @@ class Qualification:
         self.c.execute("SET ROLE installateur")
         self.c.execute(install.install(other))
         self.c.execute(install.permissions(other, install.PROFILES))
-        self.c.execute(f"INSERT INTO {dest}.sites_terrestres(designation,geom) VALUES "
-                       "('Site isolé','SRID=2154;MULTIPOLYGON(((0 0,2 0,2 2,0 0)))')")
-        self.assertEqual(self.one(f"SELECT count(*) FROM {dest}.sites_terrestres"),1)
+        self.c.execute(f"INSERT INTO {dest}.milieux_naturels(date_debut,designation,geom) VALUES "
+                       "('2024-01-01','Site isolé','SRID=2154;MULTIPOLYGON(((0 0,2 0,2 2,0 0)))')")
+        self.assertEqual(self.one(f"SELECT count(*) FROM {dest}.milieux_naturels"),1)
         self.assertEqual(self.one("SELECT count(*) FROM pg_constraint WHERE contype='f' "
                          "AND connamespace=(SELECT oid FROM pg_namespace WHERE nspname=%s) "
                          "AND (SELECT relnamespace FROM pg_class WHERE oid=confrelid)<>connamespace",(other,)),0)
@@ -666,6 +668,16 @@ class PostgisPublic(Qualification, unittest.TestCase):
             section = insert(self.c,f"{schema}.ah_sections",ah_id=ah,designation="Essai",valid=True,
                              geom_reference=f"SRID={srid};LINESTRING(0 0,7 0,7 10)")
             self.assertEqual(self.one(f"SELECT longueur_m FROM {schema}.ah_sections WHERE id=%s",(section,)),17)
+            for kind, wkt in SHAPES.items():
+                with self.subTest(srid=srid,shape=kind):
+                    observation = insert(self.c,f"{schema}.observations",ah_section_id=section,
+                                         date_observation="2026-01-01",geometry=f"SRID={srid};{wkt}")
+                    self.assertEqual(self.one(f"SELECT ST_SRID(geometry) FROM {schema}.observations WHERE id=%s",
+                                              (observation,)),srid)
+            for wkt in ("SRID=4326;POINT(1 1)",f"SRID={srid};POINT Z(1 1 1)"):
+                with self.rejected(None):
+                    insert(self.c,f"{schema}.observations",ah_section_id=section,
+                           date_observation="2026-01-01",geometry=wkt)
             self.c.execute(f"UPDATE {schema}.ah_sections SET geom_reference=%s WHERE id=%s",
                            (f"SRID={srid};LINESTRING(0 0,3 4)",section))
             self.assertEqual(self.one(f"SELECT longueur_m FROM {schema}.ah_sections WHERE id=%s",(section,)),5)

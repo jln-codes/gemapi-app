@@ -230,8 +230,11 @@ def photo_path(key):
             fail(404, "Photographie indisponible.")
         parent = None
         for family, identifier in zip(parts[1:-1:2], parts[2:-1:2]):
+            if family == "sites_terrestres" and parent is None:
+                # Clé photographique déjà enregistrée, conservée telle quelle.
+                family = "milieux_naturels"
             if (family not in MANAGEMENT_PARENTS or
-                    (parent is None and family not in {"digues","ah","sites_terrestres","cours_eau"}) or
+                    (parent is None and family not in {"digues","ah","milieux_naturels","cours_eau"}) or
                     (parent and parent not in MANAGEMENT_PARENTS[family].values())):
                 fail(404, "Photographie indisponible.")
             try:
