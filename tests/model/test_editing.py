@@ -469,8 +469,8 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(result.status_code, 200, result.text)
                 self.assertEqual(c.get(f"/api/photos/{obj}/content").content, data)
                 self.assertEqual(c.put(url, headers=headers(s), content=data).status_code, 409)
-                self.assertEqual(len(list((Path(media) / "photos").iterdir())), 1)
-                filename = next((Path(media) / "photos").iterdir())
+                self.assertEqual(len(list((Path(media) / "medias").rglob("*.*"))), 1)
+                filename = next((Path(media) / "medias").rglob("*.*"))
                 self.assertRegex(filename.name, edit_media.MANAGED)
                 detached = c.delete(url, headers=headers(result.json()))
                 self.assertEqual(detached.status_code, 200)
@@ -481,7 +481,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
                 self.assertEqual(
                     list(inventory(self.admin, SCHEMA, Path(media))),
-                    [("à rapprocher", "photos/" + filename.name)],
+                    [("à rapprocher", filename.relative_to(media).as_posix())],
                 )
                 self.assertEqual(
                     c.delete(path("photos") + "/" + obj, headers=headers(detached.json())).status_code, 200
@@ -497,6 +497,9 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(result.status_code, 200, result.text)
                     confirmed = result.json()
                     self.assertEqual(c.put(url, headers=mutation, content=data).json(), confirmed)
+                    key = self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (state["id"],)).fetchone()[0]
+                    self.assertTrue(key.startswith("medias/"))
+                    confirmed["file_key"] = key
                     photos.append((order, confirmed["id"], confirmed))
                 detail = self.template(c, "prestations", p["id"])
                 self.assertEqual(detail["revision"], p["revision"])
@@ -515,7 +518,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(deleted.status_code,200,deleted.text)
                     self.assertEqual(deleted.json()["revision"],state["revision"])
                     self.assertEqual(c.delete(url, headers=deletion).json(),deleted.json())
-                    self.assertEqual(len(list((Path(media) / "photos").glob(ident + "-*"))),1)
+                    self.assertEqual((Path(media) / state["file_key"]).read_bytes(), data)
 
     def test_recu_suppression_photo_apres_revocation_partielle(self):
         with self.login("patrimoine") as editor:
@@ -591,7 +594,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(self.template(editor,"digues",digue["id"]),fresh)
             saved = self.save(editor,"digues",{"geom":trace},fresh,revalider_decoupage=fresh["decoupage"]["revision"])
             intervals = saved["decoupage"]["troncons"]
-            self.assertEqual(intervals[0],{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6})
+            self.assertEqual(intervals[0],{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6,"longueur_m":6})
             self.assertEqual(intervals[1]["id"],second["id"])
             self.assertGreater(intervals[1]["fin_m"],6)
             self.assertNotEqual(saved["revision"],fresh["revision"])

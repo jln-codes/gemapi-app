@@ -1,4 +1,4 @@
-"""Photos 904 par HTTP, PostgreSQL SCRAM et volume local privé jetables."""
+"""Photos par HTTP, PostgreSQL SCRAM et volume local privé jetables."""
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from PIL import Image
 from test_disorder_reports import DisorderReportClient, REPORT
@@ -53,8 +54,8 @@ class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
 
             # Interruption après publication, sous verrou SQL. Aucun écrasement au rejeu.
             publish_file = os.link
-            def change_after_publish(source, destination):
-                publish_file(source, destination)
+            def change_after_publish(source, destination, **kwargs):
+                publish_file(source, destination, **kwargs)
                 raise OSError("Interruption simulée après publication")
             with patch("gemapi_webapp.edit_media.os.link", side_effect=change_after_publish):
                 interrupted = writer.put(update, headers=headers(first.json()["revision"], blue), content=blue)
@@ -71,7 +72,7 @@ class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
             retry = writer.put(update, headers=headers(current["revision"], blue), content=blue)
             self.assertEqual(retry.status_code, 200, retry.text)
             self.assertEqual(reader.get(read).content, blue)
-            self.assertEqual(len(list((root / "photos").iterdir())), 2)
+            self.assertEqual(len(list((root / "medias").rglob("*.png"))), 3)
             query = {"filtres": {"objet": [str(disorder)], "etat": []}}
             job = self.generate(reader, query, "fiches")
             pdf = self.document(reader, job, filename="fiche-desordre.pdf")
@@ -87,8 +88,48 @@ class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
             self.assertEqual(obsolete.status_code, 409)
             self.assertEqual(obsolete.json()["detail"]["code"], "revision_obsolete")
             self.assertEqual(reader.get(read).status_code, 404)
-            self.assertEqual([status for status,_ in inventory(self.admin, SCHEMA, root)], ["à rapprocher"]*2)
+            self.assertEqual([status for status,_ in inventory(self.admin, SCHEMA, root)], ["à rapprocher"]*3)
             self.assertIsNone(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (uid,)).fetchone()[0])
+
+    def test_network_photo_keeps_branch_after_reclassification(self):
+        uid, digue = self.admin.execute("""
+            INSERT INTO reseaux_equipements(digue_id,nature_id,service_id,implantation_id,geometry)
+            SELECT d.id,r.nature_id,r.service_id,r.implantation_id,r.geometry
+            FROM reseaux_equipements r CROSS JOIN digues d LIMIT 1 RETURNING id,digue_id
+        """).fetchone()
+        obs, = self.admin.execute("""
+            INSERT INTO observations(reseau_equipement_id,date_observation,valid)
+            VALUES(%s,CURRENT_DATE,true) RETURNING id""", (uid,)).fetchone()
+        kind, = self.admin.execute("SELECT type_id FROM ouvrages_particuliers LIMIT 1").fetchone()
+        with (tempfile.TemporaryDirectory() as volume, patch.dict(os.environ, {"MEDIA_ROOT": volume}),
+              self.login("patrimoine") as writer, self.login("lecture") as reader):
+            saved = writer.post(path("photos"), json={"champs": {"observation_id": str(obs)}})
+            self.assertEqual(saved.status_code, 201, saved.text)
+            photo = saved.json()["id"]
+            self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE id=%s", (photo,))
+            png = image_bytes((10, 30, 55))
+            result = writer.put(f"/api/edition/photos/{photo}/medias/original",
+                                headers=headers(saved.json()["revision"], png), content=png)
+            self.assertEqual(result.status_code, 200, result.text)
+            folder = Path(volume) / "medias" / "digues" / str(digue) / "reseaux_equipements" / str(uid)
+            original, = folder.glob("*.png")
+            url = f"/api/edition/reseaux_equipements/{uid}/reclassement"
+            body = {"destination": "ouvrages_particuliers", "qualification": {"type_id": str(kind)},
+                    "conserver_details": True}
+            preview = writer.post(url + "?action=previsualiser", json=body)
+            self.assertEqual(preview.status_code, 200, preview.text)
+            done = writer.post(url + "?action=confirmer", json=body,
+                               headers={"Operation-Id": str(uuid4()), "If-Plan": preview.json()["plan"]})
+            self.assertEqual(done.status_code, 200, done.text)
+            self.assertEqual(original.read_bytes(), png)
+            self.assertEqual(reader.get(f"/api/photos/{photo}/content").content, png)
+            self.assertEqual(self.admin.execute("SELECT storage_key,date_photo FROM photos WHERE id=%s",
+                                                (photo,)).fetchone(), (str(original.relative_to(volume)), None))
+
+            moved = folder.rename(folder.with_name("autre"))
+            folder.symlink_to(moved, target_is_directory=True)
+            self.assertEqual(reader.get(f"/api/photos/{photo}/content").status_code, 404)
+            self.assertEqual((moved / original.name).read_bytes(), png)
 
     def test_quota_bytes_and_prestation_variants(self):
         pid, original = self.admin.execute("SELECT id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
@@ -119,12 +160,18 @@ class WebMedia904(DisorderReportClient, DisposableDemo, unittest.TestCase):
               self.login("prestation") as client):
             revision = client.get("/api/edition/photos/formulaire", params={"id":str(uid)}).json()["objet"]["revision"]
             content = image_bytes((122, 33, 180))
-            folder = Path(volume) / "photos"
-            folder.mkdir()
-            occupied = folder / f"{uid}-original-{sha256(content).hexdigest()}.png"
-            occupied.write_bytes(b"fichier a rapprocher")
-            answer = client.put(f"/api/edition/photos/{uid}/medias/original",
-                                headers=headers(revision,content),content=content)
+            link = os.link
+            occupied = []
+            def occupy(source, destination, **kwargs):
+                directory = kwargs["dst_dir_fd"]
+                with os.fdopen(os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                                       0o600, dir_fd=directory), "wb") as stream:
+                    stream.write(b"fichier a rapprocher")
+                occupied.extend((Path(volume) / "medias").rglob(destination))
+                link(source, destination, **kwargs)
+            with patch("gemapi_webapp.edit_media.os.link", side_effect=occupy):
+                answer = client.put(f"/api/edition/photos/{uid}/medias/original",
+                                    headers=headers(revision,content),content=content)
             self.assertEqual(answer.status_code,409,answer.text)
-            self.assertEqual(occupied.read_bytes(),b"fichier a rapprocher")
+            self.assertEqual(occupied[0].read_bytes(),b"fichier a rapprocher")
             self.assertEqual(self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (uid,)).fetchone()[0], previous)

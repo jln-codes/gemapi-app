@@ -54,12 +54,12 @@ test('une géométrie déclarative et les commandes spatiales ne peuvent pas com
 test('chaque famille active possède un libellé et admet la composition de ses champs', () => {
   for (const family of ['systemes','digues','cours_eau','ah','ah_sections','ah_ouvrage','ah_stockage',
     'sites_terrestres','structures_constitutives','parties_physiques','troncons_virtuels',
-    'ouvrages_hydrauliques','ouvrages_particuliers','equipements_mesure','cheminements','vegetation',
+    'ouvrages_hydrauliques','ouvrages_particuliers','equipements_mesure','cheminements','vegetation','reseaux_equipements',
     'desordres','prestations','observations','photos']) {
     assert.ok(View.familyLabel(family));
     assert.equal(View.validate({family,fields:{}}).family,family);
   }
-  assert.equal(View.familyLabel('troncons_virtuels'),'Tronçons virtuels');
+  assert.equal(View.familyLabel('troncons_virtuels'),'Tronçons');
   for(const family of ['troncons','mobilier','digues_reperes','zones_stockage'])
     assert.throws(() => View.validate({family,fields:{}}), /Identité/);
 });

@@ -109,6 +109,8 @@ def describe(db, key):
         field["label"] = FAMILIES[field["reference"]].title if field["reference"] in FAMILIES else label(name)
         if key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT, "desordres", "observations", "prestations", "photos") and name in PARENTS[key]:
             field["parent_unique"] = True
+        if field["reference"] and field["reference"] not in FAMILIES:
+            field["label"] = field["label"].removesuffix(" id")
         if name == "designation" and key in composition.TARGET_KEYS:
             field.update(required=False, automatique=True)
         if name in GEOMETRY:
@@ -208,13 +210,15 @@ def snapshot(db, key, identifier, lock=False):
             type_geometrie_postgis FROM {db.schema}.prestations WHERE id=%s""", (identifier,))[0]
     if key == "troncons_virtuels":
         parent = snapshot(db, "digues", state["digue_id"])
+        extra["longueur_m"] = next((r["longueur_m"] for r in parent["decoupage"]["troncons"]
+                                   if r["id"] == str(identifier)), None)
         extra["division"] = {"revision_trace": parent["revision"],
                              "revision_troncons": parent["decoupage"]["revision"]}
     if key == "digues":
         # La révision porte sur les lignes stockées. Seule la fin est dérivée.
         extra["decoupage"] = db.rows(f"""
             SELECT encode(sha256(convert_to(coalesce(string_agg(revision,'' ORDER BY id),''),'UTF8')),'hex') AS revision,
-                   coalesce(json_agg(json_build_object('id',id,'designation',designation,'debut_m',debut_m,'fin_m',fin_m)
+                   coalesce(json_agg(json_build_object('id',id,'designation',designation,'debut_m',debut_m,'fin_m',fin_m,'longueur_m',fin_m-debut_m)
                                      ORDER BY debut_m,id),'[]') AS troncons
             FROM (SELECT v.id,v.designation,v.debut_m,c.fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
                   FROM {db.schema}.troncons_virtuels v JOIN {db.schema}.troncons_virtuels_carte c ON c.id=v.id
@@ -415,7 +419,7 @@ def save(db, key, identifier, body, revision, *, evidence):
         if revalider_decoupage != previous["decoupage"]["revision"]:
             fail(409, "Le découpage a changé. Vérifiez à nouveau les bornes.")
     elif key == "digues" and previous and "geom" in values and previous["decoupage"]["troncons"]:
-        fail(409, "Revalidez les tronçons virtuels avant de modifier le tracé.")
+        fail(409, "Revalidez les tronçons avant de modifier le tracé.")
     table = db.schema + "." + key
     columns = list(values)
     terms, args = [], []

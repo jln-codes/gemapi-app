@@ -32,7 +32,6 @@
       if (seq !== generation || MapGeometryEditor.busy(map)) return;
       const owner = api.owner();
       let state = held?.state || spec.objet,
-        captureParent = Boolean(held?.captureParent),
         geometryEditor = null,
         restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
@@ -132,15 +131,6 @@
       view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
-      if (key === "prestations") {
-        const label = document.createElement("label");
-        const copy = document.createElement("input");
-        copy.type = "checkbox";
-        copy.checked = captureParent;
-        copy.onchange = () => { captureParent = copy.checked; changed(); };
-        label.append(copy, "Capturer la géométrie actuelle de l’objet de rattachement");
-        view.extensions.append(label);
-      }
       const gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed);
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
@@ -177,10 +167,11 @@
                   const division = await api.division(api,state,{});
                   headers["If-Trace"] = division.revision_trace;
                   headers["If-Troncons"] = division.revision_troncons;
-                  headers["Operation-Id"] = crypto.randomUUID();
                 }
                 if (api.durable?.(key,state.id)) await api.remove(key,state,headers);
                 else if (key === "photos") await api.removePhoto(state);
+                else if (key === "troncons_virtuels")
+                  await api.sendWithReceipt("/api/edition/"+key+"/"+state.id,{method:"DELETE",headers});
                 else await api.send("/api/edition/" + key + "/" + state.id, {
                   method: "DELETE",
                   headers,
@@ -208,7 +199,7 @@
           types,
           key,
           button: api.button,
-          original: () => state?.champs[geom.name] || null,
+          original: () => key==="prestations" && state?.origine_mesures!=="Prestation" ? null : state?.champs[geom.name] || null,
           available: () => live() && !editor.pending && !editor.uncertain,
           changed,
         });
@@ -233,7 +224,7 @@
           gallery: gallery?.snapshot(uploads),
           uploads,
           initial: new Map(initial),
-          captureParent,
+          business:business.snapshot(),
           ...geometryEditor?.capture(),
           uncertain: editor.pending || editor.uncertain,
         });
@@ -275,6 +266,8 @@
       }
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
+      const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,
+        changed,report:msg=>view.setStatus(msg,true),geometry:view.geometry?.block});
       async function save(event) {
         event.preventDefault();
         if (!live() || editor.pending || editor.uncertain) return;
@@ -286,32 +279,23 @@
         const extras = state ? {} : { creation_id: creationId };
         try {
           const changes = api.changedFields(inputs, view.controls, initial, !state);
-          if (geometryEditor) {
+          if (geometryEditor && !business.calculated()) {
             const multi = geom.types.every(t => t.startsWith("Multi"));
             Object.assign(changes, geometryEditor.changes(multi));
           }
           if (key === "troncons_virtuels") Object.assign(extras, await api.division(api,state,changes));
           if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
-            const intervals = state.decoupage.troncons.map(t => t.debut_m + "–" + t.fin_m + " m");
-            if (!confirm("Conserver ces Tronçons virtuels sur le tracé modifié ? " + intervals.join(", "))) return;
+            if (api.local) throw new Error("La revalidation du tracé nécessite une connexion.");
             extras.revalider_decoupage = state.decoupage.revision;
           }
-          if (captureParent) {
-            if (changes[geom.name]) throw new Error("Choisissez le dessin ou la capture du rattachement.");
-            extras.capture_parent = true;
-            if (api.local || api.durable?.(key,id)) {
-              const support = inputs.find(f => f.parent_unique && view.controls.get(f.name).value);
-              if (!support) throw new Error("Choisissez le rattachement préparé avant la capture.");
-              changes[support.name] = view.controls.get(support.name).value;
-            }
-          }
-          if (geom?.required && !state && !captureParent && !changes[geom.name])
+          business.prepare(changes,extras);
+          if (geom?.required && !state && !business.calculated() && !changes[geom.name])
             throw new Error("Renseignez la géométrie obligatoire.");
-          const photos = gallery?.changes(state?.id || creationId);
+          const photos = gallery?.changes(state?.id || creationId,extras.contexte);
           editor.pending = true;
           view.sync({ pending: true });
           gallery?.busy(true);
-          const bundled = gallery && (api.local || api.durable?.(key,id));
+          const bundled = gallery && !extras.composition && (api.local || api.durable?.(key,id));
           const upload = key === "photos" && view.controls.get("original").files[0];
           if (upload && api.durable?.(key,id)) {
             state = await api.savePhoto(key,state,changes,extras,upload,draftId);
@@ -320,22 +304,22 @@
           } else if (bundled) {
             state = await api.saveBundle(key, state, changes, extras, photos, draftId);
             if (!live()) return;
-          } else if (!state || Object.keys(changes).length || extras.capture_parent) {
-            state = await api.mutation(key, state, changes, extras, draftId);
+          } else if (!state || Object.keys(changes).length || extras.capture_parent || business.dirty()) {
+            state = await business.save(state, changes, extras, draftId);
             if (!live()) return;
+            business.committed();
             for (const f of inputs) initial.set(f.name, view.controls.get(f.name).value);
-            captureParent = false;
             geometryEditor?.saved();
           }
           for (const slot of Object.keys(files)) {
             const input = view.controls.get(slot),
               file = input.files[0];
             if (!file) continue;
-            state = await api.upload(key, state, slot, file);
+            state = await api.upload(key, state, slot, file,extras.contexte);
             if (!live()) return;
             input.value = "";
           }
-          if (!bundled) await gallery?.save(photos, live);
+          if (!bundled) await gallery?.save(photos, live,extras.contexte);
           if (!live()) return;
           editor.pending = editor.dirty = false;
           api.forget(owner,"carte",{key,id,creationId,draftId});
@@ -344,7 +328,8 @@
           onSave(key, saved);
         } catch (e) {
           if (!live()) return;
-          const uncertain = editor.pending && !api.durable?.(key,id) && EntityFormSession.failureState(e).uncertain;
+          const uncertain = editor.pending && (extras.composition || !api.durable?.(key,id)) &&
+            EntityFormSession.failureState(e).uncertain;
           gallery?.busy(false);
           editor.uncertain = uncertain;
           editor.pending = false;

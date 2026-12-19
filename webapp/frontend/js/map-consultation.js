@@ -3,8 +3,8 @@
   "use strict";
   const groups = {
     "Hydrographie": {cours_eau:"Cours d’eau"},
-    "Systèmes d’endiguement": {digues:"Digues", troncons_virtuels:"Tronçons virtuels"},
-    "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages d’aménagement", ah_stockage:"Zones de stockage", ah_sections:"Sections AH"},
+    "Digues et tronçons": {digues:"Digues", troncons_virtuels:"Tronçons"},
+    "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages AH", ah_stockage:"Zones de stockage AH", ah_sections:"Cours d’eau AH"},
     "Sites terrestres": {sites_terrestres:"Sites terrestres"},
     "Éléments patrimoniaux": {parties_physiques:"Parties physiques", structures_constitutives:"Structures constitutives", vegetation:"Végétation", cheminements:"Cheminements"},
     "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure", reseaux_equipements:"Réseaux et équipements"},
@@ -19,7 +19,7 @@
     "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure","reseaux_equipements"],
     "Interventions":["prestations"], "Suivi":["desordres","observations","photos"],
   };
-  const createLabels = {digues:"Digue", ah_sections:"Section hydraulique", photos:"Photographie"};
+  const createLabels = {digues:"Digue", ah_sections:"Cours d’eau AH", photos:"Photographie"};
   const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues", "troncons_virtuels", "cheminements"];
   const polygons = ["communes", "sites_terrestres", "ah_stockage"];
   const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
@@ -27,7 +27,7 @@
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
   const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
     equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
-  const labels = {nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
+  const labels = {source:"Origine de la donnée",nombre_points:"Nombre de points",nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
     etat_reference:"État de la référence", origine_mesures:"Source des mesures",
     surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
     dernier_niveau_urgence_id:"Urgence de la dernière observation", derniere_observation_id:"Dernière observation",
@@ -173,6 +173,9 @@
         weight:key === "communes" ? 1 : 3};
     }
     function draw(key, feature, selected = false) {
+      if (feature.geometry.type === "GeometryCollection") {
+        return L.featureGroup(feature.geometry.geometries.map(geometry => draw(key, {...feature, geometry}, selected)));
+      }
       const type = feature.geometry.type.replace("Multi", "");
       const pane = key === "communes" ? LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
         selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
@@ -853,7 +856,7 @@
       if (status) status.textContent = "";
       selectionGeometry = data.geometry && {type:"Feature", geometry:data.geometry,properties:data.champs};
       const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre",
-        calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
+        associée:"Emprise des objets associés",calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
       const fields = {};
       for (const name of Object.keys(values)) {
         if ((name.endsWith("_id") && name.slice(0,-3) in values)) continue;
@@ -878,13 +881,18 @@
         view.extensions.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
       if (editing.canEdit(key, data.champs))
         view.extensions.prepend(button("Modifier",()=>perform(formEditor.open(key,id))));
+      let transfer;
       if (HeritageTransfer.available(editing,key))
-        view.extensions.prepend(button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
+        transfer = button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
           window.InterPageBus?.publish("edition-validee",{famille:key,id});
           perform(heritage.invalidate());
           void loadLayer(key);
           if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
-        })));
+        }));
+      void BusinessEditing.relations(view.extensions,editing,key,id,(f,i)=>perform(inspect(f,i)),target=>{
+        perform(heritage.invalidate());
+        for (const f of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(f);
+      },transfer);
       if (key === "desordres") {
         const report = button("Fiche PDF", () => void disorderReport(report,{objet:[id],etat:[]}));
         view.extensions.append(report);

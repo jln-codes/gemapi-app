@@ -126,9 +126,9 @@ for (const name of ["network", "network-off"]) {
   assert.doesNotMatch(svg, /<circle\b/);
 }
 const actionIcons = [...actions.matchAll(/<svg\b[^>]*>/g)];
-assert.equal(actionIcons.length, 7); // Paramètres, deux icônes de session et quatre états réseau.
+assert.equal(actionIcons.length, 6); // Paramètres, connexion et quatre états réseau.
 for (const [icon] of actionIcons) {
-  if (icon.includes("data-session-icon")) continue;
+  if (icon.includes("icon-tabler-power")) continue;
   assert.match(icon, /stroke="currentColor"/);
   if (icon.includes("icon-tabler-settings")) assert.match(actions, /<span aria-hidden="true" class="header-glyph"><svg/);
   else assert.match(icon, /aria-hidden="true"/);
@@ -153,9 +153,9 @@ for (const page of ["map", "data"]) {
   const account = header.innerHTML.match(/<button id="session-account"[\s\S]*?<\/button>/)[0];
   assert.match(account, /class="header-action"/);
   assert.match(account, /title="Vérification de la session"/);
-  assert.match(account, /<ellipse cx="12" cy="6" rx="8" ry="3"\/>/);
+  assert.match(account, /icon-tabler-power/);
   assert.ok(header.innerHTML.indexOf("Paramètres, compte et état du serveur") < header.innerHTML.indexOf(account));
-  assert.ok(header.innerHTML.indexOf(account) < header.innerHTML.indexOf('id="network-status"'));
+  assert.ok(header.innerHTML.indexOf(account) > header.innerHTML.indexOf('id="network-status"'));
   assert.doesNotMatch(header.innerHTML, /open-business-session|href="\/diagnostics"/);
   assert.match(header.innerHTML, page === "data" ? /data-tool-action="prestation-report"/ : /data-tool-action="disorder-catalogue"/);
   if (page === "map") assert.doesNotMatch(header.innerHTML, /data-create-type="reseau-technique"/);

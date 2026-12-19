@@ -3,18 +3,65 @@
 import hashlib
 import os
 import re
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from fastapi import Depends, Request
 from fastapi.concurrency import run_in_threadpool
 
 from . import editing, field_scope, photo_records
+from .heritage import MANAGEMENT_PARENTS
 from .map_reads import fail
 from .media_storage import get_media_storage, validate_image
 
 LIMIT = 16 * 1024 * 1024
-MANAGED = re.compile(r"^[a-f0-9-]{36}-original-[a-f0-9]{64}\.(jpg|png|webp)$")
+MANAGED = re.compile(r"^[a-f0-9-]{36}\.(jpg|png|webp)$")
 FORMATS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+
+
+def media_branch(db, fields):
+    """Les parents exclusifs issus du catalogue déterminent le chemin à l’acquisition."""
+    family = "photos"
+    parts = []
+    while True:
+        links = [(table, UUID(str(fields[key]))) for key, table in MANAGEMENT_PARENTS[family].items()
+                 if fields.get(key)]
+        if len(links) != 1:
+            fail(409, "Filiation photographique incomplète.")
+        family, identifier = links[0]
+        if family not in {"observations", "prestations", "desordres"}:
+            parts[0:0] = [family, str(identifier)]
+        if family in {"digues", "ah", "sites_terrestres", "cours_eau"}:
+            return parts
+        keys = ",".join(MANAGEMENT_PARENTS[family])
+        rows = db.rows(f"SELECT {keys} FROM {db.schema}.{family} WHERE id=%s", (identifier,))
+        if not rows:
+            fail(409, "Rattachement photographique introuvable.")
+        fields = rows[0]
+
+
+def publish_original(storage, parts, temporary, name, expected):
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    fd = os.open(storage._dir("medias"), flags)
+    try:
+        for part in parts:
+            try:
+                os.mkdir(part, mode=0o700, dir_fd=fd)
+                os.fsync(fd)
+            except FileExistsError:
+                pass
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        try:
+            os.link(temporary, name, dst_dir_fd=fd)
+        except FileExistsError:
+            with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), "rb") as existing:
+                if hashlib.file_digest(existing, "sha256").hexdigest() != expected:
+                    fail(409, "Un original différent occupe cet emplacement.")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return "/".join(["medias", *parts, name])
 
 
 def register_media_routes(app, access, write_sql, origin):
@@ -23,7 +70,7 @@ def register_media_routes(app, access, write_sql, origin):
             fail(403, "Écriture de photographie non autorisée.")
         photo_records.require_access(db, identifier, "UPDATE")
 
-    def associate(request, identifier, reference, intent, publish=None):
+    def associate(request, identifier, intent, publish=None):
         context = request.headers.get("x-gemapi-saisie")
         if context not in (None, "bureau", "terrain"):
             fail(422, "Contexte photographique invalide.")
@@ -39,8 +86,7 @@ def register_media_routes(app, access, write_sql, origin):
             def apply():
                 state = editing.snapshot(db, "photos", identifier, lock=True)
                 editing.require_revision(request.headers.get("if-match"), state)
-                if publish:
-                    publish()
+                reference = publish(db, state) if publish else None
                 changed = db.db.execute(f"""UPDATE {db.schema}.photos
                     SET storage_key=%s, valid=CASE WHEN %s AND storage_key IS DISTINCT FROM %s
                     THEN false ELSE valid END WHERE id=%s RETURNING id""",
@@ -67,7 +113,8 @@ def register_media_routes(app, access, write_sql, origin):
         if media_type not in FORMATS or not re.fullmatch("[a-f0-9]{64}", expected):
             fail(422, "Original JPEG, PNG ou WebP avec empreinte SHA-256 attendu.")
         storage = get_media_storage()
-        name = f"{id}-original-{expected}.{FORMATS[media_type]}"
+        version = request.headers.get("if-match", "")
+        name = f"{uuid5(id, version + expected)}.{FORMATS[media_type]}"
         try:
             with storage.incoming(named=True) as (stream, temporary):
                 size = 0
@@ -78,30 +125,16 @@ def register_media_routes(app, access, write_sql, origin):
                     await run_in_threadpool(stream.write, chunk)
                 await run_in_threadpool(validate_image, stream, name, media_type, expected)
 
-                def publish():
+                def publish(db, state):
                     stream.flush()
                     os.fsync(stream.fileno())
-                    directory = storage._dir("photos")
-                    dest = directory / name
-                    try:
-                        os.link(temporary, dest)
-                    except FileExistsError:
-                        from gemapi.media_ingestion import open_private_file
-
-                        with os.fdopen(open_private_file(dest), "rb") as existing:
-                            if hashlib.file_digest(existing, "sha256").hexdigest() != expected:
-                                fail(409, "Un original différent occupe cet emplacement.")
-                    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
-                    try:
-                        os.fsync(fd)
-                    finally:
-                        os.close(fd)
+                    return publish_original(storage, media_branch(db, state["champs"]), temporary, name, expected)
 
                 intent = {"media": "original", "sha256": expected, "format": media_type, "taille": size}
-                return await run_in_threadpool(associate, request, id, "photos/" + name, intent, publish)
+                return await run_in_threadpool(associate, request, id, intent, publish)
         except OSError:
             fail(503, "Le stockage photographique est indisponible.")
 
     @app.delete("/api/edition/photos/{id}/medias/original", dependencies=[Depends(origin)])
     def edition_detacher_media(request: Request, id: UUID):
-        return associate(request, id, None, {"media": "original", "detacher": True})
+        return associate(request, id, {"media": "original", "detacher": True})

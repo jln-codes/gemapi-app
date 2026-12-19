@@ -16,7 +16,7 @@ Avec **Regrouper par**, choisissez jusqu’à trois niveaux, par exemple année 
 
 Cliquez sur une désignation pour ouvrir la fiche. Retour retrouve la ligne du tableau. La commande Carte ouvre la localisation de l’objet ou de ses descendants. Pour un objet sans géométrie, les liens de rattachement donnent accès à ses parents.
 
-Le fil d’Ariane de la fiche donne accès aux parents de gestion. Dans Base, ouvrez un enfant puis utilisez **Retour** pour retrouver la fiche précédente. Une référence hydrographique sur une digue ou un AH reste descriptive. Les tronçons virtuels indiquent un découpage analytique de la digue.
+Le fil d’Ariane de la fiche donne accès aux parents de gestion. Dans Base, ouvrez un enfant puis utilisez **Retour** pour retrouver la fiche précédente. Une référence hydrographique sur une digue ou un AH reste descriptive. Les tronçons indiquent un découpage analytique de la digue.
 
 **Ouvrir dans Vues** affiche l’objet patrimonial et son périmètre. Changez de famille pour explorer ses descendants. Les actions **Voir sur Carte** et **Voir dans Base** fonctionnent aussi lorsque la synchronisation des fiches est désactivée. Dans le même onglet, utilisez le retour du navigateur pour retrouver votre écran précédent.
 
@@ -30,7 +30,17 @@ Les cases se combinent avec les couches de Légende. Elles agissent uniquement s
 
 Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un site terrestre, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection.
 
-Pour déplacer une partie physique, une structure constitutive, un ouvrage hydraulique ou particulier, un équipement de mesure, un cheminement ou de la végétation, ouvrez sa fiche. Choisissez **Transférer**, vérifiez le parent actuel et choisissez une famille puis un objet. Seul **Confirmer le transfert** enregistre le changement. En cas de conflit, relisez la fiche avant de recommencer.
+## Saisir et réorganiser
+
+Choisissez **Bureau** ou **Collecte terrain** dans **Saisie**. Au bureau, les nouvelles fiches qui comportent une validation sont proposées validées. Sur le terrain, elles restent à vérifier, même en ligne. Laissez vide une désignation marquée **Automatique si vide** pour que le serveur la réserve.
+
+Pour changer le parent d’un composant, y compris d’un réseau ou équipement, choisissez **Transférer**. Vérifiez le parent actuel, choisissez la nouvelle famille de rattachement et l’objet, puis prévisualisez les conséquences. Un lien de prestation peut subsister hors de la nouvelle branche.
+
+Pour corriger la famille, choisissez **Reclasser** au bureau avec les droits Patrimoine. Sélectionnez une destination et renseignez ses caractéristiques. Vérifiez le rattachement imposé, les informations à conserver dans le commentaire et les dépendances avant de confirmer. La fiche cible sera à revalider. En cas de conflit, relisez la fiche avant de recommencer.
+
+Depuis une digue, **Découpage de la digue** permet d’ajouter ou de déplacer une séparation et de retirer un tronçon ou tout le découpage. La première borne reste à zéro. La fin de chaque tronçon suit le début du suivant ou l’extrémité de la digue.
+
+Dans une prestation, choisissez **Prestation** pour dessiner dans Carte, **Patrimoine de rattachement** pour capturer le principal ou **Objets associés** pour composer l’emprise. Ajoutez séparément composants et désordres. Les liens informatifs sont exclus du calcul. Les sélections persistent hors filtre. Pour changer le principal, retirez explicitement les liens de composants concernés. Avant de retirer le dernier contributeur, choisissez une autre origine. Vérifiez les mesures proposées avant confirmation.
 
 Dans Carte, la case reste disponible pour un objet sans géométrie. Cliquez sur la désignation pour consulter la fiche, ou sur le bouton de cadrage pour localiser un objet disposant d’une emprise.
 

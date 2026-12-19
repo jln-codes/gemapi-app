@@ -219,15 +219,31 @@ def photo_path(key):
         fail(404, "Photographie indisponible.")
     # Seules les clés relatives du magasin photos de l'instance sont distribuables.
     relative = FilePath(key)
-    if relative.is_absolute() or len(relative.parts) != 2 or relative.parts[0] != "photos":
+    from .heritage import MANAGEMENT_PARENTS
+    from .edit_media import MANAGED
+
+    parts = relative.parts
+    if not parts or relative.is_absolute() or ".." in parts or relative.as_posix() != key:
         fail(404, "Photographie indisponible.")
-    try:
-        root = (FilePath(configured) / "photos").resolve()
-        path = (root / relative.name).resolve()
-    except (OSError, RuntimeError, ValueError):
+    if parts[0] == "medias":
+        if len(parts) not in (4, 6, 8) or not MANAGED.fullmatch(relative.name):
+            fail(404, "Photographie indisponible.")
+        parent = None
+        for family, identifier in zip(parts[1:-1:2], parts[2:-1:2]):
+            if (family not in MANAGEMENT_PARENTS or
+                    (parent is None and family not in {"digues","ah","sites_terrestres","cours_eau"}) or
+                    (parent and parent not in MANAGEMENT_PARENTS[family].values())):
+                fail(404, "Photographie indisponible.")
+            try:
+                UUID(identifier)
+            except ValueError:
+                fail(404, "Photographie indisponible.")
+            parent = family
+    elif len(parts) != 2 or parts[0] != "photos":
         fail(404, "Photographie indisponible.")
+    path = FilePath(configured) / relative
     types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
-    if path.parent != root or path.suffix.lower() not in types:
+    if path.suffix.lower() not in types:
         fail(404, "Photographie indisponible.")
     return path, types[path.suffix.lower()]
 
@@ -244,7 +260,8 @@ def photo_file_version(info):
 def photo_original(key):
     path, media_type = photo_path(key)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        from gemapi.media_ingestion import open_private_file
+        fd = open_private_file(path)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if not S_ISREG(info.st_mode):

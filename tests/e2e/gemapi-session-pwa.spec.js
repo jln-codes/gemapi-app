@@ -43,12 +43,15 @@ test("session dans une PWA Chromium installée, portrait puis paysage hors ligne
     await app.locator("#toggle-map-legend").tap();
     await context.setOffline(true);
     await app.setViewportSize({width:844,height:390});
-    await expect(account.locator('[data-session-icon="database-off"]')).toBeVisible();
+    await expect(account).toHaveAttribute("title","Se connecter");
+    await expect(account.locator('.icon-tabler-power')).toBeVisible();
     await account.tap();
     await expectLoginOnly(app);
     await context.setOffline(false);
-    await expect(account.locator('[data-session-icon="database"]')).toBeVisible({timeout:15000});
+    await expect(account).toHaveAttribute("title","Se déconnecter",{timeout:15000});
+    await expect(account.locator('.icon-tabler-power')).toBeVisible({timeout:15000});
     await account.tap();
+    await expect(app).toHaveURL(/\/$/,{timeout:20000});
     await expectLoginOnly(app);
     expect((await app.request.get("/api/auth/me")).status()).toBe(401);
   } finally {

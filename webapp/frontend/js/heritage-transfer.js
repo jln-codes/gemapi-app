@@ -19,7 +19,7 @@
       <div>Nouveau parent proposé<p data-proposal>Aucun choix</p></div>
       <div role="status">Lecture du rattachement…</div>
       <footer><button type="button" class="base-detail__button" data-cancel>Annuler</button>
-        <button type="button" class="base-detail__button" data-confirm disabled>Confirmer le transfert</button></footer>`;
+        <button type="button" class="base-detail__button" data-confirm disabled>Prévisualiser le transfert</button></footer>`;
     const get = selector => dialog.querySelector(selector);
     const status = get("[role=status]"), confirm = get("[data-confirm]"), cancel = get("[data-cancel]");
     const group = get("fieldset"), familySelect = get("select"), choices = get("[data-choices]");
@@ -82,10 +82,16 @@
           pending = group.disabled = cancel.disabled = confirm.disabled = true;
           status.textContent = "Transfert en cours…";
           try {
-            await api.mutation(family,objet,values,{});
+            if (api.local) await api.mutation(family,objet,values,{contexte:"terrain"});
+            else await BusinessEditing.planned(api,family,objet,values,{contexte:BusinessEditing.contextFor(api)},"Transférer vers "+select.selectedOptions[0].textContent);
           } catch (error) {
             if (!alive()) return;
             pending = cancel.disabled = false;
+            if (error.status === 422) {
+              group.disabled = confirm.disabled = false;
+              status.textContent = error.message;
+              return;
+            }
             cancel.textContent = "Fermer";
             status.textContent = error.status === 409
               ? "Transfert refusé. Relisez la fiche avant de recommencer. " + error.message
@@ -97,6 +103,7 @@
           onSaved();
         };
       }
+      if (api.local) confirm.textContent = "Confirmer le transfert";
       group.disabled = false;
       familySelect.onchange = chooseFamily;
       chooseFamily();

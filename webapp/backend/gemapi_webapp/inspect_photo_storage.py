@@ -1,12 +1,20 @@
 """Inventaire local en lecture seule des originaux publiés par la webapp."""
 
 import argparse
+import re
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 
 from .edit_media import MANAGED
+
+
+def managed(key):
+    # Le diagnostic couvre aussi les originaux déjà publiés dans photos/.
+    if key.startswith("photos/"):
+        return re.fullmatch(r"photos/[a-f0-9-]{36}-original-[a-f0-9]{64}\.(jpg|png|webp)", key)
+    return key.startswith("medias/") and MANAGED.fullmatch(Path(key).name)
 
 
 def inventory(connection, schema, directory):
@@ -16,20 +24,18 @@ def inventory(connection, schema, directory):
         references = {
             name
             for (name,) in connection.execute(query)
-            if name.startswith("photos/") and MANAGED.fullmatch(name[7:])
+            if managed(name)
         }
-    folder = directory / "photos"
-    if folder.is_symlink():
-        raise ValueError("Le répertoire photos est un lien symbolique.")
-    present = (
-        {
-            f"photos/{p.name}"
-            for p in folder.iterdir()
-            if MANAGED.fullmatch(p.name) and not p.is_symlink() and p.is_file()
-        }
-        if folder.exists()
-        else set()
-    )
+    present = set()
+    for prefix in ("medias", "photos"):
+        folder = directory / prefix
+        if folder.is_symlink():
+            raise ValueError("Répertoire de médias non autorisé.")
+        for path in folder.rglob("*"):
+            if not path.is_symlink() and path.is_file():
+                key = path.relative_to(directory).as_posix()
+                if managed(key):
+                    present.add(key)
     for name in sorted(references | present):
         yield (
             "référencé"

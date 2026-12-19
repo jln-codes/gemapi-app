@@ -182,7 +182,10 @@ def register_edit_routes(app, auth):
             result = {"champs": editing.describe(db, famille), "srid": db.crs.srid}
             if id:
                 result["objet"] = editing.snapshot(db, famille, id)
-                if famille in composition.COMPONENTS:
+                if famille == "prestations":
+                    links = result["objet"]["associations"]["liens"]
+                    result["objets"] = composition.label_objects(db, [dict(item) for item in links])
+                if famille in composition.TARGET_KEYS:
                     result["associations"] = reorganisation.related(db, famille, id)
             return result
 
@@ -366,7 +369,9 @@ def register_edit_routes(app, auth):
             name="edition_modifier_" + key,
         )
 
-    def remove(request, family, identifier):
+    def remove(request, family, identifier, *, entire=False):
+        if entire and (family != "troncons_virtuels" or "x-gemapi-terrain" in request.headers):
+            fail(422, "Le retrait du découpage nécessite une digue et une connexion.")
         def write(db):
             if family not in editing.FIELDS:
                 fail(404, "Famille inconnue.")
@@ -381,6 +386,8 @@ def register_edit_routes(app, auth):
                 if not request.headers.get("operation-id"):
                     fail(428, "Identifiant d’opération requis.")
                 intent.update(trace=request.headers.get("if-trace"), troncons=request.headers.get("if-troncons"))
+                if entire:
+                    intent["decoupage"] = True
 
             def apply():
                 if family == "troncons_virtuels":
@@ -401,7 +408,14 @@ def register_edit_routes(app, auth):
                             "champs": {fk: state["champs"][fk] for fk in photo_records.PARENT_COLUMNS.values()}}
                 state = editing.snapshot(db, family, identifier, True)
                 editing.require_revision(revision, state)
-                db.db.execute(f"DELETE FROM {db.schema}.{family} WHERE id=%s", (identifier,))
+                if entire:
+                    # Le verrou de la digue et la révision couvrent tous les intervalles.
+                    # Retirer la borne zéro en dernier, sans état intermédiaire publié.
+                    for (segment,) in db.db.execute(f"""SELECT id FROM {db.schema}.troncons_virtuels
+                            WHERE digue_id=%s ORDER BY debut_m DESC""", (parent,)).fetchall():
+                        db.db.execute(f"DELETE FROM {db.schema}.troncons_virtuels WHERE id=%s", (segment,))
+                else:
+                    db.db.execute(f"DELETE FROM {db.schema}.{family} WHERE id=%s", (identifier,))
                 db.db.execute("SET CONSTRAINTS ALL IMMEDIATE")
                 result = {"id": identifier, "supprime": True, "revision": state["revision"]}
                 if family == "troncons_virtuels":
@@ -413,8 +427,9 @@ def register_edit_routes(app, auth):
         return write_sql(request, write)
 
     @app.delete("/api/edition/{famille}/{identifier}", dependencies=[Depends(origin)])
-    def edition_supprimer(request: Request, famille: str, identifier: UUID):
-        return remove(request, famille, identifier)
+    def edition_supprimer(request: Request, famille: str, identifier: UUID,
+                          portee: Literal["fiche", "decoupage"] = "fiche"):
+        return remove(request, famille, identifier, entire=portee == "decoupage")
 
     @app.delete("/api/prestations/{identifier}", dependencies=[Depends(origin)])
     def edition_supprimer_prestation(request: Request, identifier: UUID):

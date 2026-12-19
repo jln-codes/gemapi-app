@@ -56,6 +56,30 @@ def collection(db, identifier):
     return {"revision": revision, "liens": rows}
 
 
+def label_objects(db, links):
+    """Résoudre les objets puis leurs parents par lots, hors de la révision du pivot."""
+    grouped = defaultdict(dict)
+    parents = defaultdict(lambda: defaultdict(list))
+    for link in links:
+        grouped[link["famille"]][link["objet"]] = link
+    for family, objects in grouped.items():
+        keys = PARENTS[family]
+        for row in db.rows(f"SELECT id,designation,{','.join(keys)} FROM {db.schema}.{family} WHERE id=ANY(%s)",
+                           (list(objects),)):
+            link = objects[row["id"]]
+            link["designation"] = row["designation"]
+            for key, parent in keys.items():
+                if row[key]:
+                    link["rattachement"] = {key: row[key]}
+                    parents[parent][row[key]].append(link)
+    for family, objects in parents.items():
+        for row in db.rows(f"SELECT id,designation FROM {db.schema}.{family} WHERE id=ANY(%s)", (list(objects),)):
+            for link in objects[row["id"]]:
+                link["parent"] = row["designation"]
+                link["famille_parent"] = family
+    return links
+
+
 def candidates(db, family, principal, identifier, start, end, undated, query, offset):
     if family not in TARGET_KEYS:
         fail(422, "Famille de liaison inconnue.")
@@ -75,6 +99,9 @@ def candidates(db, family, principal, identifier, start, end, undated, query, of
     rows = db.rows(f"""SELECT t.id,t.designation,t.date_debut,GeometryType(t.geometry) AS forme
         FROM {db.schema}.{family} t WHERE {' AND '.join(where)}
         ORDER BY t.designation,t.id OFFSET %s LIMIT 51""", [*args, offset])
+    for row in rows:
+        row.update(famille=family, objet=row["id"])
+    label_objects(db, rows[:50])
     return {"items": rows[:50], "suite": offset + 50 if len(rows) > 50 else None}
 
 

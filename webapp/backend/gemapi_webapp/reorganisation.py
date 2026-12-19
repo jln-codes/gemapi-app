@@ -102,7 +102,7 @@ def reclassify(db, source, identifier, body, confirm):
     if not target["parent_compatible"]:
         fail(422, "Le support actuel ne peut pas porter la cible.")
     if source == "desordres" and deps["urgences"]:
-        fail(422, "Une observation possède une urgence significative. Conservez le désordre.")
+        fail(422, "Reclassement impossible. Une ou plusieurs observations comportent un niveau d’urgence défini, réservé aux désordres. Si cette urgence est erronée, corrigez-la en Indéfini avant de reclasser.")
     if set(body.qualification) != set(target["qualification"]):
         fail(422, "Précisez exactement les attributs de qualification de la destination.")
     for name, value in body.qualification.items():

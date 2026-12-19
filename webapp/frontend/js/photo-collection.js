@@ -44,7 +44,10 @@
         const input = row.inputs[name] = control(label, type);
         input.dataset.photoField = name;
         const value = (fields || original?.champs)?.[name];
-        if (type === "checkbox") input.checked = value ?? !original;
+        if (type === "checkbox") {
+          input.checked = value ?? !original;
+          input.indeterminate = Boolean(original && value == null);
+        }
         else input.value = value ?? "";
       }
       const upload = control(original?.reference_fichier ? "Remplacer l’original" : "Original", "file");
@@ -53,7 +56,10 @@
       fileName.textContent = row.file?.name || "";
       upload.onchange = () => {
         row.file = upload.files[0];
-        if (row.file && original?.reference_fichier) row.inputs.valid.checked = false;
+        if (row.file && original?.reference_fichier) {
+          row.inputs.valid.indeterminate = false;
+          row.inputs.valid.checked = false;
+        }
         fileName.textContent = row.file?.name || "";
         upload.setCustomValidity(row.file?.size > 16 * 1024 * 1024 ? "Taille maximale de 16 Mio." : "");
         changed();
@@ -78,7 +84,7 @@
     function values(row) {
       return Object.fromEntries(metadata.map(([name, , type]) => {
         const input = row.inputs[name];
-        return [name, type === "checkbox" ? input.checked : type === "number" ? input.valueAsNumber : input.value || null];
+        return [name, type === "checkbox" ? (input.indeterminate ? null : input.checked) : input.value || (row.original?.champs[name] === "" ? "" : null)];
       }));
     }
     function snapshot(uploads) {
@@ -87,7 +93,7 @@
         return {id:row.id, original:row.original, fields:values(row), removed:row.removed};
       });
     }
-    function changes(parentId) {
+    function changes(parentId, context) {
       const result = [];
       for (const row of rows) {
         if (row.removed) {
@@ -102,6 +108,10 @@
         else for (const name in fields) {
           if (fields[name] === (row.original.champs[name] ?? null)) delete fields[name];
         }
+        if (context === "terrain") {
+          if (row.original) delete fields.valid;
+          else fields.valid = false;
+        }
         if (Object.keys(fields).length || row.file) {
           if ((row.original ? !edit : !canCreate) || (row.file && !edit))
             throw new Error("Droits photographiques insuffisants. Conservez la saisie.");
@@ -110,7 +120,7 @@
       }
       return result;
     }
-    async function save(batch, live) {
+    async function save(batch, live, contexte) {
       for (const {row, fields, remove} of batch) {
         if (!live()) return;
         if (remove) {
@@ -120,11 +130,11 @@
           continue;
         }
         if (Object.keys(fields).length) {
-          row.original = await api.mutation("photos", row.original, fields, row.original ? {} : {creation_id:row.id});
+          row.original = await api.mutation("photos", row.original, fields, {contexte,...(row.original ? {} : {creation_id:row.id})});
           committed = true;
         }
         if (row.file && live()) {
-          row.original = await api.upload("photos", row.original, "original", row.file);
+          row.original = await api.upload("photos", row.original, "original", row.file,contexte);
           committed = true;
           row.file = null;
         }

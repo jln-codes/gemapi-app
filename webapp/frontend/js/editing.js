@@ -5,6 +5,8 @@
   const capabilities = new Map();
   // Brouillons de l’onglet en mémoire. Le serveur rattache la reprise à un rôle PostgreSQL authentifié.
   const drafts = new Map();
+  // Intentions connectées de cet onglet. La file durable terrain garde son propre cycle de vie.
+  const unconfirmed = new Map();
   function preserve(owner, surface, snapshot) {
     if (!owner || !snapshot) return;
     const key = [owner, surface, snapshot.key, snapshot.creationId || snapshot.id].join(":");
@@ -25,7 +27,8 @@
     drafts.delete([owner, surface, snapshot.key, snapshot.creationId || snapshot.id].join(":"));
   }
   addEventListener("beforeunload", (event) => {
-    if (drafts.size) event.preventDefault();
+    if ([...drafts.values()].some(entry=>entry.owner===owner) ||
+        [...unconfirmed.keys()].some(scope=>JSON.parse(scope)[0]===owner)) event.preventDefault();
   });
   const stop = () => new DOMException("Contexte de saisie fermé.", "AbortError");
   function reset(account) {
@@ -116,7 +119,7 @@
           ? "date"
           : numeric.has(field.type) && field.name !== "quantite"
             ? "number"
-            : ["commentaire", "description", "evolution", "suite"].includes(field.name)
+            : ["commentaire", "description"].includes(field.name)
               ? "textarea"
               : "text";
     const choices =
@@ -198,7 +201,7 @@
     async function load(start) {
       const seq = ++generation;
       try {
-        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start }));
+        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start, ...(input.dataset.categorie ? {categorie:input.dataset.categorie}: {}) }));
         if (!isCurrent() || seq !== generation) return;
         const selected = [...input.selectedOptions].filter((o) => o.value);
         if (!start) {
@@ -222,6 +225,7 @@
     }
     function firstPage() { void load(0); }
     input.addEventListener("focus", firstPage, {once:true});
+    input.addEventListener("options-refresh", () => { search.value = ""; firstPage(); });
     search.oninput = () => {
       ++generation;
       clearTimeout(timer);
@@ -238,15 +242,50 @@
   async function loadForm(key, id) {
     return send("/api/edition/" + key + "/formulaire" + (id ? "?id=" + id : ""));
   }
-  // En cas de perte de réponse, représenter une fois la même intention, dans la session d’origine.
   async function sendWithReceipt(url, options) {
     const account = identity;
-    options.headers = {...options.headers, "Operation-Id":crypto.randomUUID()};
+    // Un nouvel envoi ne peut pas remplacer une intention ambiguë de la même fiche.
+    const scope = JSON.stringify([owner, url.split("?")[0], options.json?.creation_id]);
+    const frozen = JSON.stringify([url,options.method,options.headers,options.json]);
+    const prior = unconfirmed.get(scope);
+    if (prior && prior.frozen !== frozen)
+      throw Object.assign(new Error("Une opération reste à vérifier sur cette fiche."),{status:409});
+    const command = prior || {frozen, url, input:options, options:{...options,
+      headers:{...options.headers,"Operation-Id":crypto.randomUUID()}}};
+    if (command.pending) throw Object.assign(new Error("Confirmation en cours."),{status:409});
+    unconfirmed.set(scope,command);
+    command.pending = true;
     try {
-      return await send(url, options);
-    } catch (error) {
-      if (identity !== account || !account || error.name === "AbortError" || error.status) throw error;
-      return send(url, options);
+      for (let attempt=0;;attempt++) {
+        try {
+          const result = await send(command.url,command.options);
+          unconfirmed.delete(scope);
+          return result;
+        } catch (error) {
+          if (error.status && error.status < 500 && error.status !== 408) {
+            if (![401,403].includes(error.status) || (!prior && !attempt)) unconfirmed.delete(scope);
+            throw error;
+          }
+          if (account!==identity || !account || error.name==="AbortError") throw error;
+          if (attempt && !confirm("Réponse non reçue. Vérifier la même opération auprès du serveur ?"))
+            throw error;
+        }
+      }
+    } finally { command.pending = false; }
+  }
+  function pendingReceipt(key) {
+    const root = capabilities.get(key)?.path;
+    if (!root || !owner) return;
+    for (const [scope,command] of unconfirmed) {
+      const [account,path] = JSON.parse(scope);
+      if (account!==owner || command.pending) continue;
+      if (path===root || path.startsWith(root+"/") || path.startsWith("/api/edition/"+key+"/")) {
+        const originalOwner = owner;
+        return () => {
+          if (owner!==originalOwner || unconfirmed.get(scope)!==command) throw stop();
+          return sendWithReceipt(command.url,command.input);
+        };
+      }
     }
   }
   async function division(api, state, changes) {
@@ -258,7 +297,8 @@
     return {revision_trace:objet.revision, revision_troncons:objet.decoupage.revision};
   }
   function mutation(key, state, changes, extras = {}) {
-    const submit = key === "photos" || key === "troncons_virtuels" || extras.revalider_decoupage ||
+    const submit = (key === "prestations" && (state || extras.creation_id)) ||
+      key === "photos" || key === "troncons_virtuels" || extras.revalider_decoupage ||
       (state && capabilities.get(key).transfert) ? sendWithReceipt : send;
     return submit(capabilities.get(key).path + (state ? "/" + state.id : ""), {
       method: state ? "PUT" : "POST",
@@ -272,7 +312,7 @@
       method:"DELETE", headers:{"If-Match": '"' + state.revision + '"'},
     });
   }
-  async function upload(key, state, slot, file) {
+  async function upload(key, state, slot, file, context = "bureau") {
     const account = identity;
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     if (!account || identity !== account) throw stop();
@@ -281,6 +321,7 @@
       body: file,
       headers: {
         "If-Match": '"' + state.revision + '"',
+        "X-Gemapi-Saisie": context,
         "X-Content-Sha256": Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join(
           "",
         ),
@@ -307,6 +348,8 @@
     division,
     compareLink,
     send,
+    sendWithReceipt,
+    pendingReceipt,
     permissions,
     capabilities,
     descriptor,

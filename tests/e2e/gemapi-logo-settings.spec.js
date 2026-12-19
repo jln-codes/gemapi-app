@@ -25,7 +25,7 @@ async function header(page) {
       .map(b => [b.top, b.bottom]);
     return {height:gear.height, logo:[img.width,img.height], logoTop:frame.y, gearTop:gear.y,
       frame:[frame.top,frame.bottom], ink:[img.top + img.height*15/400,img.bottom - img.height*15/400],textButtons,
-      actions:["#open-interface-settings","#session-account","#network-status"].map(s => {
+      actions:["#open-interface-settings","#network-status","#session-account"].map(s => {
         const b=rect(s); return [b.x,b.y,b.width,b.height];
       }), width:document.documentElement.clientWidth, pageWidth:document.documentElement.scrollWidth};
   });
@@ -179,6 +179,12 @@ test("le logo respecte les modifications de Carte non enregistrées",async ({pag
   expect(logouts).toBe(0);
   page.once("dialog", dialog => dialog.accept());
   await account.click();
+  await expect(field).toHaveValue("Saisie à conserver");
+  expect(logouts).toBe(0);
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator("#editor-panel").getByRole("button",{name:"Annuler",exact:true}).click();
+  await account.click();
+  await expect(page).toHaveURL(/\/$/,{timeout:20000});
   await expectLoginOnly(page);
   expect(logouts).toBe(1);
 });

@@ -58,16 +58,18 @@
           valid:() => isCurrent() && !detail.getState().editing, label:item.title, error:view.error,
         }), "view-object"));
     }
+    let transfer;
     if (HeritageTransfer.available(GemapiEditing,key)) {
-      const transfer = view.button("Transférer", () => {
+      transfer = view.button("Transférer", () => {
         if (detail.getState().editing) return;
         HeritageTransfer.open(GemapiEditing,key,id,item.title,() => {
           invalidateFamilies([key]);
           window.InterPageBus?.publish("edition-validee",{famille:key,id});
         });
       }, "transfer-object");
-      view.primary.append(transfer);
     }
+    void BusinessEditing.relations(view.extensions,GemapiEditing,key,id,navigate,
+      target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
     if (key === "desordres") {
@@ -122,7 +124,7 @@
     }
     append(item.links);
     if (key === "digues") {
-      const block = view.slot("bilan", "Prestations et Tronçons virtuels");
+      const block = view.slot("bilan", "Prestations et Tronçons");
       const load = view.button("Calculer le bilan", async () => {
         load.disabled = true;
         try {

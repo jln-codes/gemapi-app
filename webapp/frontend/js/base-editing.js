@@ -89,6 +89,7 @@
       if (key === "photos" && api.capabilities.get(key).edition) {
         fileInput = document.createElement("input");
         fileInput.type = "file";
+        fileInput.name = "original";
         fileInput.accept = "image/jpeg,image/png,image/webp";
         addField("original","Fichier photographique",fileInput,"wide");
       }
@@ -110,7 +111,7 @@
       current.hold = () => {
         const uploads = {};
         if (current.dirty || current.pending) api.preserve(owner,"base",{
-          gallery:gallery?.snapshot(uploads), uploads,
+          business:business.snapshot(), gallery:gallery?.snapshot(uploads), uploads,
           key,id,creationId,parent,contextLabel,fixed,original:record,committed:current.committed,
           uncertain:current.pending || current.uncertain, file:fileInput?.files[0],
           values:[...controls].map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
@@ -137,6 +138,8 @@
         api.forget(owner,"base",held);
       }
       parentSelector?.bind(controls, held?.values.some(([name]) => name === parentSelector.field.name));
+      const business = BusinessEditing.bind({api,key,spec,state:record,controls,host:grid,fixed,held,
+        changed:()=>{current.dirty=true;},report:msg=>{status.textContent=msg;}});
       form.oninput = () => { current.dirty = true; };
       form.onsubmit = async event => {
         event.preventDefault();
@@ -145,8 +148,10 @@
         if (!record) Object.assign(changes, fixed);
         const file = fileInput?.files[0];
         try {
-          const photos = gallery?.changes(record?.id || creationId);
-          if (record && !Object.keys(changes).length && !file && !photos?.length) {
+          const extra = record ? {} : {creation_id:creationId};
+          business.prepare(changes,extra);
+          const photos = gallery?.changes(record?.id || creationId,extra.contexte);
+          if (record && !Object.keys(changes).length && !business.dirty() && !file && !photos?.length) {
             close(true);
             await onReturn({saved:current.committed});
             return;
@@ -154,20 +159,20 @@
           current.pending = save.disabled = cancel.disabled = true;
           gallery?.busy(true);
           onStateChange();
-          if (!record || Object.keys(changes).length) {
-            const extra = record ? {} : {creation_id:creationId};
+          if (!record || Object.keys(changes).length || business.dirty()) {
             if (key === "troncons_virtuels") Object.assign(extra, await api.division(api,record,changes));
-            record = await api.mutation(key,record,changes,extra);
+            record = await business.save(record,changes,extra);
             if (!isCurrent()) return;
             current.committed = true;
+            business.committed();
             for (const [name,input] of controls) initial.set(name,input.value);
           }
           if (file) {
-            record = await api.upload(key,record,"original",file);
+            record = await api.upload(key,record,"original",file,extra.contexte);
             if (!isCurrent()) return;
             current.committed = true;
           }
-          await gallery?.save(photos, isCurrent);
+          await gallery?.save(photos, isCurrent,extra.contexte);
           if (!isCurrent()) return;
           close(true);
           onMutationConfirmed?.({famille:key,id:record.id,parent});

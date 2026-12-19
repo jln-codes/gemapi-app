@@ -1,0 +1,593 @@
+/* Contrats d’édition communs à Base et Carte. Les plans et les mesures viennent de PostgreSQL. */
+(() => {
+  "use strict";
+  const family = key => EntityFormView.familyLabel(key);
+  const own = "Prestation", parent = "Patrimoine de rattachement", associated = "Objets associés";
+  const targets = api => api.capabilities.get("prestations")?.cibles || [];
+  const segments = "troncons_virtuels";
+  const node = (tag, text) => {
+    const element = document.createElement(tag);
+    if (text != null) element.textContent = text;
+    return element;
+  };
+  function field(host, caption, input) {
+    const label = node("label",caption);
+    label.append(input);
+    host.append(label);
+    return input;
+  }
+  function select(host, caption, choices) {
+    const input = field(host,caption,node("select"));
+    for (const [value,text] of choices) input.add(new Option(text,value));
+    return input;
+  }
+  function check(host, caption, checked) {
+    const box = field(host,caption,node("input"));
+    box.type = "checkbox";
+    box.checked = checked;
+    return box;
+  }
+  function section(host, title) {
+    const group = node("section");
+    group.className = "business-controls";
+    if (title) group.append(node("strong",title));
+    host.append(group);
+    return group;
+  }
+  function modal(title) {
+    const dialog = node("dialog");
+    dialog.className = "app-modal-dialog business-dialog";
+    dialog.setAttribute("aria-label",title);
+    const group = section(dialog,title);
+    const status = node("div");
+    status.setAttribute("role","status");
+    const actions = node("footer");
+    const close = () => dialog.close();
+    actions.append(GemapiEditing.button("Annuler",close));
+    dialog.append(status,actions);
+    dialog.onclose = () => {
+      removeEventListener("gemapi:session",close);
+      dialog.remove();
+    };
+    addEventListener("gemapi:session",close);
+    document.body.append(dialog);
+    dialog.showModal();
+    return {dialog,group,status,actions};
+  }
+  const problem = message => Object.assign(new Error(message), {status:422});
+  function count(n, label, plural = label+"s") {
+    return n+" "+(n>1 ? plural : label);
+  }
+  function measures(m) {
+    return [["nombre_points","points"],["longueur_m","m"],["surface_m2","m²"]]
+      .filter(([k]) => m?.[k] != null)
+      .map(([k,u]) => Number(m[k]).toLocaleString("fr-FR")+" "+(u==="points" && m[k]===1?"point":u)).join(" · ");
+  }
+  function intervals(host, rows) {
+    for (const row of rows) host.append(node("div",row.designation+" · "+
+      [row.debut_m,row.fin_m].map(x => Number(x).toLocaleString("fr-FR")).join(" – ")+" m · "+
+      Number(row.longueur_m).toLocaleString("fr-FR")+" m"));
+  }
+  function capture(host, state, title) {
+    const shape = state.champs.geom;
+    host.append(node("div",[title,state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
+    if (!shape) return;
+    const canvas = node("div");
+    canvas.className = "business-preview";
+    host.append(canvas);
+    const map = L.map(canvas,{attributionControl:false,zoomControl:false,dragging:false,
+      scrollWheelZoom:false,keyboard:false,doubleClickZoom:false,maxZoom:18});
+    const layer = L.geoJSON(shape,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
+      style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})}).addTo(map);
+    requestAnimationFrame(() => {
+      if (canvas.isConnected && layer.getBounds().isValid())
+        map.invalidateSize().fitBounds(layer.getBounds(),{padding:[10,10]});
+    });
+    return () => map.remove();
+  }
+  async function planned(api,key,state,champs,extras,title) {
+    if (api.local || state?.revision.startsWith("local:")) throw problem("Cette opération nécessite une fiche synchronisée et une connexion.");
+    const json = {champs,...extras};
+    const headers = state ? {"If-Match":'"'+state.revision+'"'} : {};
+    const path = api.capabilities.get(key).path;
+    const owner = api.owner();
+    const result = await api.send("/api/edition/"+key+"/previsualisation"+(state?"?id="+state.id:""),
+      {method:"POST",headers,json}).catch(e => { if (!e.status) throw problem("Prévisualisation indisponible."); throw e; });
+    const {dialog,group,actions} = modal(title);
+    let release;
+    if (key === "prestations") {
+      if (state) group.append(node("div",["Capture enregistrée",state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
+      release = capture(group,result,"Après confirmation");
+      const links = result.associations.liens;
+      group.append(node("div",count(links.length,"lien")+" · "+
+        count(links.filter(l=>l.contribue_emprise).length,"contribution")));
+    } else if (result.associations) {
+      const outside = result.associations.filter(l=>l.hors_branche);
+      group.append(node("div","Liens conservés hors branche · "+outside.length));
+      for (const link of outside) group.append(node("small",link.designation+" · "+
+        (link.contribue_emprise?"Contributeur":"Informatif")));
+    } else {
+      release = capture(group,result.digue || result,"Tracé");
+      intervals(group,(result.digue || result).decoupage.troncons);
+    }
+    const accepted = await new Promise(resolve => {
+      actions.append(api.button("Confirmer",()=>dialog.close("ok")));
+      dialog.addEventListener("close",()=>resolve(dialog.returnValue === "ok"),{once:true});
+    });
+    release?.();
+    if (!accepted || owner!==api.owner()) throw problem("Confirmation annulée.");
+    return api.sendWithReceipt(path+(state?"/"+state.id:""),{
+      method:state?"PUT":"POST",headers:{...headers,"If-Plan":result.plan},json,
+    });
+  }
+
+  function hierarchy(api,key,controls,host,report,held) {
+    const type = controls.get(key === "prestations" ? "type_prestation_id":"type_desordre_id");
+    if (!type || api.local) return;
+    const category = key === "prestations" ? select(host,"Catégorie de prestation",[["","Toutes"]])
+      : controls.get("categorie_desordre_id");
+    if (!category) return;
+    const refresh = () => {
+      type.dataset.categorie = category.value;
+      type.dispatchEvent(new Event("options-refresh"));
+    };
+    let edited = false;
+    category.addEventListener("change",()=>{
+      edited = true;
+      type.value = "";
+      refresh();
+    });
+    type.dataset.categorie = category.value;
+    if (key === "prestations") {
+      api.send("/api/edition/prestations/categories").then(rows => {
+        for (const r of rows) category.add(new Option(r.libelle,r.id));
+        if (!edited && held?.category) { category.value = held.category; refresh(); }
+      }).catch(e=>report(e.message));
+      return category;
+    }
+  }
+
+  function associations(api,host,spec,state,controls,fixed,previous,changed,geometry) {
+    const existing = previous?.existing || spec.objets || [];
+    const selected = new Map((previous?.links || existing).map(link=>[link.famille+link.objet,{...link}]));
+    const mode = select(host,"Origine de l’emprise",[own,parent,associated].map(s=>[s,s]));
+    mode.value = previous?.mode || state?.origine_mesures || (geometry ? own : parent);
+    const historical = node("div");
+    host.append(historical);
+    const recorded = state ? ["Capture enregistrée",state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ") : "";
+    const main = () => {
+      const field = spec.champs.find(f=>f.parent_unique && (controls.get(f.name)?.value || fixed[f.name]));
+      return [field?.name,field && (controls.get(field.name)?.value || fixed[field.name])];
+    };
+    const drawers = [];
+    function render() {
+      if (geometry) geometry.hidden = mode.value !== own;
+      if (!geometry && mode.value===own && state?.origine_mesures!==own)
+        historical.textContent = "Pour dessiner une emprise propre, ouvrez la prestation dans Carte.";
+      else historical.replaceChildren(node("small",recorded));
+      drawers.forEach(draw=>draw());
+    }
+    mode.onchange = () => { changed(); render(); };
+    function group(disorders) {
+      const title = disorders ? "Désordres":"Composants patrimoniaux";
+      const chosen = section(host,title);
+      const list = node("div"), details = node("details");
+      details.append(node("summary","Ajouter · "+title));
+      chosen.append(list,details);
+      const kind = disorders ? null : select(details,"Famille",targets(api).filter(f=>f!=="desordres").map(f=>[f,family(f)]));
+      const search = field(details,"Recherche",node("input"));
+      search.type = "search";
+      const dates = check(details,"Filtrer par date de début",disorders);
+      const range = node("div");
+      details.append(range);
+      const bounds = ["debut","fin"].map((key,i)=>{
+        const date = field(range,i?"Au":"Du",node("input"));
+        date.type = "date";
+        const source = controls.get("date_"+key);
+        let manual = false;
+        const update = () => {
+          if (!manual && disorders) date.valueAsNumber = source.valueAsNumber + (i?7:-7)*86400000;
+        };
+        date.oninput = () => { manual = true; };
+        source.addEventListener("change",update);
+        update();
+        return date;
+      });
+      const unknown = check(range,"Inclure les objets non datés",false);
+      const results = node("div");
+      details.append(results);
+      let offset = 0, version = 0, timer;
+      function draw() {
+        list.replaceChildren();
+        const [principal,id] = main();
+        for (const [ref,item] of selected) {
+          if ((item.famille==="desordres")!==disorders) continue;
+          const outside = !disorders && item.rattachement?.[principal] !== id;
+          const row = section(list,item.designation || family(item.famille));
+          row.append(node("small",[family(item.famille),item.parent,outside?"Hors branche":""].filter(Boolean).join(" · ")));
+          const role = select(row,"Rôle",[["info","Informatif"],["part","Contributeur"]]);
+          role.value = item.contribue_emprise?"part":"info";
+          role.onchange = () => { item.contribue_emprise = role.value==="part"; changed(); };
+          row.append(api.button("Retirer",()=>{selected.delete(ref); changed(); draw(); void load();}));
+        }
+      }
+      drawers.push(draw);
+      async function load(start=offset) {
+        const token = ++version;
+        range.hidden = !dates.checked;
+        if (!details.open) return;
+        offset = start;
+        results.replaceChildren();
+        const f = kind?.value || "desordres";
+        const params = new URLSearchParams({q:search.value,offset});
+        if (!disorders) {
+          const [principal,id] = main();
+          if (!id) { results.textContent = "Choisissez le rattachement de la prestation."; return; }
+          params.set("principal",principal);
+          params.set("id",id);
+        }
+        if (dates.checked) {
+          if (bounds[0].value) params.set("debut",bounds[0].value);
+          if (bounds[1].value) params.set("fin",bounds[1].value);
+          params.set("sans_date",unknown.checked);
+        }
+        try {
+          const page = await api.send("/api/edition/prestations/candidats/"+f+"?"+params);
+          if (token!==version) return;
+          if (!page.items.length) results.textContent = "Aucun candidat.";
+          for (const row of page.items) {
+            const ref = f+row.objet;
+            const button = api.button([row.designation || family(f),row.parent,row.date_debut].filter(Boolean).join(" · "),()=>{
+              const prior = existing.find(link=>link.famille+link.objet===ref);
+              selected.set(ref,{...prior || {...row,id:null,contribue_emprise:mode.value===associated}});
+              button.disabled = true;
+              changed(); draw();
+            });
+            button.disabled = selected.has(ref);
+            results.append(button);
+          }
+          if (offset) results.append(api.button("Précédents",()=>load(offset-50)));
+          if (page.suite != null) results.append(api.button("Suivants",()=>load(page.suite)));
+        } catch(e) { if (token===version) results.textContent = e.message; }
+      }
+      details.ontoggle = () => load(0);
+      details.onchange = event => { if (event.target !== search) void load(0); };
+      search.oninput = () => {
+        ++version;
+        results.replaceChildren();
+        clearTimeout(timer);
+        timer=setTimeout(()=>load(0),200);
+      };
+      for (const f of spec.champs.filter(f=>f.parent_unique || ["date_debut","date_fin"].includes(f.name)))
+        controls.get(f.name)?.addEventListener("change",()=>{draw();void load(0);});
+    }
+    group(false);
+    group(true);
+    render();
+    function delta() {
+      const roles = {}, retraits = [], ajouts = [];
+      for (const item of existing) {
+        const current = selected.get(item.famille+item.objet);
+        if (!current) retraits.push(item.id);
+        else if (current.contribue_emprise !== item.contribue_emprise) roles[item.id] = current.contribue_emprise;
+      }
+      for (const {id,famille,objet,contribue_emprise} of selected.values())
+        if (!id) ajouts.push({famille,objet,contribue_emprise});
+      return {origine:mode.value,revision:state?.associations?.revision,ajouts,retraits,roles};
+    }
+    function dirty() {
+      const d = delta();
+      return mode.value !== (state?.origine_mesures || own) || !!(d.ajouts.length || d.retraits.length || Object.keys(d.roles).length);
+    }
+    let committed = false;
+    return {delta,dirty:()=>!committed && dirty(),mode,acknowledge:()=>{committed=true; host.inert=true;},
+      snapshot:()=>({existing,links:[...selected.values()],mode:mode.value})};
+  }
+
+  const contexts = new Map();
+  const contextFor = api => contexts.get(api.owner()) || "bureau";
+  function bind({api,key,spec,state,controls,host,fixed={},held,changed,report,geometry}) {
+    const saved = held?.business;
+    const owner = api.owner();
+    const group = section(host);
+    host.prepend(group);
+    if (!api.local) recovery(group,api,key);
+    const context = select(group,"Saisie",[["bureau","Bureau"],["terrain","Collecte terrain"]]);
+    context.value = saved?.context || contextFor(api);
+    const valid = controls.get("valid");
+    let officeValue = saved?.officeValue ?? (state ? valid?.value : "true");
+    valid?.addEventListener("change",()=>{ if (!valid.disabled) officeValue = valid.value; });
+    if (valid && state?.reference_fichier) (controls.get("original") || host.querySelector("[name=original]"))?.addEventListener("change", event => {
+      if (event.target.files.length) officeValue = valid.value = "false";
+    });
+    const updateContext = () => {
+      if (valid) {
+        valid.disabled = context.value === "terrain";
+        if (valid.disabled && !state) valid.value = "false";
+        else if (!valid.disabled) valid.value = officeValue;
+      }
+      (host.closest("form") || host).classList.toggle("field-collection",context.value==="terrain");
+    };
+    context.onchange = () => { contexts.set(owner,context.value); updateContext(); changed(); };
+    updateContext();
+    for (const f of spec.champs) if (f.automatique && controls.has(f.name))
+      controls.get(f.name).placeholder = "Automatique si vide";
+    const category = hierarchy(api,key,controls,group,report,saved);
+    const composition = key==="prestations" && !api.local && !state?.revision.startsWith("local:")
+      ? associations(api,group,spec,state,controls,fixed,saved,changed,geometry) : null;
+    const associatedOffline = key==="prestations" && !composition &&
+      (state?.associations?.liens.length || state?.origine_mesures===associated);
+    let localParent;
+    if (key==="prestations" && !composition) {
+      if (associatedOffline && geometry) geometry.hidden = true;
+      if (!associatedOffline) localParent = check(group,"Capturer le patrimoine de rattachement",saved?.localParent || false);
+      group.append(node("small","La modification des associations nécessite une connexion et une fiche synchronisée."));
+    }
+    if (key===segments && state) group.append(node("small","Fin calculée · "+state.champs.fin_m+" m"));
+    function prepare(changes,extras) {
+      extras.contexte = context.value;
+      if (context.value==="terrain") delete changes.valid;
+      if (category?.value) extras.categorie_prestation = category.value;
+      if (associatedOffline && (changes.geom || spec.champs.some(f=>f.parent_unique && Object.hasOwn(changes,f.name))))
+        throw problem("Le changement de rattachement ou d’emprise d’une prestation associée nécessite une connexion.");
+      if (localParent?.checked) {
+        if (changes.geom) throw problem("Choisissez le dessin ou la capture du rattachement.");
+        extras.capture_parent = true;
+        const support = spec.champs.find(f => f.parent_unique && controls.get(f.name)?.value);
+        if (!support) throw problem("Choisissez le rattachement préparé.");
+        changes[support.name] = controls.get(support.name).value;
+      }
+      if (!composition || group.inert) return;
+      const delta = composition.delta();
+      const differentParent = spec.champs.some(f=>f.parent_unique && Object.hasOwn(changes,f.name));
+      if (delta.origine!==own) delete changes.geom;
+      const changed = Object.keys(changes).length > 0;
+      if (composition.dirty() || (state && changed && (differentParent || state.associations.liens.length))) {
+        if (api.local) throw problem("La composition nécessite une connexion.");
+        if (state && differentParent && state.associations.liens.some(link=>
+          link.famille!=="desordres" && !delta.retraits.includes(link.id)))
+          throw problem("Le nouveau patrimoine impose de retirer explicitement les liens de composants existants ou de rétablir le rattachement initial.");
+        extras.composition = delta;
+      }
+    }
+    return {
+      committed:()=>composition?.acknowledge(),
+      calculated:()=>associatedOffline || localParent?.checked || (composition && composition.mode.value!==own),
+      dirty:()=>localParent?.checked || composition?.dirty(),
+      snapshot:()=>({context:context.value,officeValue,category:category?.value,localParent:localParent?.checked,...composition?.snapshot()}),
+      prepare,
+      save:(record,changes,extras,draftId) => {
+        if (extras.composition || (!api.local && (extras.revalider_decoupage || key===segments)))
+          return planned(api,key,record,changes,extras,extras.composition?"Emprise de la prestation":"Découpage proposé");
+        return api.mutation(key,record,changes,extras,draftId);
+      },
+    };
+  }
+
+  async function reclassify(api,key,id,done) {
+    const {dialog,group,actions,status} = modal("Reclasser au bureau");
+    const path = "/api/edition/"+key+"/"+id+"/reclassement";
+    const submit = node("button","Prévisualiser");
+    actions.append(submit);
+    submit.disabled = true;
+    const error = e => { status.textContent = e.message; };
+    try {
+      const plan = await api.send(path);
+      if (!dialog.open) return;
+      const {dependances:d,objet,destinations} = plan;
+      group.append(node("div",family(key)+" · "+objet.champs.designation));
+      const target = select(group,"Famille cible",[["","Choisir une famille"],
+        ...Object.keys(destinations).map(f=>[f,family(f)])]);
+      const fields = node("div");
+      group.append(fields);
+      let token = 0;
+      target.onchange = async () => {
+        const seq = ++token;
+        fields.replaceChildren();
+        status.textContent = "";
+        submit.disabled = true;
+        const destination = target.value;
+        const dest = destinations[destination];
+        if (!dest) return;
+        try {
+          if (!dest.forme_compatible || !dest.parent_compatible)
+            throw problem(!dest.forme_compatible?"Géométrie incompatible avec cette famille.":"Rattachement incompatible.");
+          if (d.urgences) throw problem("Reclassement impossible. Une ou plusieurs observations comportent un niveau d’urgence défini, réservé aux désordres. Si cette urgence est erronée, corrigez-la en Indéfini avant de reclasser.");
+          if (plan.collisions.length) throw problem("Cette identité existe déjà dans une autre famille.");
+          const spec = await api.loadForm(destination);
+          const parentField = spec.champs.find(f=>plan.parent[f.name]);
+          const options = "/api/edition/"+destination+"/options/";
+          const current = await api.send(options+parentField.name+"?id="+plan.parent[parentField.name]);
+          const live = () => seq===token && dialog.open;
+          if (!live()) return;
+          fields.append(node("p","Rattachement imposé · "+parentField.label+" · "+current.items[0].label));
+          const controls = [];
+          for (const name of dest.qualification) {
+            const f = spec.champs.find(i=>i.name===name);
+            const desc = api.descriptor(f,null);
+            const input = desc.kind==="select" ? select(fields,f.label,[["","Choisir"],...desc.options.filter(([v])=>v)])
+              : field(fields,f.label,node("input"));
+            input.required = f.required;
+            if (f.reference) GemapiEditing.attachOptions(input,options+name,live,
+              m=>{status.textContent=m;},api.send,{compact:true,label:f.label});
+            controls.push([f,input]);
+          }
+          const details = Object.entries(dest.specifiques);
+          const sourceFields = details.length ? (await api.loadForm(key)).champs : [];
+          const texts = await Promise.all(details.map(async ([name,value])=>{
+            const caption = sourceFields.find(f=>f.name===name)?.label || name.replace(/_id$/, "").replaceAll("_"," ");
+            if (!name.endsWith("_id")) return caption+" · "+value;
+            const source = await api.send("/api/edition/"+key+"/options/"+name+"?id="+encodeURIComponent(value));
+            return caption+" · "+(source.items[0]?.label || value);
+          }));
+          if (!live()) return;
+          const consent = details.length && check(fields,"Conserver dans le commentaire · "+
+            texts.join(", "),false);
+          const dependencies = [[d.observations,"observation"], [d.photos,"photo"], [d.desordres,"désordre"],
+            [d.principales?.length,"prestation principale","prestations principales"], [plan.associations.length,"lien"]]
+            .filter(([n])=>n).map(row=>count(...row));
+          fields.append(node("p","Identité, géométrie, création, désignation, commentaire et captures conservés. Fiche à revalider."),
+            node("div",dependencies.join(" · ") || "Aucune dépendance."));
+          submit.disabled = false;
+          submit.onclick = async () => {
+            if (controls.some(([,input])=>!input.reportValidity())) return;
+            const qualification = Object.fromEntries(controls.map(([f,input])=>[f.name,api.value(f,input)]));
+            const json = {destination,qualification,conserver_details:Boolean(consent?.checked)};
+            const lock = value => {
+              submit.disabled = target.disabled = value;
+              fields.inert = value;
+            };
+            lock(true);
+            try {
+              const preview = await api.send(path+"?action=previsualiser",{method:"POST",json});
+              if (!live()) return;
+              if (preview.avant.dependances.revision!==d.revision)
+                throw Object.assign(new Error("Les dépendances ont changé. Rouvrez la fiche."),{status:409});
+              status.textContent = "Confirmer le reclassement vers "+family(destination)+" ?";
+              submit.textContent = "Confirmer le reclassement";
+              submit.disabled = false;
+              submit.onclick = async () => {
+                submit.disabled = true;
+                try {
+                  const result = await api.sendWithReceipt(path+"?action=confirmer",
+                    {method:"POST",json,headers:{"If-Plan":preview.plan}});
+                  dialog.close();
+                  done(result.famille,result.objet.id);
+                } catch(e) { error(e); }
+              };
+            } catch(e) { error(e); if (e.status!==409) lock(false); }
+          };
+        } catch(e) { if (seq===token) error(e); }
+      };
+    } catch(e) { error(e); }
+  }
+  async function divide(api,id,done) {
+    const {dialog,group,actions,status} = modal("Découpage de la digue");
+    try {
+      const {objet:axis} = await api.loadForm("digues",id);
+      if (!dialog.open) return;
+      const release = capture(group,axis,axis.champs.designation);
+      dialog.addEventListener("close",()=>release?.());
+      const rows = axis.decoupage.troncons;
+      intervals(group,rows);
+      const rights = api.capabilities.get(segments);
+      const options = rows.map(r=>[r.id,r.designation]);
+      if (rights.creation) options.unshift(["",rows.length?"Ajouter une séparation":"Créer le découpage"]);
+      const selected = select(group,"Tronçon",options);
+      const start = field(group,"Début (m)",node("input"));
+      start.type = "number"; start.required = true; start.min = "0"; start.step = "any";
+      const label = field(group,"Désignation",node("input"));
+      label.placeholder = "Facultative";
+      const versions = {revision_trace:axis.revision,revision_troncons:axis.decoupage.revision};
+      const save = api.button("Prévisualiser",()=>run(false));
+      const remove = api.button("Supprimer",()=>run(true));
+      if (rows.length > 1 && rights.suppression)
+        actions.append(api.button("Retirer le découpage",()=>run(true,true)));
+      actions.append(remove,save);
+      selected.onchange = () => {
+        const row = rows.find(r=>r.id===selected.value);
+        remove.hidden = !row || !rights.suppression;
+        remove.textContent = rows.length===1?"Retirer le découpage":"Supprimer ce tronçon";
+        save.hidden = row ? !rights.edition : !rights.creation;
+        start.value = row?.debut_m ?? (rows.length?"":0);
+        start.readOnly = !rows.length || row===rows[0];
+        label.value = row?.designation || "";
+      };
+      selected.onchange();
+      async function run(deleting, entire=false) {
+        if (!deleting && (!start.reportValidity() || !label.reportValidity())) return;
+        if (deleting && !confirm(entire || rows.length===1 ? "Retirer les "+rows.length+" tronçon(s) de cette digue ?" :
+          "Supprimer « "+selected.selectedOptions[0].textContent+" » et conserver le découpage continu ?")) return;
+        group.inert = actions.inert = true;
+        dialog.oncancel = e=>e.preventDefault();
+        try {
+          const segment = entire ? rows[0].id : selected.value;
+          const state = segment ? (await api.loadForm(segments,segment)).objet : null;
+          if (deleting) {
+            await api.sendWithReceipt("/api/edition/"+segments+"/"+state.id+(entire?"?portee=decoupage":""),{method:"DELETE",headers:{
+              "If-Match":'"'+state.revision+'"',"If-Trace":axis.revision,"If-Troncons":axis.decoupage.revision,
+            }});
+          } else {
+            const fields = {designation:label.value,debut_m:start.value};
+            const extra = {...versions,contexte:contextFor(api)};
+            if (!state) {
+              if (!label.value) delete fields.designation;
+              fields.digue_id = id;
+              extra.creation_id = crypto.randomUUID();
+            }
+            await planned(api,segments,state,fields,extra,"Découpage proposé");
+          }
+          dialog.close();
+          done("digues",id);
+        } catch(e) {
+          status.textContent = e.message;
+          group.inert = e.status!==422;
+          for (const command of actions.querySelectorAll("button:not(:first-child)")) command.disabled = group.inert;
+          actions.inert = false;
+          dialog.oncancel = null;
+        }
+      }
+    } catch(e) { status.textContent = e.message; }
+  }
+
+  function recovery(host,api,key) {
+    const resume = api.pendingReceipt(key);
+    if (!resume) return;
+    const message = node("div");
+    const button = api.button("Vérifier l’opération en attente · "+family(key),async ()=>{
+      button.disabled = true;
+      try {
+        await resume();
+        message.textContent = "Opération confirmée. Relisez la fiche avant de poursuivre.";
+      } catch(e) { message.textContent = e.message; button.disabled = false; }
+    });
+    host.prepend(button,message);
+  }
+  async function relations(host,api,key,id,navigate,refresh,transfer) {
+    const actions = section(host);
+    actions.classList.add("business-relations","business-actions");
+    actions.setAttribute("role","group");
+    actions.setAttribute("aria-label","Réorganiser le patrimoine");
+    if (transfer) actions.append(transfer);
+    if (api.local || ![...targets(api),"prestations","digues",segments].includes(key)) return;
+    const block = section(host);
+    block.classList.add("business-relations");
+    recovery(block,api,key);
+    const done = (family,identifier) => {
+      window.InterPageBus?.publish("edition-validee",{famille:key,id});
+      window.InterPageBus?.publish("edition-validee",{famille:family,id:identifier});
+      refresh(family);
+      navigate(family,identifier);
+    };
+    try {
+      const spec = await api.loadForm(key,id);
+      if (!block.isConnected || api.local) return;
+      const state = spec.objet;
+      if (state.revision.startsWith("local:")) return;
+      if (api.capabilities.get(key)?.reclassement && contextFor(api)==="bureau")
+        actions.append(api.button("Reclasser",()=>reclassify(api,key,id,done)));
+      if (key==="digues" || key===segments) {
+        const axis = key==="digues"?id:state.champs.digue_id;
+        const rights = api.capabilities.get(segments);
+        if (rights?.creation || rights?.edition || rights?.suppression)
+          block.append(api.button("Découpage de la digue",()=>divide(api,axis,done)));
+        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}]);
+      }
+      if (key==="prestations") {
+        block.append(node("strong",state.origine_mesures),node("div",measures(state.mesures)));
+        for (const disorders of [false,true]) {
+          const rows = spec.objets.filter(r=>(r.famille==="desordres")===disorders);
+          if (!rows.length) continue;
+          const links = section(block,disorders?"Désordres associés":"Composants associés");
+          for (const r of rows) links.append(api.button([r.designation,family(r.famille),r.parent,
+            r.contribue_emprise?"Contributeur":"Informatif"].filter(Boolean).join(" · "),()=>navigate(r.famille,r.objet)));
+        }
+      } else if (spec.associations?.length) {
+        const links = section(block,"Prestations associées");
+        for (const r of spec.associations) links.append(api.button(r.designation+" · "+
+          (r.contribue_emprise?"Contributeur":"Informatif"),()=>navigate("prestations",r.prestation_id)));
+      }
+    } catch(e) { if (block.isConnected) block.textContent = e.message; }
+  }
+  window.BusinessEditing = {bind,relations,planned,contextFor};
+})();

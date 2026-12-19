@@ -5,7 +5,7 @@
   root.BaseDetailRepository = api;
 })(globalThis, function () {
   "use strict";
-  const geo = {aucune:"Sans localisation", propre:"Géométrie propre", calculée:"Tracé calculé sur la digue", rattachement:"Géométrie du rattachement"};
+  const geo = {associée:"Emprise des objets associés", aucune:"Sans localisation", propre:"Géométrie propre", calculée:"Tracé calculé sur la digue", rattachement:"Géométrie du rattachement"};
   function value(detail, {key}) {
     if (!Object.hasOwn(detail.values, key)) return {state:"notLoaded"};
     const value = detail.values[key];

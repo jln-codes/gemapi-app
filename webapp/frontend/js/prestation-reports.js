@@ -10,9 +10,9 @@
   ];
   const heritageCriteria = [
     ["cours_eau", "Cours d’eau"], ["systemes", "Systèmes d’endiguement"], ["digues", "Digues"],
-    ["troncons_virtuels", "Tronçons virtuels"], ["ah", "Aménagements hydrauliques"],
-    ["ah_ouvrage", "Ouvrages constitutifs AH"], ["ah_sections", "Sections AH"],
-    ["ah_stockage", "Stockages AH"], ["sites_terrestres", "Sites terrestres"],
+    ["troncons_virtuels", "Tronçons"], ["ah", "Aménagements hydrauliques"],
+    ["ah_ouvrage", "Ouvrages AH"], ["ah_sections", "Cours d’eau AH"],
+    ["ah_stockage", "Zones de stockage AH"], ["sites_terrestres", "Sites terrestres"],
   ];
   const prestationCriteria = [...businessCriteria, ...heritageCriteria];
   const structural = new Set(heritageCriteria.map(([key]) => key));

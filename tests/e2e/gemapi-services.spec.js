@@ -106,6 +106,9 @@ test("services sur demande, changement d’échéance, popup et effacement à la
   await page.locator("#ai-send").click();
   await expect(page.locator(".ai-message-assistant")).toContainText("Deux digues fictives.");
   await page.locator("#session-account").click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/carte");
+  await expect(page.getByLabel("Identifiant PostgreSQL")).toBeVisible();
   await expect(page.locator("#toggle-ai")).toBeDisabled();
   await expect(page.locator(".ai-message-assistant")).toHaveCount(0);
   await expect(page.locator(".vigicrues-station-marker")).toHaveCount(0);

@@ -221,7 +221,7 @@
         const icon = document.createElement("span");
         icon.className = "tree-kind-icon";
         icon.setAttribute("aria-hidden", "true");
-        icon.textContent = kind === "Aménagement hydraulique" ? "◈" : kind === "Zone de stockage" ? "▱" : "〰";
+        icon.textContent = kind === "Aménagement hydraulique" ? "◈" : kind === "Zone de stockage AH" ? "▱" : "〰";
         name.prepend(icon);
         name.setAttribute("aria-label", `${kind} : ${label(item)}`);
       }
@@ -331,7 +331,7 @@
       data.systemes.forEach((systeme) => {
         const digues = systeme.digues.map((digue) => {
           const virtuals = (digue.troncons_virtuels || []).map(row =>
-            createNode("Tronçons virtuels", row, digue, [], 3, {resource:"troncons_virtuels"}));
+            createNode("Tronçons", row, digue, [], 3, {resource:"troncons_virtuels"}));
           return createNode("Digue", digue, systeme, [...elementNodes(digue, 3), ...virtuals], 2);
         });
         systemsBranch.append(createNode("Système d'endiguement", systeme, null, digues, 1));
@@ -339,10 +339,10 @@
       const ahBranch = branch("Aménagements hydrauliques");
       for (const ah of data.amenagements_hydrauliques || []) {
         const children = [
-          ...(ah.zones_stockage || []).map(zone => createNode("Zone de stockage", zone, ah, elementNodes(zone, 3), 2,
+          ...(ah.zones_stockage || []).map(zone => createNode("Zone de stockage AH", zone, ah, elementNodes(zone, 3), 2,
             { showKindIcon: true, resource: "ah_stockage", typeLabel: "Zone" })),
-          ...(ah.ouvrages || []).map(o => createNode("Ouvrage d’aménagement",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_ouvrage"})),
-          ...(ah.sections || []).map(o => createNode("Section",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_sections"})),
+          ...(ah.ouvrages || []).map(o => createNode("Ouvrage AH",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_ouvrage"})),
+          ...(ah.sections || []).map(o => createNode("Cours d’eau AH",o,ah,elementNodes(o, 3),2,{showKindIcon:true,resource:"ah_sections"})),
         ];
         ahBranch.append(createNode("Aménagement hydraulique", ah, null, children, 1,
           { showKindIcon: true, resource: "ah" }));

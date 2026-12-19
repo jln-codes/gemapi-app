@@ -311,9 +311,9 @@
           return state;
         }, assets, draftId);
       },
-      async upload(key, state, slot, file) {
+      async upload(key, state, slot, file, contexte="terrain") {
         const meta = original(file, slot);
-        return vault.update((d) => intent(d, key, state, {}, {}, meta), [{ id: meta.ref, blob: file }]);
+        return vault.update((d) => intent(d, key, state, {}, {contexte}, meta), [{ id: meta.ref, blob: file }]);
       },
     };
   }

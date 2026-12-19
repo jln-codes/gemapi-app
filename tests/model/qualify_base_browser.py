@@ -83,6 +83,26 @@ def main():
                 SELECT (SELECT id FROM digues ORDER BY id LIMIT 1),CURRENT_DATE,'Visite témoin ' || n
                 FROM generate_series(1,360) n
             """)
+        if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
+            Fixture.admin.execute("""
+                INSERT INTO digues(id,designation,geom,systeme_endiguement_id)
+                SELECT '00000000-0000-4000-8000-000000000910','Digue PG03',geom,systeme_endiguement_id
+                FROM digues ORDER BY id LIMIT 1;
+                INSERT INTO desordres(id,digue_id,designation,geometry,type_desordre_id)
+                SELECT ('00000000-0000-4000-8000-0000000009'||n)::uuid,id,'Témoin PG03 '||n,
+                       ST_StartPoint(geom),'RefTypeDesordre:99'
+                FROM digues CROSS JOIN generate_series(11,65) n WHERE designation='Digue PG03';
+                INSERT INTO observations(desordre_id,date_observation,urgence_id)
+                VALUES ('00000000-0000-4000-8000-000000000912',CURRENT_DATE,'RefUrgence:4');
+                INSERT INTO reseaux_equipements(digue_id,nature_id,service_id,implantation_id,geometry)
+                SELECT d.id,r.nature_id,r.service_id,r.implantation_id,d.geom
+                FROM digues d CROSS JOIN reseaux_equipements r WHERE d.designation='Digue PG03' LIMIT 1;
+                INSERT INTO prestations(id,digue_id,designation,type_prestation_id,prestataire_id,
+                    technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT '00000000-0000-4000-8000-000000000970',d.id,'Prestation PG03',p.type_prestation_id,
+                    p.prestataire_id,p.technicien_id,p.statut_id,p.date_debut,p.date_fin,d.geom,'Prestation'
+                FROM digues d CROSS JOIN prestations p WHERE d.designation='Digue PG03' LIMIT 1
+            """)
         if os.getenv("GEMAPI_TEST_CADRAGE"):
             prepare_camera_fixture()
         if os.getenv("GEMAPI_TEST_BASE_FICHES"):

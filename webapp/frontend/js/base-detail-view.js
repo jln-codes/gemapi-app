@@ -8,11 +8,11 @@
 })(globalThis, function (Repository, DisplayDate) {
   "use strict";
   const states = { notLoaded: "Non chargé", unset: "Non renseigné", empty: "Vide", unresolved: "Valeur non résolue", error: "Indisponible" };
-  const longText = /^(commentaire|description|evolution|suite|photo_[12]_commentaire)$/;
+  const longText = /^(commentaire|description)$/;
   const labels = {urgence_id:"Urgence", suite_apporter_id:"Suite à apporter", type_id:"Type", cote_id:"Côté",
-    position_id:"Position", source_id:"Source", prestataire_id:"Prestataire", technicien_id:"Technicien",
+    position_id:"Position", source:"Origine de la donnée", prestataire_id:"Prestataire", technicien_id:"Technicien",
     systeme_endiguement_id:"Système d’endiguement", date_observation:"Date d’observation", date_photo:"Date de prise de vue",
-    evolution:"Évolution", nombre_desordres:"Nombre de désordres", suite_apporter:"Suite à apporter",
+    suite_apporter:"Suite à apporter",
     type_rive:"Type de rive", cote:"Côté", materiau:"Matériau", materiau_haut:"Matériau haut", materiau_bas:"Matériau bas"};
   function fieldLabel(name, fallback) {
     return labels[name] || (fallback?.match(/(?:\bid\b|^Identifiant du |^Identifiant de )/i) ? undefined : fallback)

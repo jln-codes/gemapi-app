@@ -58,16 +58,16 @@ FAMILIES = {
         "geometry", path="structures-constitutives"
     ),
     "troncons_virtuels": Family(
-        "Tronçons virtuels", "designation", "designation digue_id debut_m fin_m", "geom",
+        "Tronçons", "designation", "designation digue_id debut_m fin_m", "geom",
         path="troncons-virtuels"
     ),
     "ah": Family("Aménagements hydrauliques", "designation", "designation categorie cours_eau_id", path="amenagements-hydrauliques"),
-    "ah_ouvrage": Family("Ouvrages d’aménagement", "designation", "designation ah_id", "geom"),
+    "ah_ouvrage": Family("Ouvrages AH", "designation", "designation ah_id", "geom"),
     "ah_stockage": Family(
-        "Zones de stockage", "designation", "designation surface_m2 surface_ha surface_km2 ah_id", "geom", path="zones-stockage"
+        "Zones de stockage AH", "designation", "designation surface_m2 surface_ha surface_km2 ah_id", "geom", path="zones-stockage"
     ),
     "ah_sections": Family(
-        "Sections AH", "designation", "designation ah_id longueur_m commentaire version", "geom_reference"
+        "Cours d’eau AH", "designation", "designation ah_id longueur_m commentaire version", "geom_reference"
     ),
     "sites_terrestres": Family("Sites terrestres", "designation", "designation", "geom"),
     "vegetation": Family(

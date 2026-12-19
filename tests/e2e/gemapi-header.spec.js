@@ -119,9 +119,12 @@ for (const [view, width, height] of [
       expect(await layout(page)).toEqual(original);
     }
     await page.getByRole("button", {name:/Se déconnecter$/}).click();
-    await expect(priv).toBeDisabled();
+    await expect(page).toHaveURL(/\/$/,{timeout:20000});
     await expectLoginOnly(page);
     await capture(page, name + "-deconnecte");
+    await page.goto("/"+view);
+    await expectLoginOnly(page);
+    await expect(priv).toBeDisabled();
     let baseTab;
     if (view === "carte" && width === 1280) {
       baseTab = await context.newPage();
@@ -180,9 +183,14 @@ test("une vérification obsolète ne rouvre pas la session après déconnexion",
   }, {times:1});
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
   expect(await captured).toBe(200);
+  // Déconnecter depuis un second onglet pour laisser la réponse obsolète arriver au premier.
+  const second = await page.context().newPage();
+  await second.goto("/base");
+  await expect(second.locator("#session-account")).toHaveAttribute("title","Se déconnecter");
   const lateResponse = page.waitForResponse(r => new URL(r.url()).pathname === "/api/auth/me" && r.status() === 200);
   try {
-    await page.locator("#session-account").click();
+    await second.locator("#session-account").click();
+    await expect(second).toHaveURL(/\/$/,{timeout:20000});
     await expectLoginOnly(page);
   } finally { release(); }
   await (await lateResponse).finished();
@@ -193,17 +201,17 @@ test("une vérification obsolète ne rouvre pas la session après déconnexion",
 test("serveur indisponible en session terrain puis retour de PostgreSQL", async ({page}) => {
   await login(page);
   const account = page.locator("#session-account");
-  await expect(account.locator('[data-session-icon="database"]')).toBeVisible();
+  await expect(account.locator('.icon-tabler-power')).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(true);
   await page.route("**/api/auth/me", route => route.fulfill({status:503}));
   await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
   await expect(account).toHaveAttribute("title", "Se connecter");
-  await expect(account.locator('[data-session-icon="database-off"]')).toBeVisible();
+  await expect(account.locator('.icon-tabler-power')).toBeVisible();
   await account.click();
   await expectLoginOnly(page);
   await page.unroute("**/api/auth/me");
   await expect(account).toHaveAttribute("title", "Se déconnecter", {timeout:15000});
-  await expect(account.locator('[data-session-icon="database"]')).toBeVisible();
+  await expect(account.locator('.icon-tabler-power')).toBeVisible();
   await expect(page.locator("#session-login")).toBeHidden();
   await account.click();
   await expectLoginOnly(page);

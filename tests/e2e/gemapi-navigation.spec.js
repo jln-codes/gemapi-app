@@ -96,6 +96,7 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
   await page.screenshot({path:info.outputPath("transfert.png")});
   const update = page.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/"+old.id));
   await dialog.locator("[data-confirm]").click();
+  await page.locator(".business-dialog").getByRole("button",{name:"Confirmer",exact:true}).click();
   const response = await update;
   expect(response.status()).toBe(200);
   expect(response.request().postDataJSON().champs).toEqual(Object.fromEntries(parents.map(k=>[k,k===target?id:null])));

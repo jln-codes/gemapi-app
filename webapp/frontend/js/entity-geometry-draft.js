@@ -98,7 +98,12 @@
       for (let i = 0; i < coordinates.length; i++)
         yield* vertices(coordinates[i], [...path, i + 1]);
     }
-    const sequence = vertices(geometry?.coordinates);
+    function* members(shape, path = []) {
+      if (shape?.type === "GeometryCollection") {
+        for (const [i, child] of shape.geometries.entries()) yield* members(child, [...path, i + 1]);
+      } else yield* vertices(shape?.coordinates, path);
+    }
+    const sequence = members(geometry);
     let next = sequence.next();
     if (next.done) {
       add("Coordonnées", geometry ? "Géométrie sans coordonnées affichables" : "Géométrie non renseignée");
@@ -169,6 +174,7 @@
   function mountReadDetail(container, detail, isCurrent) {
     const doc = container.ownerDocument;
     const source = {
+      associée: "Emprise des objets associés",
       propre: "Géométrie propre",
       rattachement: detail.famille === "prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",
       calculée: "Géométrie calculée sur le tracé de la digue",
