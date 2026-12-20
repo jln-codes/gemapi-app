@@ -185,6 +185,8 @@ def snapshot_columns(key, schema):
         projection.append(f"(SELECT fin_m FROM {schema}.troncons_virtuels_carte WHERE id=t.id) AS fin_m")
     if key == "photos":
         projection.append("t.storage_key IS NOT NULL AS reference_fichier")
+    if key == "digues":
+        projection.append("t.longueur_m")
     if key == "prestations":
         projection.extend(("t.origine_mesures", "t.capture_le", "t.mode_geometrique"))
     if key in ("prestations", "desordres"):
@@ -213,8 +215,6 @@ def snapshot(db, key, identifier, lock=False):
             type_geometrie_postgis FROM {db.schema}.prestations_effectives WHERE id=%s""", (identifier,))[0]
     if key == "observations":
         extra["geometry_effective"] = db.rows(f"SELECT ST_AsGeoJSON(ST_Transform(cible.geom,4326),15)::json AS geometry FROM {db.source(key)} t {db.observation_location(key)} WHERE t.id=%s", (identifier,))[0]["geometry"]
-    if key == "digues":
-        extra["longueur_m"] = db.rows(f"SELECT longueur_m FROM {db.schema}.digues WHERE id=%s", (identifier,))[0]["longueur_m"]
     if key == "troncons_virtuels":
         parent = snapshot(db, "digues", state["digue_id"])
         extra["longueur_m"] = next((r["longueur_m"] for r in parent["decoupage"]["troncons"]
@@ -240,6 +240,8 @@ def snapshot_row(key, state, extra=None):
     extra = dict(extra or {})
     if "geometry_effective" in state:
         extra["geometry_effective"] = state.pop("geometry_effective")
+    if key == "digues":
+        extra["longueur_m"] = state.pop("longueur_m")
     if key == "photos":
         extra["reference_fichier"] = state.pop("reference_fichier")
     capture = {k: state.pop(k) for k in ("origine_mesures", "capture_le", "mode_geometrique")} if key == "prestations" else {}
