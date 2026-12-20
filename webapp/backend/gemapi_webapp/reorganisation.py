@@ -1,5 +1,7 @@
 """Plans individuels de réorganisation sur les familles du catalogue 907."""
 
+from datetime import date
+
 from psycopg.types.json import Jsonb
 from pydantic import Field, StrictBool
 
@@ -11,7 +13,7 @@ from .map_reads import fail
 
 class Reclassification(Contract):
     destination: str
-    qualification: dict = Field(max_length=3)
+    qualification: dict = Field(max_length=4)
     conserver_details: StrictBool = False
 
 
@@ -63,9 +65,11 @@ def inspect(db, family, identifier, *, lock=False):
         targets[key] = {
             "forme_compatible": shape in editing.ALLOWED_SHAPES[key],
             "parent_compatible": bool(parent.keys() & PARENTS[key].keys()),
-            "qualification": sorted(set(editing.FIELDS[key].split()) - COMMON),
+            "qualification": sorted((set(editing.FIELDS[key].split()) - COMMON)
+                                    | ({"date_debut"} if family == "desordres" else set())),
             "specifiques": {k: v for k, v in fields.items() if v is not None
                             and k not in LAND and (k not in COMMON or
+                                (family == "desordres" and k in {"date_debut", "date_fin"}) or
                                 (key == "parties_physiques" and k == "position_id"))},
         }
     dependencies = db.rows(f"""
@@ -103,6 +107,13 @@ def reclassify(db, source, identifier, body, confirm):
         fail(422, "Le support actuel ne peut pas porter la cible.")
     if source == "desordres" and deps["urgences"]:
         fail(422, "Reclassement impossible. Une ou plusieurs observations comportent un niveau d’urgence défini, réservé aux désordres. Si cette urgence est erronée, corrigez-la en Indéfini avant de reclasser.")
+    if source == "desordres":
+        tracking = body.qualification.get("date_debut")
+        try:
+            if not isinstance(tracking, str) or date.fromisoformat(tracking).isoformat() != tracking:
+                raise ValueError
+        except ValueError:
+            fail(422, "Renseignez une date de début de suivi patrimonial valide.")
     if set(body.qualification) != set(target["qualification"]):
         fail(422, "Précisez exactement les attributs de qualification de la destination.")
     for name, value in body.qualification.items():

@@ -44,6 +44,7 @@
         !(record && f.parent_unique && HeritageTransfer.available(api,key)) &&
         !Object.hasOwn(fixed,f.name) && !(parent && key === "photos" && f.parent_unique) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
       const controls = new Map(), initial = new Map();
+      const today = !record && !held ? api.localCivilDate() : undefined;
       const status = document.createElement("p");
       status.className = "base-detail__editor-status";
       status.setAttribute("role", "status");
@@ -67,7 +68,7 @@
           controls.set(parentSelector.field.name,family);
           addField(parentSelector.field.name,parentSelector.field.label,family,"wide");
         }
-        const value = record ? record.champs[field.name] : field.default;
+        const value = api.initialFieldValue(key,field,record,today);
         const descriptor = api.descriptor(field,value);
         const input = document.createElement(["select", "textarea"].includes(descriptor.kind) ? descriptor.kind : "input");
         if (input.tagName === "INPUT") {

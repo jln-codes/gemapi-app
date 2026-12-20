@@ -405,8 +405,13 @@
           for (const name of dest.qualification) {
             const f = spec.champs.find(i=>i.name===name);
             const desc = api.descriptor(f,null);
-            const input = desc.kind==="select" ? select(fields,f.label,[["","Choisir"],...desc.options.filter(([v])=>v)])
-              : field(fields,f.label,node("input"));
+            const caption = name === "date_debut" ? "Début du suivi patrimonial" : f.label;
+            const input = desc.kind==="select" ? select(fields,caption,[["","Choisir"],...desc.options.filter(([v])=>v)])
+              : field(fields,caption,node("input"));
+            if (desc.kind === "date") {
+              input.type = "date";
+              input.value = api.localCivilDate();
+            }
             input.required = f.required;
             if (f.reference) GemapiEditing.attachOptions(input,options+name,live,
               m=>{status.textContent=m;},api.send,{compact:true,label:f.label});
@@ -415,7 +420,9 @@
           const details = Object.entries(dest.specifiques);
           const sourceFields = details.length ? (await api.loadForm(key)).champs : [];
           const texts = await Promise.all(details.map(async ([name,value])=>{
-            const caption = sourceFields.find(f=>f.name===name)?.label || name.replace(/_id$/, "").replaceAll("_"," ");
+            const caption = key === "desordres" && name === "date_debut" ? "Début du désordre" :
+              key === "desordres" && name === "date_fin" ? "Fin du désordre" :
+              sourceFields.find(f=>f.name===name)?.label || name.replace(/_id$/, "").replaceAll("_"," ");
             if (!name.endsWith("_id")) return caption+" · "+value;
             const source = await api.send("/api/edition/"+key+"/options/"+name+"?id="+encodeURIComponent(value));
             return caption+" · "+(source.items[0]?.label || value);

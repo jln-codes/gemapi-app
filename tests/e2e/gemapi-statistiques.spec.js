@@ -240,7 +240,7 @@ test("création, géométrie, rattachement et suppression d’un stockage actual
     expect(destination).toBeTruthy();
     await page.bringToFront();
 
-    extra = (await mutate(null,{ah_id:scope.id,designation:"Stockage de qualification",geom:original})).id;
+    extra = (await mutate(null,{ah_id:scope.id,designation:"Stockage de qualification",date_debut:"2024-01-01",geom:original})).id;
     await visibleCount(page,"ah_stockage",baseline+1);
     const doubled = await metric(page,"stockages_ha").locator("dd").first().textContent();
     expect(doubled).not.toBe(surface);

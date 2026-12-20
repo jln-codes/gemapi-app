@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { closeTestSession } = require("./fixtures/close-test-session");
 const fs = require("node:fs");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Recette terrain avec PostgreSQL jetable.");
-test.use({ trace: "off" });
+test.use({ trace: "off", timezoneId: "America/Los_Angeles" });
 test.beforeEach(async ({ context, baseURL }) => {
   await context.route("**/*", (route) =>
     new URL(route.request().url()).origin === new URL(baseURL).origin ? route.continue() : route.abort(),
@@ -49,7 +49,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   context,
   baseURL,
 }) => {
-  test.setTimeout(220000);
+  test.setTimeout(360000);
   const suffix = require("node:crypto").randomUUID();
   const observationTitle = "Observation privée du terrain " + suffix;
   const photoTitle = "Original privé du terrain " + suffix;
@@ -69,12 +69,13 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   const storedSheet = field.locator("#map-read-detail");
   await expect(storedSheet.getByText("10/01/2026", {exact:true})).toBeVisible();
   await expect(storedSheet.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
+  await field.clock.setFixedTime("2026-12-20T07:59:59Z");
   await createFromMap(field,"observations");
   const form = field.locator("#terrain-edition");
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await expect(form.locator("[name=urgence_id] option[value='']")).toHaveCount(0);
   await form.locator("[name=designation]").fill(observationTitle);
-  await form.locator("[name=date_observation]").fill("2026-11-17");
+  await expect(form.locator("[name=date_observation]")).toHaveValue("2026-12-19");
   await form.getByLabel("Famille patrimoniale").selectOption("desordre_id");
   const target = form.locator("[name=desordre_id]");
   await target.focus();
@@ -82,7 +83,9 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await target.selectOption({ index: 1 });
   const selectedParent = await target.inputValue();
   await expect(field.locator("#field-state")).toContainText("Brouillon conservé");
+  await field.clock.setFixedTime("2026-12-20T08:00:01Z");
   await field.reload();
+  await expect(form.locator("[name=date_observation]")).toHaveValue("2026-12-19", {timeout:45000});
   await expect(form.getByLabel("Famille patrimoniale")).toHaveValue("desordre_id");
   await expect(target).toHaveValue(selectedParent);
   await form.getByRole("button", { name: "Enregistrer" }).click();
@@ -146,6 +149,12 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
     headers: await owner(restored),
   });
   expect(await content.body()).toEqual(fs.readFileSync("demo/photos/photo_4x3.jpg"));
+  const actualObservation = await restored.evaluate(async title=>{
+    const result = await GemapiEditing.send("/api/consultation/recherche?famille=observations&q="+encodeURIComponent(title));
+    const match = result.items.find(row=>row.famille==="observations");
+    return (await GemapiEditing.loadForm("observations",match.id)).objet.champs.date_observation;
+  },observationTitle);
+  expect(actualObservation).toBe("2026-12-19");
   const other = await context.newPage();
   await closeTestSession({ context, baseURL });
   await login(other, "prestataire");

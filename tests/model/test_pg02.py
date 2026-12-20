@@ -153,7 +153,11 @@ class Operations(DisposableDemo, unittest.TestCase):
 
     def transition(self, client, source, destination, identifier, qualifications, possible=True):
         url = f"/api/edition/{source}/{identifier}/reclassement"
-        body = {"destination": destination, "qualification": qualifications[destination], "conserver_details": True}
+        before = self.form(client,source,identifier)["champs"]
+        selected = dict(qualifications[destination])
+        if source == "desordres":
+            selected["date_debut"] = "2027-01-02"
+        body = {"destination": destination, "qualification": selected, "conserver_details": True}
         plan = self.check(client.post(url + "?action=previsualiser", json=body), 200 if possible else 422)
         if not possible:
             self.assertIn("géométrie", plan["detail"])
@@ -164,6 +168,13 @@ class Operations(DisposableDemo, unittest.TestCase):
         self.assertFalse(result["objet"]["champs"]["valid"])
         self.assertEqual(result["objet"]["auteur"], "patrimoine")
         self.assertEqual(result["famille"], destination)
+        after = result["objet"]["champs"]
+        if source == "desordres":
+            self.assertEqual((after["date_debut"], after["date_fin"]), ("2027-01-02", None))
+            self.assertIn(before["date_debut"],after["commentaire"])
+        else:
+            self.assertEqual((after["date_debut"], after["date_fin"]),
+                             (before["date_debut"], before["date_fin"]))
         self.assertEqual(result, self.check(client.post(url + "?action=confirmer", json=body, headers=headers)))
 
     def test_all_transitions_and_dependents(self):
@@ -220,7 +231,7 @@ class Operations(DisposableDemo, unittest.TestCase):
         self.admin.execute("UPDATE desordres SET type_desordre_id='RefTypeDesordre:99' WHERE id=%s", (identifier,))
         url = f"/api/edition/desordres/{identifier}/reclassement"
         destination = "reseaux_equipements"
-        body = {"destination": destination, "qualification": self.qualifications()[destination],
+        body = {"destination": destination, "qualification": {**self.qualifications()[destination],"date_debut":"2027-01-02"},
                 "conserver_details": True}
         for user in ("prestation", "lecture"):
             with self.login(user) as c:
@@ -229,6 +240,11 @@ class Operations(DisposableDemo, unittest.TestCase):
         with self.login("patrimoine") as c:
             plan = self.check(c.get(url))
             self.assertEqual(len(plan["destinations"]), 8)
+            self.assertIn("date_debut",plan["destinations"][destination]["qualification"])
+            self.assertIn("date_debut",plan["destinations"][destination]["specifiques"])
+            for invalid in (None,"","2027-02-30"):
+                self.assertIn("suivi patrimonial",self.check(c.post(url+"?action=previsualiser",
+                    json={**body,"qualification":{**body["qualification"],"date_debut":invalid}}),422)["detail"])
             self.check(c.post(url + "?action=previsualiser", json={**body, "conserver_details": False}), 422)
             token = self.check(c.post(url + "?action=previsualiser", json=body))["plan"]
             headers = {"If-Plan": token, "Operation-Id": uid()}
@@ -406,7 +422,7 @@ class Operations(DisposableDemo, unittest.TestCase):
     def test_revoke_after_preview_and_rollback(self):
         identifier = self.disorder()
         url = f"/api/edition/desordres/{identifier}/reclassement"
-        body = {"destination":"vegetation","qualification":self.qualifications()["vegetation"]}
+        body = {"destination":"vegetation","qualification":{**self.qualifications()["vegetation"],"date_debut":"2027-01-02"},"conserver_details":True}
         with self.login("patrimoine") as c:
             preview = self.check(c.post(url+"?action=previsualiser",json=body))
             function = "reclasser(text,text,uuid,text,jsonb,boolean)"
@@ -453,7 +469,7 @@ class Operations(DisposableDemo, unittest.TestCase):
     def test_first_observation_during_reclassification(self):
         obj = self.disorder()
         path = f"/api/edition/desordres/{obj}/reclassement"
-        body = {"destination": "vegetation", "qualification": self.qualifications()["vegetation"]}
+        body = {"destination": "vegetation", "qualification": {**self.qualifications()["vegetation"],"date_debut":"2027-01-02"},"conserver_details":True}
         with self.login("patrimoine") as client, ThreadPoolExecutor(1) as pool:
             plan = self.check(client.post(path + "?action=previsualiser", json=body))
             self.assertEqual(plan["avant"]["dependances"]["observations"], 0)

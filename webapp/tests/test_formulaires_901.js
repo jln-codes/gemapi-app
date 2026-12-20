@@ -93,3 +93,39 @@ test("le dessin numérique conserve chaque sommet XY et exige une surface fermé
     ["Polygon","0 0\n1 1\n2 1\n3 1"],["MultiPoint","0 0"],["Point",""]])
     assert.throws(() => geometry.geometryFromVertexText(type,raw));
 });
+
+test("dates initiales locales au changement de jour, modification et effacement", () => {
+  const {api} = app();
+  const originalTZ = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    const before = new Date("2026-12-20T07:59:59Z");
+    const after = new Date("2026-12-20T08:00:00Z");
+    assert.equal(api.localCivilDate(before),"2026-12-19");
+    assert.equal(api.localCivilDate(after),"2026-12-20");
+    process.env.TZ = "Pacific/Kiritimati";
+    assert.equal(api.localCivilDate(new Date("2026-12-19T10:00:00Z")),"2026-12-20");
+    const dateField = {name:"date_debut",type:"date",required:true};
+    const today = "2026-12-20";
+    for (const key of ["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
+      "milieux_naturels","parties_physiques","structures_constitutives","ouvrages_hydrauliques",
+      "ouvrages_particuliers","reseaux_equipements","equipements_mesure","cheminements","vegetation","desordres"]) {
+      assert.equal(api.initialFieldValue(key,dateField,null,today),today,key);
+      assert.equal(api.initialFieldValue(key,dateField,{champs:{date_debut:"2024-01-01"}},today),"2024-01-01",key);
+    }
+    for (const key of ["prestations","troncons_virtuels","cours_eau","photos"])
+      assert.equal(api.initialFieldValue(key,dateField,null,today),undefined,key);
+    assert.equal(api.initialFieldValue("observations",{name:"date_observation",required:true},null,today),today);
+    assert.equal(api.initialFieldValue("digues",{name:"date_fin",required:false},null,today),undefined);
+    assert.equal(api.initialFieldValue("digues",dateField,null,undefined),undefined);
+    const controls = new Map([["date_debut",{value:"2026-12-19"}]]);
+    const snapshot = new Map([["date_debut","2026-12-19"]]);
+    assert.equal(api.changedFields([dateField],controls,snapshot,true).date_debut,"2026-12-19");
+    controls.get("date_debut").value = "";
+    assert.equal(api.changedFields([dateField],controls,snapshot,false).date_debut,null);
+    assert.equal(api.changedFields([dateField],controls,snapshot,true).date_debut,undefined);
+  } finally {
+    if (originalTZ === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTZ;
+  }
+});

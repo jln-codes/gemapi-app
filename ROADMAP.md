@@ -34,7 +34,7 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | Chantier | Statut | Travail restant / dépendance |
 |---|---|---|
 | GEMAPI-PG-03 | Clôturé le 19 décembre 2026 | [Interfaces Base et Carte](docs/GEMAPI-MUTATIONS.md) raccordées aux commandes 906, captures mixtes et acquisitions photographiques par filiation. |
-| GEMAPI-PG-920 | Clôturé le 20 décembre 2026 | Modèle PostgreSQL 907 aligné sur GEMAPI 920, reconstruction de Montagny et interfaces sur le modèle courant. |
+| GEMAPI-PG-920 | Clôturé le 20 décembre 2026 | Modèle 907 et Montagny comparés au contrat 920 qualifié. Chronologie concurrente, observations localisées, dates civiles locales et reclassements qualifiés sous SQL, API, Base, Carte et PWA. |
 | GEMAPI-PG-04 | Prévu après validation de GEMAPI-PG-920 | Réutiliser les liens, mesures et libellés de Base et Carte pour les Vues, statistiques, rapports et exports du modèle convergé. |
 | GEMAPI-PG-05 | Prévu après PG-04 | PWA, concurrence et réconciliation terrain. |
 | GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |

@@ -79,3 +79,5 @@ Le magasin de projection évalue l’espace disponible selon l’estimation du n
 
 
 La projection 907 conserve la géométrie propre nullable des observations. La localisation héritée est déterminée à partir des parents consultables dans la projection. Une intention de retrait transmet explicitement NULL. Le rejeu vérifie la chronologie et les rattachements auprès du serveur et conserve le brouillon en cas de refus. Les dossiers d’un autre modèle restent récupérables selon les protections de compatibilité des intentions.
+
+Le formulaire initialise les dates métier requises avec la date civile locale du terminal lors de sa création. Le brouillon préserve la proposition ou sa correction explicite, y compris si le terminal franchit minuit. Les intentions contiennent ces valeurs avant transmission. Le rejeu ne recalcule aucune date métier.

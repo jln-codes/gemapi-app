@@ -11,7 +11,7 @@ from test_map_consultation import DisposableDemo, SCHEMA
 
 
 POINT = "POINT(2 2)"
-NETWORK = Jsonb(dict(nature_id="IND", service_id="IND", implantation_id="IND"))
+NETWORK = Jsonb(dict(nature_id="IND", service_id="IND", implantation_id="IND", date_debut="2027-01-02"))
 CAPTURE = """SELECT ST_AsEWKB(geom),capture_le,nombre_points,longueur_m,surface_m2,quantite,unite
              FROM prestations WHERE id=%s"""
 
@@ -148,8 +148,14 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.db.execute("UPDATE desordres SET geometry=ST_Translate(geometry,10,10) WHERE id=%s", (obj,))
         identity = "SELECT cree_le,cree_par,ST_AsEWKB(geometry),designation FROM {} WHERE id=%s"
         expected = self.db.execute(identity.format("desordres"),(obj,)).fetchone()
+        self.db.execute("UPDATE desordres SET date_fin='2025-01-01' WHERE id=%s",(obj,))
+        self.denied(cmd,obj,self.one(revision,obj),Jsonb(dict(nature_id="IND",service_id="IND",implantation_id="IND")))
         self.one(cmd,obj,self.one(revision,obj),NETWORK)
         self.check_end()
+        period = self.db.execute("SELECT date_debut::text,date_fin,commentaire FROM reseaux_equipements WHERE id=%s",(obj,)).fetchone()
+        self.assertEqual(period[:2],("2027-01-02",None))
+        self.assertIn("2024-01-01",period[2])
+        self.assertIn("2025-01-01",period[2])
         self.assertEqual(self.db.execute(identity.format("reseaux_equipements"),(obj,)).fetchone(),expected)
         self.assertEqual(self.db.execute("SELECT valid,modifie_par FROM reseaux_equipements WHERE id=%s",
                                          (obj,)).fetchone(),(False,"patrimoine"))
@@ -163,6 +169,8 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.check_end()
         self.assertEqual(self.one("SELECT ouvrage_particulier_id FROM prestations_objets WHERE id=%s",link),obj)
         self.assertEqual(self.db.execute(CAPTURE,(pid,)).fetchone(),capture)
+        self.assertEqual(self.db.execute("SELECT date_debut::text,date_fin FROM ouvrages_particuliers WHERE id=%s",(obj,)).fetchone(),
+                         ("2027-01-02",None))
 
     def test_contexte_et_droits(self):
         for context in ("bureau", "terrain", "reprise"):

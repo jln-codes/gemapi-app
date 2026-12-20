@@ -1722,13 +1722,21 @@ BEGIN
         WHEN 'cheminements' THEN ARRAY['type_cheminement_id']
         WHEN 'vegetation' THEN ARRAY['famille_vegetation','invasive']
         ELSE ARRAY['type_id'] END;
+    IF source='desordres' THEN
+        recevables:=array_append(recevables,'date_debut');
+        IF jsonb_typeof(qualification->'date_debut') IS DISTINCT FROM 'string'
+           OR qualification->>'date_debut' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+            RAISE EXCEPTION 'Renseignez le début du suivi patrimonial.' USING ERRCODE='23514';
+        END IF;
+    END IF;
     IF jsonb_typeof(qualification) IS DISTINCT FROM 'object' OR NOT qualification ?& recevables
        OR qualification-recevables<>'{}' THEN
         RAISE EXCEPTION 'Qualification de destination incomplète ou interdite' USING ERRCODE='23514';
     END IF;
     attributs:=support||qualification||jsonb_build_object('id',cible,'designation',fiche->'designation',
         'commentaire',fiche->'commentaire','cote_id',fiche->'cote_id',
-        'date_debut',fiche->'date_debut','date_fin',fiche->'date_fin');
+        'date_debut',CASE WHEN source='desordres' THEN qualification->'date_debut' ELSE fiche->'date_debut' END,
+        'date_fin',CASE WHEN source='desordres' THEN NULL ELSE fiche->'date_fin' END);
     IF destination<>'parties_physiques' AND fiche ? 'position_id' THEN
         attributs:=attributs||jsonb_build_object('position_id',fiche->'position_id');
     END IF;
@@ -1738,6 +1746,9 @@ BEGIN
         'date_debut','date_fin','valid','version','cree_par','cree_le','modifie_par','date_modification']
         - ARRAY(SELECT jsonb_object_keys(gemapi.support(fiche))));
     IF destination<>'parties_physiques' THEN residu:=residu-'position_id'; END IF;
+    IF source='desordres' THEN
+        residu:=residu||jsonb_strip_nulls(jsonb_build_object('date_debut',fiche->'date_debut','date_fin',fiche->'date_fin'));
+    END IF;
     IF residu<>'{}' THEN
         IF conserver_details IS NOT TRUE THEN
             RAISE EXCEPTION 'Conservation explicite requise pour %',residu USING ERRCODE='23514';

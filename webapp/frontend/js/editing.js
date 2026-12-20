@@ -111,6 +111,21 @@
     return link;
   }
   const numeric = new Set(["numeric", "int4", "int8", "float8"]);
+  function localCivilDate(now = new Date()) {
+    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+  }
+  const datedOnCreation = new Set([
+    "systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections","milieux_naturels",
+    "parties_physiques","structures_constitutives","ouvrages_hydrauliques","ouvrages_particuliers",
+    "reseaux_equipements","equipements_mesure","cheminements","vegetation","desordres",
+  ]);
+  function initialFieldValue(family, field, record, today) {
+    if (record) return record.champs[field.name];
+    if ((family === "observations" && field.name === "date_observation") ||
+        (datedOnCreation.has(family) && field.name === "date_debut"))
+      return today;
+    return field.default;
+  }
   function descriptor(field, value) {
     const kind =
       field.reference || field.choices || field.type === "bool"
@@ -361,6 +376,8 @@
     permissions,
     capabilities,
     descriptor,
+    localCivilDate,
+    initialFieldValue,
     parentSelector,
     canEdit,
     allowedPhoto,

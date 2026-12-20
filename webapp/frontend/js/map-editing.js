@@ -118,9 +118,10 @@
       host.replaceChildren(view.element);
       map.invalidateSize();
       view.sync({ mode: id ? "edit" : "create", objectId: id });
+      const today = !state && !held ? api.localCivilDate() : undefined;
       for (const field of inputs) {
         const input = view.controls.get(field.name);
-        const v = state ? state.champs[field.name] : field.default;
+        const v = api.initialFieldValue(key,field,state,today);
         input.value = v ?? "";
         initial.set(field.name, input.value);
         if (field.reference) {

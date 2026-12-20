@@ -2,7 +2,7 @@ const {test,expect} = require("@playwright/test");
 const {enterSession,expectLoginOnly} = require("./fixtures/session-login");
 const {closeTestSession} = require("./fixtures/close-test-session");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD,"PostgreSQL jetable requis.");
-test.use({trace:"off"});
+test.use({trace:"off",timezoneId:"America/Los_Angeles"});
 test.afterEach(closeTestSession);
 test.beforeEach(async ({page})=>{ page.setDefaultTimeout(25000); });
 const id = n => "00000000-0000-4000-8000-000000000"+n;
@@ -107,6 +107,8 @@ test("Reclassement individuel, refus d’urgence et choix explicite sur écran �
       await expect(input.locator("option").nth(1)).toBeAttached();
       await input.selectOption({index:1});
     }
+    await dialog.getByLabel("Début du suivi patrimonial").fill("2027-01-02");
+    await expect(dialog).toContainText("Début du désordre");
     await dialog.getByRole("checkbox").check();
     await shot(page,"reclassement-mobile");
     expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
@@ -115,6 +117,8 @@ test("Reclassement individuel, refus d’urgence et choix explicite sur écran �
     await expect(dialog).toHaveCount(0);
     const target = await read(page,"reseaux_equipements",n);
     expect(target.champs.valid).toBe(false);
+    expect(target.champs.date_debut).toBe("2027-01-02");
+    expect(target.champs.date_fin).toBeNull();
     await expect(page.locator("#map-read-detail")).toContainText("Témoin PG03 11");
   }
 });
@@ -148,12 +152,20 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await expect(page.locator(".business-dialog")).toHaveCount(0,{timeout:15000});
   expect((await read(page,"digues",910)).decoupage.troncons).toEqual([]);
   await page.goto("/carte");
+  await page.clock.setFixedTime("2026-12-20T07:59:59Z");
   await page.locator("#toggle-create-menu").click();
   await page.locator('details:has([data-create-type="systemes"]) > summary').click();
   await page.locator('[data-create-type="systemes"]').click();
   const form = page.locator("#terrain-edition");
   await form.locator("[name=designation]").fill("Création terrain");
-  await form.locator('[name="date_debut"]').fill("2024-01-01");
+  const start = form.locator('[name="date_debut"]');
+  await expect(start).toHaveValue("2026-12-19");
+  await expect(form.locator("[name=date_fin]")).toHaveValue("");
+  await start.fill("");
+  expect(await start.evaluate(input=>input.validity.valueMissing)).toBe(true);
+  await page.clock.setFixedTime("2026-12-20T08:00:01Z");
+  await expect(start).toHaveValue("");
+  await start.fill("2024-01-01");
   const panel = page.locator("#editor-panel");
   const intent = panel.getByRole("combobox",{name:"Saisie",exact:true});
   const validation = form.locator("[name=valid]");
@@ -166,7 +178,9 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await intent.selectOption("terrain");
   const result = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/systemes-endiguement"));
   await action(panel,"Enregistrer").click();
-  expect((await (await result).json()).champs.valid).toBe(false);
+  const created = await (await result).json();
+  expect(created.champs.valid).toBe(false);
+  expect(created.champs.date_debut).toBe("2024-01-01");
   await expect(form).toHaveCount(0);
   await page.locator("#network-status + #session-account").click();
   await expect(page).toHaveURL(/\/$/,{timeout:20000});
@@ -275,4 +289,30 @@ test("907 · observation localisée et retrait explicite",async ({page})=>{
   const after=await page.evaluate(async uid=>GemapiEditing.send("/api/observations/"+uid),object.id);
   expect(after.origine).toBe("rattachement");
   expect(after.geometry_propre).toBeNull();
+});
+
+
+test("907 · date civile de création dans Base et conservation à l’édition",async ({page})=>{
+  await login(page);
+  await page.clock.setFixedTime("2026-12-20T07:59:59Z");
+  await detail(page,"digues",910);
+  await action(page,"Ajouter une observation").click();
+  const form = page.locator(".base-detail-editor");
+  const day = form.locator("[name=date_observation]");
+  await expect(day).toHaveValue("2026-12-19");
+  await day.fill("");
+  expect(await day.evaluate(input=>input.validity.valueMissing)).toBe(true);
+  await page.clock.setFixedTime("2026-12-20T08:00:01Z");
+  await expect(day).toHaveValue("");
+  await day.fill("2026-12-18");
+  await form.locator("[name=designation]").fill("Date civile Base");
+  const response = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/observations"));
+  await action(form,"Enregistrer").click();
+  const saved = await response;
+  expect(saved.status()).toBe(201);
+  const observation = await saved.json();
+  expect(observation.champs.date_observation).toBe("2026-12-18");
+  await page.goto("/base?entity=observations&id="+observation.id);
+  await page.locator("#data-entity-detail-edit").click();
+  await expect(day).toHaveValue("2026-12-18");
 });
