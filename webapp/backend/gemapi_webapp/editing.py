@@ -116,7 +116,7 @@ def describe(db, key):
         if name in GEOMETRY:
             field["types"] = ALLOWED_SHAPES[key]
             if key == "prestations":
-                field["capture_parent"] = True
+                field["heriter_parent"] = True
         if name in LOCATION_DEFAULTS:
             field.update(required=True, default=LOCATION_DEFAULTS[name], default_label="Indéfini")
         if (key, name) == ("observations", "urgence_id"):
@@ -186,7 +186,10 @@ def snapshot_columns(key, schema):
     if key == "photos":
         projection.append("t.storage_key IS NOT NULL AS reference_fichier")
     if key == "prestations":
-        projection.extend(("t.origine_mesures", "t.capture_le"))
+        projection.extend(("t.origine_mesures", "t.capture_le", "t.mode_geometrique"))
+    if key in ("prestations", "desordres"):
+        view = {"prestations":"prestations_effectives", "desordres":"desordres_effectifs"}[key]
+        projection.append(f"(SELECT ST_AsGeoJSON(ST_Transform(e.{FAMILIES[key].geom},4326),15)::json FROM {schema}.{view} e WHERE e.id=t.id) AS geometry_effective")
     metadata = "t.modifie_par, t.date_modification"
     return (f"{','.join(projection)}, t.id, {metadata}, "
             f"{ROW_REVISION} AS revision")
@@ -207,7 +210,11 @@ def snapshot(db, key, identifier, lock=False):
     if key == "prestations":
         extra["associations"] = composition.collection(db, identifier)
         extra["mesures"] = db.rows(f"""SELECT nombre_points,longueur_m,surface_m2,surface_ha,
-            type_geometrie_postgis FROM {db.schema}.prestations WHERE id=%s""", (identifier,))[0]
+            type_geometrie_postgis FROM {db.schema}.prestations_effectives WHERE id=%s""", (identifier,))[0]
+    if key == "observations":
+        extra["geometry_effective"] = db.rows(f"SELECT ST_AsGeoJSON(ST_Transform(cible.geom,4326),15)::json AS geometry FROM {db.source(key)} t {db.observation_location(key)} WHERE t.id=%s", (identifier,))[0]["geometry"]
+    if key == "digues":
+        extra["longueur_m"] = db.rows(f"SELECT longueur_m FROM {db.schema}.digues WHERE id=%s", (identifier,))[0]["longueur_m"]
     if key == "troncons_virtuels":
         parent = snapshot(db, "digues", state["digue_id"])
         extra["longueur_m"] = next((r["longueur_m"] for r in parent["decoupage"]["troncons"]
@@ -231,9 +238,11 @@ def snapshot(db, key, identifier, lock=False):
 def snapshot_row(key, state, extra=None):
     state = dict(state)
     extra = dict(extra or {})
+    if "geometry_effective" in state:
+        extra["geometry_effective"] = state.pop("geometry_effective")
     if key == "photos":
         extra["reference_fichier"] = state.pop("reference_fichier")
-    capture = {k: state.pop(k) for k in ("origine_mesures", "capture_le")} if key == "prestations" else {}
+    capture = {k: state.pop(k) for k in ("origine_mesures", "capture_le", "mode_geometrique")} if key == "prestations" else {}
     return {
         **capture, **extra,
         "id": state.pop("id"),
@@ -277,7 +286,17 @@ def check_coordinates(geometry):
             and -90 <= node[1] <= 90
         )
 
-    if not check(geometry["coordinates"], depths[geometry["type"]]):
+    def shape(value):
+        if not isinstance(value, dict):
+            return False
+        kind = value.get("type")
+        if kind == "GeometryCollection":
+            return (set(value) == {"type", "geometries"} and isinstance(value["geometries"], list)
+                    and bool(value["geometries"]) and all(isinstance(part, dict) and part.get("type") in depths
+                    and shape(part) for part in value["geometries"]))
+        return kind in depths and set(value) == {"type", "coordinates"} and check(value["coordinates"], depths[kind])
+
+    if not shape(geometry):
         fail(422, "Coordonnées longitude/latitude en deux dimensions attendues (100 000 sommets maximum).")
 
 
@@ -285,8 +304,7 @@ def expression(db, name, value):
     if name in GEOMETRY and value is not None:
         if (
             not isinstance(value, dict)
-            or set(value) != {"type", "coordinates"}
-            or value["type"] not in GEOMETRY_TYPES
+            or value.get("type") not in (*GEOMETRY_TYPES, "GeometryCollection")
         ):
             fail(422, "Géométrie GeoJSON WGS84 attendue.")
         check_coordinates(value)
@@ -362,15 +380,15 @@ def validation(db, key, values, previous, context):
 
 def save(db, key, identifier, body, revision, *, evidence):
     values = body.champs
-    capture_parent = body.capture_parent
+    heriter_parent = body.heriter_parent
     creation_id = body.creation_id
     revalider_decoupage = body.revalider_decoupage
     change = body.composition
-    if change and (key != "prestations" or capture_parent):
+    if change and (key != "prestations" or heriter_parent):
         fail(422, "Précisez uniquement l’origine dans la composition de la prestation.")
-    if not values.keys() <= set(fields(key)) or not (values or capture_parent or change):
+    if not values.keys() <= set(fields(key)) or not (values or heriter_parent or change):
         fail(422, "Champ inconnu ou saisie vide.")
-    if capture_parent and (key != "prestations" or "geom" in values):
+    if heriter_parent and (key != "prestations" or "geom" in values):
         fail(422, "Choisissez un dessin propre ou une capture du patrimoine pour cette prestation.")
     for name in values.keys() - GEOMETRY:
         if name.endswith("_id") and values[name] is not None and not isinstance(values[name], str):
@@ -400,7 +418,7 @@ def save(db, key, identifier, body, revision, *, evidence):
     values = validation(db, key, values, previous, body.contexte)
     if previous:
         evidence["revision"] = previous["revision"]
-    if key == "prestations" and not change and capture_parent:
+    if key == "prestations" and not change and heriter_parent:
         merged = {**old, **values}
         evidence["parent"] = composition.sources(db, {
             family: {merged[name]} for name, family in PARENTS[key].items() if merged.get(name)
@@ -437,45 +455,29 @@ def save(db, key, identifier, body, revision, *, evidence):
         terms.append(term)
         args.append(arg)
     if key == "prestations":
-        # Une fiche copiée suit sa nouvelle cible seulement lors d'un changement
-        # de rattachement. Une fiche dessinée conserve sa géométrie historique.
-        new = {**old, **values}
-        parents = PARENTS[key]
-        changed = any(str(new.get(fk)) != str(old.get(fk)) for fk in parents)
-        drawing = "geom" in values
-        original = previous["origine_mesures"] if previous else None
+        drawing = "geom" in values and values["geom"] is not None
+        original = previous["mode_geometrique"] if previous else None
         mode = change.origine if change else (
-            composition.PARENT if capture_parent else composition.OWN if drawing else original)
+            composition.PARENT if heriter_parent else composition.OWN if drawing else original)
+        if mode not in (composition.OWN, composition.PARENT, composition.ASSOCIATED):
+            fail(422, "Choisissez le mode géométrique de la prestation.")
         if drawing and mode != composition.OWN:
-            fail(422, "Le dessin est réservé à l’origine Prestation.")
-        if mode == composition.OWN and original != mode and not drawing:
-            fail(422, "Dessinez la géométrie de la prestation.")
-        copy = mode == composition.PARENT and (changed or capture_parent or original != mode)
-        if mode == composition.ASSOCIATED and mode != original:
-            columns.append("origine_mesures")
+            fail(422, "Le dessin est réservé au mode propre.")
+        if mode == composition.OWN and (original != mode or "geom" in values) and not drawing:
+            fail(422, "Dessinez la géométrie propre de la prestation.")
+        if mode != original:
+            columns.append("mode_geometrique")
             terms.append("%s")
             args.append(mode)
-            if previous is None:
-                # NOT NULL avant clôture différée. Seule la capture finale sort de la transaction.
-                if not links.seed:
-                    fail(422, "Choisissez au moins un contributeur.")
-                columns.append("geom")
-                terms.append(f"(SELECT geometry FROM {db.schema}.{links.seed.famille} WHERE id=%s)")
-                args.append(links.seed.objet)
-        if copy:
-            targets = [(new[fk], family) for fk, family in parents.items() if new.get(fk)]
-            if len(targets) != 1:
-                fail(422, "Sélectionnez un seul patrimoine à capturer.")
-            target, family = targets[0]
-            columns.append("geom")
-            terms.append(f"(SELECT {FAMILIES[family].geom} FROM {db.schema}.{family} WHERE id=%s)")
-            args.append(target)
-        if copy or drawing:
+            if mode != composition.OWN:
+                if "geom" not in values:
+                    columns.append("geom")
+                    terms.append("NULL")
+                columns.extend(("origine_mesures", "capture_le"))
+                terms.extend(("NULL", "NULL"))
+        if drawing:
             columns.extend(("origine_mesures", "capture_le"))
-            terms.extend(("%s", "statement_timestamp()"))
-            args.append("Patrimoine de rattachement" if copy else "Prestation")
-        elif previous is None and mode != composition.ASSOCIATED:
-            fail(422, "Dessinez une géométrie ou demandez la capture du patrimoine.")
+            terms.extend(("'Prestation'", "statement_timestamp()"))
     if identifier is None:
         if creation_id:
             columns.append("id")

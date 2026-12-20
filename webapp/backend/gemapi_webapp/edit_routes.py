@@ -34,7 +34,7 @@ class Changes(composition.Contract):
     categorie_prestation: UUID | None = None
     revision_trace: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     revision_troncons: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
-    capture_parent: StrictBool = False
+    heriter_parent: StrictBool = False
     revalider_decoupage: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     creation_id: UUID | None = None
     references: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=64)
@@ -114,8 +114,8 @@ def register_edit_routes(app, auth):
             if message.startswith("Conservation explicite requise"):
                 fail(422, "Confirmez la conservation des valeurs spécifiques dans le commentaire.")
             if message in {
-                "Retirer les composants avant de changer de principal", "Origine et contributeurs incompatibles",
-                "Retirer les contributions avant de changer de mode", "Le composant doit relever directement du principal",
+                "Retirer les composants avant de changer de principal", "Une prestation associative exige un contributeur",
+                "Acquérez explicitement un dessin propre avant reclassement", "Le composant doit relever directement du principal",
                 "La géométrie capturée diffère du patrimoine sélectionné", "Tracé plus court que le découpage",
                 "Première borne obligatoire à zéro", "Début hors tracé", "Ordre ou origine du découpage modifié",
             }:

@@ -1,4 +1,4 @@
-/* Projection terrain 907. Les pages sont activées ensemble après validation des effectifs. */
+/* Projection terrain 908. Les pages sont activées ensemble après validation des effectifs. */
 (() => {
   "use strict";
 
@@ -53,7 +53,7 @@
   async function open(identity) {
     if (!REVISION.test(identity?.proprietaire) || !UUID.test(identity.instance) ||
         !UUID.test(identity.generation) || !/^[a-f0-9]{32}$/.test(identity.modele) ||
-        identity.version_modele !== 907 || !Number.isInteger(identity.srid)) {
+        identity.version_modele !== 908 || !Number.isInteger(identity.srid)) {
       throw new Error("Identité du périmètre terrain invalide.");
     }
     const owner = identity.proprietaire;
@@ -218,7 +218,10 @@
             const prefix = [owner, previous.generation, family];
             const stored = await result(db.transaction("fiches").objectStore("fiches")
               .getAll(IDBKeyRange.bound(prefix, [...prefix, []], false, true)));
-            if (manifest.marques?.[family] && manifest.marques[family] === previous.manifest.marques?.[family]
+            const oldRevisions = new Map((previous.manifest.revisions || []).map(r=>[r.famille,r.revision]));
+            const sources = [...Object.values(manifest.parents?.[family] || {}), ...(family === "prestations" ? ["prestations_objets", "desordres"] : [])];
+            const geometryChanged = ["prestations","desordres"].includes(family) && manifest.revisions?.some(r=>sources.includes(r.famille) && oldRevisions.get(r.famille)!==r.revision);
+            if (!geometryChanged && manifest.marques?.[family] && manifest.marques[family] === previous.manifest.marques?.[family]
                 && stored.length === expected) {
               const tx = db.transaction("fiches","readwrite");
               const done = completed(tx);
@@ -227,7 +230,10 @@
               saved += expected;
               continue;
             }
-            for (const row of stored) previousRows.set(row.id, row);
+            for (const row of stored) {
+              const inherited = family === "prestations" ? row.mode_geometrique !== "PROPRE" : family === "desordres" && row.champs.geometry == null;
+              if (!geometryChanged || !inherited) previousRows.set(row.id, row);
+            }
           }
           while (count < expected) {
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");

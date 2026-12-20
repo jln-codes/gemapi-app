@@ -50,6 +50,9 @@ def table_sql(db, name):
             expressions.append(f"ST_AsBinary({column})")
         else:
             expressions.append(column)
+    if name == "prestations":
+        columns.append("mode_geometrique")
+        expressions.append("'PROPRE'")
     yield f"INSERT INTO gemapi.{name} ({', '.join(columns)}) VALUES"
     rows = db.execute(f"SELECT {', '.join(expressions)} FROM {name} ORDER BY id").fetchall()
     if name == "prestataires":

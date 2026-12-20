@@ -53,7 +53,7 @@ d7785e9254bc1fea70b7b1c522bd0f021f3fdc3c8324293da932851c36e3e24b  plugin/gemapi_
 f1ca7e6a02229ca1ddadda37d7547c621ced3d7427c1ca5d4fe09dbf5b091fa3  plugin/gemapi_app/icons/icon.svg
 
 # Dictionnaire du modèle PostgreSQL courant
-babbaea350981f209827047c87f01174d36a4543d6086f742b52938e46d57688  model/schema_v0.9.7.pdf
+28bcf32e6c3798b0befcf593c942e71b43556d62d2bf185dde8212610b38ef11  model/schema_v0.9.8.pdf
 
 # Fixture GeoTIFF du test de décodage LiDAR
 60f46db2a7574a65fc7c4d2e2701bd727fb9da7dde7acc63c1cefa1e390aa283  services/plan-ign-raster/test-fixtures/lidar-compressed-deflate.tif

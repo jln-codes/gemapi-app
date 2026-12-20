@@ -34,7 +34,7 @@ LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libell
           "type_desordre_id": "Type de désordre", "date_observation": "Date d’observation",
           "date_photo": "Date de prise de vue", "valid": "Validé", "quantite": "Quantité", "unite": "Unité",
           "niveau_protection": "Niveau de protection", "systeme_endiguement_id": "Identifiant du système",
-          "origine_mesures": "Origine des mesures", "surface_m2": "Surface (m²)",
+          "mode_geometrique": "Mode géométrique", "origine_mesures": "Provenance du dessin", "surface_m2": "Surface (m²)",
           "surface_ha": "Surface (ha)", "surface_km2": "Surface (km²)", "longueur_m": "Longueur (m)"}
 DESIGNATIONS = {k: [column.removesuffix("_id") for column, _ in refs] for k, refs in REFERENCE_FIELDS.items()}
 INITIAL_COLUMNS = {
@@ -121,7 +121,7 @@ def compatible(a, b):
 DATES = {"prestations": "date_debut", "desordres": "date_debut",
          "photos": "date_photo", "observations": "date_observation"}
 DISTRIBUTIONS = set("classement categorie famille_vegetation valid valide "
-                    "type_ecoulement origine_mesures type_geometrie unite origine_suivi annee localisation urgence_actuelle etat role_association".split())
+                    "type_ecoulement origine_mesures mode_geometrique type_geometrie unite origine_suivi annee localisation urgence_actuelle etat role_association".split())
 MEASURES = {"longueur_m", "surface_m2", "surface_ha", "surface_km2", "nombre_points"}
 LABELS.update(annee="Année", origine_suivi="Rattachement", effectif="Effectif", quantite="Quantité déclarée",
               nombre_points="Nombre de points", localisation="Localisation", urgence_actuelle="Urgence actuelle",
@@ -142,7 +142,7 @@ for family, fields in FIELDS.items():
     geom = "{a}." + FAMILIES[family].geom
     mixed = family in {"parties_physiques", "structures_constitutives", "ouvrages_hydrauliques",
                        "ouvrages_particuliers", "reseaux_equipements", "vegetation", "desordres", "observations"}
-    if mixed or family in {"digues", "cours_eau", "cheminements", "troncons_virtuels", "ah_ouvrage"}:
+    if mixed or family in {"cours_eau", "cheminements", "troncons_virtuels", "ah_ouvrage"}:
         calculated["longueur_m"] = f"CASE WHEN ST_Dimension({geom})=1 THEN ST_Length({geom}) END"
     if mixed or family == "milieux_naturels":
         calculated["surface_m2"] = f"CASE WHEN ST_Dimension({geom})=2 THEN ST_Area({geom}) END"
@@ -219,9 +219,9 @@ def view_sources(root, target):
         sources.update(table for _, table in REFERENCE_FIELDS.get(family, ()))
         sources.update(DETAIL_REFERENCES.get(family, {}).values())
         if family == "prestations":
-            sources.update(("types_prestations", "statuts_prestations", "prestataires", "techniciens"))
+            sources.update(("types_prestations", "statuts_prestations", "prestataires", "techniciens", "prestations_objets", *PARENTS["prestations"].values(), "desordres"))
         if family == "desordres":
-            sources.update(("observations", "urgences"))
+            sources.update(("observations", "urgences", *PARENTS["desordres"].values()))
         if family == "troncons_virtuels":
             sources.add("digues")
         if family == "ah":
@@ -554,7 +554,9 @@ def view(db, req, *, export=False, spatial=False):
             geometry = f"t.{column}"
     if spatial:
         if root == "prestations":
-            projections.append("t.origine_mesures AS measure_source")
+            projections.append("t.mode_geometrique AS measure_source")
+        elif root == "desordres":
+            projections.append("CASE WHEN t.geometry_propre IS NULL THEN 'rattachement' ELSE 'propre' END AS measure_source")
         elif root == "observations":
             projections.append("CASE WHEN t.geometry IS NOT NULL THEN 'propre' WHEN t.desordre_id IS NOT NULL THEN 'désordre' ELSE 'rattachement' END AS measure_source")
         projections.append(f"ST_AsBinary({geometry}::geometry) AS wkb")
@@ -641,7 +643,7 @@ def view(db, req, *, export=False, spatial=False):
                   zip(columns, values) if c["source_class"] == root}}
         if spatial:
             entity["wkb"] = row["wkb"]
-            entity["origine_localisation"] = (row["measure_source"] if root == "observations" else
+            entity["origine_localisation"] = (row["measure_source"] if root in ("observations", "desordres") else
                                               geometry_origin(root, row.get("measure_source"), row["wkb"] is not None))
         entities = [entity]
         for key, field in linked_labels.items():

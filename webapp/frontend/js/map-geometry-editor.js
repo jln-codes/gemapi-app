@@ -29,7 +29,7 @@
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
-      adjust.hidden = !effective() || !available();
+      adjust.hidden = !effective() || effective()?.type === "GeometryCollection" || !available();
       if (appendButton) {
         const type = controls.type.value;
         appendButton.hidden = !available() || effective()?.type.replace(/^Multi/, "") !== type ||

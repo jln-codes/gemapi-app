@@ -548,29 +548,29 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.admin.execute("REVOKE milieux_prestations FROM patrimoine")
             self.assertEqual(editor.delete(url, headers=headers).json(), first.json())
 
-    def test_capture_historique_recapture_et_changement_de_cible(self):
+    def test_heritage_et_changement_de_mode(self):
         with self.login("prestation") as client:
             form = client.get("/api/edition/prestations/formulaire").json()
             geom = next(field for field in form["champs"] if field["name"] == "geom")
-            self.assertTrue(geom["required"])
-            self.assertTrue(geom["capture_parent"])
+            self.assertFalse(geom["required"])
+            self.assertTrue(geom["heriter_parent"])
             fields = self.template(client, "prestations")["champs"]
             fields.update({fk:None for fk in PARENTS["prestations"]})
             fields.update(position_id="RefPosition:99", rive_id="RefRive:99")
             fields.pop("geom")
             digues = [str(row[0]) for row in self.admin.execute("SELECT id FROM digues ORDER BY id LIMIT 2")]
             fields["digue_id"] = digues[0]
-            old = self.save(client, "prestations", fields, capture_parent=True)
-            self.assertEqual(old["origine_mesures"], "Patrimoine de rattachement")
-            self.assertTrue(old["capture_le"])
+            old = self.save(client, "prestations", fields, heriter_parent=True)
+            self.assertEqual(old["mode_geometrique"], "PARENT")
+            self.assertIsNone(old["capture_le"])
             modified = self.save(client, "prestations", {"description":"Attribut seul"}, old)
             for name in ("capture_le","origine_mesures"):
                 self.assertEqual(modified[name],old[name])
             new = self.save(client,"prestations",{"digue_id":digues[1]}, modified)
-            self.assertNotEqual(new["capture_le"],old["capture_le"])
-            self.assertEqual(new["champs"]["geom"], self.template(client,"digues",digues[1])["champs"]["geom"])
-            self.save(client, "prestations", {}, modified, capture_parent=True, expect=409)
-            refreshed = self.save(client, "prestations", {}, new, capture_parent=True)
+            self.assertIsNone(new["capture_le"])
+            self.assertEqual(new["geometry_effective"], self.template(client,"digues",digues[1])["champs"]["geom"])
+            self.save(client, "prestations", {}, modified, heriter_parent=True, expect=409)
+            refreshed = self.save(client, "prestations", {}, new, heriter_parent=True)
             drawn = self.save(client, "prestations", {"geom":{"type":"Point","coordinates":[4.7,45.6]}}, refreshed)
             self.assertEqual(drawn["origine_mesures"],"Prestation")
             moved = self.save(client, "prestations", {"digue_id":digues[0]}, drawn)

@@ -19,13 +19,13 @@
       const data = await request(def.fiche + encodeURIComponent(id));
       if (data.famille !== key || String(data.id) !== String(id)) throw new Error("Identité de fiche incohérente.");
       const links = await request(`/api/consultation/${key}/${id}/relations`);
-      const values = {...data.champs, id, localisation:key === "prestations" && data.origine === "rattachement" ? "Géométrie capturée du rattachement" : geo[data.origine]};
+      const values = {...data.champs, id, localisation:key === "prestations" && data.origine === "rattachement" ? "Géométrie héritée du rattachement" : geo[data.origine]};
       const structural = key === "ah" || key === "systemes";
       if (structural && !data.geometry)
         values.localisation = data.localisable ? "Par les composantes" : "Aucune composante localisable";
       const fields = [];
       const captions = {cree_le:"Créé le",cree_par:"Créé par",date_modification:"Dernière modification",modifie_par:"Modifié par",
-        localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence actuelle",origine_mesures:"Origine des mesures"};
+        localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence actuelle",mode_geometrique:"Mode géométrique",origine_mesures:"Provenance du dessin"};
       for (const [name,value] of Object.entries(values)) {
         const validation = validationLabel(name,key);
         if ((key === "desordres" && name === "urgence_recente") || (!validation && value == null) || value === "" || ["id_cible", "famille_cible"].includes(name) ||

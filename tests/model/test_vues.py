@@ -189,20 +189,21 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
         self.addCleanup(self.admin.execute,"DELETE FROM ouvrages_particuliers WHERE id=%s",(disorder,))
         self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=%s",(disorder,))
         with self.admin.transaction():
-            self.admin.execute("UPDATE prestations SET origine_mesures='Objets associés',quantite=17,unite='kg' WHERE id=%s",(p,))
+            self.admin.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS',geom=NULL,origine_mesures=NULL,capture_le=NULL,quantite=17,unite='kg' WHERE id=%s",(p,))
             for i, uid in enumerate(networks):
                 self.admin.execute("INSERT INTO prestations_objets(prestation_id,reseau_equipement_id,contribue_emprise) VALUES (%s,%s,%s)",(p,uid,i<2))
             link, = self.admin.execute("INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise) VALUES (%s,%s,true) RETURNING id",(p,disorder)).fetchone()
         def clear_pivot():
             with self.admin.transaction():
                 self.admin.execute("DELETE FROM prestations_objets WHERE prestation_id=%s",(p,))
-                self.admin.execute("UPDATE prestations SET origine_mesures='Prestation',geom=ST_GeomFromText('POINT(700000 6600000)',2154) WHERE id=%s",(p,))
+                self.admin.execute("UPDATE prestations SET mode_geometrique='PROPRE',origine_mesures='Prestation',geom=ST_GeomFromText('POINT(700000 6600000)',2154) WHERE id=%s",(p,))
         self.addCleanup(clear_pivot)
         photo, = self.admin.execute("INSERT INTO photos(prestation_id,designation) VALUES (%s,'Photo unique') RETURNING id",(p,)).fetchone()
         self.addCleanup(self.admin.execute,"DELETE FROM photos WHERE id=%s",(photo,))
-        capture = self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations WHERE id=%s",(p,)).fetchone()
+        capture = self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations_effectives WHERE id=%s",(p,)).fetchone()
         self.assertEqual(capture[2:],(1,5,12))
         self.admin.execute("UPDATE reseaux_equipements SET geometry=ST_Translate(geometry,20,20),digue_id=%s WHERE id=%s",(other,networks[0]))
+        capture = self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations_effectives WHERE id=%s",(p,)).fetchone()
         with self.login("patrimoine") as client:
             path = f"/api/edition/desordres/{disorder}/reclassement"
             qualification = {"type_id":self.admin.execute("SELECT id FROM types_ouvrage_particulier LIMIT 1").fetchone()[0],"date_debut":"2025-01-01"}
@@ -212,7 +213,7 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
             result = client.post(path+"?action=confirmer",json=cmd,headers={"If-Plan":preview.json()["plan"],"Operation-Id":str(uuid4())})
             self.assertEqual(result.status_code,200,result.text)
         self.assertEqual(self.admin.execute("SELECT ouvrage_particulier_id FROM prestations_objets WHERE id=%s",(link,)).fetchone()[0],disorder)
-        self.assertEqual(self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations WHERE id=%s",(p,)).fetchone(),capture)
+        self.assertEqual(self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations_effectives WHERE id=%s",(p,)).fetchone(),capture)
         q = payload("prestations",("prestations","nombre_points"),("prestations","longueur_m"),("prestations","surface_m2"),
                     ("associes_reseaux_equipements","designation"),("associes_reseaux_equipements","effectif"),
                     ("associes_reseaux_equipements","role_association"),("associes_ouvrages_particuliers","effectif"),

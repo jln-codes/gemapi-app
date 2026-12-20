@@ -7,7 +7,7 @@ test("projection IndexedDB atomique et réutilisation des originaux estimés", a
   await page.addScriptTag({path:path.resolve("webapp/frontend/js/field-projection.js")});
   const result = await page.evaluate(async () => {
     const identity = {
-      proprietaire: "a".repeat(64), modele:"b".repeat(32), version_modele:907, srid:2154,
+      proprietaire: "a".repeat(64), modele:"b".repeat(32), version_modele:908, srid:2154,
       instance:crypto.randomUUID(), generation:crypto.randomUUID(),
     };
     const owners = [identity, {...identity, proprietaire:"c".repeat(64)}];

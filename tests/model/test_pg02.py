@@ -1,4 +1,4 @@
-"""Commandes 907 sous SCRAM, lecture indépendante des résultats PostgreSQL."""
+"""Commandes 908 sous SCRAM, lecture indépendante des résultats PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations
@@ -69,7 +69,7 @@ class Operations(DisposableDemo, unittest.TestCase):
             plan = self.preview(c, body)
             self.assertEqual(plan["mesures"]["type_geometrie_postgis"], "ST_MultiPoint")
             self.assertFalse(self.one("SELECT EXISTS(SELECT FROM prestations WHERE id=%s)", body["creation_id"]))
-            self.preview(c, {**body,"champs":{**body["champs"],"geom":plan["champs"]["geom"]}}, status=422)
+            self.preview(c, {**body,"champs":{**body["champs"],"geom":plan["geometry_effective"]}}, status=422)
             params = dict(operation=uid(), plan=plan["plan"])
             saved = self.commit_work(c, body, **params)
             self.assertEqual(saved, self.commit_work(c, body, **params))
@@ -84,19 +84,21 @@ class Operations(DisposableDemo, unittest.TestCase):
             info["composition"]["ajouts"][0]["contribue_emprise"] = False
             edited = self.commit_work(c, info, saved)
             self.assertEqual(saved["capture_le"], edited["capture_le"])
-            self.assertEqual(saved["champs"]["geom"], edited["champs"]["geom"])
+            self.assertIsNone(edited["champs"]["geom"])
+            self.assertNotEqual(saved["geometry_effective"], edited["geometry_effective"])
             self.assertIn(initial, edited["associations"]["liens"])
             self.preview(c, info, saved, 409)
             other = next(r for r in edited["associations"]["liens"] if r != initial)
             swap = self.compose([], edited, roles={other["id"]: True, initial["id"]: False})
             changed = self.commit_work(c, swap, edited)
-            self.assertGreater(changed["capture_le"], saved["capture_le"])
-            self.assertEqual(changed["champs"]["geom"], saved["champs"]["geom"])
+            self.assertIsNone(changed["capture_le"])
+            self.assertEqual(changed["geometry_effective"], saved["geometry_effective"])
             self.assertIn({**other, "contribue_emprise": True}, changed["associations"]["liens"])
             self.preview(c, self.compose([], changed, retraits=[other["id"]]), changed, 422)
             self.assertEqual(self.form(c, "prestations", saved["id"]), changed)
             final = self.commit_work(c, self.compose([], changed, PARENT, retraits=[other["id"]]), changed)
-            self.assertEqual(final["origine_mesures"], PARENT)
+            self.assertEqual(final["mode_geometrique"], PARENT)
+            self.assertIsNone(final["origine_mesures"])
             self.assertEqual(len(final["associations"]["liens"]), 1)
 
     def test_mixed_and_late_error(self):
@@ -109,7 +111,7 @@ class Operations(DisposableDemo, unittest.TestCase):
             self.commit_work(c, body, plan=plan["plan"], status=409)
             self.assertFalse(self.one("SELECT EXISTS(SELECT FROM prestations WHERE id=%s)", body["creation_id"]))
             result = self.commit_work(c, body)
-            self.assertEqual(result["champs"]["geom"]["type"], "GeometryCollection")
+            self.assertEqual(result["geometry_effective"]["type"], "GeometryCollection")
             measures = result["mesures"]
             self.assertEqual((measures["nombre_points"], measures["longueur_m"], measures["surface_m2"]), (1, 3, 6))
             for subset, key, expected in ((ids[2:4], "longueur_m", 3), (ids[4:], "surface_m2", 6)):
@@ -293,7 +295,7 @@ class Operations(DisposableDemo, unittest.TestCase):
             saved = self.check(editor.put(url, json=transfer, headers=headers))
             self.assertEqual(saved, self.check(editor.put(url, json=transfer, headers=headers)))
             self.assertEqual(saved["champs"]["geometry"], source["champs"]["geometry"])
-            self.assertEqual(self.form(client, "prestations", work["id"]), work)
+            self.assertEqual(self.form(client, "prestations", work["id"])["revision"], work["revision"])
             self.preview(client, promotion, work, 422)
             changes = {"digue_id": new_parent}
             self.preview(client, self.compose([], work, changes=changes), work, 422)

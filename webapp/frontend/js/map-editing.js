@@ -207,7 +207,7 @@
           types,
           key,
           button: api.button,
-          original: () => key==="prestations" && state?.origine_mesures!=="Prestation" ? null : state?.champs[geom.name] || null,
+          original: () => key==="prestations" && state?.mode_geometrique!=="PROPRE" ? null : state?.champs[geom.name] || null,
           available: () => live() && !editor.pending && !editor.uncertain && observationOwnAllowed(),
           changed,
         });
@@ -274,9 +274,9 @@
       }
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
-      if (key === "observations" && geometryEditor) {
+      if (["desordres", "observations"].includes(key) && geometryEditor) {
         const removeGeometry = api.button("Retirer la géométrie propre", () => {
-          if (confirm("Retirer la géométrie propre de cette observation ?")) {
+          if (confirm("Retirer la géométrie propre de cette fiche ?")) {
             geometryEditor.clear();
             updateObservationGeometry();
           }
@@ -335,7 +335,7 @@
           } else if (bundled) {
             state = await api.saveBundle(key, state, changes, extras, photos, draftId);
             if (!live()) return;
-          } else if (!state || Object.keys(changes).length || extras.capture_parent || business.dirty()) {
+          } else if (!state || Object.keys(changes).length || extras.heriter_parent || business.dirty()) {
             state = await business.save(state, changes, extras, draftId);
             if (!live()) return;
             business.committed();

@@ -3,7 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
-  const MODEL_VERSION = 907;
+  const MODEL_VERSION = 908;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
@@ -61,20 +61,20 @@
     const fields = record.state.champs;
     const prepared = record.detail;
     const own = fields.geometry ?? fields.geom ?? fields.geom_reference;
-    const derived = prepared?.origine === "rattachement";
+    const derived = prepared?.origine === "rattachement" || record.state.mode_geometrique === "PARENT" || record.state.mode_geometrique === "ASSOCIATIONS";
     const hasPhysicalField = "geometry" in fields || "geom" in fields || "geom_reference" in fields;
-    const geometry = own ?? (derived || !hasPhysicalField ? prepared?.geometry : null);
+    const geometry = own ?? (derived || !hasPhysicalField ? (record.state.geometry_effective ?? prepared?.geometry) : null);
     const result = {
       famille: record.family, srid: data.identite.srid, geometry, champs: prepared?.champs,
-      origine: own ? (record.state.origine_mesures === "Patrimoine de rattachement" ? "rattachement" : "propre")
-        : (derived || geometry ? prepared.origine : "aucune"),
+      origine: own ? "propre"
+        : (derived || geometry ? (prepared?.origine || (record.state.mode_geometrique === "ASSOCIATIONS" ? "associée" : "rattachement")) : "aucune"),
       spatialNotice: !own && prepared?.spatialNotice,
-      ...(record.family === "observations" ? {geometry_propre:own ?? null} : {}),
+      ...(["observations", "desordres", "prestations"].includes(record.family) ? {geometry_propre:own ?? null} : {}),
     };
     const pendingAxis = data.operations?.some(op => op.status !== "confirmee" &&
       op.family === "digues" && op.id === fields.digue_id && "geom" in op.champs);
     if (!pendingAxis) result.reperage_metrique = prepared?.reperage_metrique;
-    if (own || !["observations", "photos"].includes(record.family)) return result;
+    if (own || !["observations", "photos", "desordres", "prestations"].includes(record.family) || record.state.mode_geometrique === "ASSOCIATIONS") return result;
     // Les cibles localisables du dossier sont déjà décrites par le formulaire préparé.
     const reference = data.forms[record.family]?.champs.find(field => fields[field.name] && (
       record.family === "photos" ? ["observation_id", "prestation_id"].includes(field.name) :
@@ -182,18 +182,14 @@
     if (family === "prestations" && !media) {
       const targets = data.forms[family].champs.filter(field => field.parent_unique);
       const changed = targets.some(field => old?.champs[field.name] !== state.champs[field.name]);
-      if (extra.capture_parent || (changed && old?.origine_mesures === "Patrimoine de rattachement" && !fields.geom)) {
-        const support = targets.find(field => state.champs[field.name]);
-        const target = support && data.records[entity(support.reference, state.champs[support.name])];
-        // Mémoriser ce qui est connu maintenant. Les éditions locales ultérieures
-        // du parent laissent le cliché et l'intention de capture indépendants.
-        state.champs.geom = target ? spatialDetail(target, data).geometry : null;
-        state.origine_mesures = "Patrimoine de rattachement";
+      if (extra.heriter_parent || (changed && old?.mode_geometrique === "PARENT" && !fields.geom)) {
+        state.champs.geom = null;
+        state.mode_geometrique = "PARENT";
+        state.origine_mesures = null;
         state.capture_le = null;
-        record.detail = {...record.detail, geometry:state.champs.geom,
-          origine:state.champs.geom ? "rattachement" : "aucune",
-          spatialNotice:state.champs.geom ? null : "La capture sera disponible après confirmation du serveur."};
+        record.detail = {...record.detail, geometry:null, origine:"rattachement"};
       } else if (fields.geom) {
+        state.mode_geometrique = "PROPRE";
         state.origine_mesures = "Prestation";
         state.capture_le = null;
       }
@@ -302,7 +298,7 @@
       saveBundle(family, old, changes, extra, photos, draftId) {
         const assets = [];
         return vault.update(d => {
-          const state = !old || Object.keys(changes).length || extra.capture_parent
+          const state = !old || Object.keys(changes).length || extra.heriter_parent
             ? intent(d, family, old, changes, extra) : old;
           if (d.records[entity(family, state.id)]?.state.revision !== state.revision)
             throw new Error("La fiche locale a changé.");

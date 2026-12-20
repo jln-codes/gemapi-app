@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 20 décembre 2026 — socle PostgreSQL 907, contrat métier GEMAPI 920.**
+**État au 20 décembre 2026 — socle PostgreSQL 908, convergence GEMAPI 921.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -14,10 +14,10 @@ Retirer les travaux abandonnés et les orientations remplacées. Les réserves e
 
 ## 1. Socle de reprise — référence courante
 
-- La branche `development` installe le modèle PostgreSQL 0.9.7 (907) sur schéma neuf. Le catalogue métier contient 49 tables, 500 colonnes, 137 clés étrangères et quatre vues métier.
+- La branche `development` installe le modèle PostgreSQL 0.9.8 (908) sur schéma neuf. Le catalogue métier contient 49 tables, 502 colonnes, 137 clés étrangères et sept vues métier.
 - [Montagny](https://gemapi.dev) en EPSG:2154 et la [production privée](https://digues-app.fr) en EPSG:3950 exécutent la [distribution REC-12 128c8a9](https://github.com/jln-codes/gemapi-app/actions/runs/49122391007) derrière le [frontal HTTPS commun](docs/GEMAPI-DISTRIBUTION.md#frontal-https-externe). Le modèle 905, les données, les médias et les identités terrain ont été conservés. RECETTE-02 reste à mener sur téléphone physique et en situation multiutilisateur.
 - La CI de non-régression s'exécute sur development, la publication GHCR sur main. Ne pas confondre qualification automatisée et recette humaine.
-- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 907](model/schema_v0.9.7.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
+- [AGENTS.md](AGENTS.md) fixe les règles permanentes. [Modèle](model/README.md), [DDL 908](model/schema_v0.9.8.sql), [traçabilité](docs/GEMAPI-TRACABILITE.md), [import SIG](docs/GEMAPI-IMPORT-SIG.md), [déploiement](docs/GEMAPI-DEPLOY.md), [rapports de prestations](docs/GEMAPI-RAPPORTS-PRESTATIONS.md).
 
 ### Règles d'architecture — référence courante
 
@@ -36,7 +36,8 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | GEMAPI-PG-03 | Clôturé le 19 décembre 2026 | [Interfaces Base et Carte](docs/GEMAPI-MUTATIONS.md) raccordées aux commandes 906, captures mixtes et acquisitions photographiques par filiation. |
 | GEMAPI-PG-920 | Clôturé le 20 décembre 2026 | Modèle 907 et Montagny comparés au contrat 920 qualifié. Chronologie concurrente, observations localisées, dates civiles locales et reclassements qualifiés sous SQL, API, Base, Carte et PWA. |
 | GEMAPI-PG-04 | Clôturé le 20 décembre 2026 | Vues, statistiques, rapports et exports alignés sur le contrat 920. Associations explicites, agrégations UUID, mesures historiques et restitutions géométriques qualifiées. |
-| GEMAPI-PG-05 | Prévu après validation de PG-04 | PWA, concurrence et réconciliation terrain. |
+| GEMAPI-PG-921 | Clôturé le 20 décembre 2026 | Modèle 908, géométries effectives, reprise des captures fictives et services raccordés. |
+| GEMAPI-PG-05 | Prévu après validation de PG-921 et comparaison avec SQLite 921 | PWA, concurrence et réconciliation terrain. |
 | GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |
 | GEMAPI-CANONIQUE-01 | Prévu après PG-06 | Formaliser le modèle métier commun et les différences techniques justifiées après qualification des deux implémentations. |
 | RECETTE-02 | Prévu après GEMAPI-CANONIQUE-01 | Recette opérationnelle, PWA physique et multiutilisateur. |
@@ -58,16 +59,14 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ### Convergence — référence courante
 
-Le [contrat canonique GEMAPI 920 complet](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) est la référence de convergence, qualifiée côté SQLite le 20 décembre 2026. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
+Le [contrat canonique GEMAPI 920 complet](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) est le dernier contrat SQLite qualifié au début de PG-921. Le contrat géométrique 921 validé est intégré au socle 908. La comparaison finale avec SQLite 921 conditionne PG-05. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
+- **Réserve ouverte — convergence SQLite 921.** Comparer le contrat et les ressources qualifiées du modèle canonique 921 au catalogue 908 avant PG-05.
 - **PG-05 — prévu.** Qualifier le rejeu des originaux PWA vers l’arborescence Web par filiation et UUID, les interruptions et la conservation des références lors des transferts et reclassements.
 - **PG-05 — prévu.** Rapprocher la projection et les révisions des collections de liens et des découpages. Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
-- **Prévu — longueur calculée des digues (prochaine évolution de schéma autorisée).** Harmoniser avec GEMAPI-QGIS l'ajout à `digues` de `longueur_m`, calculée automatiquement en mètres à partir de la géométrie de référence, non des tronçons, non éditable et actualisée à chaque modification du tracé. Prendre pour référence le champ généré d'`ah_sections`, qualifier les dix SCR métriques et restituer la mesure dans les fiches, Vues et rapports. Ne pas modifier le modèle 907 avant autorisation.
 - **Prévu — arrondi des longueurs et repères métriques.** Harmoniser avec GEMAPI-QGIS l'affichage à l'unité près, sans décimales, des longueurs des digues et tronçons, bornes métriques de début et de fin et autres longueurs métier exprimées en mètres dans Base, Carte, PWA, Vues et PDF. L'arrondi au mètre le plus proche concerne uniquement la présentation ; préserver intégralement la précision des géométries, mesures calculées et bornes stockées, notamment dans les calculs et exports de données. Aucun changement de modèle.
-- **À arbitrer — politique géométrique des désordres, observations et prestations (priorité de conception, décision différée).** Auditer conjointement les trois objets : le contrat 920 impose un dessin propre aux désordres, permet l'héritage dynamique des observations sans dessin propre et conserve une capture historique pour les prestations d'origine patrimoniale ou associative. Comparer héritage dynamique (préférence exprimée, non validée), capture figée et différences justifiées métier. Une géométrie propre reste indépendante du parent ; distinguer explicitement localisation dessinée, héritée et capturée, et rendre leurs conséquences compréhensibles à la création et à la consultation. Évaluer les impacts sur emprises et mesures historiques des prestations, observations de désordres, filiation, reclassements, rapports, concurrence, échanges terrain et migrations. Arbitrer un contrat commun SQLite/PostgreSQL avec GEMAPI-QGIS avant toute évolution. Préserver le modèle 907 et toutes les captures historiques dans l'intervalle.
 - **À arbitrer — dates de suivi des tronçons (validation explicite obligatoire).** Réexaminer avec GEMAPI-QGIS la pertinence de `date_debut` et `date_fin`. Les tronçons sont des subdivisions analytiques continues et interdépendantes d'une digue ; leur archivage individuel ne permet pas de modifier valablement le découpage. Étudier la suppression des deux champs et ses impacts sur les données, rapports, formulaires, échanges terrain et modèles SQLite/PostgreSQL, en préservant UUID, désignations, bornes, segmentation, révisions et traçabilité, sans introduire d'historisation des découpages. Redemander explicitement la validation de l'utilisateur avant toute suppression de champ ou de donnée. Conserver les champs et leur comportement actuel.
 
-Ces quatre sujets sont coordonnés avec la [ROADMAP de GEMAPI-QGIS](https://github.com/jln-codes/gemapi-qgis/blob/development/ROADMAP.md). Leur inscription n'engage aucun développement, ne rouvre pas PG-04 et ne modifie ni le modèle 907 ni l'ordre de qualification en cours.
 - **Intégrations différées après stabilisation Web/PWA.** Kraaft en lecture seule et qualification métier, adaptateur IA OpenAI, Mistral et DeepSeek, IA-02, Pl@ntNet, Seek et iNaturalist, import photographique en masse non prioritaire, GEMAPI-SERVICES-01. Réexamen de QGIS/PostgreSQL suspendu jusqu’à arbitrage. Aucun de ces sujets ne conditionne la convergence.
 
 ### Autres arbitrages

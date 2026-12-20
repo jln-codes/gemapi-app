@@ -192,7 +192,7 @@ def verify_http(db, srid, controls, folder):
                 SELECT %s,(SELECT id FROM types_prestations LIMIT 1),prestataire.id,agent.id,
                     (SELECT id FROM statuts_prestations LIMIT 1),'2026-01-01','2026-01-02',
                     ST_GeomFromText(%s,%s),'Prestation' FROM agent,prestataire RETURNING id""",(site,shapes[0],srid)).fetchone()
-            db.execute("UPDATE prestations SET origine_mesures='Objets associés' WHERE id=%s",(prestation,))
+            db.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s",(prestation,))
             for fk, target in (("ouvrage_particulier_id",parent),("reseau_equipement_id",component),("desordre_id",disorder)):
                 db.execute(sql.SQL("INSERT INTO prestations_objets(prestation_id,{},contribue_emprise) VALUES (%s,%s,true)").format(sql.Identifier(fk)),(prestation,target))
         q = {"root":"prestations","selected_ids":[str(prestation)],"fields":[
@@ -203,7 +203,7 @@ def verify_http(db, srid, controls, folder):
         assert stats.status_code == 200,stats.text
         actual = stats.json()["mesures"]
         assert [actual[k] for k in ("prestations_points","prestations_longueur_m","prestations_surface_m2")] == [1,5,12]
-        ref = db.execute("SELECT ST_AsBinary(geom,'NDR') FROM prestations WHERE id=%s",(prestation,)).fetchone()[0]
+        ref = db.execute("SELECT ST_AsBinary(geom,'NDR') FROM prestations_effectives WHERE id=%s",(prestation,)).fetchone()[0]
         result = reader.post("/api/data/export-gpkg",json=q)
         assert result.status_code == 200,result.text[:300] if result.status_code != 200 else ""
         path = folder / "capture-mixte.gpkg"

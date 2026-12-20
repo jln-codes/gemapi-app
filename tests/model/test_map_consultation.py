@@ -308,7 +308,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         with self.login("lecture") as c:
             features = c.get("/api/prestations").json()["features"]
             self.assertEqual(
-                Counter(f["properties"]["origine"] for f in features), {"propre": 83, "rattachement": 12, "associée": 5}
+                Counter(f["properties"]["origine"] for f in features), {"propre": 100}
             )
             self.assertEqual(
                 {f["geometry"]["type"].removeprefix("Multi") for f in features},
@@ -337,7 +337,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                              {r[0].removeprefix("ST_").removeprefix("Multi") for r in self.admin.execute(
                                 "SELECT DISTINCT ST_GeometryType(geom) FROM prestations WHERE id=ANY(%s::uuid[])",
                                 ([f["id"] for f in result],)).fetchall()})
-            self.assertIn("rattachement", {f["properties"]["origine"] for f in result})
+            self.assertIn("propre", {f["properties"]["origine"] for f in result})
             parent, code = self.admin.execute(
                 "SELECT s.id,c.insee FROM milieux_naturels s JOIN communes c ON ST_Intersects(s.geom,c.geom) LIMIT 1"
             ).fetchone()

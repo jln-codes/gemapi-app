@@ -28,7 +28,7 @@
   const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
     equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
   const labels = {source:"Origine de la donnée",nombre_points:"Nombre de points",nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
-    etat_reference:"État de la référence", origine_mesures:"Source des mesures",
+    etat_reference:"État de la référence", mode_geometrique:"Mode géométrique",origine_mesures:"Provenance du dessin",
     surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
     dernier_niveau_urgence_id:"Urgence de la dernière observation", derniere_observation_id:"Dernière observation",
     cree_le:"Créé le", cree_par:"Créé par", modifie_par:"Modifié par", date_modification:"Modifié le",
@@ -856,7 +856,7 @@
       if (status) status.textContent = "";
       selectionGeometry = data.geometry && {type:"Feature", geometry:data.geometry,properties:data.champs};
       const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre",
-        associée:"Emprise des objets associés",calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
+        associée:"Emprise des objets associés",calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie héritée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
       const fields = {};
       for (const name of Object.keys(values)) {
         if ((name.endsWith("_id") && name.slice(0,-3) in values)) continue;
@@ -1101,7 +1101,11 @@
       if (!ready || detail.context !== identity?.context) return;
       const touched = new Set(detail.families);
       if (touched.has("observations") || touched.has("urgences")) touched.add("desordres");
-      if (touched.has("statuts_prestations")) touched.add("prestations");
+      if (["digues","ah_ouvrage","ah_stockage","ah_sections","milieux_naturels","parties_physiques","structures_constitutives","ouvrages_hydrauliques","ouvrages_particuliers","reseaux_equipements","equipements_mesure","cheminements","vegetation"].some(key=>touched.has(key))) {
+        touched.add("desordres");
+        touched.add("prestations");
+      }
+      if (["desordres","cours_eau","statuts_prestations","prestations_objets"].some(key=>touched.has(key))) touched.add("prestations");
       if (touched.has("digues")) touched.add("troncons_virtuels");
       for (const key of touched) {
         if (territorialAreas[key]) territoryChanged(territorialAreas[key]);

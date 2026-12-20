@@ -2,7 +2,8 @@
 (() => {
   "use strict";
   const family = key => EntityFormView.familyLabel(key);
-  const own = "Prestation", parent = "Patrimoine de rattachement", associated = "Objets associés";
+  const own = "PROPRE", parent = "PARENT", associated = "ASSOCIATIONS";
+  const modeLabels = {[own]:"Prestation", [parent]:"Patrimoine de rattachement", [associated]:"Objets associés"};
   const targets = api => api.capabilities.get("prestations")?.cibles || [];
   const segments = "troncons_virtuels";
   const node = (tag, text) => {
@@ -69,8 +70,8 @@
       Number(row.longueur_m).toLocaleString("fr-FR")+" m"));
   }
   function capture(host, state, title) {
-    const shape = state.champs.geom;
-    host.append(node("div",[title,state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
+    const shape = state.geometry_effective ?? state.champs.geom;
+    host.append(node("div",[title,modeLabels[state.mode_geometrique],state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
     if (!shape) return;
     const canvas = node("div");
     canvas.className = "business-preview";
@@ -96,7 +97,7 @@
     const {dialog,group,actions} = modal(title);
     let release;
     if (key === "prestations") {
-      if (state) group.append(node("div",["Capture enregistrée",state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
+      if (state) group.append(node("div",[modeLabels[state.mode_geometrique],state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
       release = capture(group,result,"Après confirmation");
       const links = result.associations.liens;
       group.append(node("div",count(links.length,"lien")+" · "+
@@ -150,11 +151,11 @@
   function associations(api,host,spec,state,controls,fixed,previous,changed,geometry) {
     const existing = previous?.existing || spec.objets || [];
     const selected = new Map((previous?.links || existing).map(link=>[link.famille+link.objet,{...link}]));
-    const mode = select(host,"Origine de l’emprise",[own,parent,associated].map(s=>[s,s]));
-    mode.value = previous?.mode || state?.origine_mesures || (geometry ? own : parent);
+    const mode = select(host,"Origine de l’emprise",[own,parent,associated].map(s=>[s,modeLabels[s]]));
+    mode.value = previous?.mode || state?.mode_geometrique || (geometry ? own : parent);
     const historical = node("div");
     host.append(historical);
-    const recorded = state ? ["Capture enregistrée",state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ") : "";
+    const recorded = state ? [modeLabels[state.mode_geometrique],state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ") : "";
     const main = () => {
       const field = spec.champs.find(f=>f.parent_unique && (controls.get(f.name)?.value || fixed[f.name]));
       return [field?.name,field && (controls.get(field.name)?.value || fixed[field.name])];
@@ -162,7 +163,7 @@
     const drawers = [];
     function render() {
       if (geometry) geometry.hidden = mode.value !== own;
-      if (!geometry && mode.value===own && state?.origine_mesures!==own)
+      if (!geometry && mode.value===own && state?.mode_geometrique!==own)
         historical.textContent = "Pour dessiner une emprise propre, ouvrez la prestation dans Carte.";
       else historical.replaceChildren(node("small",recorded));
       drawers.forEach(draw=>draw());
@@ -277,7 +278,7 @@
     }
     function dirty() {
       const d = delta();
-      return mode.value !== (state?.origine_mesures || own) || !!(d.ajouts.length || d.retraits.length || Object.keys(d.roles).length);
+      return mode.value !== (state?.mode_geometrique || own) || !!(d.ajouts.length || d.retraits.length || Object.keys(d.roles).length);
     }
     let committed = false;
     return {delta,dirty:()=>!committed && dirty(),mode,acknowledge:()=>{committed=true; host.inert=true;},
@@ -316,11 +317,11 @@
     const composition = key==="prestations" && !api.local && !state?.revision.startsWith("local:")
       ? associations(api,group,spec,state,controls,fixed,saved,changed,geometry) : null;
     const associatedOffline = key==="prestations" && !composition &&
-      (state?.associations?.liens.length || state?.origine_mesures===associated);
+      (state?.associations?.liens.length || state?.mode_geometrique===associated);
     let localParent;
     if (key==="prestations" && !composition) {
       if (associatedOffline && geometry) geometry.hidden = true;
-      if (!associatedOffline) localParent = check(group,"Capturer le patrimoine de rattachement",saved?.localParent || false);
+      if (!associatedOffline) localParent = check(group,"Hériter du patrimoine de rattachement",saved?.localParent || false);
       group.append(node("small","La modification des associations nécessite une connexion et une fiche synchronisée."));
     }
     if (key===segments && state) group.append(node("small","Fin calculée · "+state.champs.fin_m+" m"));
@@ -331,8 +332,8 @@
       if (associatedOffline && (changes.geom || spec.champs.some(f=>f.parent_unique && Object.hasOwn(changes,f.name))))
         throw problem("Le changement de rattachement ou d’emprise d’une prestation associée nécessite une connexion.");
       if (localParent?.checked) {
-        if (changes.geom) throw problem("Choisissez le dessin ou la capture du rattachement.");
-        extras.capture_parent = true;
+        if (changes.geom) throw problem("Choisissez le dessin propre ou le rattachement.");
+        extras.heriter_parent = true;
         const support = spec.champs.find(f => f.parent_unique && controls.get(f.name)?.value);
         if (!support) throw problem("Choisissez le rattachement préparé.");
         changes[support.name] = controls.get(support.name).value;
@@ -342,7 +343,7 @@
       const differentParent = spec.champs.some(f=>f.parent_unique && Object.hasOwn(changes,f.name));
       if (delta.origine!==own) delete changes.geom;
       const changed = Object.keys(changes).length > 0;
-      if (composition.dirty() || (state && changed && (differentParent || state.associations.liens.length))) {
+      if (composition.dirty() || (state && changed && differentParent)) {
         if (api.local) throw problem("La composition nécessite une connexion.");
         if (state && differentParent && state.associations.liens.some(link=>
           link.famille!=="desordres" && !delta.retraits.includes(link.id)))
@@ -578,10 +579,11 @@
         const rights = api.capabilities.get(segments);
         if (rights?.creation || rights?.edition || rights?.suppression)
           block.append(api.button("Découpage de la digue",()=>divide(api,axis,done)));
+        if (key==="digues" && state.longueur_m!=null) block.append(node("div",`Longueur de la digue · ${Number(state.longueur_m).toLocaleString("fr-FR")} m`));
         if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}]);
       }
       if (key==="prestations") {
-        block.append(node("strong",state.origine_mesures),node("div",measures(state.mesures)));
+        block.append(node("strong",modeLabels[state.mode_geometrique]),node("div",measures(state.mesures)));
         for (const disorders of [false,true]) {
           const rows = spec.objets.filter(r=>(r.famille==="desordres")===disorders);
           if (!rows.length) continue;

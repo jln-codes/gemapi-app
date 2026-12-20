@@ -46,7 +46,7 @@ GRANT SELECT ON TABLE
     gemapi.ouvrages_particuliers, gemapi.equipements_mesure, gemapi.ouvrages_hydrauliques,
     gemapi.structures_constitutives, gemapi.desordres, gemapi.observations, gemapi.photos,
     gemapi.prestations, gemapi.prestations_objets, gemapi.reseaux_equipements, gemapi.contour_administratif, gemapi.bassin_hydrographique,
-    gemapi.troncons_virtuels, gemapi.prestations_fiches,
+    gemapi.troncons_virtuels, gemapi.prestations_fiches, gemapi.prestations_effectives, gemapi.desordres_effectifs, gemapi.sources_contributives,
     gemapi.prestations__ah,
     gemapi.prestations__milieux_naturels, gemapi.troncons_virtuels_carte
 TO milieux_consultation;

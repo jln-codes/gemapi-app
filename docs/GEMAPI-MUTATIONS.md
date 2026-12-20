@@ -1,4 +1,4 @@
-# Contrat des écritures en ligne 907
+# Contrat des écritures en ligne 908
 
 La session web utilise la connexion PostgreSQL du login individuel. Carte propose les créations accessibles dans le menu Créer et l’édition depuis la fiche. Base propose l’édition des attributs et rattachements en deux colonnes depuis l’en-tête de la fiche. Carte prend en charge le dessin et le GPS. Les deux interfaces gèrent les photographies. Les sections et contrôleurs partagent le transport et les champs autorisés. [Authentification](GEMAPI-AUTH.md)
 
@@ -26,7 +26,7 @@ L’import SIG utilise la même session individuelle, avec une préparation born
 
 ## Commandes et prévisualisations
 
-Le [contrat GEMAPI complet 920](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) s’applique aux commandes sur le modèle 907. `contexte` désigne le parcours de saisie selon les [règles de validation](GEMAPI-TRACABILITE.md). Il est indépendant du contexte de sécurité de la session. Dans Base et Carte, le choix **Saisie** s’applique au formulaire et aux acquisitions de son album. Le même propriétaire retrouve son choix dans les formulaires suivants de la page. L’intention garde sa valeur lors de la reprise du brouillon ou de la transmission différée. Un changement de connectivité ne change pas cette valeur.
+Le [contrat GEMAPI complet 920](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) s’applique aux commandes sur le modèle 908. `contexte` désigne le parcours de saisie selon les [règles de validation](GEMAPI-TRACABILITE.md). Il est indépendant du contexte de sécurité de la session. Dans Base et Carte, le choix **Saisie** s’applique au formulaire et aux acquisitions de son album. Le même propriétaire retrouve son choix dans les formulaires suivants de la page. L’intention garde sa valeur lors de la reprise du brouillon ou de la transmission différée. Un changement de connectivité ne change pas cette valeur.
 
 Envoyer `Operation-Id` (UUID stable) pour toute composition, tout transfert, tout reclassement, toute écriture de tronçon ou revalidation d’un tracé. À la création avec reçu, fournir aussi `creation_id`. La transaction relit les droits, réserve l’opération pour son propriétaire, force les contraintes différées et conserve le résultat définitif avec l’empreinte de l’intention. Une répétition exacte retrouve le reçu, y compris si la source a changé de famille. Toute modification du contenu, de la révision ou du plan sous le même identifiant provoque un conflit. Ne jamais régénérer les identifiants après une perte de réponse. Les identités d’installation et de génération doivent être configurées.
 
@@ -42,13 +42,13 @@ Dans le POST ou PUT de prestation, joindre à `champs` une `composition` pour g�
 
 | Clé de composition | Sens |
 |---|---|
-| `origine` | `Prestation` (dessin dans `champs.geom`), `Patrimoine de rattachement` ou `Objets associés`. Seul le dessin accepte la géométrie cliente. |
+| `origine` | `PROPRE` (dessin dans `champs.geom`), `PARENT` ou `ASSOCIATIONS`. Seul le dessin accepte la géométrie cliente. |
 | `revision` | Empreinte de la collection initiale, distincte de la révision de fiche. |
 | `ajouts` | Liste de triplets nommés `famille`, `objet` (UUID), `contribue_emprise` (booléen). |
 | `retraits` | UUID de liens à retirer. |
 | `roles` | Correspondance entre UUID de liens conservés et nouveaux booléens. |
 
-Une promotion vérifie l’admission comme un ajout. Retirer explicitement les liens de composants avant changement de principal, dans la même commande. Pour retirer le dernier contributeur, choisir un autre mode. La réponse contient les liens définitifs, la géométrie, son origine et son instant ainsi que les `mesures` par dimension. Les modifications informatives et le déplacement ultérieur d’une source préservent la capture historique.
+Une promotion vérifie l’admission comme un ajout. Retirer explicitement les liens de composants avant changement de principal, dans la même commande. Pour retirer le dernier contributeur, choisir un autre mode. La réponse contient les liens définitifs, la géométrie, son origine et son instant ainsi que les `mesures` par dimension. Le déplacement d’une source actualise uniquement les emprises héritées. Les liens informatifs et les contributions hors mode ASSOCIATIONS laissent le dessin propre intact.
 
 ## Transfert patrimonial
 
@@ -78,7 +78,7 @@ Le champ `designation` identifie les vingt-deux familles métier. Un cours d’e
 
 La digue possède un tracé orienté, le cours d’eau AH une géométrie propre dans `geom_reference`. Chaque digue et chaque AH peuvent référencer un cours d’eau à titre descriptif. Le déplacement d’un cours d’eau conserve le tracé de la digue et des cours d’eau AH. Un tronçon possède un UUID et un intervalle métrique sur sa digue. La correction d’un tracé déjà découpé demande la revalidation explicite de ses bornes. Le formulaire de digue fournit les intervalles courants et leur empreinte dans `objet.decoupage`. La requête de correction fournit `revalider_decoupage` avec cette empreinte. Les UUID et les bornes sont conservés et contrôlés dans la transaction de correction. Un intervalle devenu invalide annule l’ensemble.
 
-Pour une prestation dessinée, transmettre `champs.geom`. Pour une capture du support, choisir l’origine **Patrimoine de rattachement** dans la composition. Les intentions terrain simples sans composition peuvent demander cette capture par `capture_parent: true` avec le rattachement sélectionné. PostgreSQL conserve la géométrie de capture dans la prestation. Une édition attributaire omet ces deux paramètres. Lors d’un changement de cible seul, la prestation dessinée conserve sa géométrie et seule une copie du patrimoine reprend la géométrie de sa nouvelle cible. Les captures associatives dépendent uniquement des contributeurs et leur composition relève des opérations SQL protégées. La révision protège le redessin et la recapture. La quantité déclarée et son unité restent indépendantes des mesures géométriques.
+Le mode courant de la prestation est `mode_geometrique`. Le choix de composition `origine` prend les valeurs `PROPRE`, `PARENT` ou `ASSOCIATIONS`. Le champ `champs.geom` transporte seulement le dessin propre. `geometry_effective` présente la localisation résolue en lecture. Les intentions terrain simples peuvent demander le mode PARENT par `heriter_parent: true` avec le rattachement sélectionné. Les héritages ne produisent aucune capture et suivent les sources courantes. Les champs `origine_mesures` et `capture_le` décrivent le dessin propre enregistré. Un désordre ou une observation directe peut retirer son dessin en transmettant `geometry: null`. Un désordre hérité doit acquérir explicitement un dessin propre avant reclassement.
 
 Dans les réponses JSON, la quantité déclarée est un nombre lorsque le navigateur peut la restituer exactement. Une valeur de haute précision ou une valeur historique `NaN`, `Infinity` ou `-Infinity` est une chaîne. L’édition d’un autre champ conserve la quantité. Une correction peut fournir une valeur finie ou effacer la quantité. Un client peut transmettre une chaîne décimale pour conserver tous les chiffres.
 

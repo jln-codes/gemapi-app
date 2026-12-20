@@ -1,4 +1,4 @@
-"""Intégrité métier 919 sur le catalogue 907, avec connexions SCRAM indépendantes."""
+"""Intégrité métier 921 sur le catalogue 908, avec connexions SCRAM indépendantes."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
@@ -13,7 +13,7 @@ from test_map_consultation import DisposableDemo, SCHEMA
 POINT = "POINT(2 2)"
 NETWORK = Jsonb(dict(nature_id="IND", service_id="IND", implantation_id="IND", date_debut="2027-01-02"))
 CAPTURE = """SELECT ST_AsEWKB(geom),capture_le,nombre_points,longueur_m,surface_m2,quantite,unite
-             FROM prestations WHERE id=%s"""
+             FROM prestations_effectives WHERE id=%s"""
 
 
 class Catalogue907(DisposableDemo, unittest.TestCase):
@@ -74,7 +74,7 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
 
     def test_melange_et_historique(self):
         pid = self.work()
-        self.db.execute("UPDATE prestations SET origine_mesures='Objets associés' WHERE id=%s", (pid,))
+        self.db.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s", (pid,))
         def link(obj, active=True):
             return self.one("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
                                VALUES (%s,%s,%s) RETURNING id""", pid, obj, active)
@@ -100,18 +100,19 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         link(self.disorder())
         same = capture()
         self.assertEqual(same[0], mixed[0])
-        self.assertGreater(same[1], mixed[1])
+        self.assertIsNone(same[1])
         self.db.execute("UPDATE desordres SET geometry=ST_Translate(geometry,1,1) WHERE id=%s", (first,))
         self.db.execute("UPDATE prestations SET description='Correction' WHERE id=%s", (pid,))
         info = link(self.disorder(), False)
-        self.assertEqual(capture(), same)
+        moved = capture()
+        self.assertNotEqual(moved[0], same[0])
         self.db.execute("DELETE FROM prestations_objets WHERE id=%s", (info,))
-        self.assertEqual(capture(), same)
-        self.denied("UPDATE prestations SET geom=ST_Translate(geom,1,1) WHERE id=%s", pid)
+        self.assertEqual(capture(), moved)
+        self.denied("UPDATE prestations SET geom=ST_SetSRID(ST_Point(1,1),2154) WHERE id=%s", pid)
         self.denied("UPDATE prestations SET digue_id=%s WHERE id=%s", self.autre, pid)
         self.denied("DELETE FROM prestations_objets WHERE prestation_id=%s", pid)
         self.db.execute("DELETE FROM prestations_objets WHERE prestation_id=%s", (pid,))
-        self.db.execute("""UPDATE prestations SET origine_mesures='Prestation',
+        self.db.execute("""UPDATE prestations SET mode_geometrique='PROPRE',origine_mesures='Prestation',
                            geom=ST_SetSRID(ST_Point(1,1),2154) WHERE id=%s""", (pid,))
         self.assertEqual(capture()[2:], initial[2:])
 
@@ -140,12 +141,12 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.db.execute("UPDATE observations SET urgence_id='RefUrgence:99' WHERE id=%s", (obs,))
         photo = self.one("INSERT INTO photos(observation_id,storage_key) VALUES (%s,'essai.jpg') RETURNING id",obs)
         pid = self.work()
-        self.db.execute("UPDATE prestations SET origine_mesures='Objets associés' WHERE id=%s", (pid,))
+        self.db.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s", (pid,))
         link = self.one("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
                             VALUES (%s,%s,true) RETURNING id""", pid,obj)
         self.check_end()
-        capture = self.db.execute(CAPTURE,(pid,)).fetchone()
         self.db.execute("UPDATE desordres SET geometry=ST_Translate(geometry,10,10) WHERE id=%s", (obj,))
+        capture = self.db.execute(CAPTURE,(pid,)).fetchone()
         identity = "SELECT cree_le,cree_par,ST_AsEWKB(geometry),designation FROM {} WHERE id=%s"
         expected = self.db.execute(identity.format("desordres"),(obj,)).fetchone()
         self.db.execute("UPDATE desordres SET date_fin='2025-01-01' WHERE id=%s",(obj,))
@@ -253,7 +254,7 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         initial = self.db.execute(CAPTURE, (pid,)).fetchone()
         self.db.execute("UPDATE prestations SET digue_id=%s WHERE id=%s", (self.autre, pid))
         self.assertEqual(self.db.execute(CAPTURE, (pid,)).fetchone(), initial)
-        self.db.execute("""UPDATE prestations p SET origine_mesures='Patrimoine de rattachement',geom=d.geom
+        self.db.execute("""UPDATE prestations p SET mode_geometrique='PARENT',origine_mesures=NULL,capture_le=NULL,geom=NULL
                            FROM digues d WHERE p.digue_id=d.id AND p.id=%s""", (pid,))
         self.db.execute("UPDATE prestations SET digue_id=%s WHERE id=%s", (self.digue, pid))
         self.assertEqual(self.one("SELECT ST_AsEWKB(geom) FROM digues WHERE id=%s", self.digue),
@@ -264,11 +265,14 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.check_end()
         before = self.db.execute(CAPTURE, (pid,)).fetchone()
         self.db.execute("UPDATE reseaux_equipements SET geometry=ST_Translate(geometry,1,1) WHERE id=%s", (obj,))
-        self.denied("""SELECT reclasser('reseaux_equipements','ouvrages_particuliers',%s,
+        moved = self.db.execute(CAPTURE, (pid,)).fetchone()
+        self.assertNotEqual(moved[0], before[0])
+        self.one("""SELECT reclasser('reseaux_equipements','ouvrages_particuliers',%s,
                     revision_reclassement('reseaux_equipements',%s),
                     jsonb_build_object('type_id',(SELECT id FROM types_ouvrage_particulier LIMIT 1)),true)""", obj,obj)
-        self.assertEqual(self.db.execute(CAPTURE, (pid,)).fetchone(), before)
-        self.assertEqual(self.one("SELECT reseau_equipement_id FROM prestations WHERE id=%s", pid), obj)
+        self.check_end()
+        self.assertEqual(self.db.execute(CAPTURE, (pid,)).fetchone(), moved)
+        self.assertEqual(self.one("SELECT ouvrage_particulier_id FROM prestations WHERE id=%s", pid), obj)
 
     def test_insertion_ignoree_sans_etat_residuel(self):
         pid, obj = self.work(), self.disorder()
@@ -278,7 +282,7 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.check_end()
         self.db.execute(insert, (pid, obj, True))
         self.db.commit()
-        self.assertFalse(self.admin.execute("SELECT EXISTS(SELECT FROM _compositions WHERE prestation_id=%s)",
+        self.assertTrue(self.admin.execute("SELECT EXISTS(SELECT FROM _compositions WHERE prestation_id=%s)",
                                             (pid,)).fetchone()[0])
         self.assertFalse(self.one("SELECT contribue_emprise FROM prestations_objets WHERE prestation_id=%s", pid))
 
@@ -310,6 +314,67 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.db.execute("UPDATE desordres SET date_fin='2024-01-01' WHERE id=%s", (disorder,))
         self.db.execute("UPDATE observations SET date_observation='2025-01-01' WHERE id=%s", (own,))
         self.assertIsNone(self.one("SELECT geometry FROM observations WHERE id=%s", own))
+
+    def test_heritage_indirect_et_correction_propre(self):
+        d = self.disorder()
+        self.db.execute("UPDATE desordres SET geometry=NULL WHERE id=%s", (d,))
+        pid = self.work()
+        self.db.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s", (pid,))
+        link = self.one("INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise) VALUES (%s,%s,true) RETURNING id", pid,d)
+        self.check_end()
+        self.assertEqual(self.one("SELECT ST_AsEWKB(geom) FROM prestations_effectives WHERE id=%s",pid),
+                         self.one("SELECT ST_AsEWKB(geom) FROM digues WHERE id=%s",self.digue))
+        self.denied("SELECT reclasser('desordres','reseaux_equipements',%s,revision_reclassement('desordres',%s),%s,true)",d,d,NETWORK)
+        self.db.execute("""UPDATE prestations SET mode_geometrique='PROPRE',origine_mesures='Prestation',
+                           geom=ST_GeomFromText('GEOMETRYCOLLECTION(POINT(1 1),LINESTRING(0 1,4 1),POLYGON((0 0,5 0,5 4,0 4,0 0)))',2154) WHERE id=%s""",(pid,))
+        self.check_end()
+        original=self.db.execute(CAPTURE,(pid,)).fetchone()
+        self.db.execute("UPDATE prestations_objets SET contribue_emprise=false WHERE id=%s",(link,))
+        self.db.execute("UPDATE desordres SET geometry=ST_SetSRID(ST_Point(9,9),2154) WHERE id=%s",(d,))
+        self.assertEqual(self.db.execute(CAPTURE,(pid,)).fetchone(),original)
+        self.db.execute("UPDATE prestations SET geom=ST_SetSRID(ST_Point(4,4),2154) WHERE id=%s",(pid,))
+        corrected=self.db.execute(CAPTURE,(pid,)).fetchone()
+        self.assertNotEqual(corrected[0],original[0])
+        self.assertGreater(corrected[1],original[1])
+        self.assertEqual(corrected[2:5],(1,None,None))
+
+    def test_derniers_contributeurs_concurrents(self):
+        for isolation in ("READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"):
+            with self.subTest(isolation=isolation):
+                pid = self.work()
+                objects = [self.disorder(), self.disorder()]
+                self.db.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s",(pid,))
+                links = [self.one("INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise) VALUES (%s,%s,true) RETURNING id",pid,obj) for obj in objects]
+                self.db.commit()
+                self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=ANY(%s::uuid[])",(objects,))
+                self.addCleanup(self.admin.execute,"DELETE FROM prestations WHERE id=%s",(pid,))
+                self.addCleanup(self._clear_work,pid)
+                with closing(self.connect()) as a, closing(self.connect()) as b, ThreadPoolExecutor(1) as pool:
+                    b.rollback()
+                    b.execute("SET TRANSACTION ISOLATION LEVEL " + isolation)
+                    b.execute(f'SET search_path=pg_catalog,extensions,"{SCHEMA}"')
+                    b.execute("SELECT id FROM prestations WHERE id=%s",(pid,))
+                    a.execute("DELETE FROM prestations_objets WHERE id=%s",(links[0],))
+                    started=Event()
+                    def remove():
+                        started.set()
+                        try:
+                            b.execute("DELETE FROM prestations_objets WHERE id=%s",(links[1],))
+                            b.commit()
+                            return None
+                        except psycopg.Error as error:
+                            b.rollback()
+                            return error.sqlstate
+                    future=pool.submit(remove)
+                    self.assertTrue(started.wait(2))
+                    a.commit()
+                    self.assertEqual(future.result(timeout=10),"23514" if isolation=="READ COMMITTED" else "40001")
+                self.assertEqual(self.one("SELECT count(*) FROM prestations_objets WHERE prestation_id=%s AND contribue_emprise",pid),1)
+
+    def _clear_work(self, pid):
+        with self.admin.transaction():
+            self.admin.execute("UPDATE prestations SET mode_geometrique='PARENT' WHERE id=%s",(pid,))
+            self.admin.execute("DELETE FROM prestations_objets WHERE prestation_id=%s",(pid,))
 
     def test_chronologie_concurrente(self):
         # Deux ordres et trois niveaux d'isolation, avec insertion,

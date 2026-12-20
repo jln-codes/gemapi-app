@@ -92,7 +92,7 @@ def options(db):
     reads = [
         f"""SELECT 'annee' AS critere, a.annee::text AS id, a.annee::text AS label,
             NULL::uuid AS digue_id, NULL::uuid AS systeme_id
-            FROM {schema}.prestations p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
+            FROM {schema}.prestations_effectives p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
             CROSS JOIN LATERAL generate_series(extract(year FROM p.date_debut)::int,
                 extract(year FROM CASE WHEN s.code='TERMINE' THEN p.date_fin ELSE p.date_debut END)::int) a(annee)
             WHERE a.annee BETWEEN 1 AND 9999 GROUP BY a.annee""",
@@ -125,7 +125,7 @@ def _sector_ctes(db, *, subject, ancestry_prefix, restrict):
         WHERE {restrict} AND EXISTS (SELECT FROM {ancestry_prefix}_digues a WHERE a.id=v.digue_id)
     )"""]
     ctes.append(sector_contacts_ctes(
-        f"(SELECT p.id,p.geom FROM {schema}.prestations p JOIN {subject} c ON c.id=p.id)",
+        f"(SELECT p.id,p.geom FROM {schema}.prestations_effectives p JOIN {subject} c ON c.id=p.id)",
         membership=f"EXISTS (SELECT FROM {ancestry_prefix}_digues a WHERE a.id=s.digue_id AND a.subject_id=p.id)",
     ))
     return ctes
@@ -169,7 +169,7 @@ def _selection_ctes(db, filtres, args):
             db, family, f"id=ANY(%({key})s::uuid[])", ("prestations",), prefix=key))
         predicates.append(f"EXISTS (SELECT FROM {key}_prestations t WHERE t.id=p.id)")
     ctes.append(f"""candidates AS (
-        SELECT p.id FROM {schema}.prestations p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
+        SELECT p.id FROM {schema}.prestations_effectives p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
         WHERE {" AND ".join(predicates) or "TRUE"}
     )""")
     if filtres.troncons_virtuels:
@@ -215,7 +215,7 @@ def _rows(db, identifiers, query, *, include_associations):
         parents.append(f"""SELECT m.subject_id, '{family}' AS famille, m.id, {display_name(family, 'o')} AS label,
             {direct_test} AS direct,{shape} AS geom
             FROM ancestor_{family} m JOIN {schema}.{family} o ON o.id=m.id
-            JOIN {schema}.prestations p ON p.id=m.subject_id""")
+            JOIN {schema}.prestations_effectives p ON p.id=m.subject_id""")
     ctes.append(f"parents AS ({' UNION ALL '.join(parents)})")
     ctes.append("""ancestry AS (
         SELECT subject_id,
@@ -245,7 +245,7 @@ def _rows(db, identifiers, query, *, include_associations):
         contacts = "seg.secteurs"
     rows = db.rows(f"""WITH {', '.join(ctes)}
         SELECT p.id::text,p.designation,p.description,p.date_debut,p.date_fin,p.quantite::text,p.unite,
-            cote.libelle AS cote,pos.libelle AS position,rive.libelle AS rive,p.modifie_par,p.date_modification,p.origine_mesures,p.capture_le,
+            cote.libelle AS cote,pos.libelle AS position,rive.libelle AS rive,p.modifie_par,p.date_modification,p.mode_geometrique,p.origine_mesures,p.capture_le,
             p.nombre_points,p.longueur_m,p.surface_m2,p.surface_ha,ST_NumGeometries(p.geom) AS geometry_parts,
             t.libelle AS type,concat_ws(' ',ch.prenom,ch.nom) AS technicien,
             pr.nom AS prestataire,s.libelle AS statut,s.code AS statut_code,
@@ -257,7 +257,7 @@ def _rows(db, identifiers, query, *, include_associations):
             ARRAY(SELECT jsonb_build_object('id',ph.id,'designation',ph.designation,'date_photo',ph.date_photo,
                                            'storage_key',ph.storage_key,'commentaire',ph.commentaire)
                   FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY coalesce(ph.date_photo,p.date_fin) DESC,ph.id LIMIT 2) AS photos
-        FROM selected z JOIN {schema}.prestations p USING (id)
+        FROM selected z JOIN {schema}.prestations_effectives p USING (id)
         JOIN {schema}.cotes cote ON cote.id=p.cote_id
         JOIN {schema}.positions pos ON pos.id=p.position_id
         JOIN {schema}.rives rive ON rive.id=p.rive_id
@@ -362,7 +362,7 @@ def prepare(db, query, *, detail=False, kind="fiches", metrics=None):
     ids = summary["ids"]
     if ids:
         geometry, = db.rows(
-            f"SELECT coalesce(sum(ST_NPoints(geom)),0) AS vertices FROM {db.schema}.prestations WHERE id=ANY(%s)",
+            f"SELECT coalesce(sum(ST_NPoints(geom)),0) AS vertices FROM {db.schema}.prestations_effectives WHERE id=ANY(%s)",
             (ids,),
         )
         if geometry["vertices"] > MAX_REPORT_VERTICES:

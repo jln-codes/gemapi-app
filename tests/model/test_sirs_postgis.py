@@ -508,9 +508,9 @@ class Qualification:
             self.assertEqual(initial[:3],snapshot()[:3])
             c.execute("UPDATE prestations SET description='Périmé' WHERE id=%s AND date_modification=%s",(uid,initial[-2]))
             self.assertEqual(c.rowcount,0)
-            with self.assertRaises(psycopg2.errors.CheckViolation):
-                c.execute("UPDATE prestations SET capture_le=now() WHERE id=%s",(uid,))
-            writer.rollback()
+            c.execute("UPDATE prestations SET capture_le=now() WHERE id=%s",(uid,))
+            writer.commit()
+            self.assertEqual(initial[0],snapshot()[0])
             c.execute("UPDATE prestations p SET geom=d.geom,capture_le=now() FROM digues d WHERE p.id=%s AND d.id=p.digue_id",(uid,))
             writer.commit()
             self.assertNotEqual(initial[0],snapshot()[0])

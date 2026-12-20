@@ -58,7 +58,7 @@ test("Composition mixte, filtre, pagination et perte de la réponse après COMMI
   await expect(form).toHaveCount(0,{timeout:20000});
   expect(ids).toEqual([expect.any(String),ids[0]]);
   const saved = await read(page,"prestations",970);
-  expect(saved.champs.geom.type).toBe("GeometryCollection");
+  expect(saved.geometry_effective.type).toBe("GeometryCollection");
   expect(saved.mesures.nombre_points).toBe(1);
   expect(saved.mesures.surface_m2).toBeNull();
   await detail(page,"prestations",970,"carte");
@@ -81,7 +81,7 @@ test("Composition mixte, filtre, pagination et perte de la réponse après COMMI
   const revised = await read(page,"prestations",970);
   expect(revised.associations.liens.map(l=>l.id)).toEqual(saved.associations.liens.map(l=>l.id));
   expect(revised.associations.liens.every(l=>!l.contribue_emprise)).toBe(true);
-  expect(revised.origine_mesures).toBe("Patrimoine de rattachement");
+  expect(revised.mode_geometrique).toBe("PARENT");
 });
 
 test("Reclassement individuel, refus d’urgence et choix explicite sur écran étroit",async ({page})=>{

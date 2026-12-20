@@ -1,10 +1,10 @@
-# Profils PostgreSQL GEMAPI 907
+# Profils PostgreSQL GEMAPI 908
 
 Chaque utilisateur possède un compte individuel LOGIN. Les groupes NOLOGIN se transmettent leurs droits dans l’ordre Consultation, Prestations, Patrimoine. Le DBA prépare ces appartenances, le droit CONNECT et l’USAGE du schéma PostGIS. Le propriétaire applique les droits du schéma applicatif en utilisant les noms configurés. PostgreSQL exerce le même contrôle pour une connexion web et une connexion QGIS.
 
 | Objet | Consultation | Prestations | Patrimoine |
 |---|---|---|---|
-| 49 tables métier, territoriales ou de référence et quatre vues | Lecture | Lecture | Lecture |
+| 49 tables métier, territoriales ou de référence et sept vues | Lecture | Lecture | Lecture |
 | Prestations et prestations_objets | Lecture | Création, modification, suppression | Création, modification, suppression |
 | Systèmes, digues, AH et leurs composants, cours d’eau, sites, parties physiques, structures, ouvrages, instruments, réseaux et équipements, cheminements, végétation | Lecture | Lecture | Création, modification, suppression |
 | Désordres, observations, tronçons virtuels, communes | Lecture | Lecture | Création, modification, suppression |

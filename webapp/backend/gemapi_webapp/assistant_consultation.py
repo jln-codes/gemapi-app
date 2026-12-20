@@ -110,7 +110,7 @@ def consultation(db, families, selection=None, *, examples=False):
                     continue
                 predicate = " WHERE " + " OR ".join(paths)
                 args = (selection.id,) * len(paths)
-        source = "troncons_virtuels_carte" if key == "troncons_virtuels" else key
+        source = {"troncons_virtuels": "troncons_virtuels_carte", "prestations": "prestations_effectives", "desordres": "desordres_effectifs"}.get(key,key)
         cols = ["count(*) AS effectif"]
         for column in MEASURES.get(key,"").split():
             cols += [f"{op}(t.{column}) AS {op}_{column}" for op in ("min","max")]

@@ -44,7 +44,7 @@ FAMILIES = {
         parameter="systeme_id",
     ),
     "digues": Family(
-        "Digues", "designation", "designation commentaire cours_eau_id",
+        "Digues", "designation", "designation commentaire cours_eau_id longueur_m",
         "geom", path="digues", parameter="digue_id"
     ),
     "parties_physiques": Family(
@@ -109,7 +109,7 @@ FAMILIES = {
     "prestations": Family(
         "Prestations",
         "designation",
-        "designation statut_id quantite unite date_debut date_fin description origine_mesures longueur_m surface_m2",
+        "designation statut_id quantite unite date_debut date_fin description origine_mesures mode_geometrique longueur_m surface_m2",
         "geom",
         "",
         "prestations",
@@ -273,11 +273,11 @@ def fail(status, detail):
 def geometry_origin(family, measure_source, located):
     if not located:
         return "aucune"
-    if family == "prestations" and measure_source == "Objets associés":
+    if family == "prestations" and measure_source == "ASSOCIATIONS":
         return "associée"
     if family == "observations" and measure_source == "propre":
         return "propre"
-    if family in ("observations", "photos") or (family == "prestations" and measure_source != "Prestation"):
+    if family in ("observations", "photos") or (family == "prestations" and measure_source != "PROPRE"):
         return "rattachement"
     if family == "troncons_virtuels":
         return "calculée"
@@ -313,6 +313,8 @@ class MapReader:
     def source(self, family):
         if family == "troncons_virtuels":
             return f"{self.schema}.troncons_virtuels_carte"
+        if family in ("prestations", "desordres"):
+            return f"{self.schema}." + {"prestations":"prestations_effectives", "desordres":"desordres_effectifs"}[family]
         return f"{self.schema}.{FAMILIES[family].view or family}"
 
     def ah_with_surfaces(self):
@@ -335,7 +337,9 @@ class MapReader:
 
     def location(self, family):
         if family == "prestations":
-            return "CASE WHEN t.origine_mesures='Prestation' THEN 'propre' WHEN t.origine_mesures='Objets associés' THEN 'associée' ELSE 'rattachement' END"
+            return "CASE WHEN t.mode_geometrique='PROPRE' THEN 'propre' WHEN t.mode_geometrique='ASSOCIATIONS' THEN 'associée' ELSE 'rattachement' END"
+        if family == "desordres":
+            return "CASE WHEN t.geometry_propre IS NULL THEN 'rattachement' ELSE 'propre' END"
         return "'calculée'" if family == "troncons_virtuels" else "'propre'"
 
     def observation_location(self, family):
@@ -351,7 +355,7 @@ class MapReader:
         joins = ""
         if family == "photos":
             joins = f"LEFT JOIN {self.schema}.observations observation ON observation.id=t.observation_id "
-            parts.append(f"SELECT 'prestations', p.id, p.geom FROM {self.schema}.prestations p WHERE p.id=t.prestation_id")
+            parts.append(f"SELECT 'prestations', p.id, p.geom FROM {self.source("prestations")} p WHERE p.id=t.prestation_id")
         return joins + " LEFT JOIN LATERAL (" + " UNION ALL ".join(parts) + ") cible ON true"
 
     def territorial_match(self, family, *, include_parent=False):
@@ -374,15 +378,35 @@ class MapReader:
             + ") geo WHERE ST_Intersects(c.geom,geo.geom)))"
         )
 
+    def spatial_candidates(self, family, envelope):
+        """Présélection indexée avant résolution des héritages. Le filtre exact reste appliqué."""
+        native = f"{self.schema}.{family}"
+        geometry = FAMILIES[family].geom
+        branches = [f"SELECT id FROM {native} WHERE ST_Intersects({geometry}, {envelope})"]
+        mode = "t.geometry IS NULL" if family == "desordres" else "t.mode_geometrique='PARENT'"
+        for fk, parent in PARENTS[family].items():
+            column = FAMILIES[parent].geom
+            branches.append(f"SELECT t.id FROM {self.schema}.{parent} p JOIN {native} t ON t.{fk}=p.id "
+                            f"WHERE {mode} AND ST_Intersects(p.{column}, {envelope})")
+        if family == "prestations":
+            from .composition import TARGET_KEYS
+            for target, fk in TARGET_KEYS.items():
+                candidates = (self.spatial_candidates(target, envelope) if target == "desordres" else
+                              f"SELECT id FROM {self.schema}.{target} WHERE ST_Intersects(geometry, {envelope})")
+                branches.append(f"SELECT p.id FROM ({candidates}) c JOIN {self.schema}.prestations_objets l ON l.{fk}=c.id "
+                                f"JOIN {native} p ON p.id=l.prestation_id WHERE l.contribue_emprise AND p.mode_geometrique='ASSOCIATIONS'")
+        return " UNION ".join(branches)
+
     def filters(self, family, bbox, communes, archives, *, include_parent=False):
         spec = FAMILIES[family]
         predicates, args = [], {}
         if family == "desordres" and not archives:
             predicates.append("t.date_fin IS NULL")
         if bbox:
-            predicates.append(
-                f"ST_Intersects(t.{spec.geom}, ST_Transform(ST_MakeEnvelope(%(w)s,%(s)s,%(e)s,%(n)s,4326),{self.crs.srid}))"
-            )
+            envelope = f"ST_Transform(ST_MakeEnvelope(%(w)s,%(s)s,%(e)s,%(n)s,4326),{self.crs.srid})"
+            if family in ("desordres", "prestations"):
+                predicates.append(f"t.id IN ({self.spatial_candidates(family, envelope)})")
+            predicates.append(f"ST_Intersects(t.{spec.geom}, {envelope})")
             args.update(zip(("w", "s", "e", "n"), bbox))
         if communes:
             if len(communes) > 100:
@@ -493,6 +517,8 @@ class MapReader:
             fields += ", cible.famille AS famille_cible, cible.id AS id_cible"
             if family == "observations":
                 fields += ", ST_AsGeoJSON(ST_Transform(t.geometry,4326),15)::json AS geometry_propre"
+        if family in ("desordres", "prestations"):
+            fields += ", ST_AsGeoJSON(ST_Transform(t.geometry_propre,4326),15)::json AS geometry_propre"
         if family in ("systemes", "digues", "ah"):
             fields += f", EXISTS ({self.children_sql(family, 't.id')}) AS descendants_localisables"
         if family in PATRIMONY_ELEMENTS:
@@ -521,7 +547,9 @@ class MapReader:
         photos = {"photos": photo_records.children(self, family, identifier)} if family in photo_records.PARENT_COLUMNS else {}
         positions = row.pop("reperage_metrique", None)
         own_geometry = row.pop("geometry_propre", None)
-        origin = geometry_origin(family, "propre" if own_geometry is not None else row.get("origine_mesures"), geometry is not None)
+        origin = geometry_origin(family, ("propre" if own_geometry is not None else None) if family == "observations" else row.get("mode_geometrique"), geometry is not None)
+        if family == "desordres" and own_geometry is None:
+            origin = "rattachement"
         return {
             "famille": family,
             "id": row.pop("id"),
@@ -530,7 +558,7 @@ class MapReader:
             **photos,
             **({"derniere_observation": last_observation} if family == "desordres" else {}),
             "geometry": geometry,
-            **({"geometry_propre": own_geometry} if family == "observations" else {}),
+            **({"geometry_propre": own_geometry} if family in ("observations", "desordres", "prestations") else {}),
             "localisable": localisable,
             "origine": origin,
             "srid": self.crs.srid,

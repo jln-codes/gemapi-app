@@ -25,6 +25,7 @@
       return proj4(definition,"EPSG:4326",points[i-1].map((x,j) => x + ratio*(points[i][j]-x)));
     }
     return {
+      longueur: length,
       section(start,end) {
         return {type:"LineString",coordinates:[at(start),...source.coordinates.filter((_,i) =>
           distances[i] > start && distances[i] < end),at(end)]};
@@ -87,6 +88,12 @@
     function details(row) {
       const view = spatialDetail(row,data);
       const champs = {...row.state.champs};
+      if (row.family === "digues") champs.longueur_m = axis(row,data.identite.srid).longueur;
+      if (row.family === "prestations") {
+        champs.mode_geometrique = row.state.mode_geometrique;
+        champs.origine_mesures = row.state.origine_mesures;
+        champs.capture_le = row.state.capture_le;
+      }
       if (row.family === "troncons_virtuels" && parents.has(row)) {
         view.geometry = axis(parents.get(row),data.identite.srid).section(+champs.debut_m,+champs.fin_m);
         view.origine = "calculée";

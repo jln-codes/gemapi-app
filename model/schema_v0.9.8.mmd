@@ -202,6 +202,7 @@ erDiagram
         text modifie_par
         timestamp_with_time_zone date_modification
         geometry geom
+        double_precision longueur_m
         text cree_par
     }
     cours_eau |o--o{ digues : "cours_eau_id"
@@ -460,6 +461,7 @@ erDiagram
         double_precision surface_ha
         text type_geometrie
         text type_geometrie_postgis
+        text mode_geometrique
         text origine_mesures
         uuid ah_section_id FK
         uuid structure_id FK

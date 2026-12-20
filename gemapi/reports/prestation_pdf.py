@@ -93,8 +93,10 @@ def _mesures(row):
         if val is not None:
             number = str(val) if key == "nombre_points" else _number(val)
             fields.append(f"{label} : {number}{unit}")
-    fields.extend((f"Emprise : {_text(row.get('origine_mesures'))}",
-                   f"Capture : {_text(row.get('capture_le'))}"))
+    mode = {"PROPRE": "Prestation", "PARENT": "Patrimoine de rattachement", "ASSOCIATIONS": "Objets associés"}.get(row.get("mode_geometrique"))
+    fields.append(f"Emprise : {_text(mode or row.get('origine_mesures'))}")
+    if row.get("capture_le"):
+        fields.extend((f"Provenance : {_text(row.get('origine_mesures'))}", f"Capture : {_text(row.get('capture_le'))}"))
     return fields
 
 

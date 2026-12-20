@@ -106,7 +106,7 @@ def prepare(db, family, identifier):
 def check_references(db, family, body):
     expected = {}
     fields = editing.describe(db, family)
-    if body.capture_parent and not any(f.get("parent_unique") and body.champs.get(f["name"]) for f in fields):
+    if body.heriter_parent and not any(f.get("parent_unique") and body.champs.get(f["name"]) for f in fields):
         fail(409, "La capture terrain exige une référence au rattachement préparé.")
     for field in fields:
         target = body.champs.get(field["name"])

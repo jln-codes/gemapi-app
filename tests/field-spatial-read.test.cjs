@@ -31,7 +31,7 @@ test("La lecture terrain suit le parent préparé depuis la photo, y compris apr
 });
 
 test("Une section terrain conserve sa ligne propre et son SCR de stockage", () => {
-  const data = { identite: {version_modele:907,srid:3947}, forms:{},records:{} };
+  const data = { identite: {version_modele:908,srid:3947}, forms:{},records:{} };
   const axis = { type: "LineString", coordinates: [[0, 0], [1, 0]] };
   const section = record("ah_sections", {geom_reference:axis}, { origine:"propre" });
   const result = spatialDetail(section, data);
@@ -45,7 +45,7 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   const target = record("desordres", {digue_id:"t",geometry:shape(0)}, {reperage_metrique:measures});
   const axis = record("digues", {}, {});
   Object.assign(axis.state, {id:"t", revision:"v1"});
-  const data = {identite:{srid:2154,version_modele:907}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
+  const data = {identite:{srid:2154,version_modele:908}, forms:{digues:{droits:{edition:true}, champs:[]}}, operations:[],
     records:{"digues/t":axis,"desordres/d":target}};
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
   const api = adapter({update:apply => apply(data)}, () => data);
@@ -57,22 +57,23 @@ test("Une modification d’axe invalide les anciennes mesures et une préparatio
   assert.equal(spatialDetail(target,data).reperage_metrique,measures);
 });
 
-test("Un cliché terrain reste figé après le dessin du support et une modification attributaire", async () => {
+test("Une prestation héritée suit le support sans envoyer un dessin propre", async () => {
   const parent = record("digues", {geom:shape(5)}, {origine:"propre"});
   parent.state.id = "d";
   parent.state.revision = "original";
   const data = {
-    identite:{srid:2154,version_modele:907}, forms:{
+    identite:{srid:2154,version_modele:908}, forms:{
       prestations:{droits:{creation:true,edition:true}, champs:[{name:"digue_id",reference:"digues",parent_unique:true}]},
       digues:{droits:{edition:true},champs:[]},
     }, operations:[],records:{"digues/d":parent},
   };
   const api = adapter({update:apply => apply(data)},() => data);
-  const created = await api.mutation("prestations",null,{digue_id:"d"},{capture_parent:true,creation_id:"p"});
+  const created = await api.mutation("prestations",null,{digue_id:"d"},{heriter_parent:true,creation_id:"p"});
   await api.mutation("digues",parent.state,{geom:shape(6)},{});
   await api.mutation("prestations",created,{description:"Suivi"},{});
   const read = spatialDetail(data.records["prestations/p"],data);
-  assert.deepEqual(read.geometry,shape(5));
+  assert.deepEqual(read.geometry,shape(6));
+  assert.equal(created.champs.geom,null);
   assert.equal(read.origine,"rattachement");
   assert.equal(data.operations[0].references.digue_id.d,"original");
   assert.equal("geom" in data.operations[0].champs,false);
@@ -90,7 +91,7 @@ test("Le déverrouillage d'un ancien dossier conserve les fiches et refuse une n
 });
 
 test("Album terrain : intentions, liens, originaux, tri et retrait en une écriture du coffre", async () => {
-  const data = {identite:{version_modele:907,srid:2154}, records:{}, operations:[], forms:{
+  const data = {identite:{version_modele:908,srid:2154}, records:{}, operations:[], forms:{
     prestations:{droits:{creation:true,edition:true}, champs:[]},
     photos:{droits:{creation:true, edition:true, suppression:true},
       champs:[{name:"prestation_id",reference:"prestations",parent_unique:true}]},

@@ -1,4 +1,4 @@
-"""Plans individuels de réorganisation sur les familles du catalogue 907."""
+"""Plans individuels de réorganisation sur les familles du catalogue 908."""
 
 from datetime import date
 
@@ -32,10 +32,11 @@ def require_rights(db, source, destination=None):
 def related(db, family, identifier, lock=False):
     key = TARGET_KEYS[family]
     return db.rows(f"""
-        SELECT l.id,l.prestation_id,l.contribue_emprise,p.designation,p.origine_mesures,p.capture_le,
-               p.nombre_points,p.longueur_m,p.surface_m2,{db.schema}.support(to_jsonb(p)) AS principal,
+        SELECT l.id,l.prestation_id,l.contribue_emprise,p.designation,p.mode_geometrique,p.origine_mesures,p.capture_le,
+               e.nombre_points,e.longueur_m,e.surface_m2,{db.schema}.support(to_jsonb(p)) AS principal,
                encode(sha256(record_send(p)||xidsend(p.xmin)),'hex') AS revision
         FROM {db.schema}.prestations_objets l JOIN {db.schema}.prestations p ON p.id=l.prestation_id
+        JOIN {db.schema}.prestations_effectives e ON e.id=p.id
         WHERE l.{key}=%s ORDER BY p.id {"FOR SHARE OF p,l" if lock else ""}
     """, (identifier,))
 
@@ -57,7 +58,7 @@ def inspect(db, family, identifier, *, lock=False):
     if indirect:
         support = editing.snapshot(db, PARENTS[family][indirect], fields[indirect], lock=lock)["champs"]
     parent = {key: value for key, value in support.items() if key in LAND and value}
-    shape = fields["geometry"]["type"]
+    shape = (fields["geometry"] or {}).get("type")
     targets = {}
     for key in COMPONENTS:
         if key == family:
@@ -83,7 +84,7 @@ def inspect(db, family, identifier, *, lock=False):
         dependencies["desordres"] = db.db.execute(
             f"SELECT count(*) FROM {db.schema}.desordres WHERE {fk}=%s", (identifier,)).fetchone()[0]
         dependencies["principales"] = db.rows(f"""SELECT id,designation,origine_mesures,capture_le,
-                nombre_points,longueur_m,surface_m2 FROM {db.schema}.prestations WHERE {fk}=%s ORDER BY id""",
+                nombre_points,longueur_m,surface_m2 FROM {db.schema}.prestations_effectives WHERE {fk}=%s ORDER BY id""",
                 (identifier,))
     checks = [f"SELECT '{key}' AS famille FROM {db.schema}.{key} WHERE id=%s"
               for key in TARGET_KEYS if key != family]

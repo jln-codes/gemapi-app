@@ -122,7 +122,7 @@ def _select(db, query):
         args.update(urgences=selected.urgence, jamais=NEVER_OBSERVED)
         urgency_join = latest_observation(schema, "d")
         predicates.append("coalesce(obs.urgence_id,%(jamais)s)=ANY(%(urgences)s)")
-    ctes.append(f"selection AS (SELECT d.id FROM {schema}.desordres d {urgency_join} "
+    ctes.append(f"selection AS (SELECT d.id FROM {schema}.desordres_effectifs d {urgency_join} "
                 f"WHERE {' AND '.join(predicates) or 'true'})")
     ctes.append("total AS (SELECT count(*) AS effectif FROM selection)")
     row, = db.rows(f"""WITH {', '.join(ctes)}
@@ -159,7 +159,7 @@ def catalogue(db, query):
     fk = next((fk for fk, key in MANAGEMENT_PARENTS["desordres"].items() if key == family), None)
     direct = f"d.{fk}=%(parent)s" if fk else "false"
     items = db.rows(f"""SELECT d.id, {display_name("desordres", "d")} AS designation, {direct} AS direct
-                        FROM {db.schema}.desordres d WHERE d.id=ANY(%(ids)s::uuid[])
+                        FROM {db.schema}.desordres_effectifs d WHERE d.id=ANY(%(ids)s::uuid[])
                         ORDER BY designation,d.id""", {"parent": identifier, "ids": selection["ids"]})
     for item in items:
         item["lien_perimetre"] = scope_link(item.pop("direct"))
@@ -180,7 +180,7 @@ def _records(db, ids):
         paths.append(f"""SELECT a.subject_id,'{family}' AS famille,a.id,{display_name(family,'t')} AS label,
                          {order[family]} AS rang,{direct} AS direct,{shape} AS geom
                          FROM ancestor_{family} a JOIN {schema}.{family} t USING(id)
-                         JOIN {schema}.desordres d ON d.id=a.subject_id""")
+                         JOIN {schema}.desordres_effectifs d ON d.id=a.subject_id""")
     ctes.append(f"parents AS ({' UNION ALL '.join(paths)})")
     ctes.append("""ancestry AS (
         SELECT subject_id,jsonb_agg(jsonb_build_object('famille',famille,'id',id,'label',label,'direct',direct)
@@ -203,7 +203,7 @@ def _records(db, ids):
           ST_AsGeoJSON(ST_Transform(a.geom,3857))::jsonb AS support_geom,
           ST_AsGeoJSON(ST_Transform(ST_PointOnSurface(d.geometry),4326))::jsonb->'coordinates' AS coordonnees,
           coalesce(lieux.communes,'[]') AS communes
-        FROM ancestor_desordres selected JOIN {schema}.desordres d USING (id)
+        FROM ancestor_desordres selected JOIN {schema}.desordres_effectifs d USING (id)
         LEFT JOIN ancestry a ON a.subject_id=d.id
         LEFT JOIN {schema}.types_desordre t ON t.id=d.type_desordre_id
         LEFT JOIN {schema}.categories_desordre c ON c.id=d.categorie_desordre_id

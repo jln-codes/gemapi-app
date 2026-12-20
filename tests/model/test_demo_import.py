@@ -90,7 +90,14 @@ def check_database(cursor, schema, reference=None):
         cursor.execute("""SELECT column_name FROM information_schema.columns
                           WHERE table_schema=%s AND table_name=%s ORDER BY column_name COLLATE "C" """,
                        (schema, name))
-        assert [row[0] for row in cursor] == columns, f"Colonnes : {name}"
+        added = {"prestations": {"mode_geometrique"}, "digues": {"longueur_m"}}.get(name, set())
+        assert set(row[0] for row in cursor) == set(columns) | added, f"Colonnes : {name}"
+        if name == "prestations":
+            cursor.execute(sql.SQL("SELECT count(*) FROM {} WHERE mode_geometrique<>'PROPRE'").format(table))
+            assert cursor.fetchone()[0] == 0
+        if name == "digues":
+            cursor.execute(sql.SQL("SELECT count(*) FROM {} WHERE longueur_m IS DISTINCT FROM ST_Length(geom)").format(table))
+            assert cursor.fetchone()[0] == 0
         fields = []
         for column in columns:
             field = sql.Identifier(column)

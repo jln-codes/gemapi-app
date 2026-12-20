@@ -1,4 +1,4 @@
-"""Composition différentielle. Les déclencheurs 907 décident de l'admission et de la capture."""
+"""Composition différentielle. Les déclencheurs 908 contrôlent l'admission et la composition."""
 
 from collections import defaultdict
 import hashlib
@@ -15,9 +15,9 @@ from .map_reads import fail
 
 COMPONENTS = {v: k for k, v in TARGETS.items() if k not in LAND}
 TARGET_KEYS = {**COMPONENTS, "desordres": "desordre_id"}
-ASSOCIATED = "Objets associés"
-PARENT = "Patrimoine de rattachement"
-OWN = "Prestation"
+ASSOCIATED = "ASSOCIATIONS"
+PARENT = "PARENT"
+OWN = "PROPRE"
 
 
 class Contract(BaseModel):
@@ -31,7 +31,7 @@ class Addition(Contract):
 
 
 class Composition(Contract):
-    origine: Literal["Prestation", "Patrimoine de rattachement", "Objets associés"]
+    origine: Literal["PROPRE", "PARENT", "ASSOCIATIONS"]
     revision: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     ajouts: list[Addition] = Field(default_factory=list, max_length=500)
     retraits: list[UUID] = Field(default_factory=list, max_length=500)
@@ -97,7 +97,7 @@ def candidates(db, family, principal, identifier, start, end, undated, query, of
                      "coalesce(%s::date,'-infinity') AND coalesce(%s::date,'infinity'))")
         args.extend([undated, start, end])
     rows = db.rows(f"""SELECT t.id,t.designation,t.date_debut,GeometryType(t.geometry) AS forme
-        FROM {db.schema}.{family} t WHERE {' AND '.join(where)}
+        FROM {db.source(family)} t WHERE {' AND '.join(where)}
         ORDER BY t.designation,t.id OFFSET %s LIMIT 51""", [*args, offset])
     for row in rows:
         row.update(famille=family, objet=row["id"])
@@ -107,6 +107,16 @@ def candidates(db, family, principal, identifier, start, end, undated, query, of
 
 def sources(db, targets):
     """Relire les versions des cibles par famille, même pour le profil sans UPDATE."""
+    # A disorder without its own drawing depends on its spatial parent as well.
+    targets = {family: set(ids) for family, ids in targets.items()}
+    disorders = targets.get("desordres", set())
+    if disorders:
+        parents = PARENTS["desordres"]
+        rows = db.rows(f"SELECT {','.join(parents)} FROM {db.schema}.desordres WHERE id=ANY(%s) AND geometry IS NULL", (list(disorders),))
+        for row in rows:
+            for fk, family in parents.items():
+                if row[fk]:
+                    targets.setdefault(family, set()).add(row[fk])
     versions = []
     for family, ids in sorted(targets.items()):
         rows = db.rows(f"""SELECT t.id,encode(sha256(record_send(t)||xidsend(t.xmin)),'hex') AS revision
@@ -129,15 +139,12 @@ class Links:
                 or not removed.union(change.roles) <= links.keys()):
             fail(422, "Retraits ou changements de rôle incohérents.")
         targets = defaultdict(set)
-        self.seed = None
         for item in links.values():
             targets[item["famille"]].add(item["objet"])
         for new in change.ajouts:
             if new.famille not in TARGET_KEYS or new.objet in targets[new.famille]:
                 fail(422, "Cible inconnue ou déjà associée. Modifiez le rôle du lien existant.")
             targets[new.famille].add(new.objet)
-            if new.contribue_emprise:
-                self.seed = new
         for fk, family in PARENTS["prestations"].items():
             if fields.get(fk):
                 try:
