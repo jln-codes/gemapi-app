@@ -248,6 +248,72 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.assertEqual(self.one("SELECT count(*) FROM observations WHERE desordre_id=%s", obj), 1)
         self.assertEqual(self.one("SELECT count(*) FROM reseaux_equipements WHERE id=%s", obj), 0)
 
+    def test_parent_uniquement_informatif(self):
+        pid = self.work()
+        insert = """INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+                    VALUES (%s,%s,true) RETURNING id"""
+        link = self.one(insert, pid, self.disorder())
+        promote = "UPDATE prestations_objets SET contribue_emprise=true WHERE id=%s"
+        demote = "UPDATE prestations_objets SET contribue_emprise=false WHERE id=%s"
+        switch = """UPDATE prestations SET mode_geometrique=%s,geom=NULL,
+                    origine_mesures=NULL,capture_le=NULL WHERE id=%s"""
+        self.check_end()
+        before = self.one("SELECT to_jsonb(o)-'contribue_emprise' FROM prestations_objets o WHERE id=%s", link)
+        capture = self.db.execute(CAPTURE, (pid,)).fetchone()
+        self.denied(switch, "PARENT", pid)
+        self.assertEqual(self.db.execute(CAPTURE, (pid,)).fetchone(), capture)
+        self.db.execute(switch, ("PARENT", pid))
+        self.db.execute(demote, (link,))
+        self.check_end()
+        self.denied(promote, link)
+        self.denied(insert, pid, self.disorder())
+        self.db.execute(promote, (link,))
+        self.db.execute(switch, ("ASSOCIATIONS", pid))
+        self.check_end()
+        self.denied(switch, "PARENT", pid)
+        self.db.execute(demote, (link,))
+        self.db.execute(switch, ("PARENT", pid))
+        self.check_end()
+        self.assertFalse(self.one("SELECT contribue_emprise FROM prestations_objets WHERE id=%s", link))
+        self.assertEqual(self.one("SELECT to_jsonb(o)-'contribue_emprise' FROM prestations_objets o WHERE id=%s", link), before)
+
+    def test_parent_concurrence(self):
+        for isolation in ("READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"):
+            for mode_first in (True, False):
+                with self.subTest(isolation=isolation, mode_first=mode_first):
+                    pid, obj = self.work(), self.disorder()
+                    self.db.commit()
+                    self.addCleanup(self.admin.execute, "DELETE FROM desordres WHERE id=%s", (obj,))
+                    self.addCleanup(self.admin.execute, "DELETE FROM prestations WHERE id=%s", (pid,))
+                    self.addCleanup(self._clear_work, pid)
+                    switch = ("UPDATE prestations SET mode_geometrique='PARENT',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s", (pid,))
+                    insert = ("INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise) VALUES (%s,%s,true)", (pid,obj))
+                    first, second = (switch,insert) if mode_first else (insert,switch)
+                    with closing(self.connect()) as a, closing(self.connect()) as b, ThreadPoolExecutor(1) as pool:
+                        b.rollback()
+                        b.execute("SET TRANSACTION ISOLATION LEVEL " + isolation)
+                        b.execute(f'SET search_path=pg_catalog,extensions,"{SCHEMA}"')
+                        b.execute("SELECT id FROM prestations WHERE id=%s", (pid,))
+                        a.execute(*first)
+                        started = Event()
+                        def execute_second():
+                            started.set()
+                            try:
+                                b.execute(*second)
+                                b.commit()
+                                return None
+                            except psycopg.Error as error:
+                                b.rollback()
+                                return error.sqlstate
+                        future = pool.submit(execute_second)
+                        self.assertTrue(started.wait(2))
+                        a.commit()
+                        self.assertEqual(future.result(timeout=10), "23514" if isolation=="READ COMMITTED" else "40001")
+                    self.assertEqual(self.one("SELECT mode_geometrique FROM prestations WHERE id=%s", pid),
+                                     "PARENT" if mode_first else "PROPRE")
+                    self.assertEqual(self.one("SELECT count(*) FROM prestations_objets WHERE prestation_id=%s AND contribue_emprise", pid),
+                                     0 if mode_first else 1)
+
     def test_principal_et_capture_divergente(self):
         pid = self.work()
         self.check_end()
@@ -373,7 +439,7 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
 
     def _clear_work(self, pid):
         with self.admin.transaction():
-            self.admin.execute("UPDATE prestations SET mode_geometrique='PARENT' WHERE id=%s",(pid,))
+            self.admin.execute("UPDATE prestations SET mode_geometrique='PARENT',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s",(pid,))
             self.admin.execute("DELETE FROM prestations_objets WHERE prestation_id=%s",(pid,))
 
     def test_chronologie_concurrente(self):

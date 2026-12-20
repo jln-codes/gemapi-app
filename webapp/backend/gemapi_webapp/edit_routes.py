@@ -115,6 +115,7 @@ def register_edit_routes(app, auth):
                 fail(422, "Confirmez la conservation des valeurs spécifiques dans le commentaire.")
             if message in {
                 "Retirer les composants avant de changer de principal", "Une prestation associative exige un contributeur",
+                "Rôle contributif incompatible avec le mode PARENT",
                 "Acquérez explicitement un dessin propre avant reclassement", "Le composant doit relever directement du principal",
                 "La géométrie capturée diffère du patrimoine sélectionné", "Tracé plus court que le découpage",
                 "Première borne obligatoire à zéro", "Début hors tracé", "Ordre ou origine du découpage modifié",

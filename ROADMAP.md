@@ -36,8 +36,8 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | GEMAPI-PG-03 | Clôturé le 19 décembre 2026 | [Interfaces Base et Carte](docs/GEMAPI-MUTATIONS.md) raccordées aux commandes 906, captures mixtes et acquisitions photographiques par filiation. |
 | GEMAPI-PG-920 | Clôturé le 20 décembre 2026 | Modèle 907 et Montagny comparés au contrat 920 qualifié. Chronologie concurrente, observations localisées, dates civiles locales et reclassements qualifiés sous SQL, API, Base, Carte et PWA. |
 | GEMAPI-PG-04 | Clôturé le 20 décembre 2026 | Vues, statistiques, rapports et exports alignés sur le contrat 920. Associations explicites, agrégations UUID, mesures historiques et restitutions géométriques qualifiées. |
-| GEMAPI-PG-921 | Clôturé le 20 décembre 2026 | Modèle 908, géométries effectives, reprise des captures fictives et services raccordés. |
-| GEMAPI-PG-05 | Prévu après validation de PG-921 et comparaison avec SQLite 921 | PWA, concurrence et réconciliation terrain. |
+| GEMAPI-PG-921 | Clôturé le 20 décembre 2026 | Modèle 908, géométries effectives et reprise des captures fictives. Concordance SQLite 921 vérifiée après alignement de la règle des liens informatifs en mode PARENT. |
+| GEMAPI-PG-05 | Prévu après validation de l'utilisateur | PWA, concurrence et réconciliation terrain. |
 | GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |
 | GEMAPI-CANONIQUE-01 | Prévu après PG-06 | Formaliser le modèle métier commun et les différences techniques justifiées après qualification des deux implémentations. |
 | RECETTE-02 | Prévu après GEMAPI-CANONIQUE-01 | Recette opérationnelle, PWA physique et multiutilisateur. |
@@ -59,9 +59,8 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ### Convergence — référence courante
 
-Le [contrat canonique GEMAPI 920 complet](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) est le dernier contrat SQLite qualifié au début de PG-921. Le contrat géométrique 921 validé est intégré au socle 908. La comparaison finale avec SQLite 921 conditionne PG-05. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
+Le [contrat canonique GEMAPI 921 complet](https://github.com/jln-codes/gemapi-qgis/blob/21d8d91b795de04a94af586e0cd17da41a86afbc/docs/CONTRAT-METIER-CANONIQUE.md) est la référence qualifiée du socle 908. La concordance des évolutions métier 921 a été vérifiée. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
-- **Réserve ouverte — convergence SQLite 921.** Comparer le contrat et les ressources qualifiées du modèle canonique 921 au catalogue 908 avant PG-05.
 - **PG-05 — prévu.** Qualifier le rejeu des originaux PWA vers l’arborescence Web par filiation et UUID, les interruptions et la conservation des références lors des transferts et reclassements.
 - **PG-05 — prévu.** Rapprocher la projection et les révisions des collections de liens et des découpages. Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
 - **Prévu — arrondi des longueurs et repères métriques.** Harmoniser avec GEMAPI-QGIS l'affichage à l'unité près, sans décimales, des longueurs des digues et tronçons, bornes métriques de début et de fin et autres longueurs métier exprimées en mètres dans Base, Carte, PWA, Vues et PDF. L'arrondi au mètre le plus proche concerne uniquement la présentation ; préserver intégralement la précision des géométries, mesures calculées et bornes stockées, notamment dans les calculs et exports de données. Aucun changement de modèle.

@@ -1581,8 +1581,8 @@ REVOKE ALL ON FUNCTION gemapi.verifier_capture() FROM PUBLIC;
 CREATE TRIGGER tr_capture BEFORE INSERT OR UPDATE ON gemapi.prestations
 FOR EACH ROW EXECUTE FUNCTION gemapi.verifier_capture();
 
--- Contrôle final : les liens contributifs conservés en mode propre ou parent
--- restent consultables, sans influer sur la forme effective.
+-- Contrôle final : le mode parent exige des liens informatifs. En mode propre,
+-- les liens contributifs conservés restent sans effet sur la forme effective.
 CREATE FUNCTION gemapi.clore_composition() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE pid uuid; mode text;
@@ -1592,6 +1592,8 @@ BEGIN
     SELECT mode_geometrique INTO mode FROM gemapi.prestations WHERE id=pid FOR UPDATE;
     IF mode='ASSOCIATIONS' AND NOT EXISTS (SELECT FROM gemapi.prestations_objets WHERE prestation_id=pid AND contribue_emprise) THEN
         RAISE EXCEPTION 'Une prestation associative exige un contributeur' USING ERRCODE='23514';
+    ELSIF mode='PARENT' AND EXISTS (SELECT FROM gemapi.prestations_objets WHERE prestation_id=pid AND contribue_emprise) THEN
+        RAISE EXCEPTION 'Rôle contributif incompatible avec le mode PARENT' USING ERRCODE='23514';
     END IF;
     RETURN NULL;
 END $$;

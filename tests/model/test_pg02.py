@@ -95,11 +95,14 @@ class Operations(DisposableDemo, unittest.TestCase):
             self.assertEqual(changed["geometry_effective"], saved["geometry_effective"])
             self.assertIn({**other, "contribue_emprise": True}, changed["associations"]["liens"])
             self.preview(c, self.compose([], changed, retraits=[other["id"]]), changed, 422)
+            refused = self.preview(c, self.compose([], changed, PARENT), changed, 422)
+            self.assertEqual(refused["detail"], "Rôle contributif incompatible avec le mode PARENT")
             self.assertEqual(self.form(c, "prestations", saved["id"]), changed)
-            final = self.commit_work(c, self.compose([], changed, PARENT, retraits=[other["id"]]), changed)
+            final = self.commit_work(c, self.compose([], changed, PARENT, roles={other["id"]: False}), changed)
             self.assertEqual(final["mode_geometrique"], PARENT)
             self.assertIsNone(final["origine_mesures"])
-            self.assertEqual(len(final["associations"]["liens"]), 1)
+            self.assertEqual(len(final["associations"]["liens"]), 2)
+            self.assertIn(other, final["associations"]["liens"])
 
     def test_mixed_and_late_error(self):
         ids = [self.disorder(wkt) for wkt in ("POINT(1 1)", "POINT(1 1)", "LINESTRING(0 1,2 1)",
@@ -125,6 +128,8 @@ class Operations(DisposableDemo, unittest.TestCase):
         with self.login("prestation") as a, self.login("prestation") as b:
             initial = self.commit_work(a, self.compose([], mode=PARENT))
             self.assertEqual(initial["associations"]["liens"], [])
+            refused = self.preview(a, self.compose([self.disorder()], initial, PARENT), initial, 422)
+            self.assertEqual(refused["detail"], "Rôle contributif incompatible avec le mode PARENT")
             for promote in (False, True):
                 def prepare(c):
                     if promote:
@@ -144,6 +149,10 @@ class Operations(DisposableDemo, unittest.TestCase):
                 self.assertEqual(sorted(job.result().status_code for job in results), [200,409])
                 initial = self.form(a, "prestations", initial["id"])
                 self.assertEqual(len(initial["associations"]["liens"]), 1)
+                if not promote:
+                    refused = self.preview(a, self.compose([], initial, PARENT,
+                        roles={initial["associations"]["liens"][0]["id"]: True}), initial, 422)
+                    self.assertEqual(refused["detail"], "Rôle contributif incompatible avec le mode PARENT")
 
     def qualifications(self):
         columns = dict(parties_physiques="type_partie_id", structures_constitutives="type_structure_id fonction_id materiau_id",

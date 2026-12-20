@@ -340,6 +340,8 @@
       }
       if (!composition || group.inert) return;
       const delta = composition.delta();
+      if (delta.origine===parent && composition.snapshot().links.some(link=>link.contribue_emprise))
+        throw problem("En mode Patrimoine de rattachement, rendez les liens contributeurs informatifs ou retirez-les.");
       const differentParent = spec.champs.some(f=>f.parent_unique && Object.hasOwn(changes,f.name));
       if (delta.origine!==own) delete changes.geom;
       const changed = Object.keys(changes).length > 0;
