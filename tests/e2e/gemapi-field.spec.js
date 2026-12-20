@@ -367,13 +367,17 @@ test("Original photographique conservé après coupure de transfert et synchroni
       const state = await v.read();
       await ops.adapter(v, () => state).upload("photos", created, "original", original);
       let count = 0;
+      const receipts = [];
+      let uploadOperation;
       const cut = {
         ...api,
         async send(url, options) {
           const answer = await api.send(url, options);
           if (options?.method === "PUT") {
+            uploadOperation = options.headers["Operation-Id"];
             if (++count === 1) throw new Error("Reçu du transfert perdu.");
           }
+          if (url.includes("/medias/original/recu?")) receipts.push({operation:options.headers["Operation-Id"], confirmed:Boolean(answer.recu)});
           return answer;
         },
       };
@@ -399,6 +403,7 @@ test("Original photographique conservé après coupure de transfert et synchroni
       await reopened.close();
       return {
         count,
+        recovered: receipts.length === 1 && receipts[0].operation === uploadOperation && receipts[0].confirmed,
         status: held.operations[0].status,
         same:
           (await hash(file)) === (await hash(original)) &&
@@ -407,13 +412,13 @@ test("Original photographique conservé après coupure de transfert et synchroni
           (path) =>
             path.startsWith("/api/auth/") ||
             path.startsWith("/api/terrain/") ||
-            path.includes("/api/photos/"),
+            path.includes("/api/photos/") || path.startsWith("/api/edition/photos/"),
         ),
       };
     },
     { parent, base64 },
   );
-  expect(check).toEqual({ count: 2, status: "confirmee", same: true, privateCached: false });
+  expect(check).toEqual({ count: 1, recovered: true, status: "confirmee", same: true, privateCached: false });
 });
 
 test("Fermeture du processus Chromium et récupération après un quota IndexedDB simulé", async ({
