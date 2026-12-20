@@ -158,7 +158,8 @@
           );
           view.extensions.append(detach);
         }
-        if (api.capabilities.get(key)?.suppression)
+      }
+      if (state && api.capabilities.get(key)?.suppression && (!api.local || key === "troncons_virtuels")) {
           view.extensions.append(
             api.button("Supprimer la fiche", async () => {
               if (editor.dirty || editor.pending || !confirm("Supprimer définitivement cette fiche ?"))
@@ -299,6 +300,15 @@
       }
       const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,
         changed,report:msg=>view.setStatus(msg,true),geometry:view.geometry?.block});
+      if (geometryEditor && state && ["desordres","observations","prestations"].includes(key) &&
+          !state.champs[geom.name] && state.geometry_effective && !state.champs.desordre_id &&
+          (geom.types.includes(state.geometry_effective.type) || key === "prestations" && state.geometry_effective.type === "GeometryCollection")) {
+        view.extensions.append(api.button("Copier la géométrie héritée", () => {
+          if (!confirm("Créer un dessin propre indépendant à partir de la localisation actuelle ?")) return;
+          business.ownGeometry();
+          geometryEditor.copy(state.geometry_effective,{famille:key,id:state.id,geometry:state.geometry_effective});
+        }));
+      }
       async function save(event) {
         event.preventDefault();
         if (!live() || editor.pending || editor.uncertain) return;
@@ -313,10 +323,11 @@
           if (geometryEditor && !business.calculated()) {
             const multi = geom.types.every(t => t.startsWith("Multi"));
             Object.assign(changes, geometryEditor.changes(multi));
+            if (changes[geom.name] && geometryEditor.sourceProof()) extras.source_geometrique = geometryEditor.sourceProof();
           }
           if (key === "troncons_virtuels") Object.assign(extras, await api.division(api,state,changes));
           if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
-            if (api.local) throw new Error("La revalidation du tracé nécessite une connexion.");
+            if ((api.local || spec.terrain) && !confirm("Conserver les bornes métriques existantes et demander leur revalidation à la synchronisation ?")) return;
             extras.revalider_decoupage = state.decoupage.revision;
           }
           business.prepare(changes,extras);
@@ -326,7 +337,7 @@
           editor.pending = true;
           view.sync({ pending: true });
           gallery?.busy(true);
-          const bundled = gallery && !extras.composition && (api.local || api.durable?.(key,id));
+          const bundled = gallery && (api.local || spec.terrain || (!extras.composition && api.durable?.(key,id)));
           const upload = key === "photos" && view.controls.get("original").files[0];
           if (upload && api.durable?.(key,id)) {
             state = await api.savePhoto(key,state,changes,extras,upload,draftId);

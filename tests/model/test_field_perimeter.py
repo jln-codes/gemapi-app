@@ -39,7 +39,6 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
 
             page = self.perimeter(client, selection, famille="digues", empreinte=manifest["empreinte"])
             expected = client.get("/api/edition/digues/formulaire", params={"id": str(digue)}).json()["objet"]
-            expected.pop("decoupage")
             self.assertEqual(page["items"], [expected])
             self.assertIsNone(page["suite"])
             revisions = self.perimeter(client, selection, famille="digues", empreinte=manifest["empreinte"],
@@ -107,3 +106,20 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
                                empreinte=manifest["empreinte"], apres=first["suite"])
         finally:
             self.admin.execute("DELETE FROM observations WHERE id=ANY(%s)", ([r[0] for r in inserted],))
+
+    def test_decoupage_complet_du_parent_hors_branche(self):
+        digue, = self.admin.execute("""INSERT INTO digues(designation,systeme_endiguement_id,date_debut,geom)
+            SELECT 'Digue périmètre PG05',systeme_endiguement_id,date_debut,geom FROM digues LIMIT 1 RETURNING id""").fetchone()
+        self.admin.execute("INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES(%s,0),(%s,20)",(digue,digue))
+        component, = self.admin.execute("""INSERT INTO parties_physiques(digue_id,date_debut,geometry,type_partie_id)
+            SELECT %s,'2024-01-01',ST_GeomFromText('LINESTRING(1 1,2 2)',2154),type_partie_id FROM parties_physiques LIMIT 1 RETURNING id""",(digue,)).fetchone()
+        with self.login("patrimoine") as client:
+            selection = [{"famille":"parties_physiques","id":str(component)}]
+            manifest = self.perimeter(client,selection)
+            self.assertEqual(manifest["effectifs"]["troncons_virtuels"],0)
+            row = self.perimeter(client,selection,famille="digues",empreinte=manifest["empreinte"])["items"][0]
+            self.assertEqual(row["id"],str(digue))
+            self.assertEqual([item["debut_m"] for item in row["decoupage"]["troncons"]],[0,20])
+            self.assertTrue(all(len(item["revision"])==64 for item in row["decoupage"]["troncons"]))
+            self.admin.execute("UPDATE troncons_virtuels SET debut_m=30 WHERE digue_id=%s AND debut_m=20",(digue,))
+            self.perimeter(client,selection,status=409,famille="digues",empreinte=manifest["empreinte"])

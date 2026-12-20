@@ -27,6 +27,13 @@ from .map_reads import FAMILIES, MapReader, fail
 from .protected_routes import PROTECTED_ROUTES
 
 
+class GeometrySource(composition.Contract):
+    famille: Literal["digues", "desordres", "observations", "prestations"]
+    id: UUID
+    geometry: dict | None = None
+    signature: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
+
+
 class Changes(composition.Contract):
     champs: dict = Field(max_length=64)
     contexte: Literal["bureau", "terrain", "reprise"] | None = None
@@ -38,6 +45,7 @@ class Changes(composition.Contract):
     revalider_decoupage: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     creation_id: UUID | None = None
     references: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=64)
+    source_geometrique: GeometrySource | None = None
 
 
 def detail_path(key):
@@ -154,6 +162,11 @@ def register_edit_routes(app, auth):
     def edition_terrain_preparation(request: Request, famille: str, id: UUID):
         with access(request, True) as db:
             return field_scope.prepare(db, famille, id)
+
+    @app.get("/api/terrain/reclassement/{famille}/{id}")
+    def edition_terrain_reclassement(request: Request, famille: str, id: UUID):
+        with access(request, True) as db:
+            return field_scope.reclassified(db, famille, id)
 
 
     @app.post("/api/terrain/perimetre")
@@ -284,7 +297,10 @@ def register_edit_routes(app, auth):
         intent = body.model_dump(mode="json", exclude_unset=True)
         target = identifier or body.creation_id
         transfer = bool(identifier and key in composition.COMPONENTS and body.champs.keys() & editing.PARENTS[key].keys())
-        planned = body.composition is not None or "if-plan" in request.headers
+        terrain = "x-gemapi-terrain" in request.headers
+        if terrain and body.composition and body.composition.preuves is None:
+            fail(428, "Préparez les dépendances de la composition terrain.")
+        planned = (body.composition is not None and not terrain) or "if-plan" in request.headers
         if planned and not preview and not request.headers.get("if-plan"):
             fail(428, "Prévisualisez la composition avant confirmation.")
         if body.composition and not target:
@@ -298,10 +314,18 @@ def register_edit_routes(app, auth):
                 photo_records.require_access(db, identifier, "UPDATE")
 
             def apply():
-                if "x-gemapi-terrain" in request.headers:
+                if terrain:
                     field_scope.check_references(db, key, body)
+                native_copy = None
+                if body.source_geometrique is not None:
+                    source = body.source_geometrique
+                    native = field_scope.check_geometry(db, source.model_dump(mode="json", exclude_unset=True))
+                    field = "geometry" if key in ("desordres", "observations") else "geom"
+                    if (source.famille == key and source.id == identifier and source.geometry is not None
+                            and body.champs.get(field) == source.geometry):
+                        native_copy = native
                 evidence = {}
-                result = editing.save(db, key, identifier, body, request.headers.get("if-match"), evidence=evidence)
+                result = editing.save(db, key, identifier, body, request.headers.get("if-match"), evidence=evidence, native_copy=native_copy)
                 if transfer:
                     result["associations"] = reorganisation.transfer(db, key, identifier, result["champs"], evidence)
                 if preview or planned:
@@ -337,6 +361,8 @@ def register_edit_routes(app, auth):
             json.dumps(body.champs if model is Changes else body.qualification, allow_nan=False)
             if model is not Changes:
                 return body
+            if body.source_geometrique:
+                json.dumps(body.source_geometrique.model_dump(mode="json"), allow_nan=False)
             quantity = body.champs.get("quantite")
             if key == "prestations" and isinstance(quantity, float):
                 # Un client HTTP peut envoyer un littéral décimal au lieu du

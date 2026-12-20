@@ -94,7 +94,7 @@
     repaint?.();
   }
   function render() {
-    const operations = current?.operations || [];
+    const operations = (current?.operations || []).filter(op=>op.status!=="remplacee");
     const count = status => operations.filter(op => op.status === status).length;
     const conflict = operations.filter(op => op.status==="refusee" && op.http===409).length;
     const failed = count("refusee")-conflict, pending = count("attente")+count("a_verifier");
@@ -115,9 +115,15 @@
       const row = document.createElement("details"), title = document.createElement("summary");
       title.textContent = current.forms[op.family]?.titre+" · "+(op.message || "En attente de confirmation");
       const content = document.createElement("pre");
-      content.textContent = JSON.stringify(op.champs,null,2);
+      content.textContent = JSON.stringify({champs:op.champs, ...op.extra},null,2);
       row.append(title,content);
       if (!disconnected && op.status==="refusee") row.append(api.compareLink(op.family,op.id));
+      if (!disconnected && op.family === "observations" && op.status === "refusee" && [404,409,422].includes(op.http))
+        row.append(api.button("Vérifier un reclassement",run(async s=>{
+          const changed = await ops.reconcileObservation(s.store,op.op,api,target=>confirm(
+            "Rattacher la saisie à "+(target.designation || target.id)+" ("+(current.forms[target.famille]?.titre || target.famille)+") après reclassement ?"));
+          if (changed) { await reload(s); schedule(50); }
+        })));
       list.append(row);
     }
     for (const draft of Object.values(current?.drafts || {}))
@@ -183,7 +189,7 @@
           for (const op of d.operations)
             if (op.status==="refusee" && [401,403].includes(op.http)) op.status = "attente";
         });
-        if (current.operations.some(op => op.status!=="confirmee")) {
+        if (current.operations.some(op => !["confirmee","remplacee"].includes(op.status))) {
           await ops.synchronize(s.store);
           if (!online(s)) return;
           await reload(s);
@@ -327,7 +333,7 @@
     return session.map.read(url,body);
   }
   async function send(url,options) {
-    const read = () => url.includes("/options/") ? session.editor.send(url) : localRead(url);
+    const read = () => url.includes("/options/") || url.includes("/candidats/") ? session.editor.send(url) : localRead(url);
     if (disconnected) {
       if (options?.method) throw new Error("Cette opération nécessite une connexion.");
       return read();
@@ -377,6 +383,7 @@
   }
   const editor = {
     ...api, send, durable,
+    terrainCandidates:url=>session.editor.send(url),
     get local() { return disconnected; },
     get capabilities() { return disconnected && current ? session.editor.capabilities : api.capabilities; },
     owner:() => current?.identite.proprietaire || api.owner(),
@@ -466,10 +473,10 @@
         ops.checkOwner(data.identite,await api.send("/api/terrain/identite"));
         await s.store.update(d => {
           const known = new Set(d.operations.map(op => op.op));
-          const pending = new Set(d.operations.filter(op => op.status !== "confirmee").map(op => op.entity));
+          const pending = new Set(d.operations.filter(op => !["confirmee","remplacee"].includes(op.status)).map(op => op.entity));
           for (const op of data.operations) {
             if (known.has(op.op)) continue;
-            if (op.status !== "confirmee") {
+            if (!["confirmee","remplacee"].includes(op.status)) {
               if (pending.has(op.entity) || !op.recu || !data.records[op.entity])
                 throw new Error("Une intention nécessite un rapprochement manuel. Utilisez l’archive.");
               d.records[op.entity] = data.records[op.entity];
@@ -508,7 +515,7 @@
     pending(url) {
       if (!current) return false;
       const path = new URL(url,location.origin).pathname;
-      return current.operations.some(op => op.status!=="confirmee" &&
+      return current.operations.some(op => !["confirmee","remplacee"].includes(op.status) &&
         (path.endsWith("/"+op.id) || path.includes("/"+op.id+"/")));
     },
   };

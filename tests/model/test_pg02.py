@@ -124,6 +124,107 @@ class Operations(DisposableDemo, unittest.TestCase):
                 self.check(reader.post("/api/prestations", json=body,
                                        headers={"If-Plan": plan["plan"], "Operation-Id": uid()}), 403)
 
+    def test_terrain_composition_et_dependances(self):
+        inside, outside = self.disorder(), self.disorder()
+        other = self.one("SELECT id FROM digues WHERE id<>%s LIMIT 1", self.parent)
+        self.admin.execute("UPDATE desordres SET digue_id=%s WHERE id=%s", (other,outside))
+        with self.login("prestation") as c:
+            initial = self.commit_work(c,self.compose([inside,outside]))
+            choice = [{"famille":"digues","id":self.parent}]
+            def prepared():
+                manifest = self.check(c.post("/api/terrain/perimetre",json={"choix":choice}))
+                page = self.check(c.post("/api/terrain/perimetre",json={"choix":choice,
+                    "famille":"prestations","empreinte":manifest["empreinte"],"objets":[initial["id"]]}))
+                return manifest,page["items"][0]
+            manifest,state = prepared()
+            self.assertEqual({link["objet"] for link in state["associations"]["liens"]},{inside,outside})
+            self.assertNotIn(outside,[row["id"] for row in self.check(c.post("/api/terrain/perimetre",json={
+                "choix":choice,"famille":"desordres","empreinte":manifest["empreinte"],"objets":[outside]}))["items"]])
+            def terrain(body,state,status=200,operation=None):
+                body["composition"]["preuves"] = state["associations"]["sources"]
+                return self.check(c.put("/api/prestations/"+initial["id"],json=body,headers={**match(state),
+                    "Operation-Id":operation or uid(),"X-Gemapi-Terrain":manifest["identite"]["proprietaire"]}),status)
+            link = next(l for l in state["associations"]["liens"] if l["objet"]==inside)
+            body = self.compose([],state,roles={link["id"]:False})
+            self.admin.execute("UPDATE desordres SET geometry=ST_Translate(geometry,1,1) WHERE id=%s",(outside,))
+            terrain(body,state,409)
+            refreshed,state = prepared()
+            self.assertNotEqual(refreshed["empreinte"],manifest["empreinte"])
+            body = self.compose([],state,roles={link["id"]:False})
+            operation = uid()
+            result = terrain(body,state,operation=operation)
+            self.assertEqual(result,terrain(body,state,operation=operation))
+            self.assertEqual(len(result["associations"]["liens"]),2)
+            self.assertEqual(next(l for l in result["associations"]["liens"] if l["objet"]==inside),{**link,"contribue_emprise":False})
+            _,state = prepared()
+            last = next(l for l in state["associations"]["liens"] if l["contribue_emprise"])
+            terrain(self.compose([],state,roles={last["id"]:False}),state,422)
+            terrain(self.compose([],state,PARENT),state,422)
+            final = terrain(self.compose([],state,PARENT,roles={last["id"]:False}),state)
+            self.assertEqual(final["mode_geometrique"],PARENT)
+            self.assertEqual({l["id"] for l in final["associations"]["liens"]},{l["id"] for l in state["associations"]["liens"]})
+
+    def test_terrain_heritage_et_copie_source(self):
+        parent = self.one("""INSERT INTO digues(designation,systeme_endiguement_id,date_debut,geom)
+            SELECT 'Digue terrain',systeme_endiguement_id,date_debut,geom FROM digues LIMIT 1 RETURNING id""")
+        disorder = str(self.one("INSERT INTO desordres(digue_id,date_debut) VALUES(%s,'2024-01-01') RETURNING id",parent))
+        with self.login("patrimoine") as c:
+            old = self.form(c,"desordres",disorder)
+            scope = self.check(c.get("/api/terrain/identite"))["proprietaire"]
+            def mutate(state,body,status=200):
+                return self.check(c.put("/api/desordres/"+disorder,json=body,headers={**match(state),
+                    "Operation-Id":uid(),"X-Gemapi-Terrain":scope}),status)
+            self.admin.execute("UPDATE digues SET geom=ST_Translate(geom,1,0) WHERE id=%s",(parent,))
+            edited = mutate(old,{"champs":{"commentaire":"Terrain"},"contexte":"terrain"})
+            self.assertIsNone(edited["champs"]["geometry"])
+            self.assertNotEqual(edited["geometry_effective"],old["geometry_effective"])
+            copy = {"champs":{"geometry":old["geometry_effective"]},"source_geometrique":{
+                "famille":"desordres","id":disorder,"geometry":old["geometry_effective"]}}
+            mutate(edited,copy,409)
+            self.assertIsNone(self.form(c,"desordres",disorder)["champs"]["geometry"])
+            copy["champs"]["geometry"] = copy["source_geometrique"]["geometry"] = edited["geometry_effective"]
+            copied = mutate(edited,copy)["champs"]["geometry"]
+            self.assertEqual(copied["type"],edited["geometry_effective"]["type"])
+            self.assertTrue(self.one("""SELECT ST_AsEWKB(d.geometry)=ST_AsEWKB(g.geom)
+                FROM desordres d JOIN digues g ON g.id=d.digue_id WHERE d.id=%s""",disorder))
+
+    def test_terrain_reclassement_et_photo(self):
+        obj = self.disorder()
+        observation = str(self.one("INSERT INTO observations(desordre_id,date_observation) VALUES(%s,'2024-02-01') RETURNING id",obj))
+        with self.login("patrimoine") as c:
+            initial = self.form(c,"desordres",obj)
+            observed = self.form(c,"observations",observation)
+            scope = self.check(c.get("/api/terrain/identite"))["proprietaire"]
+            def create(family,body,status):
+                return self.check(c.post(path(family),json=body,headers={"Operation-Id":uid(),"X-Gemapi-Terrain":scope}),status)
+            self.transition(c,"desordres","reseaux_equipements",obj,self.qualifications())
+            body = {"creation_id":uid(),"contexte":"terrain","champs":{"desordre_id":obj,"date_observation":"2024-02-02"},
+                    "references":{"desordre_id":{obj:initial["revision"]}}}
+            create("observations",body,409)
+            target = self.check(c.get("/api/terrain/reclassement/desordres/"+obj))
+            self.assertEqual((target["id"],target["famille"]),(obj,"reseaux_equipements"))
+            body["champs"].pop("desordre_id")
+            body["champs"][target["champ"]] = obj
+            body["references"] = {target["champ"]:{obj:target["revision"]}}
+            result = create("observations",body,201)
+            self.assertEqual(result["id"],body["creation_id"])
+            photo = create("photos",{"creation_id":uid(),"champs":{"observation_id":observation,"date_photo":"2024-02-01"},
+                "references":{"observation_id":{observation:observed["revision"]}},"contexte":"terrain"},201)
+            self.assertEqual(photo["champs"]["observation_id"],observation)
+            self.assertFalse(photo["champs"]["valid"])
+            from test_web_media_901 import image_bytes, headers
+            image = image_bytes("red")
+            url = f"/api/edition/photos/{photo['id']}/medias/original"
+            proof = {**headers(photo["revision"],image),"Operation-Id":uid(),"X-Gemapi-Terrain":scope,"X-Gemapi-Saisie":"terrain"}
+            query = {"format":"image/png","taille":len(image)}
+            self.assertIsNone(self.check(c.get(url+"/recu",headers=proof,params=query))["recu"])
+            saved = self.check(c.put(url,headers=proof,content=image))
+            self.assertEqual(self.check(c.get(url+"/recu",headers=proof,params=query))["recu"],saved)
+            self.check(c.get(url+"/recu",headers=proof,params={**query,"taille":len(image)+1}),409)
+            self.assertEqual(c.get(f"/api/photos/{photo['id']}/content").content,image)
+            self.assertIn(f"/reseaux_equipements/{obj}/",self.one("SELECT storage_key FROM photos WHERE id=%s",photo["id"]))
+            self.assertEqual(saved["champs"]["date_photo"],"2024-02-01")
+
     def test_first_link_and_promotion_races(self):
         with self.login("prestation") as a, self.login("prestation") as b:
             initial = self.commit_work(a, self.compose([], mode=PARENT))
@@ -368,19 +469,21 @@ class Operations(DisposableDemo, unittest.TestCase):
             state = self.check(c.post(path("digues"), json={"champs":{
                 "designation":"Découpage","date_debut":"2024-01-01","geom":line,"systeme_endiguement_id":system}}),201)
             url = path("troncons_virtuels")
+            terrain = {"X-Gemapi-Terrain":self.check(c.get("/api/terrain/identite"))["proprietaire"]}
 
             def division(digue):
                 return {"revision_trace":digue["revision"],"revision_troncons":digue["decoupage"]["revision"]}
 
             def insert(parent, start, status=201):
-                return self.check(c.post(url, headers={"Operation-Id": uid()}, json={
-                    **division(parent),"creation_id":uid(),"champs":{"digue_id":state["id"],"debut_m":start}}),status)
+                return self.check(c.post(url, headers={**terrain,"Operation-Id": uid()}, json={
+                    **division(parent),"creation_id":uid(),"champs":{"digue_id":state["id"],"debut_m":start},
+                    "references":{"digue_id":{state["id"]:parent["revision"]}}}),status)
 
             one = insert(state, 0)
             insert(state, 20, 409)
             two = insert(one["digue"], 20)
             three = insert(two["digue"], 50)
-            moved = self.check(c.put(url+"/"+two["id"], headers={**match(two),"Operation-Id":uid()},
+            moved = self.check(c.put(url+"/"+two["id"], headers={**terrain,**match(two),"Operation-Id":uid()},
                 json={**division(three["digue"]), "champs":{"debut_m":30}}))
             self.assertEqual(moved["digue"]["decoupage"]["troncons"][0]["fin_m"],30)
             trace = {"type":"LineString","coordinates":[[4.73,45.61],[4.75,45.61]]}
@@ -391,7 +494,7 @@ class Operations(DisposableDemo, unittest.TestCase):
             parent = moved["digue"]
             for row, expected in ((moved,[0,40]), (one,[0]), (three,[])):
                 current = self.form(c, "troncons_virtuels", row["id"])
-                headers = {**match(current),"Operation-Id":uid(),"If-Trace":parent["revision"],
+                headers = {**terrain,**match(current),"Operation-Id":uid(),"If-Trace":parent["revision"],
                            "If-Troncons":parent["decoupage"]["revision"]}
                 target = "/api/edition/troncons_virtuels/" + current["id"]
                 removed = self.check(c.delete(target, headers=headers))

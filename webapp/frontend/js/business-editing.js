@@ -233,7 +233,7 @@
           params.set("sans_date",unknown.checked);
         }
         try {
-          const page = await api.send("/api/edition/prestations/candidats/"+f+"?"+params);
+          const page = await (spec.terrain && api.terrainCandidates ? api.terrainCandidates : api.send)("/api/edition/prestations/candidats/"+f+"?"+params);
           if (token!==version) return;
           if (!page.items.length) results.textContent = "Aucun candidat.";
           for (const row of page.items) {
@@ -274,7 +274,8 @@
       }
       for (const {id,famille,objet,contribue_emprise} of selected.values())
         if (!id) ajouts.push({famille,objet,contribue_emprise});
-      return {origine:mode.value,revision:state?.associations?.revision,ajouts,retraits,roles};
+      const preuves = (api.local || spec.terrain) ? Object.assign({}, ...[...selected.values()].map(link=>link.preuves || {})) : undefined;
+      return {origine:mode.value,revision:state?.associations?.revision,ajouts,retraits,roles,...(preuves && {preuves})};
     }
     function dirty() {
       const d = delta();
@@ -314,7 +315,8 @@
     for (const f of spec.champs) if (f.automatique && controls.has(f.name))
       controls.get(f.name).placeholder = "Automatique si vide";
     const category = hierarchy(api,key,controls,group,report,saved);
-    const composition = key==="prestations" && !api.local && !state?.revision.startsWith("local:")
+    const composition = key==="prestations" &&
+      (!state || state.associations && (api.local || spec.terrain || !state.revision.startsWith("local:")))
       ? associations(api,group,spec,state,controls,fixed,saved,changed,geometry) : null;
     const associatedOffline = key==="prestations" && !composition &&
       (state?.associations?.liens.length || state?.mode_geometrique===associated);
@@ -346,7 +348,6 @@
       if (delta.origine!==own) delete changes.geom;
       const changed = Object.keys(changes).length > 0;
       if (composition.dirty() || (state && changed && differentParent)) {
-        if (api.local) throw problem("La composition nécessite une connexion.");
         if (state && differentParent && state.associations.liens.some(link=>
           link.famille!=="desordres" && !delta.retraits.includes(link.id)))
           throw problem("Le nouveau patrimoine impose de retirer explicitement les liens de composants existants ou de rétablir le rattachement initial.");
@@ -356,11 +357,12 @@
     return {
       committed:()=>composition?.acknowledge(),
       calculated:()=>associatedOffline || localParent?.checked || (composition && composition.mode.value!==own),
+      ownGeometry:()=>{ if (composition) { composition.mode.value = own; composition.mode.onchange(); } },
       dirty:()=>localParent?.checked || composition?.dirty(),
       snapshot:()=>({context:context.value,officeValue,category:category?.value,localParent:localParent?.checked,...composition?.snapshot()}),
       prepare,
       save:(record,changes,extras,draftId) => {
-        if (extras.composition || (!api.local && (extras.revalider_decoupage || key===segments)))
+        if (!api.local && !spec.terrain && (extras.composition || extras.revalider_decoupage || key===segments))
           return planned(api,key,record,changes,extras,extras.composition?"Emprise de la prestation":"Découpage proposé");
         return api.mutation(key,record,changes,extras,draftId);
       },

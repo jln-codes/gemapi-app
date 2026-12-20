@@ -24,7 +24,7 @@
       disposed = false;
     const effective = () => (value === undefined ? original() : value);
     const entry = controls.coordinateEntry;
-    let metricPreview;
+    let metricPreview, sourceProof;
     const mayStart = () => !disposed && available() && !owners.has(map) && !entry?.hasDraft?.();
     function refresh() {
       if (disposed) return;
@@ -107,8 +107,9 @@
       draw.updateStatus();
       refresh();
     }
-    function commit(shape) {
+    function commit(shape, proof) {
       value = shape;
+      sourceProof = shape ? proof || sourceProof : undefined;
       showValue();
       changed();
       return true;
@@ -337,10 +338,11 @@
       if (["point", "adjust"].includes(active?.kind))
         interaction = { kind: active.kind, shape: layer.toGeoJSON(false).features[0].geometry };
       if (active?.kind === "drag") interaction = { kind: "adjust", shape: preview.toGeoJSON(false).geometry };
-      return { editedGeometry: value, appendPart, numeric:entry?.capture(), geometry: draw.capture(), gps: gps.getState(), interaction };
+      return { editedGeometry: value, sourceProof, appendPart, numeric:entry?.capture(), geometry: draw.capture(), gps: gps.getState(), interaction };
     }
     function restore(held) {
       value = held.editedGeometry;
+      sourceProof = held.sourceProof;
       appendPart = Boolean(held.appendPart);
       const snapshot = held.geometry;
       if (value === undefined && snapshot?.changed && !snapshot.drawing)
@@ -387,6 +389,8 @@
       active: () => !!active,
       hasGeometry: () => Boolean(effective()),
       clear: () => { if (!active && !disposed) commit(null); },
+      copy: (shape,proof) => { if (!active && !disposed && available()) commit(structuredClone(shape),proof); },
+      sourceProof: () => sourceProof,
       refresh,
       changes(multi) {
         const result = {};
@@ -402,6 +406,7 @@
       },
       saved() {
         value = undefined;
+        sourceProof = undefined;
         showValue();
       },
     };

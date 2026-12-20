@@ -139,7 +139,7 @@
         if (draftId) drafts.delete([owner,draftId]);
         const records = {};
         for (const op of data.operations) {
-          if (data.records[op.entity] && (op.status !== "confirmee" ||
+          if (op.status !== "remplacee" && data.records[op.entity] && (op.status !== "confirmee" ||
               journal?.records[op.entity])) {
             records[op.entity] = data.records[op.entity];
           }
@@ -206,7 +206,7 @@
       const generation = crypto.randomUUID();
       const reuse = incremental && previous;
       const before = await result(db.transaction("journal").objectStore("journal").get(owner));
-      const settled = new Set((before?.operations || []).filter(op => op.status === "confirmee").map(op => op.op));
+      const settled = new Set((before?.operations || []).filter(op => ["confirmee","remplacee"].includes(op.status)).map(op => op.op));
       let saved = 0;
       const total = Object.values(manifest.effectifs).reduce((a, b) => a + b, 0);
       let activated = false;
@@ -220,8 +220,14 @@
               .getAll(IDBKeyRange.bound(prefix, [...prefix, []], false, true)));
             const oldRevisions = new Map((previous.manifest.revisions || []).map(r=>[r.famille,r.revision]));
             const sources = [...Object.values(manifest.parents?.[family] || {}), ...(family === "prestations" ? ["prestations_objets", "desordres"] : [])];
+            const associationsChanged = family === "prestations" && (
+              ["prestations_objets", "sources_prestations"].some(key => manifest.marques?.[key] !== previous.manifest.marques?.[key]) ||
+              sources.some(key => manifest.marques?.[key] !== previous.manifest.marques?.[key]) ||
+              stored.some(row => !row.associations?.sources));
+            const divisionsChanged = family === "digues" && (manifest.marques?.decoupages !== previous.manifest.marques?.decoupages ||
+              stored.some(row=>!row.decoupage));
             const geometryChanged = ["prestations","desordres"].includes(family) && manifest.revisions?.some(r=>sources.includes(r.famille) && oldRevisions.get(r.famille)!==r.revision);
-            if (!geometryChanged && manifest.marques?.[family] && manifest.marques[family] === previous.manifest.marques?.[family]
+            if (!divisionsChanged && !associationsChanged && !geometryChanged && manifest.marques?.[family] && manifest.marques[family] === previous.manifest.marques?.[family]
                 && stored.length === expected) {
               const tx = db.transaction("fiches","readwrite");
               const done = completed(tx);
@@ -232,7 +238,7 @@
             }
             for (const row of stored) {
               const inherited = family === "prestations" ? row.mode_geometrique !== "PROPRE" : family === "desordres" && row.champs.geometry == null;
-              if (!geometryChanged || !inherited) previousRows.set(row.id, row);
+              if (!divisionsChanged && !associationsChanged && (!geometryChanged || !inherited)) previousRows.set(row.id, row);
             }
           }
           while (count < expected) {

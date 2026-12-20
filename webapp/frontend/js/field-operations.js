@@ -66,15 +66,30 @@
     const geometry = own ?? (derived || !hasPhysicalField ? (record.state.geometry_effective ?? prepared?.geometry) : null);
     const result = {
       famille: record.family, srid: data.identite.srid, geometry, champs: prepared?.champs,
-      origine: own ? "propre"
-        : (derived || geometry ? (prepared?.origine || (record.state.mode_geometrique === "ASSOCIATIONS" ? "associée" : "rattachement")) : "aucune"),
+      origine: own ? "propre" : (record.state.mode_geometrique === "ASSOCIATIONS" ? "associée"
+        : (derived || geometry ? "rattachement" : "aucune")),
       spatialNotice: !own && prepared?.spatialNotice,
       ...(["observations", "desordres", "prestations"].includes(record.family) ? {geometry_propre:own ?? null} : {}),
     };
     const pendingAxis = data.operations?.some(op => op.status !== "confirmee" &&
       op.family === "digues" && op.id === fields.digue_id && "geom" in op.champs);
     if (!pendingAxis) result.reperage_metrique = prepared?.reperage_metrique;
-    if (own || !["observations", "photos", "desordres", "prestations"].includes(record.family) || record.state.mode_geometrique === "ASSOCIATIONS") return result;
+    if (record.state.mode_geometrique === "ASSOCIATIONS") {
+      const links = record.state.associations?.liens?.filter(link=>link.contribue_emprise);
+      const sources = links?.map(link=>data.records[entity(link.famille,link.objet)]);
+      const changed = record.state.associations?.pending || sources?.some(source=>source &&
+        (source.state.revision.startsWith("local:") || (source.family === "desordres" && !source.state.champs.geometry &&
+          Object.entries(data.pointer?.manifest.parents.desordres || {}).some(([fk,parent])=>
+            data.records[entity(parent,source.state.champs[fk])]?.state.revision.startsWith("local:")))));
+      if (changed) {
+        const shapes = sources?.map(source=>source && !source.removed ? spatialDetail(source,data).geometry : null);
+        result.geometry = shapes?.length && shapes.every(Boolean) ?
+          (shapes.length === 1 ? shapes[0] : {type:"GeometryCollection",geometries:shapes}) : null;
+        result.spatialNotice = "Représentation locale des contributions. L’emprise et les mesures seront confirmées par PostgreSQL.";
+      }
+      return result;
+    }
+    if (own || !["observations", "photos", "desordres", "prestations"].includes(record.family)) return result;
     // Les cibles localisables du dossier sont déjà décrites par le formulaire préparé.
     const reference = data.forms[record.family]?.champs.find(field => fields[field.name] && (
       record.family === "photos" ? ["observation_id", "prestation_id"].includes(field.name) :
@@ -110,6 +125,48 @@
       .filter(r => r.family === "photos" && !r.removed && !r.detached && r.state.champs[link] === id)
       .map(r => r.state).sort((a,b) => date(b).localeCompare(date(a)) || a.id.localeCompare(b.id));
   }
+  function divisionRows(data,digue) {
+    const id = digue.state.id;
+    const complete = new Map((digue.state.decoupage?.troncons || []).map(row=>[row.id,row]));
+    for (const row of Object.values(data.records)) {
+      if (row.family !== "troncons_virtuels" || row.state.champs.digue_id !== id) continue;
+      if (row.removed) complete.delete(row.state.id);
+      else complete.set(row.state.id,{id:row.state.id,...row.state.champs,revision:row.state.revision});
+    }
+    return [...complete.values()].sort((a,b)=>a.debut_m-b.debut_m || a.id.localeCompare(b.id));
+  }
+  function sourceProofs(data, family, id, proofs, refreshLocal=false) {
+    const key = entity(family,id), record = data.records[key];
+    if (!record || record.removed) {
+      if (!proofs[key]) throw new Error("Préparez la source avant de modifier la composition.");
+      return;
+    }
+    const state = record.state;
+    if (!proofs[key] || (refreshLocal && state.revision.startsWith("local:"))) proofs[key] = state.revision;
+    if (family === "desordres" && !state.champs.geometry) {
+      for (const [fk,parent] of Object.entries(data.pointer.manifest.parents.desordres))
+        if (state.champs[fk]) sourceProofs(data,parent,state.champs[fk],proofs,refreshLocal);
+    }
+  }
+  function compositionIntent(data, old, merged, change) {
+    change = {ajouts:[],retraits:[],roles:{}, ...change};
+    if (old && !old.associations)
+      throw new Error("Actualisez la collection d’associations avant de la modifier.");
+    const initial = old?.associations?.liens || [];
+    if (change.revision !== old?.associations?.revision) throw new Error("La collection locale a changé.");
+    const prepared = old && data.records[entity("prestations",old.id)]?.state.associations;
+    const proofs = {...(prepared?.revision === old?.associations?.revision ? prepared?.sources : {}),
+      ...old?.associations?.sources, ...change.preuves};
+    for (const [fk,family] of Object.entries(data.pointer.manifest.parents.prestations))
+      if (merged[fk]) sourceProofs(data,family,merged[fk],proofs);
+    for (const link of [...initial,...change.ajouts]) sourceProofs(data,link.famille,link.objet,proofs);
+    const links = initial.filter(link=>!change.retraits.includes(link.id)).map(link=>({...link,
+      contribue_emprise:change.roles[link.id] ?? link.contribue_emprise})).concat(change.ajouts);
+    const active = links.some(link=>link.contribue_emprise);
+    if (change.origine === "PARENT" && active) throw new Error("Rendez les liens contributeurs informatifs avant de confirmer.");
+    if (change.origine === "ASSOCIATIONS" && !active) throw new Error("Une prestation associative exige un contributeur.");
+    return {...change, ajouts:change.ajouts.map(link=>({...link,id:link.id || crypto.randomUUID()})), preuves:proofs};
+  }
   function intent(data, family, old, fields, extra, media, remove = false) {
     if (!compatible(data))
       throw new Error("Ce dossier antérieur reste consultable. Conservez ses saisies pour rapprochement.");
@@ -122,6 +179,7 @@
     if (prior?.removed || (old && old.revision !== prior?.state.revision) || (!old && prior))
       throw new Error("La fiche locale a changé.");
     const merged = {...old?.champs, ...fields};
+    if (extra.composition) extra = {...extra,composition:compositionIntent(data,old,merged,extra.composition)};
     if (!remove && !media) {
       const start = data.forms[family].champs.find(field => field.name === "date_debut");
       if (start?.required && !merged.date_debut) throw new Error("La date de début est obligatoire.");
@@ -142,6 +200,7 @@
       recu: true,
       action: remove ? "delete" : media ? "media" : old ? "update" : "create",
       base: old?.revision || null,
+      initial: old?.champs || null,
       champs: fields,
       extra: {contexte:"terrain", ...extra},
       media,
@@ -167,6 +226,22 @@
     walk(fields);
     walk(extra);
     walk(op.references);
+    if (extra.source_geometrique) {
+      const sourceDependencies = (family,id) => {
+        const source = data.records[entity(family,id)];
+        if (!source) return;
+        const state = source.state;
+        walk(state.revision);
+        if (state.mode_geometrique === "ASSOCIATIONS") {
+          for (const link of state.associations?.liens || [])
+            if (link.contribue_emprise) sourceDependencies(link.famille,link.objet);
+        } else if (["desordres","observations","prestations"].includes(family) && !(state.champs.geom || state.champs.geometry)) {
+          for (const [fk,parent] of Object.entries(data.pointer?.manifest.parents[family] || {}))
+            if (state.champs[fk]) sourceDependencies(parent,state.champs[fk]);
+        }
+      };
+      sourceDependencies(extra.source_geometrique.famille,extra.source_geometrique.id);
+    }
     for (const previous of data.operations) {
       if (
         op.base === localRevision(previous.op) ||
@@ -182,7 +257,21 @@
     if (family === "prestations" && !media) {
       const targets = data.forms[family].champs.filter(field => field.parent_unique);
       const changed = targets.some(field => old?.champs[field.name] !== state.champs[field.name]);
-      if (extra.heriter_parent || (changed && old?.mode_geometrique === "PARENT" && !fields.geom)) {
+      if (extra.composition) {
+        const change = extra.composition;
+        state.mode_geometrique = change.origine;
+        if (change.origine !== "PROPRE") {
+          state.champs.geom = null;
+          state.origine_mesures = state.capture_le = null;
+          state.geometry_effective = null;
+          record.detail = {...record.detail,geometry:null,origine:change.origine === "PARENT" ? "rattachement" : "associée"};
+        }
+        const links = (old?.associations?.liens || []).filter(link=>!change.retraits.includes(link.id))
+          .map(link=>({...link,contribue_emprise:change.roles[link.id] ?? link.contribue_emprise})).concat(change.ajouts);
+        state.associations = {revision:localRevision(op.op),liens:links,sources:change.preuves,pending:true};
+        state.objets = links.map(link=>({...old?.objets?.find(row=>row.id === link.id),...link}));
+        delete state.mesures;
+      } else if (extra.heriter_parent || (changed && old?.mode_geometrique === "PARENT" && !fields.geom)) {
         state.champs.geom = null;
         state.mode_geometrique = "PARENT";
         state.origine_mesures = null;
@@ -190,9 +279,9 @@
         record.detail = {...record.detail, geometry:null, origine:"rattachement"};
       } else if (fields.geom) {
         state.mode_geometrique = "PROPRE";
-        state.origine_mesures = "Prestation";
-        state.capture_le = null;
       }
+      if (fields.geom) { state.origine_mesures = "Prestation"; state.capture_le = null; }
+      if (!old && !state.associations) state.associations = {revision:localRevision(op.op),liens:[],sources:{},pending:true};
     }
     if (record.detail?.reperage_metrique && ["geometry", "geom", "geom_reference", "digue_id"].some(key => key in fields))
       record.detail = {...record.detail, reperage_metrique:null};
@@ -224,6 +313,21 @@
       const u = new URL(url, location.origin),
         parts = u.pathname.split("/");
       const data = await vault.read();
+      if (parts[4] === "candidats" && parts[3] === "prestations") {
+        const family = parts[5], query = u.searchParams;
+        const offset = Number(query.get("offset") || 0), search = (query.get("q") || "").toLocaleLowerCase();
+        const rows = Object.values(data.records).filter(row => row.family === family && !row.removed &&
+          label(row).toLocaleLowerCase().includes(search) &&
+          (family === "desordres" || row.state.champs[query.get("principal")] === query.get("id")) &&
+          (!(query.has("debut") || query.has("fin")) || (row.state.champs.date_debut
+            ? (!query.has("debut") || row.state.champs.date_debut >= query.get("debut")) && (!query.has("fin") || row.state.champs.date_debut <= query.get("fin"))
+            : query.get("sans_date") === "true")));
+        return {items:rows.slice(offset,offset+50).map(row=>{const proofs = {};
+          sourceProofs(data,family,row.state.id,proofs);
+          const rattachement = Object.fromEntries(Object.keys(data.pointer.manifest.parents[family]).filter(k=>row.state.champs[k]).map(k=>[k,row.state.champs[k]]));
+          return {famille:family,objet:row.state.id,designation:label(row),date_debut:row.state.champs.date_debut,rattachement,preuves:proofs};
+        }),suite:rows.length>offset+50?offset+50:null};
+      }
       if (parts[4] !== "options") throw new Error("Préparez la référence en ligne avant de partir.");
       const family = parts[3],
         field = parts[5],
@@ -256,7 +360,7 @@
       get capabilities() {
         return new Map(
           Object.entries(getData().forms).map(([k, f]) => [k, compatible(getData())
-            ? { ...f.droits, suppression: false }
+            ? { ...f.droits, suppression: k === "troncons_virtuels" && f.droits.suppression }
             : { ...f.droits, edition: false, creation: false, suppression: false }]),
         );
       },
@@ -268,19 +372,44 @@
         if (!form || (id && !record)) throw new Error("Cette fiche ne fait pas partie du dossier préparé.");
         if (record && ["observations", "prestations"].includes(key))
           record.state.photos = children(data, key, id);
-        if (record && key === "digues" && data.pointer) {
-          const segments = Object.values(data.records).filter(row => row.family === "troncons_virtuels"
-            && row.state.champs.digue_id === id && !row.removed).map(row => row.state)
-            .sort((a,b) => a.id.localeCompare(b.id));
-          const value = new TextEncoder().encode(segments.map(row => row.revision).join(""));
+        if (record && ["desordres","observations","prestations"].includes(key) && record.state.mode_geometrique !== "ASSOCIATIONS")
+          record.state.geometry_effective = spatialDetail(record,data).geometry;
+        if (key === "prestations" && record?.state.associations?.sources && data.pointer) {
+          const proofs = {...record.state.associations.sources};
+          for (const link of record.state.associations.liens) sourceProofs(data,link.famille,link.objet,proofs,true);
+          for (const [fk,family] of Object.entries(data.pointer.manifest.parents.prestations))
+            if (record.state.champs[fk]) sourceProofs(data,family,record.state.champs[fk],proofs,true);
+          record.state.associations.sources = proofs;
+        }
+        const digue = key === "digues" ? record : key === "troncons_virtuels" && record && data.records[entity("digues",record.state.champs.digue_id)];
+        if (digue && data.pointer) {
+          const digueId = digue.state.id;
+          if (!digue.state.decoupage && !data.operations.some(op=>op.entity===entity("digues",digueId) && op.action==="create"))
+            throw new Error("Actualisez la préparation complète du découpage de cette digue.");
+          const segments = divisionRows(data,digue);
+          const value = new TextEncoder().encode([...segments].sort((a,b)=>a.id.localeCompare(b.id)).map(row => row.revision).join(""));
           const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",value));
-          record.state.decoupage = {
-            revision:Array.from(hash,b => b.toString(16).padStart(2,"0")).join(""),
-            troncons:segments.map(row => ({id:row.id,...row.champs})),
+          const pending = data.operations.findLast(op => op.family === "troncons_virtuels" && op.status !== "confirmee" &&
+            data.records[op.entity]?.state.champs.digue_id === digueId);
+          const length = digue.state.revision.startsWith("local:") ? FieldMap.axis(digue,data.identite.srid).longueur : digue.state.longueur_m;
+          digue.state.decoupage = {
+            revision:pending ? localRevision(pending.op) : Array.from(hash,b => b.toString(16).padStart(2,"0")).join(""),
+            troncons:segments.map((row,i,all) => ({...row,fin_m:all[i+1]?.debut_m ?? length})),
           };
+          digue.state.longueur_m = length;
+          if (key === "troncons_virtuels") {
+            record.state.division = {revision_trace:digue.state.revision,revision_troncons:digue.state.decoupage.revision};
+            record.state.champs.fin_m = digue.state.decoupage.troncons.find(row=>row.id === id)?.fin_m;
+          }
         }
         const champs = form.champs;
-        return { champs, objet: record?.state, srid: data.identite.srid };
+        const links = record?.state.associations?.liens || [];
+        const objets = links.map(link=>{
+          const target = data.records[entity(link.famille,link.objet)];
+          return {...record.state.objets?.find(row=>row.id === link.id),...link,
+            ...(target && {designation:label(target),rattachement:Object.fromEntries(Object.keys(data.pointer?.manifest.parents[link.famille] || {}).filter(k=>target.state.champs[k]).map(k=>[k,target.state.champs[k]]))})};
+        });
+        return { champs, objet: record?.state, objets, srid: data.identite.srid, terrain:true };
       },
       mutation: (key, old, changes, extra, draftId) =>
         vault.update((d) => intent(d, key, old, changes, extra), [], draftId),
@@ -298,7 +427,7 @@
       saveBundle(family, old, changes, extra, photos, draftId) {
         const assets = [];
         return vault.update(d => {
-          const state = !old || Object.keys(changes).length || extra.heriter_parent
+          const state = !old || Object.keys(changes).length || extra.heriter_parent || extra.composition
             ? intent(d, family, old, changes, extra) : old;
           if (d.records[entity(family, state.id)]?.state.revision !== state.revision)
             throw new Error("La fiche locale a changé.");
@@ -326,6 +455,65 @@
         return vault.update((d) => intent(d, key, state, {}, {contexte}, meta), [{ id: meta.ref, blob: file }]);
       },
     };
+  }
+  async function reconcileObservation(vault, opId, api, confirmChange) {
+    const data = await vault.read();
+    const old = data.operations.find(op=>op.op===opId);
+    if (old?.family !== "observations" || old.status !== "refusee" || ![404,409,422].includes(old.http))
+      throw new Error("Cette intention ne peut pas être rapprochée par reclassement.");
+    const parents = data.pointer.manifest.parents.observations;
+    const merged = {...old.initial,...old.champs};
+    const [fk,family] = Object.entries(parents).find(([key])=>merged[key]) || [];
+    if (!fk) throw new Error("Rattachement d’origine absent.");
+    const context = api.context();
+    const target = await api.send(`/api/terrain/reclassement/${family}/${merged[fk]}`,
+      {headers:{"X-Gemapi-Terrain":data.identite.proprietaire}});
+    if (target.id !== merged[fk] || parents[target.champ] !== target.famille)
+      throw new Error("Destination de reclassement incohérente.");
+    if (merged.urgence_id && merged.urgence_id !== "RefUrgence:99")
+      throw new Error("Une urgence définie est incompatible avec une observation patrimoniale directe.");
+    let current;
+    if (old.action === "update") {
+      current = (await api.loadForm("observations",old.id)).objet;
+      if (current.champs[target.champ] !== target.id || Object.keys(old.champs).some(key=>
+        !Object.hasOwn(parents,key) && JSON.stringify(current.champs[key]) !== JSON.stringify(old.initial?.[key])))
+        throw new Error("La fiche a aussi changé. Examinez les valeurs avant toute correction.");
+    } else if (old.action !== "create") throw new Error("Seules les saisies d’observations peuvent être rapprochées.");
+    if (context !== api.context()) throw new Error("La session a changé.");
+    if (!confirmChange(target)) return false;
+    await vault.update(d=>{
+      const previous = d.operations.find(op=>op.op===opId);
+      if (previous.status !== "refusee") throw new Error("L’état de l’intention a changé.");
+      const replacement = structuredClone(previous);
+      replacement.op = crypto.randomUUID();
+      replacement.status = "attente";
+      delete replacement.http; delete replacement.message; delete replacement.emitted;
+      if (current) { replacement.base = current.revision; replacement.initial = current.champs; }
+      if (!current || Object.hasOwn(replacement.champs,fk)) {
+        if (current) replacement.champs[fk] = null;
+        else delete replacement.champs[fk];
+        replacement.champs[target.champ] = target.id;
+        delete replacement.references[fk];
+        replacement.references[target.champ] = {[target.id]:target.revision};
+      }
+      const from = localRevision(previous.op), to = localRevision(replacement.op);
+      // Les dépendances non émises n'ont jamais reçu de révision serveur.
+      for (const op of d.operations.filter(item=>item.deps.includes(previous.op))) {
+        if (op.status !== "attente") throw new Error("Une dépendance a déjà été émise.");
+        op.deps = op.deps.map(id=>id===previous.op?replacement.op:id);
+        if (op.base === from) op.base = to;
+        for (const proofs of Object.values(op.references || {}))
+          for (const id of Object.keys(proofs)) if (proofs[id] === from) proofs[id] = to;
+      }
+      const record = d.records[previous.entity];
+      if (record.state.revision === from) record.state.revision = to;
+      record.state.champs[fk] = null;
+      record.state.champs[target.champ] = target.id;
+      previous.status = "remplacee";
+      previous.remplacement = replacement.op;
+      d.operations.splice(d.operations.indexOf(previous)+1,0,replacement);
+    });
+    return true;
   }
   async function synchronize(vault, api = GemapiEditing) {
     const capture = api.context();
@@ -360,6 +548,14 @@
               revision = d.operations.find((x) => localRevision(x.op) === op.base)?.receipt?.revision;
             if (op.base && !revision) throw new Error("La confirmation de l’opération précédente manque.");
             const references = structuredClone(op.references || {});
+            const extra = structuredClone(op.extra || {});
+            const resolve = (value, collection=false) => {
+              if (!value?.startsWith("local:")) return value;
+              const receipt = d.operations.find(x=>localRevision(x.op)===value)?.receipt;
+              const result = collection ? receipt?.decoupage : receipt?.revision;
+              if (!result) throw new Error("Confirmation d’une dépendance manquante.");
+              return result;
+            };
             for (const proofs of Object.values(references))
               for (const [k, v] of Object.entries(proofs)) {
                 if (v.startsWith("local:")) {
@@ -367,8 +563,18 @@
                   if (!proofs[k]) throw new Error("Confirmation du rattachement manquante.");
                 }
               }
+            if (extra.composition?.preuves)
+              for (const [k,v] of Object.entries(extra.composition.preuves)) extra.composition.preuves[k] = resolve(v);
+            if (extra.composition?.revision?.startsWith("local:")) {
+              extra.composition.revision = d.operations.find(x=>localRevision(x.op)===extra.composition.revision)?.receipt?.associations;
+              if (!extra.composition.revision) throw new Error("Confirmation de la collection manquante.");
+            }
+            for (const key of ["revision_trace","revision_troncons","revalider_decoupage"])
+              if (extra[key]) extra[key] = resolve(extra[key],key!=="revision_trace");
+            const ambiguous = op.status !== "attente" || op.emitted === true;
+            op.emitted = true;
             op.status = "envoi";
-            return { revision, op, references };
+            return { revision, op, references, extra, ambiguous };
           });
           if (!claim) continue;
           const { op, revision } = claim,
@@ -384,9 +590,9 @@
             let response;
             if (op.action === "delete") {
               same();
-              if (op.extra?.revision_trace) {
-                headers["If-Trace"] = op.extra.revision_trace;
-                headers["If-Troncons"] = op.extra.revision_troncons;
+              if (claim.extra.revision_trace) {
+                headers["If-Trace"] = claim.extra.revision_trace;
+                headers["If-Troncons"] = claim.extra.revision_troncons;
               }
               response = await api.send("/api/edition/" + op.entity, {method:"DELETE", headers});
               if (!response.supprime) throw new Error("Retrait non confirmé.");
@@ -399,7 +605,13 @@
               headers["Content-Type"] = file.type;
               if (op.extra?.contexte) headers["X-Gemapi-Saisie"] = op.extra.contexte;
               same();
-              response = await api.send("/api/edition/" + op.entity + "/medias/" + op.media.slot, {
+              const url = "/api/edition/" + op.entity + "/medias/" + op.media.slot;
+              if (claim.ambiguous) {
+                const query = new URLSearchParams({format:file.type,taille:String(file.size)});
+                response = (await api.send(url+"/recu?"+query,{headers})).recu;
+                same();
+              }
+              if (!response) response = await api.send(url, {
                 method: "PUT",
                 body: file,
                 headers,
@@ -409,7 +621,7 @@
               response = await api.send(rights.path + (op.action === "create" ? "" : "/" + op.id), {
                 method: op.action === "create" ? "POST" : "PUT",
                 headers,
-                json: { champs: op.champs, ...op.extra, references: claim.references },
+                json: { champs: op.champs, ...claim.extra, references: claim.references },
               });
             }
             same();
@@ -418,7 +630,9 @@
             await vault.update((d) => {
               const current = d.operations.find((x) => x.op === op.op);
               current.status = "confirmee";
-              current.receipt = { id: response.id, revision: response.revision };
+              current.receipt = { id: response.id, revision: response.revision,
+                decoupage:response.digue?.decoupage?.revision || response.decoupage?.revision,
+                associations:response.associations?.revision };
               const record = d.records[op.entity];
               if (record.state.revision === localRevision(op.op)) {
                 if (op.action === "delete") record.removed = true;
@@ -440,5 +654,5 @@
       { wait: true },
     );
   }
-  window.FieldOperations = { compatible, initial, checkOwner, install, children, spatialDetail, label, adapter, synchronize };
+  window.FieldOperations = { compatible, initial, checkOwner, install, children, divisionRows, spatialDetail, label, adapter, synchronize, reconcileObservation };
 })();

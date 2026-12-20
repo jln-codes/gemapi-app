@@ -4,13 +4,14 @@ from contextlib import ExitStack
 import hashlib
 import json
 import os
+import re
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
 from gemapi.compatibility import MODEL_VERSION
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from . import editing, photo_records
+from . import axis_reference, composition, editing, photo_records
 from .database import MODEL_SIGNATURE, MODEL_STRUCTURE, quote_identifier
 from .map_reads import FAMILIES, fail
 
@@ -124,17 +125,65 @@ def check_references(db, family, body):
                          WHERE p.id::text=ANY(%s::text[]) ORDER BY p.id""",
             (ids,),
         )
+        # Une nouvelle photo vise l'identité de son observation, y compris si
+        # cette dernière a changé de rattachement lors d'un reclassement.
+        if family == "photos" and key == "observation_id" and {r["id"] for r in rows} == set(ids):
+            continue
         if {r["id"]: r["revision"] for r in rows} != proofs:
             fail(409, "Un rattachement ou un référentiel a changé depuis la préparation.")
 
-def with_receipt(db, request, family, identifier, body, save):
-    """Le reçu et l'écriture partagent la transaction de la session individuelle."""
+
+def check_geometry(db, source):
+    family = source.get("famille")
+    if family not in {"digues", "desordres", "observations", "prestations"}:
+        fail(422, "Source géométrique inconnue.")
+    try:
+        identifier = UUID(source.get("id", ""))
+    except (ValueError, TypeError, AttributeError):
+        fail(422, "Identité de source géométrique invalide.")
+    if family == "digues" and set(source) == {"famille", "id", "signature"}:
+        if not isinstance(source["signature"], str) or not re.fullmatch("[0-9a-f]{32}", source["signature"]):
+            fail(422, "Signature de l’axe invalide.")
+        axis_reference.axis_position(db, identifier, source["signature"], None, None, None, None)
+        return
+    if set(source) != {"famille", "id", "geometry"} or not source["geometry"]:
+        fail(422, "Preuve de géométrie source incomplète.")
+    term, arg = editing.expression(db, "geom", source["geometry"])
+    geometry = "cible.geom" if family == "observations" else f"t.{FAMILIES[family].geom}"
+    joins = db.observation_location(family) if family == "observations" else ""
+    # La preuve préparée est en WGS84. Une source créée localement peut aussi
+    # être comparée exactement après sa transformation native au rejeu.
+    row = db.db.execute(f"""SELECT ST_AsGeoJSON(ST_Transform({geometry},4326),15)::json,
+        ST_AsEWKB({geometry}), ST_AsEWKB({geometry})=ST_AsEWKB({term})
+        FROM {db.source(family)} t {joins} WHERE t.id=%s""", (arg, identifier)).fetchone()
+    if not row or row[1] is None or (row[0] != source["geometry"] and not row[2]):
+        fail(409, "La géométrie source a changé. Vérifiez à nouveau la copie ou le bornage.")
+    return row[1]
+
+
+def reclassified(db, family, identifier):
+    if family not in composition.TARGET_KEYS or not editing.capabilities(db)["observations"]["creation"]:
+        fail(403, "Rapprochement d’observation non autorisé.")
+    if db.db.execute(f"SELECT 1 FROM {db.schema}.{family} WHERE id=%s", (identifier,)).fetchone():
+        fail(409, "La famille d’origine existe toujours.")
+    matches = []
+    for candidate in composition.COMPONENTS:
+        if candidate == family:
+            continue
+        rows = db.rows(f"SELECT id,designation,{editing.ROW_REVISION} AS revision FROM {db.schema}.{candidate} t WHERE id=%s", (identifier,))
+        matches.extend({**row, "famille":candidate, "champ":composition.TARGET_KEYS[candidate]} for row in rows)
+    if len(matches) != 1:
+        fail(409, "Aucune destination unique de reclassement n’a été retrouvée.")
+    return matches[0]
+
+
+def receipt_identity(db, request, family, identifier, body, *, method=None):
     scope = request.headers.get("x-gemapi-terrain")
     value = request.headers.get("operation-id")
     if value is None:
         if scope is not None:
             fail(428, "Identifiant d’opération terrain requis.")
-        return save()
+        return None
     if identifier is None:
         fail(422, "Un UUID métier est requis pour ce reçu.")
     if scope is None:
@@ -145,13 +194,18 @@ def with_receipt(db, request, family, identifier, body, save):
         fail(422, "Identifiant d’opération invalide.")
     # La clé provient de l’identité calculée dans cette transaction, vérifiée
     # par check_replay() pour le terrain ou établie ici pour le bureau.
-    intent = [request.method, family, str(identifier), request.headers.get("if-match"), body]
+    intent = [method or request.method, family, str(identifier), request.headers.get("if-match"), body]
     if "if-plan" in request.headers:
         intent.append(request.headers["if-plan"])
     digest = hashlib.sha256(json.dumps(intent, sort_keys=True, separators=(",", ":"),
                                       allow_nan=False).encode()).hexdigest()
-    db.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
-                  (scope + str(operation),))
+    return scope, operation, digest
+
+
+def read_receipt(db, request, family, identifier, body, key, *, method=None):
+    if key is None:
+        return None
+    scope, operation, digest = key
     receipt = db.db.execute(
         f"SELECT intention,resultat FROM {db.schema}.web_recus WHERE dossier=%s AND operation=%s",
         (scope, operation)).fetchone()
@@ -159,9 +213,21 @@ def with_receipt(db, request, family, identifier, body, save):
         if receipt[0] != digest:
             fail(409, "Cet identifiant d’opération a déjà confirmé une autre intention.")
         if family == "photos":
-            privilege = {"PUT": "UPDATE", "POST": "INSERT", "DELETE": "DELETE"}[request.method]
+            privilege = {"PUT": "UPDATE", "POST": "INSERT", "DELETE": "DELETE"}[method or request.method]
             photo_records.require_access(db, identifier, "UPDATE" if body.get("media") else privilege, confirmed=receipt[1])
         return receipt[1]
+
+
+def with_receipt(db, request, family, identifier, body, save):
+    """Le reçu et l'écriture partagent la transaction de la session individuelle."""
+    key = receipt_identity(db, request, family, identifier, body)
+    if key is None:
+        return save()
+    scope, operation, digest = key
+    db.db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (scope + str(operation),))
+    receipt = read_receipt(db, request, family, identifier, body, key)
+    if receipt is not None:
+        return receipt
     result = jsonable_encoder(save())
     db.db.execute(f"INSERT INTO {db.schema}.web_recus (dossier,operation,intention,resultat) "
                   "VALUES (%s,%s,%s,%s)", (scope, operation, digest, Jsonb(result)))

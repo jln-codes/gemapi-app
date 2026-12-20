@@ -1,6 +1,8 @@
 """Contrats de saisie. Seuls les champs énumérés sont accessibles à l'écriture."""
 
+import hashlib
 import math
+from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
 
@@ -175,6 +177,20 @@ def option_query(db, ref, query, offset, selected, *, proof, category=None):
 ROW_REVISION = "encode(sha256(pg_catalog.record_send(t) || pg_catalog.xidsend(t.xmin)),'hex')"
 
 
+def divisions(db, identifiers, lock=False):
+    grouped = {str(identifier): [] for identifier in identifiers}
+    rows = db.rows(f"""SELECT v.digue_id,v.id::text AS id,v.designation,v.debut_m,c.fin_m,
+        c.fin_m-v.debut_m AS longueur_m,encode(sha256(record_send(v)||xidsend(v.xmin)),'hex') AS revision
+        FROM {db.schema}.troncons_virtuels v JOIN {db.schema}.troncons_virtuels_carte c ON c.id=v.id
+        WHERE v.digue_id=ANY(%s::uuid[]) ORDER BY v.id {'FOR UPDATE OF v' if lock else ''}""",
+        ([UUID(str(identifier)) for identifier in identifiers],))
+    for row in rows:
+        grouped[str(row.pop("digue_id"))].append(row)
+    return {identifier:{"revision":hashlib.sha256("".join(r["revision"] for r in intervals).encode()).hexdigest(),
+                        "troncons":sorted(intervals,key=lambda r:(r["debut_m"],r["id"]))}
+            for identifier,intervals in grouped.items()}
+
+
 def snapshot_columns(key, schema):
     names = fields(key)
     projection = [
@@ -222,16 +238,7 @@ def snapshot(db, key, identifier, lock=False):
         extra["division"] = {"revision_trace": parent["revision"],
                              "revision_troncons": parent["decoupage"]["revision"]}
     if key == "digues":
-        # La révision porte sur les lignes stockées. Seule la fin est dérivée.
-        extra["decoupage"] = db.rows(f"""
-            SELECT encode(sha256(convert_to(coalesce(string_agg(revision,'' ORDER BY id),''),'UTF8')),'hex') AS revision,
-                   coalesce(json_agg(json_build_object('id',id,'designation',designation,'debut_m',debut_m,'fin_m',fin_m,'longueur_m',fin_m-debut_m)
-                                     ORDER BY debut_m,id),'[]') AS troncons
-            FROM (SELECT v.id,v.designation,v.debut_m,c.fin_m,encode(sha256(record_send(v) || xidsend(v.xmin)),'hex') AS revision
-                  FROM {db.schema}.troncons_virtuels v JOIN {db.schema}.troncons_virtuels_carte c ON c.id=v.id
-                  WHERE v.digue_id=%s ORDER BY v.id
-                  {'FOR UPDATE OF v' if lock else ''}) intervals
-        """, (identifier,))[0]
+        extra["decoupage"] = divisions(db,[identifier],lock)[str(identifier)]
     return snapshot_row(key, state, extra)
 
 
@@ -380,7 +387,7 @@ def validation(db, key, values, previous, context):
     return values
 
 
-def save(db, key, identifier, body, revision, *, evidence):
+def save(db, key, identifier, body, revision, *, evidence, native_copy=None):
     values = body.champs
     heriter_parent = body.heriter_parent
     creation_id = body.creation_id
@@ -450,7 +457,10 @@ def save(db, key, identifier, body, revision, *, evidence):
     columns = list(values)
     terms, args = [], []
     for name, value in values.items():
-        term, arg = expression(db, name, value)
+        if native_copy is not None and name in GEOMETRY:
+            term, arg = "ST_GeomFromEWKB(%s)", native_copy
+        else:
+            term, arg = expression(db, name, value)
         if name == "geom" and revalider_decoupage is not None:
             db.db.execute(f"SELECT {db.schema}.confirmer_trace(%s,{term},%s)",
                           (identifier, arg, revalider_decoupage))

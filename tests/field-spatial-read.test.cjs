@@ -5,8 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../webapp/frontend/js/field-operations.js"), "utf8");
-const { spatialDetail, adapter } = vm.runInNewContext(source + "\nwindow.FieldOperations", {
-  window: {}, GemapiEditing: {}, crypto: require("node:crypto").webcrypto, EntityNavigation: require("../webapp/frontend/js/entity-navigation.js"),
+const { spatialDetail, adapter, reconcileObservation, divisionRows } = vm.runInNewContext(source + "\nwindow.FieldOperations", {
+  window: {}, GemapiEditing: {}, structuredClone, crypto: require("node:crypto").webcrypto, EntityNavigation: require("../webapp/frontend/js/entity-navigation.js"),
 });
 const shape = (x) => ({ type: "Point", coordinates: [x, 0] });
 const record = (family, champs, detail) => ({ family, state: { champs }, detail });
@@ -153,4 +153,55 @@ test("Une observation patrimoniale conserve sa localisation propre et retrouve c
   assert.equal(spatialDetail(observation,data).geometry_propre,null);
   assert.equal(spatialDetail(observation,data).origine,"rattachement");
   assert.deepEqual(spatialDetail(observation,data).geometry,shape(3));
+});
+
+test("Composition terrain différentielle avec une association hors périmètre", async () => {
+  const p = record("prestations",{geom:shape(1),digue_id:"d"},{});
+  const d = record("digues",{geom:shape(2)},{});
+  Object.assign(d.state,{id:"d",revision:"trace"});
+  const link = {id:"l",famille:"desordres",objet:"externe",contribue_emprise:true};
+  Object.assign(p.state,{id:"p",revision:"fiche",mode_geometrique:"PROPRE",associations:{revision:"liens",liens:[link],sources:{"desordres/externe":"source","digues/d":"trace"}}});
+  const data = {identite:{version_modele:908,srid:2154},records:{"prestations/p":p,"digues/d":d},operations:[],
+    pointer:{manifest:{parents:{prestations:{digue_id:"digues"}}}},forms:{prestations:{droits:{edition:true},champs:[]}}};
+  const editor = adapter({update:apply=>apply(data)},()=>data);
+  assert.throws(()=>editor.mutation("prestations",p.state,{},{composition:{origine:"PARENT",revision:"liens"}}),/informatifs/);
+  const next = await editor.mutation("prestations",p.state,{},{composition:{origine:"PARENT",revision:"liens",roles:{l:false}}});
+  assert.equal(next.associations.liens[0].id,"l");
+  assert.equal(next.associations.liens[0].contribue_emprise,false);
+  assert.equal(next.champs.geom,null);
+  assert.equal(data.operations[0].extra.composition.preuves["desordres/externe"],"source");
+  assert.equal(data.operations[0].extra.composition.roles.l,false);
+  assert.equal(data.operations[0].extra.composition.retraits.length,0);
+});
+
+test("Une observation en conflit n'est réaffectée qu'après décision explicite et conserve sa photo dépendante", async () => {
+  const failed = {op:"initial",family:"observations",id:"o",entity:"observations/o",action:"create",status:"refusee",http:409,
+    champs:{desordre_id:"d",urgence_id:"RefUrgence:99",date_observation:"2026-01-02"},extra:{creation_id:"o"},references:{desordre_id:{d:"source"}},deps:[]};
+  const photo = {op:"photo",family:"photos",status:"attente",deps:["initial"],references:{observation_id:{o:"local:initial"}}};
+  const data = {identite:{proprietaire:"owner"},pointer:{manifest:{parents:{observations:{desordre_id:"desordres",reseau_equipement_id:"reseaux_equipements"}}}},
+    operations:[failed,photo],records:{"observations/o":{state:{revision:"local:initial",champs:{...failed.champs}}}}};
+  const vault = {read:async()=>structuredClone(data),update:async apply=>apply(data)};
+  const api = {context:()=>"owner",send:async()=>({id:"d",famille:"reseaux_equipements",champ:"reseau_equipement_id",revision:"reclassement"})};
+  failed.champs.urgence_id="RefUrgence:4";
+  await assert.rejects(reconcileObservation(vault,"initial",api,()=>true),/urgence définie/);
+  failed.champs.urgence_id="RefUrgence:99";
+  assert.equal(await reconcileObservation(vault,"initial",api,()=>false),false);
+  assert.equal(failed.status,"refusee");
+  assert.equal(await reconcileObservation(vault,"initial",api,()=>true),true);
+  const replacement = data.operations[1];
+  assert.equal(failed.status,"remplacee");
+  assert.equal(failed.champs.desordre_id,"d");
+  assert.equal(replacement.champs.reseau_equipement_id,"d");
+  assert.equal(replacement.extra.creation_id,"o");
+  assert.equal(replacement.champs.date_observation,"2026-01-02");
+  assert.equal(photo.deps[0],replacement.op);
+  assert.equal(photo.references.observation_id.o,"local:"+replacement.op);
+});
+
+test("Le découpage complet conserve les bornes des tronçons non téléchargés", () => {
+  const digue = {state:{id:"d",decoupage:{troncons:[{id:"a",debut_m:0,revision:"a"},{id:"b",debut_m:50,revision:"b"}]}}};
+  const data = {records:{"troncons_virtuels/c":{family:"troncons_virtuels",state:{id:"c",champs:{digue_id:"d",debut_m:25},revision:"local:c"}}}};
+  assert.equal(divisionRows(data,digue).map(row=>row.debut_m).join(","),"0,25,50");
+  data.records["troncons_virtuels/b"] = {family:"troncons_virtuels",removed:true,state:{id:"b",champs:{digue_id:"d"}}};
+  assert.equal(divisionRows(data,digue).map(row=>row.debut_m).join(","),"0,25");
 });

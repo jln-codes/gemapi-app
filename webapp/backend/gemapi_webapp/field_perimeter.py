@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import editing, field_scope
+from . import composition, editing, field_scope
 from .heritage import HeritageTarget, MANAGEMENT_PARENTS
 from .map_reads import FAMILIES, fail
 from .map_routes import photo_original_metadata
@@ -92,8 +92,22 @@ def load(db, body):
         f"FROM scope_{name} s JOIN {db.schema}.{name} t USING(id)"
         for name in MANAGEMENT_PARENTS
     )
-    scoped = db.rows(f"{ctes} {signatures} ORDER BY famille", args)
-    catalogues = [r for r in revisions if r["famille"] not in MANAGEMENT_PARENTS]
+    # Une association peut viser une cible hors périmètre. Inclure ses versions
+    # et celles des supports des désordres hérités dans la marque de préparation.
+    linked = f"SELECT l.*,l.xmin::text AS version FROM {db.schema}.prestations_objets l JOIN scope_prestations s ON s.id=l.prestation_id"
+    dependencies = []
+    for family, fk in composition.TARGET_KEYS.items():
+        dependencies.append(f"SELECT '{family}' AS famille,t.id,t.xmin::text AS version FROM {db.schema}.{family} t JOIN liens l ON l.{fk}=t.id")
+    for fk, family in editing.PARENTS["desordres"].items():
+        dependencies.append(f"SELECT '{family}',t.id,t.xmin::text FROM {db.schema}.{family} t JOIN {db.schema}.desordres d ON d.{fk}=t.id JOIN liens l ON l.desordre_id=d.id WHERE d.geometry IS NULL")
+    scoped = db.rows(f"""{ctes}, liens AS ({linked}), sources AS ({' UNION '.join(dependencies)})
+        {signatures} UNION ALL
+        SELECT 'prestations_objets',md5(string_agg(id::text||':'||version,',' ORDER BY id)) FROM liens
+        UNION ALL SELECT 'sources_prestations',md5(string_agg(famille||':'||id::text||':'||version,',' ORDER BY famille,id)) FROM sources
+        UNION ALL SELECT 'decoupages',md5(string_agg(t.id::text||':'||t.xmin::text,',' ORDER BY t.id))
+        FROM {db.schema}.troncons_virtuels t JOIN scope_digues s ON s.id=t.digue_id
+        ORDER BY famille""", args)
+    catalogues = [r for r in revisions if r["famille"] not in MANAGEMENT_PARENTS and r["famille"] != "prestations_objets"]
     version = hashlib.sha256(json.dumps([context, scoped, catalogues, rights, choice], sort_keys=True).encode()).hexdigest()
     if body.empreinte and body.empreinte != version:
         fail(409, "Le périmètre a changé pendant la préparation. Recommencez le téléchargement.")
@@ -139,10 +153,17 @@ def load(db, body):
         f"{ctes} SELECT {columns} "
         f"FROM {db.schema}.{family} t JOIN page ON t.id=page.id ORDER BY t.id", args,
     )
+    if family == "prestations" and not body.revisions_seules:
+        composition.prepared_collections(db, rows[:PAGE_ROWS])
+    if family == "digues" and not body.revisions_seules and rows:
+        divisions = editing.divisions(db,[row["id"] for row in rows[:PAGE_ROWS]])
+        for row in rows[:PAGE_ROWS]:
+            row["decoupage"] = divisions[str(row["id"])]
     items = []
     size = 0
     for row in rows[:PAGE_ROWS]:
-        item = row if body.revisions_seules else editing.snapshot_row(family, row)
+        extra = {key: row.pop(key) for key in ("associations", "objets", "decoupage") if key in row}
+        item = row if body.revisions_seules else editing.snapshot_row(family, row, extra)
         # Le budget concerne la page transférée. Les familles et les UUID
         # n'imposent aucun plafond sur la taille du périmètre assemblé.
         encoded = jsonable_encoder(item)
@@ -165,6 +186,15 @@ def estimate(db, ctes, args, counts, limit):
         for name, count in ((row["famille"], row["effectif"]) for row in counts) if count
     ]
     data_bytes = sum(row[0] for row in db.db.execute(f"{ctes} {' UNION ALL '.join(projections)}", args)) if projections else 0
+    # Le pivot est transporté avec les fiches de prestation, en plus des
+    # colonnes de la ligne. Compter les deux représentations et leurs preuves.
+    extra, = db.db.execute(f"""{ctes} SELECT
+        (SELECT coalesce(sum(2*octet_length(row_to_json(l)::text)+512),0)
+         FROM {db.schema}.prestations_objets l JOIN scope_prestations s ON l.prestation_id=s.id)
+        + (SELECT coalesce(sum(octet_length(row_to_json(segment)::text)+100),0) FROM
+           (SELECT t.id,t.designation,t.debut_m,t.fin_m FROM {db.schema}.troncons_virtuels_carte t
+            JOIN scope_digues s ON s.id=t.digue_id) segment)""", args).fetchone()
+    data_bytes += extra + 400 * next((row["effectif"] for row in counts if row["famille"] == "prestations"), 0)
     selected = []
     albums = {}
     if limit:

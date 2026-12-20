@@ -39,7 +39,7 @@
           const m = Number(query.get("distance"+suffix));
           positions.push({type:"Point",coordinates:at(query.get("origine"+suffix)==="fin" ? length-m : m)});
         }
-        return {longueur:length, signature, digue_id:record.state.id, points:positions};
+        return {longueur:length, signature, digue_id:record.state.id, points:positions,source_geometry:source};
       },
     };
   }
@@ -95,7 +95,12 @@
         champs.capture_le = row.state.capture_le;
       }
       if (row.family === "troncons_virtuels" && parents.has(row)) {
-        view.geometry = axis(parents.get(row),data.identite.srid).section(+champs.debut_m,+champs.fin_m);
+        const segments = FieldOperations.divisionRows(data,parents.get(row));
+        const next = segments.map(r=>+r.debut_m).find(start=>start>+champs.debut_m);
+        const trace = axis(parents.get(row),data.identite.srid);
+        champs.fin_m = next ?? trace.longueur;
+        if (+champs.debut_m < +champs.fin_m && +champs.fin_m <= trace.longueur)
+          view.geometry = trace.section(+champs.debut_m,+champs.fin_m);
         view.origine = "calculée";
       }
       for (const f of data.forms[row.family].champs) {
@@ -171,5 +176,5 @@
     }
     return {read, hierarchy};
   }
-  window.FieldMap = {create};
+  window.FieldMap = {create, axis};
 })();

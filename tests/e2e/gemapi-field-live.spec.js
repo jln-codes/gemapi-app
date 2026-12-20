@@ -188,8 +188,21 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     return ids;
   },{image:require("node:fs").readFileSync("demo/photos/photo_1x1.jpg").toString("base64"),digue:old.digue});
   await expect(page.locator("[data-count=pending]")).toHaveText("7");
+  await page.evaluate(()=>{
+    const fetch = window.fetch;
+    window.mediaAttempts = {uploads:0,receipts:0};
+    window.fetch = async (url,options) => {
+      const response = await fetch(url,options);
+      if (String(url).includes("/medias/original/recu?")) mediaAttempts.receipts++;
+      if (options?.method === "PUT" && String(url).endsWith("/medias/original") && response.ok) {
+        if (++mediaAttempts.uploads === 1) throw new TypeError("Réponse photographique perdue après COMMIT");
+      }
+      return response;
+    };
+  });
   await context.setOffline(false);
   await expect(confirmed).toHaveText("8",{timeout:90000});
+  expect(await page.evaluate(()=>mediaAttempts)).toEqual({uploads:2,receipts:1});
   for (const id of ids) {
     const photos = await page.evaluate(async id=>(await GemapiEditing.loadForm("observations",id)).objet.photos,id);
     expect(photos).toHaveLength(1);
@@ -199,4 +212,67 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const media = (await testStore.read()).operations.filter(op=>op.media);
     return (await Promise.all(media.map(op=>testStore.file(op.media)))).map(file=>file.size);
   })).toEqual(Array(2).fill(require("node:fs").statSync("demo/photos/photo_1x1.jpg").size));
+});
+
+test("Composition et découpage préparés hors ligne, confirmation après retour du réseau", async ({page,context}) => {
+  test.setTimeout(240000);
+  await page.goto("/");
+  await enterSession(page,"gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  const setup = await page.evaluate(async()=>{
+    const api=GemapiEditing;
+    const source=(await api.send("/api/prestations")).features[0].id;
+    const {objet}=await api.loadForm("prestations",source);
+    const fields={...objet.champs,designation:"Composition PG05"};
+    const work=await api.mutation("prestations",null,fields,{creation_id:crypto.randomUUID()});
+    const sourceDigue=(await api.send("/api/digues")).features[0].id;
+    const digue=(await api.loadForm("digues",sourceDigue)).objet;
+    const created=await api.mutation("digues",null,{...digue.champs,designation:"Découpage PG05"},{creation_id:crypto.randomUUID()});
+    return {work:work.id,digue:created.id};
+  });
+  await prepare(page,["systemes","ah","cours_eau","milieux_naturels"],0);
+  await context.setOffline(true);
+  await page.goto("/carte?entity=prestations&id="+setup.work);
+  await page.locator("#map-read-detail").getByRole("button",{name:"Modifier",exact:true}).click();
+  const form=page.locator("#terrain-edition");
+  await form.getByLabel("Origine de l’emprise").selectOption("ASSOCIATIONS");
+  const disorders=form.locator("details").filter({hasText:"Ajouter · Désordres"});
+  await disorders.locator("summary").click();
+  await disorders.getByLabel("Filtrer par date").uncheck();
+  const candidate=disorders.getByRole("button").filter({hasNotText:/Suivants|Précédents/}).first();
+  await candidate.click();
+  await expect(form.getByLabel("Rôle")).toHaveValue("part");
+  await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
+  await expect(page.locator("[data-count=pending]")).toHaveText("1");
+  const local=await page.evaluate(async id=>{
+    const {objet}=await FieldTerrain.editor.loadForm("prestations",id);
+    return {mode:objet.mode_geometrique,own:objet.champs.geom,count:objet.associations.liens.length};
+  },setup.work);
+  expect(local).toEqual({mode:"ASSOCIATIONS",own:null,count:1});
+  const linkId=await page.evaluate(async id=>{
+    const api=FieldTerrain.editor;
+    const {objet}=await api.loadForm("prestations",id);
+    const link=objet.associations.liens[0];
+    await api.mutation("prestations",objet,{}, {composition:{origine:"PARENT",revision:objet.associations.revision,
+      roles:{[link.id]:false},ajouts:[],retraits:[]}});
+    return link.id;
+  },setup.work);
+  await page.evaluate(async digue=>{
+    const api=FieldTerrain.editor;
+    for (const debut_m of [0,20]) {
+      const fields={digue_id:digue,debut_m};
+      await api.mutation("troncons_virtuels",null,fields,{creation_id:crypto.randomUUID(),...await api.division(api,null,fields)});
+    }
+  },setup.digue);
+  await expect(page.locator("[data-count=pending]")).toHaveText("4");
+  await context.setOffline(false);
+  await expect(page.locator("[data-count=synced]")).toHaveText("4",{timeout:90000});
+  const confirmed=await page.evaluate(async id=>(await GemapiEditing.loadForm("prestations",id)).objet,setup.work);
+  expect(confirmed.mode_geometrique).toBe("PARENT");
+  expect(confirmed.champs.geom).toBeNull();
+  expect(confirmed.associations.liens).toHaveLength(1);
+  expect(confirmed.associations.liens[0]).toMatchObject({id:linkId,contribue_emprise:false});
+  const division=await page.evaluate(async id=>(await GemapiEditing.loadForm("digues",id)).objet.decoupage,setup.digue);
+  expect(division.troncons.map(t=>t.debut_m)).toEqual([0,20]);
 });

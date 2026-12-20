@@ -70,7 +70,7 @@ def register_media_routes(app, access, write_sql, origin):
             fail(403, "Écriture de photographie non autorisée.")
         photo_records.require_access(db, identifier, "UPDATE")
 
-    def associate(request, identifier, intent, publish=None):
+    def media_intent(request, intent):
         context = request.headers.get("x-gemapi-saisie")
         if context not in (None, "bureau", "terrain"):
             fail(422, "Contexte photographique invalide.")
@@ -79,6 +79,10 @@ def register_media_routes(app, access, write_sql, origin):
             fail(422, "Choix de vérification invalide.")
         if context or review:
             intent.update(contexte=context, reverifier=review)
+        return context, review
+
+    def associate(request, identifier, intent, publish=None):
+        context, review = media_intent(request, intent)
 
         def write(db):
             authorized(db, identifier)
@@ -134,6 +138,20 @@ def register_media_routes(app, access, write_sql, origin):
                 return await run_in_threadpool(associate, request, id, intent, publish)
         except OSError:
             fail(503, "Le stockage photographique est indisponible.")
+
+    @app.get("/api/edition/photos/{id}/medias/original/recu")
+    def edition_recu_media(request: Request, id: UUID, format: str, taille: int):
+        expected = request.headers.get("x-content-sha256", "")
+        if format not in FORMATS or not 0 < taille <= LIMIT or not re.fullmatch("[a-f0-9]{64}", expected):
+            fail(422, "Identification de l’original incomplète.")
+        if not request.headers.get("x-gemapi-terrain") or not request.headers.get("operation-id"):
+            fail(428, "Identité d’intention terrain requise.")
+        with access(request, True) as db:
+            authorized(db, id)
+            intent = {"media":"original", "sha256":expected, "format":format, "taille":taille}
+            media_intent(request, intent)
+            key = field_scope.receipt_identity(db, request, "photos", id, intent, method="PUT")
+            return {"recu":field_scope.read_receipt(db, request, "photos", id, intent, key, method="PUT")}
 
     @app.delete("/api/edition/photos/{id}/medias/original", dependencies=[Depends(origin)])
     def edition_detacher_media(request: Request, id: UUID):

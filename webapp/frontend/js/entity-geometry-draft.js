@@ -602,7 +602,8 @@
           const proposed = geometryFromCoordinates(shape, result.points.map(p => p.coordinates), getGeometry());
           if (confirm) {
             clearMetricPreview();
-            if (!sameGeometry(proposed, getGeometry())) applyGeometry(proposed);
+            if (!sameGeometry(proposed, getGeometry())) applyGeometry(proposed,{famille:"digues",id,
+              ...(result.source_geometry ? {geometry:result.source_geometry} : {signature:result.signature})});
             pending = false;
             basis = null;
             status.textContent = "Bornage confirmé dans le brouillon.";
