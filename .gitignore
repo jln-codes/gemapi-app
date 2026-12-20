@@ -217,3 +217,8 @@ real/
 
 # Fixture GeoTIFF du test de décodage LiDAR
 !/services/plan-ign-raster/test-fixtures/lidar-compressed-deflate.tif
+
+# Symboles des intégrations externes validés, en attente de raccordement
+!/branding/integrations/kraaft_symbole.svg
+!/branding/integrations/mistral_symbole.svg
+!/branding/integrations/qgis_symbole.svg

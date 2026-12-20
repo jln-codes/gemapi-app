@@ -57,3 +57,8 @@ f1ca7e6a02229ca1ddadda37d7547c621ced3d7427c1ca5d4fe09dbf5b091fa3  plugin/gemapi_
 
 # Fixture GeoTIFF du test de décodage LiDAR
 60f46db2a7574a65fc7c4d2e2701bd727fb9da7dde7acc63c1cefa1e390aa283  services/plan-ign-raster/test-fixtures/lidar-compressed-deflate.tif
+
+# Symboles fournis et approuvés par le responsable pour identifier les intégrations externes ; QGIS et Kraaft isolés du logo complet, Mistral AI inchangé. Droits des marques tierces réservés ; vérifier les conditions de distribution avant raccordement.
+b09410ac345c9ccb96e9777221b7c96a10458429d727004c3011fc583d23cc5c  branding/integrations/kraaft_symbole.svg
+ee8a5b9e06675036bc13157aa96f4563973eab5c9f1de2e66f90596fbe315f99  branding/integrations/mistral_symbole.svg
+6578ccb7123358aa8f9fc5e26bb18f9f4940178dbe6eaebb8e429139f102327f  branding/integrations/qgis_symbole.svg
