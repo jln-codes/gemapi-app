@@ -218,7 +218,7 @@ for (const kind of ["LineString", "Polygon"])
       coordinates: [2.6, 48.2],
     });
     page.on("dialog", (d) => d.accept());
-    await expect(form.getByText("Effacer la géométrie propre", { exact: true })).toHaveCount(0);
+    await expect(form.getByText("Effacer la géométrie propre", { exact: true })).toBeVisible();
     await type.selectOption(kind);
     await draw.click();
     await expect(page.locator("#editor-panel")).toBeHidden();

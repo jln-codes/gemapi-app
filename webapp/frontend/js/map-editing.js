@@ -274,9 +274,9 @@
       }
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
-      if (["desordres", "observations"].includes(key) && geometryEditor) {
+      if (key === "observations" && geometryEditor) {
         const removeGeometry = api.button("Retirer la géométrie propre", () => {
-          if (confirm("Retirer la géométrie propre de cette fiche ?")) {
+          if (confirm("Retirer la géométrie propre de cette observation ?")) {
             geometryEditor.clear();
             updateObservationGeometry();
           }
