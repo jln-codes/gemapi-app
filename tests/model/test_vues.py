@@ -165,6 +165,161 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
             row = client.post("/api/data/view-query",json=q).json()["rows"][0]
             self.assertEqual(row["values"],["Patrimoine (1)","Observation (1) · Prestation (1)",2])
 
+    def test_associations_captures_et_restitutions(self):
+        from types import SimpleNamespace
+        from uuid import uuid4
+        from gemapi_webapp.map_reads import MapReader
+        from gemapi_webapp.prestation_reports_data import ReportQuery, prepare
+        from test_map_consultation import SCHEMA
+        from gemapi.reports.prestation_pdf import render_report
+        from pypdf import PdfReader
+        import os
+
+        digue, other = self.digues
+        p, = self.admin.execute("SELECT id FROM prestations WHERE digue_id=%s ORDER BY id LIMIT 1", (digue,)).fetchone()
+        p = str(p)
+        networks = []
+        for shape in ("POINT(700000 6600000)", "LINESTRING(700000 6600000,700003 6600004)", "POINT(700001 6600000)"):
+            uid, = self.admin.execute("""INSERT INTO reseaux_equipements(digue_id,date_debut,designation,geometry)
+                VALUES (%s,'2024-01-01','Même réseau',ST_GeomFromText(%s,2154)) RETURNING id""", (digue,shape)).fetchone()
+            networks.append(str(uid))
+        self.addCleanup(self.admin.execute,"DELETE FROM reseaux_equipements WHERE id=ANY(%s::uuid[])",(networks,))
+        disorder, = self.admin.execute("""INSERT INTO desordres(digue_id,date_debut,designation,geometry)
+            VALUES (%s,'2024-01-01','Surface associée',ST_GeomFromText('POLYGON((700000 6600000,700003 6600000,700003 6600004,700000 6600004,700000 6600000))',2154)) RETURNING id""", (digue,)).fetchone()
+        self.addCleanup(self.admin.execute,"DELETE FROM ouvrages_particuliers WHERE id=%s",(disorder,))
+        self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=%s",(disorder,))
+        with self.admin.transaction():
+            self.admin.execute("UPDATE prestations SET origine_mesures='Objets associés',quantite=17,unite='kg' WHERE id=%s",(p,))
+            for i, uid in enumerate(networks):
+                self.admin.execute("INSERT INTO prestations_objets(prestation_id,reseau_equipement_id,contribue_emprise) VALUES (%s,%s,%s)",(p,uid,i<2))
+            link, = self.admin.execute("INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise) VALUES (%s,%s,true) RETURNING id",(p,disorder)).fetchone()
+        def clear_pivot():
+            with self.admin.transaction():
+                self.admin.execute("DELETE FROM prestations_objets WHERE prestation_id=%s",(p,))
+                self.admin.execute("UPDATE prestations SET origine_mesures='Prestation',geom=ST_GeomFromText('POINT(700000 6600000)',2154) WHERE id=%s",(p,))
+        self.addCleanup(clear_pivot)
+        photo, = self.admin.execute("INSERT INTO photos(prestation_id,designation) VALUES (%s,'Photo unique') RETURNING id",(p,)).fetchone()
+        self.addCleanup(self.admin.execute,"DELETE FROM photos WHERE id=%s",(photo,))
+        capture = self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations WHERE id=%s",(p,)).fetchone()
+        self.assertEqual(capture[2:],(1,5,12))
+        self.admin.execute("UPDATE reseaux_equipements SET geometry=ST_Translate(geometry,20,20),digue_id=%s WHERE id=%s",(other,networks[0]))
+        with self.login("patrimoine") as client:
+            path = f"/api/edition/desordres/{disorder}/reclassement"
+            qualification = {"type_id":self.admin.execute("SELECT id FROM types_ouvrage_particulier LIMIT 1").fetchone()[0],"date_debut":"2025-01-01"}
+            cmd = {"destination":"ouvrages_particuliers","qualification":qualification,"conserver_details":True}
+            preview = client.post(path+"?action=previsualiser",json=cmd)
+            self.assertEqual(preview.status_code,200,preview.text)
+            result = client.post(path+"?action=confirmer",json=cmd,headers={"If-Plan":preview.json()["plan"],"Operation-Id":str(uuid4())})
+            self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(self.admin.execute("SELECT ouvrage_particulier_id FROM prestations_objets WHERE id=%s",(link,)).fetchone()[0],disorder)
+        self.assertEqual(self.admin.execute("SELECT ST_AsBinary(geom),capture_le,nombre_points,longueur_m,surface_m2 FROM prestations WHERE id=%s",(p,)).fetchone(),capture)
+        q = payload("prestations",("prestations","nombre_points"),("prestations","longueur_m"),("prestations","surface_m2"),
+                    ("associes_reseaux_equipements","designation"),("associes_reseaux_equipements","effectif"),
+                    ("associes_reseaux_equipements","role_association"),("associes_ouvrages_particuliers","effectif"),
+                    ("associes_desordres","effectif"),("photos","effectif"),selected_ids=[p])
+        for role in ("lecture","prestation","patrimoine"):
+            with self.login(role) as client:
+                def query(body):
+                    response = client.post("/api/data/view-query",json=body)
+                    self.assertEqual(response.status_code,200,response.text[:1200])
+                    return response.json()
+                row = query(q)["rows"][0]
+                self.assertEqual(row["values"],[1,5,12,"Même réseau · Même réseau · Même réseau",3,"Contributive (2) · Informative (1)",1,0,1])
+                self.assertEqual(len([e for e in row["entities"] if e.get("relation")=="associes_reseaux_equipements"]),3)
+                filters=[{"table":"associes_reseaux_equipements","field":"role_association","value":"Informative"},
+                         {"table":"associes_reseaux_equipements","field":"id","value":networks[0]}]
+                self.assertEqual(query(q|{"filters":filters})["rows"][0]["values"][4],0)
+                reverse = payload("digues",("prestations_associees","effectif"),("prestations_associees","quantite"),
+                                  ("prestations_associees","surface_m2"),("prestations","effectif"),selected_ids=self.digues)
+                results = {r["id"]:r["values"] for r in query(reverse)["rows"]}
+                self.assertEqual(results[digue],[1,"17 kg",12,8])
+                self.assertEqual(results[other],[1,"17 kg",12,0])
+                # Une synthèse par système atteint deux branches mais compte une seule prestation associée.
+                system, = self.admin.execute("SELECT systeme_endiguement_id FROM digues WHERE id=%s",(digue,)).fetchone()
+                grouped = payload("digues",("prestations_associees","effectif"),("prestations_associees","quantite"),
+                                  axes=["systemes"],patrimoine={"famille":"systemes","id":str(system)},
+                                  filters=[{"table":"digues","field":"designation","value":"Homonyme"}])
+                rows = query(grouped)["rows"]
+                self.assertEqual(rows[0]["values"][-2:], [1,"17 kg"])
+                report = client.post("/api/base/rapports-prestations/compter",json={"filtres":{"objet":[p]}})
+                self.assertEqual(report.json()["effectif"],1)
+                stats = client.post("/api/base/statistiques",json={"patrimoine":{"famille":"digues","id":other}}).json()
+                self.assertEqual(stats["effectifs"]["prestations"],0)
+                self.assertIsNone(stats["mesures"]["prestations_surface_m2"])
+                stats = client.post("/api/base/statistiques",json={"patrimoine":{"famille":"digues","id":digue}}).json()
+                self.assertEqual(stats["effectifs"]["prestations"],8)
+                self.assertEqual(stats["mesures"]["prestations_surface_m2"],12)
+                for key in ("prestations.annee","prestations.type_prestation","prestations.statut"):
+                    self.assertEqual(sum(r["effectif"] for r in stats["repartitions"][key]),8)
+                if role != "lecture":
+                    continue
+                csv_response = client.post("/api/data/export-csv",json=q)
+                self.assertEqual(csv_response.status_code,200)
+                self.assertEqual(list(csv.reader(io.StringIO(csv_response.content.decode("utf-8-sig")),delimiter=";"))[1][0],p)
+                gpkg = client.post("/api/data/export-gpkg",json=q)
+                self.assertEqual(gpkg.status_code,200,gpkg.text[:300] if gpkg.status_code!=200 else "")
+                if folder := os.getenv("GEMAPI_PG04_CAPTURES"):
+                    Path(folder,"associations.csv").write_bytes(csv_response.content)
+                    Path(folder,"capture-mixte.gpkg").write_bytes(gpkg.content)
+                with tempfile.TemporaryDirectory() as folder:
+                    from osgeo import ogr
+                    path = Path(folder)/"capture.gpkg"; path.write_bytes(gpkg.content)
+                    dataset = ogr.Open(str(path))
+                    layer = dataset.GetLayerByName("prestations_autres_geometries")
+                    self.assertEqual(layer.GetFeatureCount(),1)
+                    self.assertEqual(layer.GetSpatialRef().GetAuthorityCode(None),"2154")
+                    feature = layer.GetNextFeature()
+                    self.assertEqual(bytes(feature.GetGeometryRef().ExportToWkb(ogr.wkbNDR)),bytes(capture[0]))
+        reader = MapReader(SimpleNamespace(connection=self.admin,schema=SCHEMA))
+        report = prepare(reader,ReportQuery(filtres={"objet":[p]}),detail=True)
+        self.assertEqual(report["totals"]["quantites"],{"kg":"17"})
+        self.assertEqual(report["totals"]["surface_m2"],12)
+        global_totals = prepare(reader,ReportQuery(filtres={"digues":[digue]}),detail=True)["totals"]
+        self.assertEqual(global_totals["count"],stats["effectifs"]["prestations"])
+        for measure, metric in (("nombre_points","prestations_points"),("longueur_m","prestations_longueur_m"),("surface_m2","prestations_surface_m2")):
+            self.assertEqual(global_totals[measure],stats["mesures"][metric])
+        self.assertEqual(global_totals["quantites"],{q["unite"] or "Sans unité":q["total"] for q in stats["mesures"]["quantites_declarees"] if q["total"] is not None})
+        self.assertEqual(len(report["rows"][0]["associations"]),4)
+        pdf = render_report(report,kind="fiches")
+        text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+        for term in ("Composants associés","Surface associée","Contributive","Informative"):
+            self.assertIn(term,text)
+        if folder := os.getenv("GEMAPI_PG04_CAPTURES"):
+            Path(folder,"associations.pdf").write_bytes(pdf)
+        with self.login("lecture") as client:
+            self.admin.execute("REVOKE SELECT ON prestations_objets FROM milieux_consultation")
+            try:
+                self.assertEqual(client.post("/api/data/view-query",json=q).status_code,403)
+            finally:
+                self.admin.execute("GRANT SELECT ON prestations_objets TO milieux_consultation")
+
+    def test_observations_exportent_uniquement_dessin_propre(self):
+        from osgeo import ogr
+        digue = self.digues[0]
+        disorder, = self.admin.execute("SELECT id FROM desordres WHERE digue_id=%s LIMIT 1",(digue,)).fetchone()
+        own, = self.admin.execute("""INSERT INTO observations(digue_id,date_observation,geometry) VALUES
+             (%s,'2025-01-01',ST_GeomFromText('MULTIPOINT((700000 6600000))',2154)) RETURNING id""",(digue,)).fetchone()
+        inherited, = self.admin.execute("INSERT INTO observations(digue_id,date_observation) VALUES (%s,'2025-01-01') RETURNING id",(digue,)).fetchone()
+        indirect, = self.admin.execute("INSERT INTO observations(desordre_id,date_observation) VALUES (%s,'2025-01-01') RETURNING id",(disorder,)).fetchone()
+        ids = [str(x) for x in (own,inherited,indirect)]
+        self.addCleanup(self.admin.execute,"DELETE FROM observations WHERE id=ANY(%s::uuid[])",(ids,))
+        query = payload("observations",("observations","localisation"),selected_ids=ids)
+        with self.login("lecture") as client:
+            rows = client.post("/api/data/view-query",json=query).json()["rows"]
+            self.assertEqual({r["id"]:r["values"][0] for r in rows},dict(zip(ids,["Propre","Patrimoine","Désordre"])))
+            response = client.post("/api/data/export-gpkg",json=query)
+            self.assertEqual(response.status_code,200)
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)/"observations.gpkg"; path.write_bytes(response.content)
+                ds = ogr.Open(str(path)); layer = ds.GetLayerByName("observations_points")
+                self.assertEqual(layer.GetFeatureCount(),1)
+                feature = layer.GetNextFeature()
+                self.assertEqual(feature.GetField("id_objet"),str(own))
+                self.assertEqual(feature.GetGeometryRef().GetGeometryName(),"MULTIPOINT")
+                with sqlite3.connect(path) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM vue_resultats").fetchone()[0],3)
+                    self.assertEqual(set(db.execute("SELECT origine_localisation FROM vue_resultats")),{("propre",),("rattachement",),("désordre",)})
+
     def test_volume(self):
         with self.login("lecture") as client:
             def measure(n):

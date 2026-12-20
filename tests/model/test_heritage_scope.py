@@ -65,6 +65,7 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
         self.assertEqual(links["chemin"], [])
         self.assertEqual(next(row["liens"] for row in links["items"] if row["id"] == river),
                          ["Référence hydrographique"])
+        self.assertIn("Rattachement indirect",next(row["liens"] for row in links["items"] if row["id"] == prestation))
         ancestry_result = ancestry(reader, HeritageTarget(famille="photos", id=photo))
         self.assertEqual(ancestry_result["parents"], [{"famille": "observations", "id": observation}])
         self.assertEqual(ancestry_result["racines"], [{"famille": "ah", "id": root}])
@@ -102,10 +103,11 @@ class HeritageScopeTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(results(query), {str(active)})
             self.assertEqual(results(query | {"archive": "archives"}), {str(archived)})
             self.assertEqual(results(query | {"heritage_exclusions": {"equipements_mesure": [str(equipment)]}}), set())
-            self.assertEqual(results({
-                "patrimoine": scope, "root": "prestations", "selected_ids": [str(prestation)],
-                "fields": [{"table": "prestations", "field": "id"}],
-            }), {str(prestation)})
+            p = {"patrimoine": scope, "root": "prestations", "selected_ids": [str(prestation)],
+                 "fields": [{"table":"prestations","field":"id"}]}
+            self.assertEqual(results(p), {str(prestation)})
+            self.assertEqual(results(p | {"heritage_exclusions":{"ah":[str(root)]}}), set())
+            self.assertEqual(results(p | {"heritage_exclusions":{"cours_eau":[str(river)]}}), {str(prestation)})
             export = client.post("/api/data/export-csv", json=query)
             self.assertEqual(export.status_code, 200, export.text)
             data = list(csv.reader(io.StringIO(export.content.decode("utf-8-sig")), delimiter=";"))

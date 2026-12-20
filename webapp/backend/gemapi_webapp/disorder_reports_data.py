@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .heritage import MANAGEMENT_PARENTS, ancestor_ctes, descendant_ctes_for_selection, descendant_families
 from .map_reads import FAMILIES, display_name, fail
-from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, group_records, selection_revision, verify_access
+from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, selection_revision, verify_access
 from .surveillance import NEVER_OBSERVED, OBSERVATION_ORDER, latest_observation
 
 STRUCTURAL = {key: FAMILIES[key].title for key in MANAGEMENT_PARENTS
@@ -20,9 +20,9 @@ REFERENCES = {
     "urgence": ("urgences", "libelle", "Urgence actuelle"),
 }
 STATES = {"actif": "Actif", "archive": "Archivé"}
-AXES = {"etat": "État", **{k: spec[2] for k, spec in REFERENCES.items()}, **STRUCTURAL}
+AXES = {"etat": "État", "annee": "Année de début", **{k: spec[2] for k, spec in REFERENCES.items()}, **STRUCTURAL}
 REPORT_TABLES = {*STRUCTURAL, *(t for t, _, _ in REFERENCES.values()),
-                 "desordres", "observations", "photos", "suites_apporter", "cotes", "positions"}
+                 "desordres", "observations", "photos", "suites_apporter", "cotes", "positions", "prestations_objets", "prestations", *MANAGEMENT_PARENTS["prestations"].values()}
 Codes = Annotated[list[Annotated[str, Field(min_length=1, max_length=80)]], Field(max_length=1000)]
 MAX_OBSERVATIONS = 3000
 MAX_PHOTOS = 600
@@ -31,6 +31,7 @@ MAX_PHOTOS = 600
 class ReportFilters(BaseModel):
     model_config = ConfigDict(extra="forbid")
     objet: Ids = Field(default_factory=list)
+    annee: list[Annotated[int, Field(ge=1, le=9999)]] = Field(default_factory=list, max_length=1000)
     etat: list[Literal["actif", "archive"]] = Field(default_factory=lambda: ["actif"], max_length=2)
     commune: Ids = Field(default_factory=list)
     categorie: Codes = Field(default_factory=list)
@@ -73,6 +74,7 @@ def options(db):
     verify_access(db, REPORT_TABLES)
     queries = [f"SELECT '{key}' AS critere,id::text,{label} AS label FROM {db.schema}.{table}"
                for key, (table, label, _) in REFERENCES.items()]
+    queries.append(f"SELECT DISTINCT 'annee',extract(year FROM date_debut)::int::text,extract(year FROM date_debut)::int::text FROM {db.schema}.desordres WHERE extract(year FROM date_debut) BETWEEN 1 AND 9999")
     queries.extend(f"SELECT '{key}',id::text,{display_name(key,'o')} FROM {db.schema}.{key} o"
                    for key in STRUCTURAL)
     choices = {key: [] for key in AXES}
@@ -102,7 +104,11 @@ def _select(db, query):
     for criterion, column in (("objet", "id"), ("categorie", "categorie_desordre_id"), ("type", "type_desordre_id")):
         if values := getattr(selected, criterion):
             args[criterion] = values
-            predicates.append(f"d.{column}=ANY(%({criterion})s)")
+            expression = "coalesce(d.type_desordre_id,'RefTypeDesordre:99')" if criterion == "type" else f"d.{column}"
+            predicates.append(f"{expression}=ANY(%({criterion})s)")
+    if selected.annee:
+        args["annee"] = selected.annee
+        predicates.append("extract(year FROM d.date_debut)::int=ANY(%(annee)s::int[])")
     if set(selected.etat) == {"actif"}:
         predicates.append("d.date_fin IS NULL")
     elif set(selected.etat) == {"archive"}:
@@ -186,8 +192,8 @@ def _records(db, ids):
     return db.rows(f"""WITH {', '.join(ctes)}
         SELECT d.id::text, {display_name('desordres','d')} AS designation, d.commentaire,
           d.date_debut,d.date_fin,d.valid,d.modifie_par,d.date_modification,
-          d.type_desordre_id AS type_id, d.categorie_desordre_id AS categorie_id,
-          t.libelle AS type,c.libelle AS categorie, cote.libelle AS cote,pos.libelle AS position,
+          coalesce(d.type_desordre_id,'RefTypeDesordre:99') AS type_id, d.categorie_desordre_id AS categorie_id,
+          coalesce(t.libelle,'Indéfini') AS type,c.libelle AS categorie, cote.libelle AS cote,pos.libelle AS position,
           CASE WHEN d.date_fin IS NULL THEN 'actif' ELSE 'archive' END AS etat_id,
           CASE WHEN d.date_fin IS NULL THEN 'Actif' ELSE 'Archivé' END AS etat,
           coalesce(obs.urgence_id,'{NEVER_OBSERVED}') AS urgence_id,
@@ -243,6 +249,9 @@ def _history(db, rows, photos):
 
 
 def _values(row, axis):
+    if axis == "annee":
+        year = str(row["date_debut"])[:4]
+        return [(year, year)]
     if axis in STRUCTURAL:
         return [(p["id"], p["label"]) for p in (row["parents"] or ()) if p["famille"] == axis] or [
             (None, "Sans rattachement de cette famille")]
@@ -252,6 +261,7 @@ def _values(row, axis):
 
 
 def _totals(rows):
+    rows = distinct_records(rows)
     return {"count": len(rows), "urgences": dict(Counter(row["urgence"] for row in rows))}
 
 
@@ -272,6 +282,7 @@ def prepare(db, query, *, detail=False, kind="fiches", photos=True):
             fail(413, "La sélection comporte trop de sommets à cartographier.")
     rows = _records(db, ids) if ids else []
     if kind == "fiches":
+        associations(db, rows, disorders=True)
         if scope := single_scope(query.filtres):
             family, identifier = scope
             for row in rows:

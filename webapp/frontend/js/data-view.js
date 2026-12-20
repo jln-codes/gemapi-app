@@ -332,7 +332,8 @@
       if (identity !== account || generation !== statsGeneration) return;
       statisticsScopeLabel = data.patrimoine?.libelle || statisticsScopeLabel;
       statisticsPerimeter.textContent = activeScope ? statisticsScopeLabel || "Patrimoine sélectionné" : "Ensemble du territoire";
-      statisticsSources = new Set(Object.keys(data.effectifs));
+      statisticsSources = new Set([...Object.keys(data.effectifs), "types_prestations", "statuts_prestations",
+        "categories_desordre", "types_desordre", "urgences"]);
       if (!activeScope) {
         for (const key of ["communes", "contour_administratif", "bassin_hydrographique"])
           statisticsSources.add(key);
@@ -508,9 +509,10 @@
     const focusMetric = document.activeElement?.dataset.metric;
     const groups = [
       ["Territoire et hydrographie", ["communes", "cours_eau"]],
-      ["Systèmes d’endiguement", ["systemes", "digues", "troncons_virtuels"]],
+      ["Systèmes d’endiguement", ["systemes"]],
+      ["Digues et tronçons", ["digues", "troncons_virtuels"]],
       ["Aménagements hydrauliques", ["ah", "ah_ouvrage", "ah_sections", "ah_stockage"]],
-      ["Sites et patrimoine secondaire", ["milieux_naturels", "parties_physiques", "structures_constitutives",
+      ["Milieux naturels et patrimoine secondaire", ["milieux_naturels", "parties_physiques", "structures_constitutives",
         "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation"]],
       ["Surveillance et interventions", ["desordres", "desordres_actifs", "desordres_archives", "observations", "photos", "prestations"]],
     ];
@@ -560,13 +562,32 @@
       if (families.includes("cours_eau") && measurements.cours_eau_km != null)
         metric("cours_eau_km","Linéaire des cours d’eau enregistrés",statisticNumber.format(measurements.cours_eau_km) + " km");
       if (families.includes("digues") && measurements.digues_km != null)
-        metric("digues_km","Linéaire des tracés de digue",statisticNumber.format(measurements.digues_km) + " km");
+        metric("digues_km","Linéaire des digues",statisticNumber.format(measurements.digues_km) + " km");
       if (families.includes("ah_sections") && measurements.sections_m != null)
-        metric("sections_m","Longueur des sections",statisticNumber.format(measurements.sections_m) + " m");
+        metric("sections_m","Longueur des cours d’eau AH",statisticNumber.format(measurements.sections_m) + " m");
       if (families.includes("ah_stockage") && measurements.stockages_ha != null)
-        metric("stockages_ha","Surface totale des stockages",statisticNumber.format(measurements.stockages_ha) + " ha",
+        metric("stockages_ha","Surface totale des zones de stockage AH",statisticNumber.format(measurements.stockages_ha) + " ha",
           [`${statisticNumber.format(measurements.stockages_m2)} m²`,
             `${statisticNumber.format(measurements.stockages_km2)} km²`].join(" · "));
+      if (families.includes("prestations")) {
+        for (const [key,label,unit] of [["prestations_points","Points des prestations",""],
+          ["prestations_longueur_m","Longueurs historiques des prestations"," m"],
+          ["prestations_surface_m2","Surfaces historiques des prestations"," m²"]]) {
+          if (measurements[key] != null) metric(key,label,statisticNumber.format(measurements[key])+unit);
+        }
+        const quantities = measurements.quantites_declarees || [];
+        if (quantities.length) {
+          const amounts = document.createElement("div");
+          for (const q of quantities) {
+            const line = document.createElement("div"), unit = q.unite || "sans unité";
+            line.textContent = q.total == null ? `${q.inconnues} non renseignée(s) · ${unit}` :
+              `${q.total} ${unit}${q.inconnues ? ` (+ ${q.inconnues} inconnue(s))` : ""}`;
+            amounts.append(line);
+          }
+          metric("quantites_declarees","Quantités déclarées",amounts, measurements.quantites_non_finies ?
+            `${measurements.quantites_non_finies} valeur(s) non finie(s) exclue(s)` : "");
+        }
+      }
       if (families.includes("photos") && measurements.references_photographiques != null) {
         const distinctPaths = measurements.chemins_photographiques_distincts;
         metric("references_photographiques","Références photographiques",
@@ -577,6 +598,23 @@
       }
       if (list.childElementCount) {
         section.append(title,list);
+        if (families.includes("prestations")) {
+          const detail = document.createElement("details"), caption = document.createElement("summary");
+          caption.textContent = "Répartitions des interventions et du suivi";
+          detail.append(caption);
+          const titles = {"prestations.annee":"Prestations par année de début", "prestations.type_prestation":"Prestations par type",
+            "prestations.statut":"Prestations par statut", "desordres.categorie_desordre":"Désordres par catégorie",
+            "desordres.type_desordre":"Désordres par type", "desordres.urgence_actuelle":"Dernière urgence des désordres",
+            "observations.localisation":"Localisation des observations"};
+          for (const [key,items] of Object.entries(data.repartitions || {})) {
+            if (!items.length) continue;
+            const heading = document.createElement("h3"), values = document.createElement("p");
+            heading.textContent = titles[key];
+            values.textContent = items.map(item=>`${item.libelle} (${statisticNumber.format(item.effectif)})`).join(" · ");
+            detail.append(heading,values);
+          }
+          if (detail.childElementCount > 1) section.append(detail);
+        }
         sections.push(section);
       }
     }

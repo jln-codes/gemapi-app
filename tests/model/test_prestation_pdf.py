@@ -63,6 +63,14 @@ class PrestationPdfTest(TestCase):
         self.assertNotIn("chemin-prive-absent.jpg", text)
         self.assertEqual(text.count("FICHE DE PRESTATION"), 1)
 
+    def test_fiche_photo_sans_original_et_date_inconnue(self):
+        data = prepared_report()
+        data["rows"][0]["photos"] = [{"id":"photo", "designation":"Relevé sans original", "date_photo":None,
+                                         "storage_key":None,"commentaire":None}]
+        text = " ".join(text_pages(render_report(data,kind="fiches")))
+        self.assertIn("Fiche sans fichier",text)
+        self.assertIn("Relevé sans original",text)
+
     def test_synthese_garde_identite_au_total_et_repetition_des_entetes(self):
         pages = text_pages(render_report(prepared_report(), kind="synthese"))
         self.assertEqual(sum("Total général : 1 prestation" in page for page in pages), 1)

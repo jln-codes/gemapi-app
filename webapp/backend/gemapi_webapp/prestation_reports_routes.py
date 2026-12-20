@@ -116,7 +116,7 @@ def _register(app, read, verify_origin, jobs, root, data, generation_model, rend
                     fail(422, "Cette sélection est vide.")
                 if body.type == "fiches" and selection["effectif"] > MAX_SHEETS:
                     fail(413, f"Sélectionnez au plus {MAX_SHEETS} {family} pour les fiches.")
-                settings = {"kind": body.type, "photos": body.photos} if isinstance(body, DisorderGenerationRequest) else {}
+                settings = {"kind": body.type, "photos": body.photos} if isinstance(body, DisorderGenerationRequest) else {"kind": body.type}
                 snapshot = data.prepare(db, query, detail=True, **settings)
                 snapshot["author"] = db.db.info.user
             logo = (frontend_directory() / "branding" / "cartouche.png").read_bytes()

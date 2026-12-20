@@ -422,7 +422,7 @@
           const column = result.columns?.[index];
           const label = displayValue(value, column);
           const matchingEntities = (row.entities || []).filter((entity) => (
-            column?.navigable && entity?.class === column.source_class
+            column?.navigable && entity?.class === column.source_class && entity.relation === column.relation
           ));
           if (matchingEntities.length) {
             matchingEntities.forEach((entity, entityIndex) => {

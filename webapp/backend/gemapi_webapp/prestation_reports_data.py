@@ -11,19 +11,12 @@ from .map_reads import FAMILIES, display_name, fail
 from .sector_contacts import sector_contacts_ctes
 
 
-from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, group_records, selection_revision, verify_access
+from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, selection_revision, verify_access
+from .composition import TARGET_KEYS
 
-STRUCTURAL = {
-    "cours_eau": "Cours d’eau",
-    "systemes": "Systèmes d’endiguement",
-    "digues": "Digues",
-    "troncons_virtuels": "Tronçons virtuels",
-    "ah": "Aménagements hydrauliques",
-    "ah_ouvrage": "Ouvrages constitutifs AH",
-    "ah_sections": "Sections AH",
-    "ah_stockage": "Stockages AH",
-    "milieux_naturels": "Milieux naturels",
-}
+STRUCTURAL = {key: FAMILIES[key].title for key in (
+    "cours_eau", "systemes", "digues", "troncons_virtuels", "ah", "ah_ouvrage", "ah_sections", "ah_stockage", "milieux_naturels",
+)}
 AXES = {
     "annee": "Année",
     "commune": "Commune",
@@ -50,7 +43,7 @@ REFERENCES = {
 # Toute modification d’une relation utilisée pour sélectionner, grouper ou
 # restituer les données invalide l’instantané, même si son effectif est stable.
 REPORT_TABLES = frozenset({
-    "prestations", "photos", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
+    "prestations", "prestations_objets", *TARGET_KEYS, "photos", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
     *(table for table, _, _ in REFERENCES.values()),
 })
 
@@ -204,7 +197,7 @@ def _select(db, query):
     return row, selection_revision(query, row)
 
 
-def _rows(db, identifiers, query):
+def _rows(db, identifiers, query, *, include_associations):
     schema = db.schema
     args = {"selected": identifiers}
     ctes = ["selected AS (SELECT unnest(%(selected)s::uuid[]) AS id)"]
@@ -261,7 +254,8 @@ def _rows(db, identifiers, query):
             ST_AsGeoJSON(ST_Transform(a.geom,3857))::jsonb AS support_geom,
             coalesce(a.parents,'[]'::jsonb) AS parents,coalesce(lieux.communes,'[]'::jsonb) AS communes,
             {contacts},
-            ARRAY(SELECT jsonb_build_object('storage_key', ph.storage_key, 'commentaire', ph.commentaire)
+            ARRAY(SELECT jsonb_build_object('id',ph.id,'designation',ph.designation,'date_photo',ph.date_photo,
+                                           'storage_key',ph.storage_key,'commentaire',ph.commentaire)
                   FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY coalesce(ph.date_photo,p.date_fin) DESC,ph.id LIMIT 2) AS photos
         FROM selected z JOIN {schema}.prestations p USING (id)
         JOIN {schema}.cotes cote ON cote.id=p.cote_id
@@ -281,6 +275,8 @@ def _rows(db, identifiers, query):
     """, args)
     for row in rows:
         row["secteurs"] = row["secteurs"] or []
+    if include_associations:
+        associations(db, rows)
     return rows
 
 
@@ -295,7 +291,7 @@ def _decimal_sum(numbers):
 
 
 def report_totals(records):
-    records = list({row["id"]: row for row in records}.values())
+    records = distinct_records(records)
     quantities = {}
     non_finite = 0
     for row in records:
@@ -308,7 +304,7 @@ def report_totals(records):
             non_finite += 1
     return {
         "count": len(records),
-        **{key: sum(row.get(key) or 0 for row in records)
+        **{key: sum(values) if (values := [row[key] for row in records if row.get(key) is not None]) else None
            for key in ("nombre_points", "longueur_m", "surface_m2", "geometry_parts")},
         "quantites": {key: _decimal_sum(values) for key, values in sorted(quantities.items())},
         "quantites_non_finies": non_finite,
@@ -349,7 +345,7 @@ def _scope_label(query, count):
     return " · ".join(parts or ["Toutes les prestations"]) + f" — {count} prestation" + ("s" if count != 1 else "")
 
 
-def prepare(db, query, *, detail=False, metrics=None):
+def prepare(db, query, *, detail=False, kind="fiches", metrics=None):
     """Calculer la sélection puis lire ses données depuis la même transaction de session."""
     started = perf_counter()
     verify_access(db, REPORT_TABLES | {"troncons_virtuels_carte"})
@@ -371,7 +367,7 @@ def prepare(db, query, *, detail=False, metrics=None):
         )
         if geometry["vertices"] > MAX_REPORT_VERTICES:
             fail(413, "La sélection comporte trop de sommets à cartographier. Précisez le périmètre.")
-    rows = _rows(db, ids, query) if ids else []
+    rows = _rows(db, ids, query, include_associations=kind == "fiches") if ids else []
     loaded_at = perf_counter()
     groups = _groups(rows, query.regroupements)
     totals = report_totals(rows)

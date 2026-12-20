@@ -6,7 +6,7 @@ from reportlab.platypus import KeepTogether, PageBreak, Spacer
 from .prestation_assets import ReportBasemap, ReportPhoto
 from .report_layout import (
     BODY, BOLD, SECTION, SMALL, SUBJECT, TABLE_HEADER, TABLE_LABEL, WIDTH, _TimedMaps,
-    _leaves, _paragraph, _table, group_band, report_document,
+    _leaves, _paragraph, _table, association_paragraphs, group_band, report_document,
 )
 
 # Mêmes couleurs de remplissage et de trait que disorder-urgency-style.js.
@@ -121,6 +121,7 @@ def _sheet(row, maps, photo_loader):
     yield KeepTogether([maps.flowable([row], 147, symbol=_symbol),
                         _paragraph("Urgence actuelle · " + row["urgence"], TABLE_LABEL)])
     yield Spacer(1,6)
+    yield from association_paragraphs(row, disorders=True)
     observations = row["observations"]
     if observations:
         yield from _observation(observations[0], photo_loader, maps.render_photo, latest=True)

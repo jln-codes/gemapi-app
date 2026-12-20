@@ -7,7 +7,9 @@ from uuid import UUID
 
 from pydantic import Field
 
-from .map_reads import fail
+from .map_reads import FAMILIES, display_name, fail
+from .composition import TARGET_KEYS
+from .heritage import MANAGEMENT_PARENTS
 
 MAX_REPORT_ROWS = 750
 MAX_GROUP_PLACEMENTS = 4500
@@ -32,6 +34,10 @@ def selection_revision(query, row):
         [normalized_filters, query.regroupements, row["counters"], row["effectif"], [str(item) for item in row["ids"]]],
         sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode()).hexdigest()
+
+
+def distinct_records(rows):
+    return list({row["id"]: row for row in rows}.values())
 
 
 def group_records(rows, criteria, values_for, totals_for):
@@ -60,4 +66,34 @@ def group_records(rows, criteria, values_for, totals_for):
                           "children": visit(values, depth + 1)})
         return nodes
 
-    return visit(rows, 0)
+    return visit(distinct_records(rows), 0)
+
+
+def associations(db, rows, *, disorders=False):
+    """Lire les identités et rôles du pivot en un lot, sans charger les géométries courantes."""
+    if not rows:
+        return
+    by_id = {row["id"]: row for row in rows}
+    for row in rows:
+        row["associations"] = []
+    if disorders:
+        subject = "l.desordre_id"
+        targets = {"prestations": "prestation_id"}
+    else:
+        subject = "l.prestation_id"
+        targets = TARGET_KEYS
+    parts = []
+    for family, fk in targets.items():
+        title = FAMILIES[family].title.replace("'", "''")
+        joins, labels = [], []
+        for column, parent in MANAGEMENT_PARENTS[family].items():
+            alias = "support_" + parent
+            joins.append(f"LEFT JOIN {db.schema}.{parent} {alias} ON {alias}.id=t.{column}")
+            labels.append(f"CASE WHEN {alias}.id IS NOT NULL THEN {display_name(parent,alias)} END")
+        parts.append(f"""SELECT {subject}::text AS subject,l.id::text AS lien,t.id::text AS id,
+            '{family}' AS famille,'{title}' AS famille_libelle,{display_name(family,'t')} AS designation,
+            coalesce({','.join(labels)}) AS parent,l.contribue_emprise FROM {db.schema}.prestations_objets l
+            JOIN {db.schema}.{family} t ON t.id=l.{fk} {' '.join(joins)}
+            WHERE {subject}=ANY(%(ids)s::uuid[])""")
+    for link in db.rows(" UNION ALL ".join(parts) + " ORDER BY famille,designation,id,lien", {"ids": list(by_id)}):
+        by_id[link.pop("subject")]["associations"].append(link)

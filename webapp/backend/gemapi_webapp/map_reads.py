@@ -14,7 +14,7 @@ from .surveillance import latest_observation
 from . import axis_reference
 from .database import quote_identifier, read_business_crs
 from .heritage import LAND as LAND
-from .heritage import DESCRIPTIVE_PARENTS, MANAGEMENT_PARENTS, ancestor_ctes
+from .heritage import DESCRIPTIVE_PARENTS, MANAGEMENT_PARENTS, ancestor_ctes, descendant_ctes_for_selection
 from .heritage import PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, direct_children
 from .prestation_quantity import readable_quantity
 from .territoire import CONTOURS
@@ -248,34 +248,21 @@ class HeritageScope(BaseModel):
             args[param] = excluded[key]
             return f"{expression}=ANY(%({param})s)"
 
-        def excluded_targets(key, alias):
+        def excluded_ancestors(key, alias):
             terms = []
-            if key in TREE_FAMILIES and excluded.get(key):
-                terms.append(matches(key, f"{alias}.id"))
-            if key in ACTIVITY_FAMILIES:
-                for fk, parent in PARENTS[key].items():
-                    if parent in ACTIVITY_FAMILIES:
-                        nested = "scope_" + parent
-                        paths = excluded_targets(parent, nested)
-                        if paths:
-                            terms.append(f"EXISTS (SELECT FROM {db.schema}.{parent} {nested} WHERE "
-                                         f"{nested}.id={alias}.{fk} AND ({' OR '.join(paths)}))")
-                    elif excluded.get(parent):
-                        terms.append(matches(parent, f"{alias}.{fk}"))
-            for table_name, left, a, right, b in LINKS:
-                # Un ouvrage peut également être rattaché à une berge, une digue
-                # ou un autre objet sans en être un enfant dans l'arbre.
-                if key == a and excluded.get(b):
-                    target, fk, linked = b, left, right
-                elif key == b and key in ACTIVITY_FAMILIES and excluded.get(a):
-                    target, fk, linked = a, right, left
-                else:
-                    continue
-                terms.append(f"EXISTS (SELECT FROM {db.schema}.{table_name} link "
-                             f"WHERE link.{fk}={alias}.id AND {matches(target, 'link.' + linked)})")
+            for fk, parent in MANAGEMENT_PARENTS[key].items():
+                if excluded.get(parent):
+                    terms.append(matches(parent, f"{alias}.{fk}"))
+                nested = "scope_" + parent
+                paths = excluded_ancestors(parent, nested)
+                if paths:
+                    terms.append(f"EXISTS (SELECT FROM {db.schema}.{parent} {nested} WHERE "
+                                 f"{nested}.id={alias}.{fk} AND ({' OR '.join(paths)}))")
             return terms
 
-        terms = excluded_targets(family, alias)
+        terms = [matches(family,f"{alias}.id")] if excluded.get(family) else []
+        if family in ACTIVITY_FAMILIES:
+            terms.extend(excluded_ancestors(family, alias))
         return "(" + " OR ".join(terms) + ") IS NOT TRUE" if terms else "TRUE"
 
 
@@ -591,19 +578,26 @@ class MapReader:
                     add(child, "", f"t.{fk}=%(id)s", role or "Enfant direct")
                 if family == child:
                     add(parent, f"JOIN {self.schema}.{child} link ON link.{fk}=t.id", "link.id=%(id)s", role or "Parent direct")
-        for table, left, a, right, b in LINKS:
-            for current, target, key, other in ((a, b, left, right), (b, a, right, left)):
-                if current == family:
-                    predicate = f"link.{key}=%(id)s"
-                    if table == "prestations__milieux_naturels":
-                        predicate += (f" AND NOT EXISTS (SELECT FROM {self.schema}.prestations direct "
-                                      "WHERE direct.id=link.prestation_id AND direct.milieu_naturel_id=link.milieu_naturel_id)")
-                    add(
-                        target,
-                        f"JOIN {self.schema}.{table} link ON link.{other}=t.id",
-                        predicate,
-                        "Rattachement indirect" if table.startswith("prestations__") else "Association explicite",
-                    )
+        # Les relations indirectes de gestion suivent les FK complètes du modèle.
+        # Le pivot des associations métier est consulté séparément dans les fiches.
+        indirect_roots = ("ah", "milieux_naturels")
+        if family in indirect_roots:
+            ctes = descendant_ctes_for_selection(self, family, "id=%(id)s", ("prestations",), prefix="relation")
+            predicate = f"t.id IN (WITH {', '.join(ctes)} SELECT id FROM relation_prestations)"
+            if family == "milieux_naturels":
+                predicate += " AND t.milieu_naturel_id IS DISTINCT FROM %(id)s"
+            add("prestations", "", predicate, "Rattachement indirect")
+        elif family == "prestations":
+            ctes, reached = ancestor_ctes(self, family,
+                f"SELECT id AS subject_id,id FROM {self.schema}.prestations WHERE id=%(id)s")
+            for target in indirect_roots:
+                if target not in reached:
+                    continue
+                predicate = f"t.id IN (WITH {', '.join(ctes)} SELECT id FROM ancestor_{target})"
+                if target == "milieux_naturels":
+                    predicate += (f" AND NOT EXISTS (SELECT FROM {self.schema}.prestations p WHERE p.id=%(id)s "
+                                  "AND p.milieu_naturel_id=t.id)")
+                add(target, "", predicate, "Rattachement indirect")
         if not parts:
             return {"items": [], "suite": None}
         rows = self.rows(

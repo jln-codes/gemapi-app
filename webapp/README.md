@@ -53,9 +53,10 @@ synthèse de sa branche et conserve les lignes principales, y compris sans
 descendant correspondant. Les filtres appliqués à une même famille de
 descendants doivent être satisfaits par le même objet. Les regroupements utilisent
 l’identité des valeurs liées et les quantités déclarées restent séparées par unité.
-Les observations et les photographies sont accessibles comme familles associées.
+Les observations et les photographies sont accessibles par leurs rattachements exclusifs. Les relations « association explicite » du pivot `prestations_objets` sont proposées séparément : depuis une prestation, les neuf familles cibles ; depuis un patrimoine ou un désordre, les prestations associées aux objets de sa filiation. Une prestation associée peut également être rattachée au même patrimoine. Les deux colonnes conservent leur sens respectif. Chaque synthèse réduit les liens à une ligne par UUID et par groupe avant les calculs, même si plusieurs objets mènent à la même prestation. Le rôle indique Informative, Contributive ou les deux lorsqu’un objet est atteint par des liens de rôles différents dans le groupe. Les filtres de relation réduisent cette branche selon le même contrat `filters`. Les mesures historiques par dimension et la quantité par unité proviennent de la prestation enregistrée.
 
 Les POST `/api/data/export-csv` et `/api/data/export-gpkg` appliquent les
 mêmes critères et regroupements, dans la limite de 10 000 lignes. Le GeoPackage
-conserve le SCR de stockage des objets spatiaux. Les groupes de synthèse sont
-exportés sous forme de table attributaire.
+conserve le SCR de stockage des objets spatiaux et les captures mixtes. Pour une observation, seule la géométrie propre est exportée comme dessin. Toutes les lignes de la Vue, y compris les observations sans dessin propre, restent dans `vue_resultats`. `origine_localisation` indique le dessin propre ou le rattachement au patrimoine ou au désordre. Les groupes de synthèse sont exportés sous forme de table attributaire.
+
+Les statistiques utilisent la même filiation principale. Les répartitions des prestations par année de début, type et statut, des désordres par catégorie, type et urgence actuelle, et des observations par localisation concernent ce périmètre. Les quantités déclarées sont données séparément par unité, avec les valeurs absentes ou non finies signalées.

@@ -1,5 +1,6 @@
 """Charte, pagination et cartographie communes aux rapports métier."""
 
+from collections import Counter
 from datetime import date
 from io import BytesIO
 from pathlib import Path
@@ -17,7 +18,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import BaseDocTemplate, Frame, LongTable, PageTemplate, Paragraph, Table, TableStyle
+from reportlab.platypus import BaseDocTemplate, Frame, LongTable, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
 from .prestation_assets import PrestationMap, map_geometry
 
@@ -67,6 +68,24 @@ def _text(value):
 def _paragraph(value, style=BODY):
     return Paragraph(escape(_text(value)).replace("\n", "<br/>"), style)
 
+
+
+def association_paragraphs(row, *, disorders=False):
+    links = row.get("associations", ())
+    groups = (("Prestations associées", links),) if disorders else (
+        ("Composants associés", [link for link in links if link["famille"] != "desordres"]),
+        ("Désordres associés", [link for link in links if link["famille"] == "desordres"]),
+    )
+    for title, items in groups:
+        if items:
+            homonyms = Counter((link["famille"],link["designation"]) for link in items)
+            yield _paragraph(title, SECTION)
+            for link in items:
+                role = "Contributive" if link["contribue_emprise"] else "Informative"
+                identity = f" · {link['id']}" if homonyms[link["famille"],link["designation"]] > 1 else ""
+                parent = f" · {link['parent']}" if link.get("parent") else ""
+                yield _paragraph(f"{link['famille_libelle']} · {link['designation']}{identity}{parent} · {role}", SMALL)
+            yield Spacer(1, 5)
 
 
 def _table(rows, widths, style, *, repeat=0, long=False):

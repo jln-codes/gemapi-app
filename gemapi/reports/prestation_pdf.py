@@ -16,23 +16,23 @@ from .prestation_assets import ReportBasemap, ReportPhoto
 from .report_layout import (
     ALERT, BLUE, BODY, BOLD, CAPTION, DARK_BLUE, LABEL, METRIC, PALE, SCOPE, SECTION,
     SMALL, SUBJECT, TABLE_HEADER, TABLE_LABEL, TOTAL, WIDTH, _TimedMaps, _leaves,
-    _paragraph, _table, _text, group_band, report_document,
+    _paragraph, _table, _text, association_paragraphs, group_band, report_document,
 )
 
 AXES = {
     "annee": "Année", "commune": "Commune", "type": "Type de prestation",
     "technicien": "Technicien", "prestataire": "Prestataire", "statut": "Statut",
     "cours_eau": "Cours d’eau", "systemes": "Systèmes d’endiguement", "digues": "Digues",
-    "troncons_virtuels": "Tronçons virtuels", "ah": "Aménagements hydrauliques",
-    "ah_ouvrage": "Ouvrages constitutifs AH", "ah_sections": "Sections AH", "ah_stockage": "Stockages AH",
+    "troncons_virtuels": "Tronçons", "ah": "Aménagements hydrauliques",
+    "ah_ouvrage": "Ouvrages AH", "ah_sections": "Cours d’eau AH", "ah_stockage": "Zones de stockage AH",
     "milieux_naturels": "Milieux naturels",
 }
 SUPPORT_LABELS = {
-    "cours_eau": "cours d’eau", "digues": "digue", "ah_ouvrage": "ouvrage constitutif AH",
-    "ah_sections": "section AH", "ah_stockage": "stockage AH", "milieux_naturels": "milieu naturel",
+    "cours_eau": "cours d’eau", "digues": "digue", "ah_ouvrage": "ouvrage AH",
+    "ah_sections": "cours d’eau AH", "ah_stockage": "zone de stockage AH", "milieux_naturels": "milieu naturel",
     "parties_physiques": "partie physique", "structures_constitutives": "structure constitutive",
     "ouvrages_hydrauliques": "ouvrage hydraulique", "ouvrages_particuliers": "ouvrage particulier",
-    "equipements_mesure": "équipement de mesure", "cheminements": "cheminement", "vegetation": "végétation",
+    "equipements_mesure": "équipement de mesure", "reseaux_equipements": "réseau ou équipement", "cheminements": "cheminement", "vegetation": "végétation",
 }
 
 Progress = Callable[[int, int, str], None]
@@ -47,7 +47,7 @@ def _quantity(value, unit):
 
 
 def _number(value, digits=1):
-    return f"{value or 0:,.{digits}f}".replace(",", " ").replace(".", ",")
+    return "—" if value is None else f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
 
 
 def _date_range(row):
@@ -104,9 +104,13 @@ def _sector_line(sector):
 
 
 def _totals_lines(totals):
-    metrics = (f"Somme des longueurs cartographiées : {_number(totals.get('longueur_m'))} m"
-               f"  |  Somme des surfaces cartographiées : {_number(totals.get('surface_m2'))} m²")
-    secondary = f"Points cartographiés : {totals.get('nombre_points') or 0}"
+    measures = []
+    if totals.get("longueur_m") is not None:
+        measures.append(f"Somme des longueurs cartographiées : {_number(totals['longueur_m'])} m")
+    if totals.get("surface_m2") is not None:
+        measures.append(f"Somme des surfaces cartographiées : {_number(totals['surface_m2'])} m²")
+    metrics = "  |  ".join(measures) or "Aucune mesure linéaire ou surfacique"
+    secondary = f"Points cartographiés : {_text(totals.get('nombre_points'))}"
     if totals.get("geometry_parts") is not None:
         secondary += f"  |  Parties géométriques : {totals['geometry_parts']}"
     if totals.get("quantites"):
@@ -184,7 +188,9 @@ class _PhotoPanel(Flowable):
         # poursuivre sur une nouvelle page sans réduire davantage les photos.
         height = min(196, max(136, avail_height - title_height - min(note_height, 28) - 9))
         cells = [ReportPhoto(self.photo_width, height, slot.get("storage_key"), self.loader,
-                             self.on_render, bold_font=BOLD) for slot in self.slots]
+                             self.on_render, bold_font=BOLD,
+                             absent_label="Fiche sans fichier" if slot else "Aucune photographie associée")
+                 for slot in self.slots]
         self.images = _table([[cells[0], "", cells[1]]], (self.photo_width, 10, self.photo_width), self.style)
         _, self.image_height = self.images.wrapOn(self.canv, avail_width, avail_height)
         self.height = self.image_height + 4 + title_height
@@ -197,13 +203,15 @@ class _PhotoPanel(Flowable):
 
 def _photos(row, loader, on_render):
     images = list(row.get("photos") or ())[:2]
-    while len(images) < 2:
-        images.append({})
-    if not any(slot.get("storage_key") or slot.get("commentaire") for slot in images):
+    if not images:
         return [KeepTogether([_paragraph("PHOTOGRAPHIES", SECTION), Spacer(1, 7),
                               _paragraph("Aucune photographie associée", SMALL)])]
+    while len(images) < 2:
+        images.append({})
     w = (WIDTH - 10) / 2
-    notes = [_paragraph(slot.get("commentaire"), CAPTION) if slot.get("commentaire") else "" for slot in images]
+    notes = [" · ".join(str(slot[key]) for key in ("designation","date_photo","commentaire") if slot.get(key))
+             for slot in images]
+    notes = [_paragraph(note,CAPTION) if note else "" for note in notes]
     style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2),
              ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 0),
              ("RIGHTPADDING", (0, 0), (-1, -1), 0)]
@@ -287,7 +295,9 @@ def render_report(data, *, kind, basemap="sans", photo_loader: PhotoLoader | Non
             if i:
                 story.append(PageBreak())
             locality = KeepTogether([_paragraph("LOCALISATION", SECTION), Spacer(1, 6), maps.flowable([row], 207)])
-            story.extend((*_detail_card(row), Spacer(1, 7), locality, Spacer(1, 11)))
+            story.extend((*_detail_card(row), Spacer(1, 7)))
+            story.extend(association_paragraphs(row))
+            story.extend((locality, Spacer(1, 11)))
             story.extend(_photos(row, photo_loader, lambda: maps.checkpoint("Préparation des photographies")))
     else:
         scope = data.get("scope_label") or "Prestations sélectionnées"

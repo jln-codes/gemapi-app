@@ -108,8 +108,14 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                 stats = c.get("/api/base-summary").json()["effectifs"]
                 self.assertEqual((len(cat["roots"]), cat["default_root"]), (21, "desordres"))
                 self.assertEqual((stats["desordres_actifs"], stats["desordres_archives"]), (25, 75))
+                root_ids = {r["id"] for r in cat["roots"]}
                 for t in cat["tables"]:
                     root = t["id"]
+                    if root not in root_ids:
+                        # Une relation d'association n'est pas une nouvelle famille principale.
+                        self.assertEqual(c.post("/api/data/view-query",json=payload(root,(root,"designation"))).status_code,422)
+                        self.assertTrue(t["compatible_roots"])
+                        continue
                     with self.subTest(user=user, root=root):
                         fields = [(root, f["id"]) for f in t["fields"]]
                         fields += [(k["id"], k["fields"][0]["id"]) for k in cat["tables"]

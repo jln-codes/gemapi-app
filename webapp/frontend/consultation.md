@@ -28,7 +28,7 @@ Dans le panneau Patrimoine de Carte, les cases définissent le périmètre affic
 
 Les cases se combinent avec les couches de Légende. Elles agissent uniquement sur Carte. La préférence de synchronisation partage la fiche consultée entre Carte et Base et les cases de visibilité entre cartes. Les statistiques de Base restent sur le périmètre choisi. Les résultats partiels portent le nom du patrimoine concerné.
 
-Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection.
+Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection. Les statistiques distinguent les mesures des captures historiques, les quantités déclarées par unité et les répartitions disponibles pour les prestations et le suivi.
 
 ## Saisir et réorganiser
 
@@ -44,7 +44,7 @@ Dans une prestation, choisissez **Prestation** pour dessiner dans Carte, **Patri
 
 Dans Carte, la case reste disponible pour un objet sans géométrie. Cliquez sur la désignation pour consulter la fiche, ou sur le bouton de cadrage pour localiser un objet disposant d’une emprise.
 
-Dans Vues, les exports reprennent les filtres, le tri et les colonnes. Cochez des lignes pour limiter l’export à ces objets. Le GeoPackage conserve les lignes sans géométrie dans la table vue_resultats.
+Dans Vues, les exports reprennent les filtres, le tri et les colonnes. Cochez des lignes pour limiter l’export à ces objets. Les relations « association explicite » permettent de distinguer les prestations rattachées au patrimoine et celles liées par le pivot, ou les composants et désordres associés à une prestation. Le GeoPackage conserve les lignes sans géométrie dans la table vue_resultats. Pour les observations, seules celles possédant un dessin propre sont spatialisées dans cet export. La colonne Origine de localisation indique le rattachement lorsque le dessin est absent.
 
 Dans **Outils → Éditer un rapport**, choisissez **Prestations** ou **Désordres** et le type de document. Les fiches patrimoniales présélectionnent leur périmètre de surveillance. La fiche de désordre ouvre le dialogue sur son propre objet. L’urgence actuelle suit la dernière observation. « Jamais observé » désigne un désordre sans observation.
 

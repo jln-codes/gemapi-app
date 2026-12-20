@@ -136,6 +136,23 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
             self.assertEqual(self.count(client,{"filtres":scope | {"etat":[]}})["effectif"],3)
             self.generate(client,{"filtres":scope},"fiches",409,revision=expected)
 
+    def test_annee_indefini_et_observation_apres_cloture(self):
+        self.admin.execute("UPDATE desordres SET date_fin='2025-03-01',type_desordre_id='RefTypeDesordre:99' WHERE id=%s",(self.ids[1],))
+        link, = self.admin.execute("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+            SELECT id,%s,false FROM prestations ORDER BY id LIMIT 1 RETURNING id""",(self.ids[1],)).fetchone()
+        self.addCleanup(self.admin.execute,"DELETE FROM prestations_objets WHERE id=%s",(link,))
+        body = {"filtres":{"objet":self.ids,"etat":[],"annee":[2024],"type":["RefTypeDesordre:99"]}}
+        with self.login("lecture") as client:
+            self.assertEqual(self.count(client,body)["effectif"],3)
+            self.assertEqual(self.count(client,{"filtres":body["filtres"]|{"annee":[2025]}})["effectif"],0)
+            job = self.generate(client,{"filtres":body["filtres"]|{"objet":[self.ids[1]]}},"fiches")
+            pdf = self.document(client,job,"apres-cloture")
+            text = " ".join(page.extract_text() for page in pdf.pages)
+            self.assertIn("FIN-TEMOIN-CHRONOLOGIE",text)
+            self.assertIn("01/01/2026",text)
+            self.assertIn("Prestations associées",text)
+            self.assertIn("Informative",text)
+
     def test_communes_superposees_et_limite_album(self):
         communes = [str(row[0]) for row in self.admin.execute("""
             INSERT INTO communes(nom,insee,geom)

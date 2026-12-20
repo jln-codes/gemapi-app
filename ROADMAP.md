@@ -35,8 +35,8 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 |---|---|---|
 | GEMAPI-PG-03 | Clôturé le 19 décembre 2026 | [Interfaces Base et Carte](docs/GEMAPI-MUTATIONS.md) raccordées aux commandes 906, captures mixtes et acquisitions photographiques par filiation. |
 | GEMAPI-PG-920 | Clôturé le 20 décembre 2026 | Modèle 907 et Montagny comparés au contrat 920 qualifié. Chronologie concurrente, observations localisées, dates civiles locales et reclassements qualifiés sous SQL, API, Base, Carte et PWA. |
-| GEMAPI-PG-04 | Prévu après validation de GEMAPI-PG-920 | Réutiliser les liens, mesures et libellés de Base et Carte pour les Vues, statistiques, rapports et exports du modèle convergé. |
-| GEMAPI-PG-05 | Prévu après PG-04 | PWA, concurrence et réconciliation terrain. |
+| GEMAPI-PG-04 | Clôturé le 20 décembre 2026 | Vues, statistiques, rapports et exports alignés sur le contrat 920. Associations explicites, agrégations UUID, mesures historiques et restitutions géométriques qualifiées. |
+| GEMAPI-PG-05 | Prévu après validation de PG-04 | PWA, concurrence et réconciliation terrain. |
 | GEMAPI-PG-06 | Prévu après PG-05 | Qualification intégrée des parcours. |
 | GEMAPI-CANONIQUE-01 | Prévu après PG-06 | Formaliser le modèle métier commun et les différences techniques justifiées après qualification des deux implémentations. |
 | RECETTE-02 | Prévu après GEMAPI-CANONIQUE-01 | Recette opérationnelle, PWA physique et multiutilisateur. |
@@ -60,8 +60,6 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 Le [contrat canonique GEMAPI 920 complet](https://github.com/jln-codes/gemapi-qgis/blob/cd44a96474c2e07e16fab180d0e45acfdbb1048b/docs/CONTRAT-METIER-CANONIQUE.md) est la référence de convergence, qualifiée côté SQLite le 20 décembre 2026. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
-- **PG-04 — prévu.** Distinguer composants et désordres du pivot dans les Vues, statistiques, rapports et exports. Dédupliquer les prestations, restituer les mesures historiques par dimension et séparer les quantités déclarées.
-- **PG-04 — prévu.** Reprendre dans les rapports et notices les groupes « Digues et tronçons » et « Aménagements hydrauliques » et les libellés Digues, Tronçons, Aménagements hydrauliques, Ouvrages AH, Zones de stockage AH, Cours d’eau AH, Cours d’eau et Ouvrages hydrauliques. Conserver les identifiants SQL.
 - **PG-05 — prévu.** Qualifier le rejeu des originaux PWA vers l’arborescence Web par filiation et UUID, les interruptions et la conservation des références lors des transferts et reclassements.
 - **PG-05 — prévu.** Rapprocher la projection et les révisions des collections de liens et des découpages. Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
 - **Différé — suppression des dates de suivi des tronçons.** Lors d'une évolution ultérieure autorisée du modèle canonique GEMAPI, supprimer les champs de début et de fin de suivi des tronçons en cohérence avec la future évolution SQLite de gemapi-qgis. Les tronçons sont des subdivisions analytiques interdépendantes d’une digue. Leur archivage individuel ne permet pas de modifier valablement le découpage continu. Les rapports doivent exploiter le découpage courant. Conserver les identités, désignations, bornes métriques, mécanismes de segmentation, révisions et informations techniques de traçabilité, sans introduire d’historisation des découpages. Cette évolution est explicitement hors du périmètre du contrat 920.

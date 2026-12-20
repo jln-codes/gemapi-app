@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from .base_reads import ROOTS, archive_predicate
+from .base_reads import ROOTS, archive_predicate, field_identity, table, view_column
 from .heritage import HeritageTarget, descendant_ctes, descendant_families, descendant_predicate
 from .map_reads import HeritageScope, display_name, fail
 from .territoire import CONTOURS
@@ -58,11 +58,41 @@ def statistics(db, scope):
                        f"'libelle', {label}), '{{}}'::jsonb FROM {db.schema}.{family} t "
                        f"WHERE {descendant_predicate(family)}")
     else:
-        for table in CONTOURS.values():
-            queries.append(f"SELECT 'territoire', jsonb_build_object('{table}', "
+        for contour in CONTOURS.values():
+            queries.append(f"SELECT 'territoire', jsonb_build_object('{contour}', "
                            f"(SELECT jsonb_build_object('nom', nom, 'surface_km2', surface_km2) "
-                           f"FROM {db.schema}.{table})), '{{}}'::jsonb")
+                           f"FROM {db.schema}.{contour})), '{{}}'::jsonb")
 
+    distributions = {
+        "prestations": ("annee", "type_prestation", "statut"),
+        "desordres": ("categorie_desordre", "type_desordre", "urgence_actuelle"),
+        "observations": ("localisation",),
+    }
+    for family, fields in distributions.items():
+        if family not in predicates:
+            continue
+        projection = []
+        if family == "prestations":
+            projection.extend(("nombre_points", "longueur_m", "surface_m2", "quantite", "unite"))
+        for field in fields:
+            projection.extend((f"{field_identity(family,field,'t')} AS id_{field}",
+                               f"{view_column(family,field,'t')} AS val_{field}"))
+            queries.append(f"""SELECT 'repartition', jsonb_build_object('{family}.{field}', coalesce(jsonb_agg(
+                jsonb_build_object('id',id,'libelle',libelle,'effectif',effectif) ORDER BY libelle,id), '[]'::jsonb)),
+                '{{}}'::jsonb FROM (SELECT id_{field}::text AS id, coalesce(val_{field}::text,'Non renseigné') AS libelle,
+                count(*) AS effectif FROM stats_{family} GROUP BY 1,2) distribution""")
+        ctes.append(f"stats_{family} AS MATERIALIZED (SELECT {', '.join(projection)} FROM {table(db,family)} t WHERE {predicates[family]})")
+    if "prestations" in predicates:
+        valid = "quantite IS NOT NULL AND quantite::text NOT IN ('NaN','Infinity','-Infinity')"
+        queries.append(f"""SELECT 'famille', '{{}}'::jsonb, jsonb_build_object(
+            'prestations_points',sum(nombre_points),'prestations_longueur_m',sum(longueur_m),
+            'prestations_surface_m2',sum(surface_m2),'quantites_non_finies',count(*) FILTER (
+                WHERE quantite IS NOT NULL AND NOT ({valid})),
+            'quantites_declarees', (SELECT coalesce(jsonb_agg(jsonb_build_object('unite',unite,'total',total,
+                'inconnues',inconnues) ORDER BY unite),'[]'::jsonb) FROM (
+                SELECT nullif(unite,'') AS unite,(sum(quantite) FILTER (WHERE {valid}))::text AS total,
+                    count(*) FILTER (WHERE NOT ({valid})) AS inconnues FROM stats_prestations GROUP BY 1) q))
+            FROM stats_prestations""")
     if "photos" in predicates:
         queries.append(f"SELECT 'famille', '{{}}'::jsonb, jsonb_build_object('references_photographiques', count(*), "
                        f"'chemins_photographiques_distincts', count(DISTINCT t.storage_key)) FROM {db.schema}.photos t "
@@ -71,12 +101,14 @@ def statistics(db, scope):
     query = ("WITH " + ", ".join(ctes) + " " if ctes else "") + " UNION ALL ".join(queries)
     result = {
         "crs": {"srid": db.crs.srid, "label": f"{db.crs.name} ({db.crs.code})"},
-        "effectifs": {}, "mesures": {}, "patrimoine": None, "territoire": None if target else {},
+        "effectifs": {}, "mesures": {}, "repartitions": {}, "patrimoine": None, "territoire": None if target else {},
     }
     for row in db.rows(query, args):
         if row["groupe"] == "famille":
             result["effectifs"].update(row["donnees"])
             result["mesures"].update(row["mesures"])
+        elif row["groupe"] == "repartition":
+            result["repartitions"].update(row["donnees"])
         elif row["groupe"] == "patrimoine":
             result["patrimoine"] = row["donnees"]
         else:

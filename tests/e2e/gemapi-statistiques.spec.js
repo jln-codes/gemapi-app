@@ -72,6 +72,13 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await visibleCount(page,"communes",effectifs.communes);
     await visibleCount(page,"observations",effectifs.observations);
     await expect(metric(page,"stockages_ha")).toHaveText(/ha.*m².*km²/);
+    await expect(metric(page,"quantites_declarees")).toBeVisible();
+    const distributions = page.getByText("Répartitions des interventions et du suivi",{exact:true});
+    await distributions.click();
+    await expect(page.getByRole("heading",{name:"Prestations par année de début"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Dernière urgence des désordres"})).toBeVisible();
+    await page.screenshot({path:info.outputPath("repartitions.png")});
+    await distributions.click();
     await page.screenshot({path:info.outputPath("statistiques-globales.png")});
 
     const system = await chooseScope(page,"systemes");

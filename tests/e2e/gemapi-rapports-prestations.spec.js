@@ -71,6 +71,7 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     const groups = dialog.locator("[data-report-groups]");
     await expect(groups).toBeHidden();
     await expect(dialog.getByText("Inclure les photographies des observations")).toBeVisible();
+    await expect(criterion(dialog,"annee")).toBeVisible();
     await expect(criterion(dialog,"urgence").getByText("Jamais observé")).toBeVisible();
     await expect(criterion(dialog,"urgence").getByText("Indéfini",{exact:true})).toBeVisible();
     await dialog.locator("[data-report-type]").selectOption("synthese");
