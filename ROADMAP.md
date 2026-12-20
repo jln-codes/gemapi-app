@@ -59,7 +59,7 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ### Convergence — référence courante
 
-Le [contrat canonique GEMAPI 921 complet](https://github.com/jln-codes/gemapi-qgis/blob/21d8d91b795de04a94af586e0cd17da41a86afbc/docs/CONTRAT-METIER-CANONIQUE.md) est la référence qualifiée du socle 908. La concordance des évolutions métier 921 a été vérifiée. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
+Le [contrat canonique GEMAPI 921 complet](https://github.com/jln-codes/gemapi-qgis/blob/439070ad790dd90457e1430de7867b04b1459513/docs/CONTRAT-METIER-CANONIQUE.md) est la référence qualifiée du socle 908. La concordance des évolutions métier 921 a été vérifiée. La [validation](docs/GEMAPI-TRACABILITE.md) est proposée à la création au bureau. Les fiches issues de collecte terrain, de reprise ou de reclassement restent à vérifier. La synchronisation ne valide rien. Le contexte est indépendant du terminal et du réseau.
 
 - **PG-05 — prévu.** Qualifier le rejeu des originaux PWA vers l’arborescence Web par filiation et UUID, les interruptions et la conservation des références lors des transferts et reclassements.
 - **PG-05 — prévu.** Rapprocher la projection et les révisions des collections de liens et des découpages. Vérifier les dépendances initiales et proposées au retour terrain, confirmer explicitement le changement de famille admissible et préserver les intentions ambiguës et les originaux.
