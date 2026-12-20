@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 20 décembre 2026 — socle PostgreSQL 909, convergence GEMAPI 922.**
+**État au 21 décembre 2026 — socle PostgreSQL 909, convergence GEMAPI 922.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -62,6 +62,8 @@ Le [contrat canonique GEMAPI 921 complet](https://github.com/jln-codes/gemapi-qg
 - **À arbitrer — dates de suivi des tronçons (validation explicite obligatoire).** Réexaminer avec GEMAPI-QGIS la pertinence de `date_debut` et `date_fin`. Les tronçons sont des subdivisions analytiques continues et interdépendantes d'une digue ; leur archivage individuel ne permet pas de modifier valablement le découpage. Étudier la suppression des deux champs et ses impacts sur les données, rapports, formulaires, échanges terrain et modèles SQLite/PostgreSQL, en préservant UUID, désignations, bornes, segmentation, révisions et traçabilité, sans introduire d'historisation des découpages. Redemander explicitement la validation de l'utilisateur avant toute suppression de champ ou de donnée. Conserver les champs et leur comportement actuel.
 
 - **Intégrations différées après stabilisation Web/PWA.** Kraaft en lecture seule et qualification métier, adaptateur IA OpenAI, Mistral et DeepSeek, IA-02, Pl@ntNet, Seek et iNaturalist, import photographique en masse non prioritaire, GEMAPI-SERVICES-01. Réexamen de l'extension QGIS/PostgreSQL suspendu jusqu’à arbitrage ; l'export de projet QGIS est traité séparément ci-dessous. Aucun de ces sujets ne conditionne la convergence.
+
+- **Prévu — menu Intégrations (après stabilisation Web/PWA, dans la réorganisation Base/Carte/PWA).** Remplacer le bouton Assistant IA isolé par un bouton unique Intégrations ouvrant une liste d'outils externes : QGIS, Kraaft et Assistant IA (Mistral est intégré actuellement ; conserver la désignation générique et permettre l'identification du fournisseur actif en vue du futur adaptateur multifournisseur). Associer à chaque entrée son logo SVG fourni par l'utilisateur, avec contrôle des droits d'utilisation et conservation des ressources approuvées selon AGENTS.md. L'entrée QGIS doit proposer l'export de projet autonome, sans réactiver l'extension PostgreSQL suspendue. Raccorder Kraaft seulement lorsque son intégration sera qualifiée ; préserver l'accès et les fonctionnalités actuelles de l'assistant IA. La liste initiale ne constitue pas une autorisation d'implémenter les autres intégrations ni de télécharger des logos. Aucun changement de modèle.
 
 ### Ergonomie, restitution et cartographie — constats de RECETTE-02A
 
