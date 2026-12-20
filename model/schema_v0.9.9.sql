@@ -670,7 +670,9 @@ CREATE TABLE gemapi.prestations (
     ouvrage_particulier_id uuid REFERENCES gemapi.ouvrages_particuliers(id) ON DELETE RESTRICT,
     ouvrage_hydraulique_id uuid REFERENCES gemapi.ouvrages_hydrauliques(id) ON DELETE RESTRICT,
     equipement_mesure_id uuid REFERENCES gemapi.equipements_mesure(id) ON DELETE RESTRICT,
-    capture_le timestamptz,
+    capture_le timestamptz CONSTRAINT ck_capture_le CHECK (
+        capture_le BETWEEN make_timestamptz(1,1,1,0,0,0,'UTC')
+                       AND make_timestamptz(9999,12,31,23,59,59.999999,'UTC')),
     cree_par text,
     CONSTRAINT prestations_geometry_901 CHECK (
         NOT ST_IsEmpty(geom) AND ST_IsValid(geom)
@@ -1571,6 +1573,11 @@ BEGIN
     END IF;
     IF TG_OP='UPDATE' AND NEW.mode_geometrique='PROPRE'
        AND ST_AsEWKB(NEW.geom) IS DISTINCT FROM ST_AsEWKB(OLD.geom) THEN
+        -- Refuser un instant hors domaine avant le renouvellement de la capture.
+        IF NEW.capture_le NOT BETWEEN make_timestamptz(1,1,1,0,0,0,'UTC')
+                                  AND make_timestamptz(9999,12,31,23,59,59.999999,'UTC') THEN
+            RAISE EXCEPTION 'Instant de capture hors domaine UTC' USING ERRCODE='23514', CONSTRAINT='ck_capture_le';
+        END IF;
         IF NEW.origine_mesures IS NOT DISTINCT FROM OLD.origine_mesures THEN
             NEW.origine_mesures:='Prestation';
         END IF;

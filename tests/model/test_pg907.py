@@ -419,11 +419,60 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
 
     def test_signature_domaines(self):
         self.assertEqual(self.one(MODEL_STRUCTURE, SCHEMA), MODEL_SIGNATURE)
-        with self.admin.transaction(force_rollback=True):
-            self.admin.execute("ALTER TABLE systemes DROP CONSTRAINT ck_date_civile_date_debut")
-            signature = self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()[0]
-            self.assertNotEqual(signature, MODEL_SIGNATURE)
+        for table, constraint in (("systemes", "ck_date_civile_date_debut"), ("prestations", "ck_capture_le")):
+            with self.admin.transaction(force_rollback=True):
+                self.admin.execute(sql.SQL("ALTER TABLE {} DROP CONSTRAINT {}").format(
+                    sql.Identifier(table), sql.Identifier(constraint)))
+                signature = self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()[0]
+                self.assertNotEqual(signature, MODEL_SIGNATURE)
         self.assertEqual(self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()[0], MODEL_SIGNATURE)
+
+    def test_domaine_capture_le(self):
+        insert = """INSERT INTO prestations(digue_id,type_prestation_id,prestataire_id,technicien_id,
+                    statut_id,date_debut,date_fin,geom,origine_mesures,capture_le)
+                    SELECT %s,type_prestation_id,prestataire_id,technicien_id,statut_id,date_debut,date_fin,
+                    ST_GeomFromText('POINT(2 2)',2154),'Prestation',%s::timestamptz
+                    FROM prestations LIMIT 1 RETURNING id"""
+        update = "UPDATE prestations SET capture_le=%s::timestamptz WHERE id=%s"
+        read = "SELECT to_char(capture_le AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS.US') FROM prestations WHERE id=%s"
+        valid = (
+            ("0001-01-01 00:00:00+00", "0001-01-01 00:00:00.000000"),
+            ("9999-12-31 23:59:59.999999+00", "9999-12-31 23:59:59.999999"),
+            ("0001-01-01 01:00:00+01", "0001-01-01 00:00:00.000000"),
+            ("9999-12-31 15:59:59.999999-08", "9999-12-31 23:59:59.999999"),
+            ("2024-02-29 17:26:31.123456+02", "2024-02-29 15:26:31.123456"),
+        )
+        invalid = ("0001-12-31 23:59:59.999999+00 BC", "10000-01-01 00:00:00+00",
+                   "0001-01-01 00:00:00+01", "9999-12-31 23:59:59.999999-01", "infinity", "-infinity")
+        pid = self.work()
+        for zone in ("UTC", "Europe/Paris", "America/Los_Angeles"):
+            self.db.execute("SELECT set_config('TimeZone',%s,true)", (zone,))
+            self.assertEqual(self.one(MODEL_STRUCTURE, SCHEMA), MODEL_SIGNATURE)
+            for value, expected in valid:
+                with self.subTest(zone=zone, instant=value):
+                    created = self.one(insert, self.digue, value)
+                    self.assertEqual(self.one(read, created), expected)
+                    self.db.execute(update, (value, pid))
+                    self.assertEqual(self.one(read, pid), expected)
+            for value in invalid:
+                with self.subTest(zone=zone, instant=value):
+                    self.denied(insert, self.digue, value)
+                    self.denied(update, value, pid)
+                    self.denied("UPDATE prestations SET capture_le=%s::timestamptz,geom=ST_Translate(geom,1,1) WHERE id=%s",
+                                value, pid)
+            self.assertEqual(self.one(read, pid), valid[-1][1])
+        self.db.execute("SET LOCAL TIME ZONE 'UTC'")
+        self.denied(update, None, pid)
+        self.db.execute("UPDATE prestations SET mode_geometrique='PARENT',geom=NULL,origine_mesures=NULL,capture_le=NULL WHERE id=%s", (pid,))
+        self.check_end()
+        self.assertIsNone(self.one(read, pid))
+        self.denied(update, valid[-1][0], pid)
+        self.db.execute("UPDATE prestations SET mode_geometrique='ASSOCIATIONS' WHERE id=%s", (pid,))
+        self.db.execute("INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise) VALUES (%s,%s,true)",
+                        (pid, self.disorder()))
+        self.check_end()
+        self.assertIsNone(self.one(read, pid))
+        self.denied(update, valid[-1][0], pid)
 
     def test_domaines_api(self):
         with self.login("patrimoine") as client:

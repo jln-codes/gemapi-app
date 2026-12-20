@@ -4,7 +4,7 @@ MODEL_RELEASE = "0.9.9"
 MODEL_VERSION = 909
 
 # Empreinte des colonnes et des contraintes de domaines 909 installées. Le SCR est qualifié séparément.
-MODEL_SIGNATURE = "eb8d895ae53d11e8e26ba8b505bf70d1"
+MODEL_SIGNATURE = "929931bbcd272a04ea21ea10cefd490f"
 MODEL_STRUCTURE = """
     SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, c.relrowsecurity, a.attnum, a.attname,
            t.typname, CASE WHEN t.typname='geometry' AND a.atttypmod>=0 THEN
@@ -19,7 +19,7 @@ MODEL_STRUCTURE = """
         SELECT conrelid, string_agg(concat_ws('|', conname, pg_get_constraintdef(oid), convalidated), E'\\n'
                                   ORDER BY conname COLLATE "C") AS domaines
         FROM pg_catalog.pg_constraint
-        WHERE contype='c' AND (starts_with(conname, 'ck_date_civile_') OR conname='photos_storage_key_check')
+        WHERE contype='c' AND (starts_with(conname, 'ck_date_civile_') OR conname IN ('photos_storage_key_check', 'ck_capture_le'))
         GROUP BY conrelid
     ) d ON d.conrelid=c.oid
     WHERE n.nspname=%s AND c.relkind IN ('r','v','p','m','f')
