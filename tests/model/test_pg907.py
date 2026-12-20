@@ -1,12 +1,16 @@
-"""Intégrité métier 921 sur le catalogue 908, avec connexions SCRAM indépendantes."""
+"""Intégrité métier 921 sur le catalogue 909, avec connexions SCRAM indépendantes."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
+from uuid import uuid4
 import unittest
 
 import psycopg
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+from gemapi_webapp.editing import path
 from test_map_consultation import DisposableDemo, SCHEMA
 
 
@@ -351,6 +355,90 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         self.assertTrue(self.admin.execute("SELECT EXISTS(SELECT FROM _compositions WHERE prestation_id=%s)",
                                             (pid,)).fetchone()[0])
         self.assertFalse(self.one("SELECT contribue_emprise FROM prestations_objets WHERE prestation_id=%s", pid))
+
+    def test_domaines_dates_civiles(self):
+        periods = {"systemes", "digues", "ah", "ah_ouvrage", "ah_stockage", "ah_sections",
+                   "milieux_naturels", "parties_physiques", "structures_constitutives", "ouvrages_hydrauliques",
+                   "ouvrages_particuliers", "reseaux_equipements", "equipements_mesure", "cheminements",
+                   "vegetation", "desordres", "prestations", "troncons_virtuels"}
+        expected = {(family, column) for family in periods for column in ("date_debut", "date_fin")}
+        expected |= {("observations", "date_observation"), ("photos", "date_photo")}
+        columns = self.db.execute("""
+            SELECT table_name,column_name,is_nullable,column_default
+            FROM information_schema.columns c JOIN information_schema.tables t
+            USING(table_catalog,table_schema,table_name)
+            WHERE c.table_schema=%s AND t.table_type='BASE TABLE' AND c.data_type='date'
+        """, (SCHEMA,)).fetchall()
+        self.assertEqual(len(columns), 38)
+        self.assertEqual({(table, column) for table, column, _, _ in columns}, expected)
+        for table, column, nullable, default in columns:
+            with self.subTest(table=table, column=column):
+                optional = table == "troncons_virtuels" or column == "date_photo" or (
+                    column == "date_fin" and table != "prestations")
+                self.assertEqual(nullable, "YES" if optional else "NO")
+                self.assertIsNone(default)
+                identifier = self.one(sql.SQL("SELECT id FROM {} ORDER BY id LIMIT 1").format(sql.Identifier(table)))
+                update = sql.SQL("UPDATE {} SET {}=%s WHERE id=%s").format(sql.Identifier(table), sql.Identifier(column))
+                # Choisir la valeur hors domaine qui respecte les autres règles chronologiques.
+                invalid = "-infinity" if column == "date_debut" else "infinity"
+                with self.assertRaises(psycopg.errors.CheckViolation) as rejected, self.db.transaction():
+                    self.db.execute(update, (invalid, identifier))
+                self.assertEqual(rejected.exception.diag.constraint_name, "ck_date_civile_" + column)
+                if optional:
+                    with self.db.transaction():
+                        self.db.execute(update, (None, identifier))
+                else:
+                    self.denied(update, None, identifier, error=psycopg.errors.NotNullViolation)
+        for value in ("0001-01-01", "9999-12-31", "2026-01-01", "2000-02-29", "2024-02-29"):
+            with self.subTest(date=value):
+                self.assertEqual(self.one("""INSERT INTO systemes(designation,date_debut,date_fin)
+                    VALUES ('Domaine fictif',%s,%s) RETURNING date_debut::text""", value, value), value)
+        insert = "INSERT INTO systemes(designation,date_debut) VALUES ('Domaine fictif',%s)"
+        for invalid in ("-infinity", "infinity", "0001-01-01 BC", "10000-01-01"):
+            with self.subTest(date=invalid):
+                self.denied(insert, invalid)
+        for invalid in ("0000-01-01", "1900-02-29", "2023-02-29", "2026-04-31"):
+            with self.subTest(date=invalid):
+                self.denied(insert, invalid, error=psycopg.errors.DatetimeFieldOverflow)
+        self.denied(insert, None, error=psycopg.errors.NotNullViolation)
+        self.denied("INSERT INTO systemes(designation) VALUES ('Domaine fictif')", error=psycopg.errors.NotNullViolation)
+        self.denied("INSERT INTO systemes(designation,date_debut,date_fin) VALUES ('Période fictive','2026-01-02','2026-01-01')")
+
+    def test_domaine_reference_photographique(self):
+        observation = self.one("SELECT id FROM observations ORDER BY id LIMIT 1")
+        insert = "INSERT INTO photos(observation_id,storage_key) VALUES (%s,%s) RETURNING storage_key"
+        # Liste Unicode White_Space, identique quel que soit lc_ctype.
+        whitespace = [*range(9,14), 0x20, 0x85, 0xA0, 0x1680, *range(0x2000,0x200B),
+                      0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+        for value in ("", "  \t\n", "".join(map(chr, whitespace)), *map(chr, whitespace)):
+            with self.subTest(path=repr(value)):
+                self.denied(insert, observation, value)
+        for value in (None, "medias/fictif.jpg", "  \tmedias/fictif avec espaces.jpg\u00a0"):
+            self.assertEqual(self.one(insert, observation, value), value)
+        self.denied(insert, observation, "medias/fictif.jpg", error=psycopg.errors.UniqueViolation)
+
+    def test_signature_domaines(self):
+        self.assertEqual(self.one(MODEL_STRUCTURE, SCHEMA), MODEL_SIGNATURE)
+        with self.admin.transaction(force_rollback=True):
+            self.admin.execute("ALTER TABLE systemes DROP CONSTRAINT ck_date_civile_date_debut")
+            signature = self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()[0]
+            self.assertNotEqual(signature, MODEL_SIGNATURE)
+        self.assertEqual(self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()[0], MODEL_SIGNATURE)
+
+    def test_domaines_api(self):
+        with self.login("patrimoine") as client:
+            for value, status in (("2024-02-29", 201), ("infinity", 422), ("10000-01-01", 422),
+                                  ("2023-02-29", 422), (None, 422)):
+                with self.subTest(date=value):
+                    identifier = str(uuid4())
+                    response = client.post(path("systemes"), json={"creation_id": identifier,
+                        "champs": {"designation": "Domaine API fictif", "date_debut": value}})
+                    self.assertEqual(response.status_code, status, response.text)
+                    if status == 201:
+                        self.addCleanup(self.admin.execute, "DELETE FROM systemes WHERE id=%s", (identifier,))
+                        self.assertEqual(response.json()["champs"]["date_debut"], value)
+                    else:
+                        self.assertFalse(self.admin.execute("SELECT EXISTS(SELECT FROM systemes WHERE id=%s)", (identifier,)).fetchone()[0])
 
     def test_chronologie_et_geometries_observations(self):
         periods = ("systemes", "digues", "ah", "ah_ouvrage", "ah_stockage", "ah_sections",

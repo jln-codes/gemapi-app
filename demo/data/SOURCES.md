@@ -34,4 +34,4 @@ Les JPEG suivants correspondent octet pour octet à `dist/photos/` dans la livra
 | photo_4x3.jpg | `999b2b893621219db51c5192fd43a13404d28a13cd5282a7c67b6bd17826032a` |
 | photo_9x16.jpg | `1e6269eee44a96b5bf7dbc5ee2fb2585c0863bdefa883d0634ad0c5f3e421938` |
 
-La reprise fictive vers PostgreSQL 908 ajoute `mode_geometrique=PROPRE` aux 100 prestations du lot 15. Le témoin de référence 907 vérifie toutes les valeurs et géométries conservées, y compris les onze liens.
+La reprise fictive vers PostgreSQL 908 ajoute `mode_geometrique=PROPRE` aux 100 prestations du lot 15. Le témoin de référence 907 vérifie toutes les valeurs et géométries conservées, y compris les onze liens. PostgreSQL 909 utilise les mêmes lots, dont les dates civiles et références photographiques satisfont les contraintes de domaine renforcées.

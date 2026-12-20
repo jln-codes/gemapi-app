@@ -1,5 +1,6 @@
 """Générer le dictionnaire PDF depuis une installation de référence et le diagramme depuis PostgreSQL."""
 import argparse
+import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -12,7 +13,7 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 
 MODEL = Path(__file__).resolve().parent
-VERSION = "0.9.8"
+VERSION = "0.9.9"
 TECHNIQUES = {"_verrous_traces", "_verrous_chronologie", "_reclassement", "_compositions", "web_revisions", "web_recus", "web_imports"}
 STYLES = getSampleStyleSheet()
 STYLES.add(ParagraphStyle("Cell", fontSize=8, leading=10, splitLongWords=1))
@@ -58,6 +59,10 @@ def catalogue(cur, schema):
         WHERE n.nspname=%s ORDER BY c.relname,k.contype,k.conname
     """, (schema,))
     for name, kind, definition in cur:
+        # Le moteur renvoie les blancs Unicode littéraux ; les rendre lisibles dans le PDF.
+        if name == "photos" and "btrim(storage_key" in definition:
+            definition = re.sub(r"'([\s]+)'", lambda match: "U&'" + "".join(
+                f"\\{ord(character):04X}" for character in match[1]) + "'", definition)
         objects[name]["constraints"].append((kind, definition))
     return objects
 

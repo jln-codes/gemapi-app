@@ -3,7 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
-  const MODEL_VERSION = 908;
+  const MODEL_VERSION = 909;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }

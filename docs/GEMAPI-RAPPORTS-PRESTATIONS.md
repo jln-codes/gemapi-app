@@ -46,7 +46,7 @@ docker compose ps
 docker compose logs --tail=80 app basemap
 ```
 
-Sur une installation jetable existante du modèle 908, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
+Sur une installation jetable existante du modèle 909, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
 
 ```bash
 docker compose build app basemap
