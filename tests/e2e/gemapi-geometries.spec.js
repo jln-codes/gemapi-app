@@ -258,7 +258,7 @@ for (const kind of ["LineString", "Polygon"])
 
 test("Ajustement conservé quand un redessin est annulé", async ({ page }) => {
   const { form, draw, save } = await start(page, false, { type: "Point", coordinates: [2.6, 48.2] });
-  await form.getByText("Ajuster les sommets existants", { exact: true }).click();
+  await form.getByText("Déplacer", { exact: true }).click();
   const marker = page.locator(".leaflet-marker-draggable").last();
   const rect = await marker.boundingBox();
   expect(rect).toBeTruthy();
@@ -469,7 +469,7 @@ test("Remplacement ponctuel annulé après placement : toutes les parties du Mul
   };
   const { form, type, draw, save, writes, baseline } = await start(page, false, shape);
   await expect(type).toHaveValue("Polygon");
-  await form.getByRole("button", { name: "Ajuster les sommets existants" }).click();
+  await form.getByRole("button", { name: "Ajuster les sommets" }).click();
   await finish(page).click();
   await type.selectOption("Point");
   page.once("dialog", (dialog) => dialog.accept());
@@ -488,7 +488,7 @@ test("Remplacement ponctuel annulé après placement : toutes les parties du Mul
 test("Ajout d’une partie sur une ligne, annulation puis confirmation sous le même UUID", async ({ page }) => {
   const shape = {type:"LineString", coordinates:[[2.6,48.2],[2.6003,48.2],[2.601,48.2]]};
   const {form,baseline,writes,save} = await start(page,false,shape);
-  const append = form.getByRole("button",{name:"Dessiner une partie supplémentaire"});
+  const append = form.getByRole("button",{name:"Ajouter une partie"});
   const map = page.locator("#map");
   await append.click();
   await map.click({position:{x:120,y:190}});

@@ -31,13 +31,20 @@
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
+      controls.methods.classList.toggle("has-own-drawing",Boolean(effective()));
       adjust.hidden = !effective() || effective()?.type === "GeometryCollection" || !available();
       if (appendButton) {
         const type = controls.type.value;
         appendButton.hidden = !available() || effective()?.type.replace(/^Multi/, "") !== type ||
           !field.types.includes("Multi" + type);
       }
-      if (erase) erase.disabled = !effective() || !mayErase();
+      adjust.textContent = effective()?.type === "Point" ? "Déplacer" : "Ajuster les sommets";
+      adjust.disabled = !mayStart();
+      if (appendButton) appendButton.disabled = !mayStart();
+      if (erase) {
+        erase.hidden = !effective();
+        erase.disabled = !mayErase();
+      }
       controls.draw.disabled = !mayStart();
       if (originNotice) originNotice.textContent = effective()
         ? "Géométrie propre, indépendante du rattachement."
@@ -130,8 +137,9 @@
     const ownGeometryActions = document.createElement("div");
     ownGeometryActions.className = "entity-form__geometry-actions";
     controls.block.append(ownGeometryActions);
-    const adjust = button("Ajuster les sommets existants", () => editShape("adjust", effective(), adjust));
-    ownGeometryActions.append(adjust);
+    const adjust = button("Ajuster les sommets", () => editShape("adjust", effective(), adjust));
+    adjust.classList.add("entity-form__button");
+    controls.draw.after(adjust);
     const draw = EntityGeometryDraft.create({
       map,
       L,
@@ -176,13 +184,14 @@
       changed();
     };
     if (field.types.some(type => type.startsWith("Multi"))) {
-      appendButton = button("Dessiner une partie supplémentaire", () => {
+      appendButton = button("Ajouter une partie", () => {
         if (!mayStart() || appendButton.hidden) return;
         appendPart = true;
         draw.start();
         changed();
       });
-      view.extensions.append(appendButton);
+      appendButton.classList.add("entity-form__button");
+      adjust.after(appendButton);
     }
     controls.confirm.onclick = () => {
       if (active?.kind === "draw") draw.confirm();
@@ -233,7 +242,7 @@
         if (effective() && mayErase() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
       });
       ownGeometryActions.append(erase);
-      if (key === "desordres") {
+      if (["desordres","observations"].includes(key)) {
         originNotice = document.createElement("p");
         originNotice.className = "entity-form__help";
         controls.block.append(originNotice);
@@ -330,7 +339,7 @@
       const crs = EntityGeometryDraft.businessCRS(srid);
       EntityGeometryDraft.bindCoordinates({
         view, getCRS:() => crs, loadCRS:async () => crs, project:window.proj4,
-        getGeometry:effective, showReading:false, request,
+        getGeometry:effective, request,
         previewGeometry:shape => {
           metricPreview?.remove();
           metricPreview = shape && L.geoJSON(shape, {interactive:false, style:{dashArray:"5 5"},

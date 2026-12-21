@@ -37,6 +37,21 @@
     reseau_equipement_id: "reseaux_equipements",
     cheminement_id: "cheminements", vegetation_id: "vegetation", desordre_id: "desordres", observation_id: "observations",
   });
+  const measureUnits = {longueur_m:"m", surface_m2:"m²", surface_ha:"ha", surface_km2:"km²"};
+  const geometryModes = {PROPRE:"Géométrie propre", PARENT:"Géométrie héritée du parent", ASSOCIATIONS:"Géométrie issue des objets associés"};
+  function readMeasure(name, value) {
+    if (!Object.hasOwn(measureUnits,name) || value == null || !Number.isFinite(Number(value))) return undefined;
+    return Number(value).toLocaleString("fr-FR",{maximumFractionDigits:0}) + "\u00a0" + measureUnits[name];
+  }
+  function readNumber(value) {
+    if (!/^[+-]?\d+(\.\d+)?$/.test(String(value))) return value;
+    const [integer, decimal] = String(value).split(".");
+    return integer.replace(/\B(?=(\d{3})+(?!\d))/g,"\u202f") + (decimal === undefined ? "" : `,${decimal}`);
+  }
+  function readMode(name,value) {
+    return name === "mode_geometrique" ? geometryModes[value] || value : value;
+  }
+  const longText = name => ["commentaire","description","source"].includes(name);
   function geometryStatus({ drawing = false, geometry = null, count = 0, minimum = 1 } = {}) {
     if (drawing) return `${count} sommet(s) — ${minimum} minimum.`;
     return "";
@@ -290,6 +305,7 @@
         if (field.readOnly) input.readOnly = true;
         if (field.hidden || field.kind === "hidden") label.hidden = true;
         if (field.technical) label.classList.add("technical-identifier");
+        if (longText(field.name)) label.classList.add("entity-form__field--wide");
         if (field.context) label.dataset.context = field.context;
         if (field.contexts) label.dataset.createTypes = field.contexts.join(" ");
         for (const [value, text] of field.options || []) {
@@ -796,5 +812,5 @@
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { create, validate, fromFields, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
+  return { create, validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

@@ -103,6 +103,34 @@ def main():
                     p.prestataire_id,p.technicien_id,p.statut_id,p.date_debut,p.date_fin,d.geom,'Prestation'
                 FROM digues d CROSS JOIN prestations p WHERE d.designation='Digue PG03' LIMIT 1
             """)
+        if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
+            Fixture.admin.execute("""
+                INSERT INTO reseaux_equipements(id,date_debut,digue_id,designation,nature_id,service_id,implantation_id,geometry)
+                SELECT '00000000-0000-4000-8000-000000000980','2024-01-01',d.id,'Réseau de surveillance',r.nature_id,
+                    r.service_id,r.implantation_id,d.geom
+                FROM digues d CROSS JOIN reseaux_equipements r WHERE d.designation!='Digue PG03' ORDER BY d.id,r.id LIMIT 1;
+                INSERT INTO desordres(id,date_debut,reseau_equipement_id,designation,commentaire)
+                VALUES ('00000000-0000-4000-8000-000000000981','2024-01-01','00000000-0000-4000-8000-000000000980',
+                    'Dégradation du réseau','Contrôle du raccordement après la crue. Maintenir une surveillance régulière.');
+                INSERT INTO observations(id,reseau_equipement_id,date_observation,designation)
+                VALUES ('00000000-0000-4000-8000-000000000982','00000000-0000-4000-8000-000000000980','2024-10-10','Contrôle périodique');
+                INSERT INTO observations(id,desordre_id,date_observation,designation)
+                VALUES ('00000000-0000-4000-8000-000000000983','00000000-0000-4000-8000-000000000981','2024-10-11','Constat initial'),
+                       ('00000000-0000-4000-8000-000000000984','00000000-0000-4000-8000-000000000981','2024-11-11','Visite de suivi');
+                INSERT INTO prestations(id,reseau_equipement_id,designation,type_prestation_id,prestataire_id,
+                    technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT '00000000-0000-4000-8000-000000000985',r.id,'Entretien du réseau',p.type_prestation_id,
+                    p.prestataire_id,p.technicien_id,p.statut_id,p.date_debut,p.date_fin,r.geometry,'Prestation'
+                FROM reseaux_equipements r CROSS JOIN prestations p WHERE r.id='00000000-0000-4000-8000-000000000980' LIMIT 1;
+                INSERT INTO photos(observation_id,designation,storage_key,date_photo)
+                VALUES ('00000000-0000-4000-8000-000000000982','Vue générale','photos/ui01c-1.jpg','2024-10-10'),
+                       ('00000000-0000-4000-8000-000000000982','Accès au réseau','photos/ui01c-2.jpg','2024-10-10'),
+                       ('00000000-0000-4000-8000-000000000983','Constat photographique','photos/ui01c-3.jpg','2024-10-11'),
+                       ('00000000-0000-4000-8000-000000000984','État après intervention','photos/ui01c-4.jpg','2024-11-11');
+                INSERT INTO photos(prestation_id,designation,storage_key,date_photo)
+                VALUES ('00000000-0000-4000-8000-000000000985','Entretien réalisé','photos/ui01c-5.jpg','2024-11-12'),
+                       ('00000000-0000-4000-8000-000000000985','Détail de l’intervention','photos/ui01c-6.jpg','2024-11-12');
+            """)
         if os.getenv("GEMAPI_TEST_CADRAGE"):
             prepare_camera_fixture()
         if os.getenv("GEMAPI_TEST_BASE_FICHES"):
@@ -126,6 +154,11 @@ def main():
             media = Path(folder) / "medias"
             media.mkdir()
             install_photos(ROOT / "demo/photos", media / "photos", seed=True)
+            if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
+                from shutil import copyfile
+                sources = sorted((ROOT / "demo" / "photos").glob("*.jpg"))
+                for index in range(1,7):
+                    copyfile(sources[(index-1) % len(sources)],media / "photos" / f"ui01c-{index}.jpg")
             if os.getenv("GEMAPI_TEST_BASE_FICHES"):
                 source = sorted((ROOT / "demo" / "photos").glob("*.jpg"))[0]
                 with Image.open(source) as picture:

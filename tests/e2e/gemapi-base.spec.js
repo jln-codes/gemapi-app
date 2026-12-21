@@ -66,9 +66,9 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
   await expect(rows).toHaveCount(expected.archives);
   await rows.filter({hasText:"Affaissement de crête réparé"}).getByRole("button",{name:"Fiche",exact:true}).click();
-  await expect(page.locator('[data-field="localisation"]')).toHaveText("Géométrie propre");
+  await expect(page.locator('[data-field="localisation"]')).toContainText("Géométrie propre");
   await expect(page.locator("#data-entity-detail-map")).toBeVisible();
-  await expect(page.getByRole("button",{name:"Parties physiques · Tron-02",exact:true})).toBeVisible();
+  await expect(page.locator(".heritage-path").getByRole("button",{name:/Tron-02/})).toBeVisible();
   await page.getByRole("button",{name:"Fiche PDF"}).click();
   const report = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(report.locator("[data-report-count]")).toHaveText("1 désordre sélectionné");
@@ -113,7 +113,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await expect(page).toHaveURL(/\/carte\?/);
   await page.goBack();
   await expectLoadedFiche(page,id);
-  await expect(page.locator('[data-field=localisation]')).toHaveText("Géométrie propre");
+  await expect(page.locator('[data-field=localisation]')).toContainText("Géométrie propre");
   await page.locator("#data-entity-detail-back").click();
   await expect(page.locator("#view-filters [name=search]")).toHaveValue(searchText);
   await expect(rows.first().getByRole("button",{name:"Fiche",exact:true})).toBeFocused();
@@ -125,7 +125,7 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await page.locator("#toggle-heritage").click(); const tree=page.locator("#heritage-tree");
   await expect(tree.locator(".heritage-branch")).toHaveCount(4,{timeout:20000});
   await tree.locator(".tree-name[data-object-resource=systemes]").first().click();
-  await expect(page.locator("#data-entity-detail")).toContainText("Enfant direct");
+  await expect(page.locator("#data-entity-detail")).toContainText("Patrimoine rattaché");
   await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
   const contextReport = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(contextReport.locator("[data-report-family]")).toHaveValue("desordres");
@@ -358,7 +358,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   const pane=page.locator("#data-entity-detail"), left=pane.locator(".base-detail__object"),
     right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Carrousel",exact:true}),
     observations=right.getByRole("button",{name:"Observations",exact:true}), cards=right.locator("[data-observation-id]"),
-    globalAlbum=right.locator(".base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
+    globalAlbum=right.locator("[data-section=suivi] .base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
     next=globalAlbum.getByRole("button",{name:"Photo suivante"}), previous=globalAlbum.getByRole("button",{name:"Photo précédente"});
   await expect(left.locator("[data-section=technical]")).toHaveCount(1);
   await expect(left.locator("[data-section=reports]")).toHaveCount(1);
@@ -385,7 +385,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await capture(page,"observations-"+width);
     await mode.click();
     await expect(slide.locator("img")).toBeVisible();
-    await expect(slide).toContainText("Date de la photographie · 23/12/2024");
+    await expect(slide).toContainText("Date de prise de vue · 23/12/2024");
     await expect(counter).toHaveText("1 / 22");
     await checkPhoto(slide,1);
     await capture(page,"carrousel-"+width);
@@ -432,7 +432,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await expect(slide.locator("img")).toBeVisible();
   await checkPhoto(slide,9/16);
   await capture(page,"carrousel-date-observation-720");
-  await expect(slide.locator("figcaption").getByRole("button")).toHaveText(["Fiche ↗"]);
+  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
   await directFiche(page,"milieux_naturels",ficheId(814));
   await mode.click(); await expect(globalAlbum.getByText("Aucune photographie.")).toBeVisible();
   await expect(slide).toBeHidden();
@@ -440,7 +440,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await capture(page,"carrousel-sans-photo");
   const photo=await page.evaluate(async()=> (await BaseAccess.json("/api/consultation/recherche?famille=photos&q=Vue%20du%20site")).items[0].id);
   await directFiche(page,"photos",photo);
-  await expect(left).toContainText("Parent direct");
+  await expect(left.locator(".heritage-path")).toBeVisible();
   await expect(right).toBeVisible();
   for (const width of [1280,720]) {
     await page.setViewportSize({width,height:900});
@@ -469,7 +469,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
   await directFiche(page,"observations",ficheId(816));
   const single = await checkPhoto(slide,9/16);
   await expect(navigation).toBeHidden();
-  await expect(slide.locator("figcaption").getByRole("button")).toHaveText(["Fiche ↗"]);
+  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
   await capture(page,"observation-photo-unique-portrait");
   const emptyObservation = await page.evaluate(async id => (await BaseAccess.json(`/api/base/suivi/milieux_naturels/${id}?offset=0`)).items[0].id, ficheId(813));
   await directFiche(page,"observations",emptyObservation);
@@ -491,7 +491,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await photoLink.click();
     await checkPhoto(individual,ratio);
     await expect(left.locator("[data-section=technical] [data-field=valid]")).toHaveCount(1);
-    await expect(left.getByText("Parent direct",{exact:true})).toBeVisible();
+    await expect(left.locator(".heritage-path")).toBeVisible();
     const columns = await Promise.all([left.boundingBox(),right.boundingBox()]);
     expect(columns[1].x).toBeGreaterThan(columns[0].x + columns[0].width - 1);
     await capture(page,`fiche-photo-${orientation}-consultation`);

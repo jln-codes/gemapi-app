@@ -4140,7 +4140,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .base-followup__timeline { display: grid; gap: .25rem; margin-top: .3rem; }
 .base-followup__status { margin: .35rem 0; font-size: .83rem; color: var(--app-text-muted); }
 .base-followup__observation { border-bottom: 1px solid var(--app-border); }
-.base-followup__observation[open] > summary { background: #f3f6f4; }
+.base-followup__observation[open] > summary { background: var(--app-grey-light); }
 .base-followup__modes, .base-followup__navigation { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .base-followup__modes > button { min-height: 2rem; padding: .2rem .55rem; }
 .base-followup__modes [aria-pressed="true"] { color: var(--app-white); background: var(--app-green-dark); }
@@ -4165,11 +4165,11 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
   align-items: center;
   justify-content: center;
   width: 100%;
-  block-size: clamp(14rem, 62dvh, 42rem);
+  block-size: clamp(10rem, 24dvh, 18rem);
   padding: 0;
   border: 1px solid var(--app-border);
   border-radius: .3rem;
-  background: #f1f4f2;
+  background: var(--app-grey-light);
   cursor: zoom-in;
 }
 .base-followup__thumbnail:disabled { color: var(--app-text-muted); cursor: default; }
@@ -4926,4 +4926,44 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 }
 :root[data-theme="dark"] #map-read-detail .entity-form__extensions > button {
   background:var(--app-white); color:var(--app-text); border-color:var(--app-border-dark);
+}
+
+
+/* Galeries relationnelles : aperçu, miniatures et navigation dans la fiche. */
+.base-photo-sheet .base-followup__thumbnail, .base-followup__album .base-followup__thumbnail { block-size: clamp(14rem,62dvh,42rem); }
+.base-followup__strip { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .35rem; margin-block: .35rem; }
+.base-followup__strip:empty { display: none; }
+.base-followup__miniature {
+  display: grid; place-items: center; padding: 0; aspect-ratio: 4/3; overflow: hidden;
+  border: 1px solid var(--app-border); border-radius: .25rem; background: var(--app-grey-light);
+  color: var(--app-text-muted); font-size: .75rem; cursor: pointer;
+}
+.base-followup__miniature img { width: 100%; height: 100%; object-fit: cover; }
+.base-detail__children .base-detail__section { padding: .65rem .8rem; background: var(--app-grey-light); border-radius: .35rem; }
+.base-detail__children .base-followup__actions button { overflow-wrap: anywhere; min-width: 0; }
+.base-photo-dialog { background: var(--app-white); color: var(--app-text); border: 1px solid var(--app-border); border-radius: .4rem; }
+.data-page .base-detail__properties > .base-field--wide { grid-column: 1/-1; }
+.base-detail__properties > .base-field--wide { grid-template-columns: minmax(0,1fr); }
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__carousel {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .3rem .6rem; align-items: start;
+}
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__carousel > :is(.base-followup__status,.base-followup__slide) {
+  grid-column: 1/-1;
+}
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__carousel > .base-followup__slide {
+  display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: .75rem; align-items: start;
+}
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__carousel > .base-followup__slide[hidden] { display: none; }
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__carousel .base-followup__thumbnail {
+  block-size: clamp(8rem,15dvh,11rem);
+}
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__strip {
+  grid-template-columns: repeat(3,minmax(0,4rem)); margin: 0;
+}
+.base-detail__children:has([data-section="galerie-desordres"]) .base-followup__navigation { margin: 0; justify-content: end; }
+:root[data-theme="dark"] .base-followup__modes > [aria-pressed="true"] { background: #356e5e; color: #fff; }
+@container (max-width: 35rem) {
+  .base-detail__children:has([data-section="galerie-desordres"]) .base-followup__carousel > .base-followup__slide {
+    grid-template-columns: minmax(0,1fr);
+  }
 }

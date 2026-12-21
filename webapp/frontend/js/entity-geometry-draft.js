@@ -172,57 +172,27 @@
   }
 
   function mountReadDetail(container, detail, isCurrent) {
+    if (!detail.spatialNotice && !detail.reperage_metrique?.length) return;
     const doc = container.ownerDocument;
-    const source = {
-      associée: "Emprise des objets associés",
-      propre: "Géométrie propre",
-      rattachement: detail.famille === "prestations" ? "Géométrie héritée du rattachement" : "Géométrie du rattachement",
-      calculée: "Géométrie calculée sur le tracé de la digue",
-      aucune: "Sans géométrie",
-    };
-    function section(label, shape) {
-      const disclosure = doc.createElement("details");
-      disclosure.dataset.spatialRead = "";
-      const summary = doc.createElement("summary");
-      summary.textContent = label;
-      disclosure.append(summary);
-      disclosure.addEventListener("toggle", () => {
-        if (!disclosure.open || disclosure.childElementCount > 1 || !isCurrent()) return;
-        const content = doc.createElement("div");
-        disclosure.append(content);
-        if (detail.spatialNotice) {
-          const note = doc.createElement("p");
-          note.textContent = detail.spatialNotice;
-          disclosure.append(note);
-        }
-        if (detail.reperage_metrique) {
-          for (const [i, measure] of detail.reperage_metrique.entries()) {
-            const row = doc.createElement("p");
-            const label = detail.reperage_metrique.length === 1 ? "Position" : (i ? "Fin" : "Début");
-            if (measure.depuis_debut_m == null) {
-              row.textContent = label + " · projection sur l’axe non univoque.";
-              disclosure.append(row);
-              continue;
-            }
-            row.textContent = label + " projetée sur le tracé de la digue · " +
-              measure.depuis_debut_m.toFixed(3) + " m depuis le début · " +
-              measure.depuis_fin_m.toFixed(3) + " m depuis la fin · écart à la position réelle " +
-              measure.ecart_m.toFixed(3) + " m";
-            disclosure.append(row);
-          }
-        }
-        if (shape) {
-          const type = doc.createElement("p");
-          type.textContent = shape.type + (shape.type === "Polygon" ? " · anneau.sommet"
-            : shape.type === "MultiPolygon" ? " · partie.anneau.sommet"
-            : shape.type === "MultiLineString" ? " · partie.sommet" : "");
-          summary.after(type);
-        }
-        renderRead({container:content, geometry:shape, crs:businessCRS(detail.srid), isCurrent});
-      });
-      container.append(disclosure);
+    const section = doc.createElement("section");
+    section.dataset.spatialRead = "";
+    if (detail.spatialNotice) {
+      const note = doc.createElement("p");
+      note.textContent = detail.spatialNotice;
+      section.append(note);
     }
-    section("Coordonnées · " + (source[detail.origine] || "Localisation"), detail.geometry);
+    for (const [i, measure] of (detail.reperage_metrique || []).entries()) {
+      const row = doc.createElement("p");
+      const label = detail.reperage_metrique.length === 1 ? "Position" : (i ? "Fin" : "Début");
+      const metres = value => Math.round(value).toLocaleString("fr-FR") + "\u00a0m";
+      row.textContent = measure.depuis_debut_m == null
+        ? label + " · projection sur l’axe non univoque."
+        : label + " projetée sur le tracé de la digue · " +
+          metres(measure.depuis_debut_m) + " depuis le début · " +
+          metres(measure.depuis_fin_m) + " depuis la fin · écart " + metres(measure.ecart_m);
+      section.append(row);
+    }
+    container.append(section);
   }
 
   // Confirmed coordinates join the existing cartographic draft. Before
@@ -232,16 +202,24 @@
     const { coordinateEntry: entry, type, modeChoices, canvas } = geometry;
     const { endpoints, start, end, panel, accept, cancel, status, bornage } = entry;
     const reading = form.ownerDocument.createElement("section");
-    reading.dataset.spatialRead = ""; if (showReading) geometry.block.append(reading);
+    reading.dataset.spatialRead = "";
+    const disclosure = form.ownerDocument.createElement("details");
+    const summary = form.ownerDocument.createElement("summary");
+    summary.textContent = "Coordonnées du dessin";
+    disclosure.append(summary, reading);
+    if (showReading) geometry.block.append(disclosure);
+    disclosure.addEventListener("toggle", syncReading);
     let readSignature = null, readRuntime = null, readSequence = 0;
     function syncReading() {
       if (!showReading) return;
       const shape = getGeometry(), runtime = globalThis.BusinessRuntime;
+      disclosure.hidden = !shape;
+      if (!shape || !disclosure.open) return;
       const signature = JSON.stringify(shape ?? null);
       if (signature === readSignature && runtime === readRuntime) return;
       readSignature = signature; readRuntime = runtime;
       const sequence = ++readSequence;
-      renderRead({ container: reading, geometry: shape, request,
+      renderRead({ container: reading, geometry: shape, request, crs:getCRS(),
         isCurrent: () => sequence === readSequence && runtime === globalThis.BusinessRuntime
           && runtime?.isActive?.() !== false && signature === JSON.stringify(getGeometry() ?? null) });
     }

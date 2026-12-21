@@ -148,24 +148,22 @@ for (const role of ["lecteur", "prestataire", "gestion"])
       await login(page, role);
     }
     const mutations = writes(page, rec.id);
-    let first;
     for (const host of ["carte", "base"]) {
       await page.goto("/" + host + "?entity=desordres&id=" + rec.id);
-      const panel = page.locator("[data-spatial-read]").first();
-      await panel.locator("summary").click({ timeout: 45000 });
-      await expect(panel).toContainText("Géométrie propre");
-      await expect(panel).toContainText("Position — longitude (EPSG:4326)");
-      await expect(panel).toContainText("Position — latitude (EPSG:4326)");
-      await expect(panel).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
-      const coordinate = (label) =>
-        panel.locator("dt").filter({ hasText: label }).locator("+ dd").textContent();
-      expect(Number(await coordinate("latitude (EPSG:4326)"))).toBeCloseTo(50, 10);
-      expect(Number(await coordinate("longitude (EPSG:4326)"))).toBeCloseTo(3, 10);
-      const text = await panel.innerText();
-      if (first) expect(text).toBe(first);
-      else first = text;
-      if (role === "lecteur")
-        await expect(page.getByRole("button", { name: "Modifier", exact: true })).toHaveCount(0);
+      const panel = page.locator(host === "carte" ? "#map-read-detail" : "#data-entity-detail");
+      await expect(panel).toContainText("Géométrie propre",{timeout:45000});
+      await expect(panel.locator("[data-spatial-read] dt")).toHaveCount(0);
+      if (role !== "gestion")
+        await expect(panel.getByRole("button", { name: "Modifier", exact: true })).toHaveCount(0);
+    }
+    if (role === "gestion") {
+      await open(page,"desordres",rec.id);
+      await page.locator("#map-read-detail").getByRole("button",{name:"Modifier",exact:true}).click();
+      await form(page).getByText("Coordonnées du dessin",{exact:true}).click();
+      const coordinates = form(page).locator("[data-spatial-read]");
+      await expect(coordinates).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
+      await expect(coordinates).toContainText("Position — longitude (EPSG:4326)");
+      await expect(coordinates).toContainText("Position — latitude (EPSG:4326)");
     }
     expect(mutations).toHaveLength(0);
   });
@@ -233,9 +231,10 @@ test("Lecture paginée de deux parties et d’un trou, zéro et dernière coordo
   ];
   const rec = await create(page, { type: "MultiPolygon", coordinates: [[ring, hole], [separate]] });
   await open(page, "desordres", rec.id);
-  const details = page.locator("[data-spatial-read]").first();
-  await details.locator("summary").click();
-  await expect(details).toContainText("partie.anneau.sommet");
+  await expect(page.locator("#map-read-detail [data-spatial-read] dt")).toHaveCount(0);
+  await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
+  await form(page).getByText("Coordonnées du dessin",{exact:true}).click();
+  const details = form(page).locator("[data-spatial-read]");
   await expect(details.locator("dt")).toHaveCount(150);
   const next = details.getByRole("button", { name: "Sommets suivants" });
   await next.click();
@@ -243,7 +242,6 @@ test("Lecture paginée de deux parties et d’un trou, zéro et dernière coordo
   await expect(details).toContainText("Sommet 1.2.1");
   await expect(details).toContainText("Sommet 2.1.4");
   await expect(next).toBeDisabled();
-  await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
   await form(page).locator("[name=geometry_type]").selectOption("Point");
   await expect(mode(page, "lonlat")).toBeHidden();
   await expect(mode(page, "xy")).toBeHidden();
@@ -261,12 +259,11 @@ test("Carte hors réseau, lecture projetée et reprise de la saisie numérique",
   await context.setOffline(true);
   try {
     await page.goto("/carte?entity=desordres&id="+rec.id);
-    const detail = page.locator("#map-read-detail [data-spatial-read]").first();
-    await expect(detail).toBeAttached({timeout:15000});
-    await detail.locator("summary").click();
-    await expect(detail).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
+    await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
     await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
     const local = form(page);
+    await local.getByText("Coordonnées du dessin",{exact:true}).click();
+    await expect(local.locator("[data-spatial-read]")).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
     await local.locator("[type=radio][value=xy]").check();
     await local.locator("[name=coordinate_start_1]").fill("700012.5");
     await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
@@ -275,8 +272,9 @@ test("Carte hors réseau, lecture projetée et reprise de la saisie numérique",
     await local.getByRole("button", { name: "Confirmer les coordonnées" }).click();
     await local.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.locator("[data-count=pending]")).toHaveText("1");
-    await detail.locator("summary").click();
-    await expect(detail).toContainText("X : 700012.500");
+    await page.locator("#map-read-detail").getByRole("button", {name:"Modifier",exact:true}).click();
+    await local.getByText("Coordonnées du dessin",{exact:true}).click();
+    await expect(local.locator("[data-spatial-read]")).toContainText("X : 700012.500");
   } finally {
     if (!page.isClosed()) await context.setOffline(false);
   }
@@ -319,17 +317,15 @@ test("Observation rattachée, section AH indépendante et AH sans dessin en cons
     return { observation: observation.id, section: section.id, empty: empty.id };
   }, located.id);
   for (const host of ["carte", "base"]) {
-    for (const [family, id, origin, value] of [
-      ["observations", observation, "Géométrie du rattachement", "X : 700000.000"],
-      ["ah_sections", section, "Géométrie propre", "X : 700000.000"],
-      ["ah", empty, "Sans géométrie", "Géométrie non renseignée"],
+    for (const [family, id, origin] of [
+      ["observations", observation, "Géométrie héritée du parent"],
+      ["ah_sections", section, "Géométrie propre"],
+      ["ah", empty, host === "carte" ? "Sans géométrie" : "Aucune composante localisable"],
     ]) {
       await page.goto("/" + host + "?entity=" + family + "&id=" + id);
-      const detail = page.locator("[data-spatial-read]").first();
-      await detail.locator("summary").click({ timeout: 45000 });
-      await expect(detail).toContainText(origin);
-      await expect(detail).toContainText(value);
-      if (family === "ah") await expect(detail.getByText(/EPSG:4326/)).toHaveCount(0);
+      const detail = page.locator(host === "carte" ? "#map-read-detail" : "#data-entity-detail");
+      await expect(detail).toContainText(origin,{timeout:45000});
+      await expect(detail.locator("[data-spatial-read] dt")).toHaveCount(0);
     }
   }
 });
@@ -445,7 +441,6 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
   expect(point.champs.geometry.coordinates[1]).toBeCloseTo(50.01, 10);
   await open(page, "desordres", record.id);
   const reading = page.locator("[data-spatial-read]").first();
-  await reading.locator("summary").click();
   await expect(reading).toContainText("Position projetée sur le tracé de la digue");
-  await expect(reading).toContainText("écart à la position réelle 0.000 m");
+  await expect(reading).toContainText("écart 0\u00a0m");
 });

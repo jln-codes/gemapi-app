@@ -20,9 +20,12 @@ Le fil d’Ariane de la fiche donne accès aux parents de gestion. Dans Base, ou
 
 **Ouvrir dans Vues** affiche l’objet patrimonial et son périmètre. Changez de famille pour explorer ses descendants. Les actions **Voir sur Carte** et **Voir dans Base** fonctionnent aussi lorsque la synchronisation des fiches est désactivée. Dans le même onglet, utilisez le retour du navigateur pour retrouver votre écran précédent.
 
-Dans **Suivi**, **Observations** présente les observations avec leurs photos. **Carrousel** permet de parcourir les photos de l’objet par date. Le bouton **Fiche** ouvre les caractéristiques d’une photo. Les droits d’édition permettent de la modifier depuis sa fiche individuelle. Les statuts **Validé** et **Validée** figurent dans **Informations techniques**.
+Les fiches de Base réunissent les caractéristiques, la carte et les relations patrimoniales à gauche, le suivi et les photographies à droite. Les galeries de patrimoine distinguent **Désordres**, **Observations directes** et **Prestations**. Elles présentent uniquement les rattachements directs et les associations explicites des prestations. Ouvrez la fiche d'un enfant pour consulter ses photographies. Un désordre présente les photos de toutes ses observations. Une observation ou une prestation présente son propre album.
 
-Les dates de consultation apparaissent au format jour/mois/année. Les heures affichées suivent le fuseau horaire du navigateur. Les exports structurés conservent les valeurs d’origine.
+Cliquez sur une miniature pour sélectionner une photo, puis sur l'aperçu pour l'agrandir. Les flèches permettent de parcourir l'album. Les liens sous la photo et dans le dialogue ouvrent sa fiche, son observation ou sa prestation propriétaire et, le cas échéant, son désordre. La galerie fait apparaître les originaux indisponibles. **Observations** conserve l'accès au suivi, y compris sans photo, et **Carrousel** permet de parcourir l'album.
+
+Les dates de consultation apparaissent au format jour/mois/année. Les heures affichées suivent le fuseau horaire du navigateur. Les longueurs et surfaces géométriques sont affichées à l'unité, les quantités conservent leur précision. Les valeurs d'origine restent disponibles pour les calculs et exports. Les coordonnées détaillées du dessin se consultent dans les outils d'édition géométrique.
+
 
 Dans le panneau Patrimoine de Carte, les cases définissent le périmètre affiché. Au départ, tous les objets sont inclus. Décochez une branche pour en retirer l’objet et ses descendants. Une case mixte indique une branche partiellement incluse. Une digue présente sous son système et son cours d’eau conserve le même état aux deux endroits.
 
@@ -32,7 +35,7 @@ Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation d
 
 ## Saisir et réorganiser
 
-Choisissez **Bureau** ou **Collecte terrain** dans **Saisie**. Au bureau, les nouvelles fiches qui comportent une validation sont proposées validées. Sur le terrain, elles restent à vérifier, même en ligne. Laissez vide une désignation marquée **Automatique si vide** pour que le serveur la réserve.
+Base et Carte utilisent le contexte bureau. La PWA utilise le contexte terrain, connectée ou hors connexion. Au bureau, les nouvelles fiches qui comportent une validation sont proposées validées. Sur le terrain, elles restent à vérifier, même en ligne. Laissez vide une désignation marquée **Automatique si vide** pour que le serveur la réserve.
 
 Pour changer le parent d’un composant, y compris d’un réseau ou équipement, choisissez **Transférer**. Vérifiez le parent actuel, choisissez la nouvelle famille de rattachement et l’objet, puis prévisualisez les conséquences. Un lien de prestation peut subsister hors de la nouvelle branche.
 

@@ -43,11 +43,11 @@
     }
     function followupState() {
       const rows = Array.from(view.children?.querySelectorAll?.("[data-observation-id]") || []);
-      const carousel = view.children?.querySelector?.(".base-followup__carousel");
+      const carousel = view.children?.querySelector?.("[data-section=suivi] .base-followup__carousel");
       const albums = Array.from(view.children?.querySelectorAll?.("[data-gallery-for]") || []);
       const localIndices = Object.fromEntries(albums.map(album => [album.dataset.galleryFor, Number(album.dataset.photoIndex || 0)]));
       return { localIndices, observations: rows.filter(row => row.open).map(row => row.dataset.observationId), observationCount: rows.length,
-        photosMode: Boolean(carousel && !carousel.hidden), photoIndex: Number(carousel?.dataset.photoIndex || 0) };
+        photosMode: Boolean(view.children?.querySelector?.("[data-section=suivi] .base-followup__modes > button:nth-child(2)[aria-pressed=true]")), photoIndex: Number(carousel?.dataset.photoIndex || 0) };
     }
     function snapshot() { return target && { ...target, scroll: view.scroll.hidden || editContext?.parent ? readScroll : view.scroll.scrollTop,
       sections: [...view.slots].filter(([, section]) => section.open).map(([key]) => key),

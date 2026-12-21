@@ -60,6 +60,7 @@ jobs:
             test_base_consultation.BaseConsultationTest.test_invalid_view_filters_never_widen_queries_or_exports \
             test_base_consultation.BaseConsultationTest.test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial \
             test_base_consultation.BaseConsultationTest.test_exports_selection_geometry_and_media \
+            test_base_consultation.BaseConsultationTest.test_patrimonial_photo_galleries \
             test_base_consultation.BaseConsultationTest.test_reports_scopes_and_individual \
             test_web_media_901.WebMedia904.test_network_photo_keeps_branch_after_reclassification \
             test_web_media_901.WebMedia904.test_milieux_naturels_conservent_les_chemins_enregistres \

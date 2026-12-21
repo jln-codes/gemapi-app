@@ -32,7 +32,7 @@
     categorie_desordre:"Catégorie",cote:"Côté",type_prestation:"Type de prestation",capture_le:"Acquisition du dessin",
     source:"Origine de la donnée",nombre_points:"Nombre de points",nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
     etat_reference:"État de la référence", mode_geometrique:"Mode géométrique",origine_mesures:"Provenance du dessin",
-    surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
+    surface_m2:"Surface mesurée", longueur_m:"Longueur mesurée", quantite:"Quantité déclarée",
     dernier_niveau_urgence_id:"Urgence de la dernière observation", derniere_observation_id:"Dernière observation",
     cree_le:"Créé le", cree_par:"Créé par", modifie_par:"Modifié par", date_modification:"Modifié le",
     geometry:"Localisation", identite:"Identifiant"};
@@ -884,16 +884,16 @@
       active = data; selectedObject = {resource:key,item:{id,libelle:data.libelle}}; syncUrl();
       if (status) status.textContent = "";
       selectionGeometry = data.geometry && {type:"Feature", geometry:data.geometry,properties:data.champs};
-      const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre",
-        associée:"Emprise des objets associés",calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie héritée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
+      const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre, indépendante du parent",
+        associée:"Géométrie issue des objets associés",calculée:"Tracé calculé sur la digue",rattachement:"Géométrie héritée du parent",référence:"Géométrie de référence"})[data.origine]};
       const fields = {};
       for (const name of Object.keys(values)) {
         if ((name.endsWith("_id") && name.slice(0,-3) in values) ||
             (["designation","nom","libelle"].includes(name) && values[name] === data.libelle)) continue;
         const validation = EntityFormView.validationLabel(name,key);
-        const technical = name === "identite" || name === "id" || name.endsWith("_id") ||
-          ["cree_le","cree_par","modifie_par","date_modification","version","storage_key"].includes(name);
-        const section = technical ? "technical" : name === "geometry" ? "geometry" : ["nom","designation","libelle"].includes(name)
+        const technical = Boolean(validation) || name === "identite" || name === "id" || name.endsWith("_id") ||
+          ["cree_le","cree_par","modifie_par","date_modification","version","storage_key","id_cible","famille_cible","type_geometrie_postgis","mode_geometrique"].includes(name);
+        const section = technical ? "technical" : ["geometry","mode_geometrique","origine_mesures","capture_le","nombre_points","longueur_m","surface_m2","surface_ha","surface_km2","type_geometrie"].includes(name) ? "geometry" : ["nom","designation","libelle"].includes(name)
           ? "identification" : name.endsWith("_id") ? "classification" : "characteristics";
         (fields[section] ||= []).push({name,kind:"output",label:validation || fieldLabel(name)});
       }
@@ -906,12 +906,12 @@
       }
 
       for (const [name,control] of view.controls) {
-        const value = values[name];
-        control.textContent = typeof value === "boolean" ? (value ? "Oui" : "Non")
+        const value = EntityFormView.readMode(name,values[name]);
+        control.textContent = EntityFormView.readMeasure(name,value) ?? (typeof value === "boolean" ? (value ? "Oui" : "Non")
           : (DisplayDate.isField(name) ? DisplayDate.format(value) : Array.isArray(value) ? value.join(" · ")
             : value && typeof value === "object" ? Object.entries(value).filter(([k]) => k !== "id")
               .map(([k,v]) => DisplayDate.isField(k) ? DisplayDate.format(v) : v).filter(v => v != null).join(" · ")
-            : value) ?? "Non renseigné";
+            : typeof value === "number" || name === "quantite" ? EntityFormView.readNumber(value) : value) ?? "Non renseigné");
       }
       EntityGeometryDraft.mountReadDetail(view.extensions, data, () => active === data && view.element.isConnected);
       host.replaceChildren(view.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
@@ -961,31 +961,31 @@
         gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
       }
       view.context.append(button("Voir dans Base", () => openBase({resource:key,item:{id}})));
-      const objectLink = row => button(catalogue.get(row.famille).titre+" · "+row.libelle,
-        () => perform(inspect(row.famille,row.id)));
-      if (data.parent) {
-        const parentHeading = document.createElement("h3"); parentHeading.textContent = "Rattachement";
-        view.extensions.append(parentHeading,objectLink(data.parent));
-        if (!data.geometry) view.extensions.append(button("Localiser le rattachement", () =>
-          perform(zoom(data.parent.famille,data.parent.id))));
-      }
       const heading = document.createElement("h3");
-      heading.textContent = data.parent ? "Autres objets liés" : "Objets liés";
+      heading.textContent = "Objets liés";
       view.extensions.append(heading);
+      const ancestors = new Set();
+      let relationCount = 0;
       const relationGroups = new Map();
       async function relations(offset) {
         const page = await read("/api/consultation/"+key+"/"+id+"/relations?offset="+offset,signal);
-        if (!offset && page.chemin?.length)
+        if (!offset && page.chemin?.length) {
+          for (const row of page.chemin) ancestors.add(row.famille + ":" + row.id);
           view.general.prepend(HeritagePanel.breadcrumb(page.chemin,data.libelle,
             family => catalogue.get(family).titre, (family,id) => perform(inspect(family,id))));
-        const items = page.items.filter(row => row.famille !== data.parent?.famille || row.id !== data.parent?.id);
-        if (!items.length && !offset && page.suite === null)
-          heading.textContent = data.parent ? "Aucun autre objet lié" : "Aucun objet lié";
+        }
+        const items = page.items.filter(row => !(row.liens.length === 1 && row.liens[0] === "Parent direct" &&
+          ancestors.has(row.famille + ":" + row.id)));
+        if (!offset && !data.geometry && data.parent && ancestors.has(data.parent.famille + ":" + data.parent.id))
+          view.context.append(button("Localiser le rattachement", () => perform(zoom(data.parent.famille,data.parent.id))));
+        relationCount += items.length;
+        heading.hidden = !relationCount && page.suite === null;
         for (const row of items) {
           const line = document.createElement("div"); line.className = "map-read-relation";
           const role = document.createElement("small");
-          role.textContent = row.liens.join(" · ");
-          line.append(role,button(row.libelle, () => perform(inspect(row.famille,row.id))));
+          role.textContent = row.liens.filter(link => link !== "Enfant direct").join(" · ");
+          line.append(button(row.libelle, () => perform(inspect(row.famille,row.id))));
+          if (role.textContent) line.append(role);
           const groupKey = row.famille;
           if (!relationGroups.has(groupKey)) {
             const group = document.createElement("section");

@@ -64,10 +64,10 @@
       .filter(([k]) => m?.[k] != null)
       .map(([k,u]) => Number(m[k]).toLocaleString("fr-FR")+" "+(u==="points" && m[k]===1?"point":u)).join(" · ");
   }
-  function intervals(host, rows) {
+  function intervals(host, rows, reading = false) {
     for (const row of rows) host.append(node("div",row.designation+" · "+
       [row.debut_m,row.fin_m].map(x => Number(x).toLocaleString("fr-FR")).join(" – ")+" m · "+
-      Number(row.longueur_m).toLocaleString("fr-FR")+" m"));
+      (reading ? EntityFormView.readMeasure("longueur_m",row.longueur_m) : Number(row.longueur_m).toLocaleString("fr-FR")+" m")));
   }
   function previewShape(host, shape, {basemap = false, isCurrent = () => true} = {}) {
     if (!shape) return;
@@ -83,7 +83,7 @@
     let disposed = false;
     const fit = () => {
       if (!disposed && canvas.isConnected && canvas.clientWidth && layer.getBounds().isValid())
-        map.invalidateSize().fitBounds(layer.getBounds(),{padding:[10,10]});
+        map.invalidateSize().fitBounds(layer.getBounds(),{padding:[10,10],animate:false});
     };
     requestAnimationFrame(fit);
     const resize = basemap ? new ResizeObserver(fit) : null;
@@ -171,8 +171,10 @@
     const selected = new Map((previous?.links || existing).map(link=>[link.famille+link.objet,{...link}]));
     const mode = select(host,"Origine de l’emprise",[own,parent,associated].map(s=>[s,modeLabels[s]]));
     mode.value = previous?.mode || state?.mode_geometrique || (geometry ? own : parent);
+    const geometryNotice = node("p");
+    geometryNotice.className = "entity-form__help";
     const historical = node("div");
-    host.append(historical);
+    host.append(geometryNotice,historical);
     const recorded = state ? [modeLabels[state.mode_geometrique],state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ") : "";
     const main = () => {
       const field = spec.champs.find(f=>f.parent_unique && (controls.get(f.name)?.value || fixed[f.name]));
@@ -180,6 +182,7 @@
     };
     const drawers = [];
     function render() {
+      geometryNotice.textContent = EntityFormView.readMode("mode_geometrique",mode.value) + ".";
       if (geometry) geometry.hidden = mode.value !== own;
       if (!geometry && mode.value===own && state?.mode_geometrique!==own)
         historical.textContent = "Pour dessiner une emprise propre, ouvrez la prestation dans Carte.";
@@ -589,7 +592,7 @@
     });
     host.prepend(button,message);
   }
-  async function relations(host,api,key,id,navigate,refresh,transfer) {
+  async function relations(host,api,key,id,navigate,refresh,transfer,followup = host) {
     const actions = section(host);
     actions.classList.add("business-relations","business-actions");
     actions.setAttribute("role","group");
@@ -617,20 +620,19 @@
         const rights = api.capabilities.get(segments);
         if (rights?.creation || rights?.edition || rights?.suppression)
           block.append(api.button("Découpage de la digue",()=>divide(api,axis,done)));
-        if (key==="digues" && state.longueur_m!=null) block.append(node("div",`Longueur de la digue · ${Number(state.longueur_m).toLocaleString("fr-FR")} m`));
-        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}]);
+        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}],true);
       }
       if (key==="prestations") {
-        block.append(node("strong",modeLabels[state.mode_geometrique]),node("div",measures(state.mesures)));
         for (const disorders of [false,true]) {
           const rows = spec.objets.filter(r=>(r.famille==="desordres")===disorders);
           if (!rows.length) continue;
-          const links = section(block,disorders?"Désordres associés":"Composants associés");
+          const links = section(disorders && followup !== host ? followup : block,disorders?"Désordres associés":"Composants associés");
           for (const r of rows) links.append(api.button([r.designation,family(r.famille),r.parent,
             r.contribue_emprise?"Contributeur":"Informatif"].filter(Boolean).join(" · "),()=>navigate(r.famille,r.objet)));
         }
       } else if (spec.associations?.length) {
-        const links = section(block,"Prestations associées");
+        followup.hidden = false;
+        const links = section(followup,"Prestations associées");
         for (const r of spec.associations) links.append(api.button(r.designation+" · "+
           (r.contribue_emprise?"Contributeur":"Informatif"),()=>navigate("prestations",r.prestation_id)));
       }

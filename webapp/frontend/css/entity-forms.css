@@ -222,7 +222,7 @@ body.pwa-standalone .entity-form__geometry-methods .geometry-method-button {
   align-items: start;
 }
 .entity-form__section > :is(.entity-form__section-title,.entity-form__date-range,.entity-form__help),
-.entity-form__section > .entity-form__field:has(textarea) { grid-column: 1/-1; }
+.entity-form__section > :is(.entity-form__field:has(textarea),.entity-form__field--wide) { grid-column: 1/-1; }
 .entity-form__section[data-section="technical"] > summary { cursor: pointer; }
 details.entity-form__section[data-section="technical"]:not([open]) > :not(summary) { display:none; }
 .entity-form__control:is(output) { font-weight: 560; }
@@ -311,3 +311,17 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
   .entity-form__geometry > .entity-form__geometry-actions button { min-height:2.75rem; }
 }
 .entity-form__geometry > .entity-form__geometry-actions:not(:has(> :not([hidden]))) { display:none; }
+
+/* Les commandes d'un même dessin restent groupées dans le panneau compact. */
+.entity-form__geometry-methods > button { flex: 0 1 auto; }
+.entity-form__geometry-methods > button:not([hidden]) { min-height: 2rem; }
+body.pwa-standalone .entity-form__geometry-methods > button:not([hidden]) { min-height: 2.75rem; }
+#map-read-detail .map-read-relation { align-items: baseline; border-bottom: 1px solid var(--app-separator); }
+#map-read-detail .map-read-relation > button:not(.entity-photo-preview) {
+  border: 0; background: transparent; padding: .3rem 0; color: var(--app-green-dark);
+}
+#map-read-detail .map-read-relation > button:hover { text-decoration: underline; }
+#map-read-detail .map-read-relation small { flex-basis: auto; }
+
+body.pwa-standalone .entity-form__geometry-methods.has-own-drawing { display: flex; flex-wrap: wrap; }
+body.pwa-standalone .entity-form__geometry-methods.has-own-drawing > .geometry-method-button { width: auto; }

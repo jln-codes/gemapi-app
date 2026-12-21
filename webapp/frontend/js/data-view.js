@@ -77,7 +77,7 @@
       }, "transfer-object");
     }
     void BusinessEditing.relations(view.extensions,GemapiEditing,key,id,navigate,
-      target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer);
+      target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer,view.children);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
     if (item.payload.geometry) view.preview?.(item.payload.geometry,isCurrent);
@@ -103,7 +103,7 @@
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     const children = BusinessEditing.children(GemapiEditing,key).filter(child => !["observations","photos"].includes(child.family));
     if (children.length) {
-      const group = view.slot("create-children","Ajouter à cette fiche",{parent:view.children,collapsed:true});
+      const group = view.slot("create-children","Ajouter à cette fiche",{parent:view.extensions,collapsed:true});
       for (const child of children) {
         const inBase = ["desordres","troncons_virtuels","prestations"].includes(child.family);
         group.append(view.button("Créer · " + (definitions[child.family]?.label || child.family) + (inBase ? "" : " sur Carte"),
@@ -111,13 +111,19 @@
       }
     }
     const relationGroups = new Map();
+    const ancestors = new Set((item.links.chemin || []).map(row => row.famille + ":" + row.id));
     function append(page) {
       for (const row of page.items) {
         if ((item.definition.observationParent && row.famille === "observations" && row.liens.includes("Enfant direct")) ||
             (["observations","prestations"].includes(key) && row.famille === "photos")) continue;
+        if (row.liens.length === 1 && row.liens[0] === "Parent direct" &&
+            ancestors.has(row.famille + ":" + row.id)) continue;
+        const activity = ["desordres","observations","prestations","photos"].includes(row.famille);
         const child = row.liens.includes("Enfant direct");
-        const block = view.slot(row.liens.join("-"),row.liens.join(" · "),{parent:child ? view.children : view.extensions});
-        const groupKey = row.liens.join("-")+"-"+row.famille;
+        const section = activity ? "objets-suivis" : child ? "enfants" : "relations";
+        const block = view.slot(section,activity ? "Objets de suivi" : child ? "Patrimoine rattaché" : "Relations",{parent:activity ? view.children : view.extensions});
+        if (activity) view.children.hidden = false;
+        const groupKey = section + "-" + row.famille;
         if (!relationGroups.has(groupKey)) {
           const group = view.node("div","entity-relation-group");
           group.append(view.node("h4",null,definitions[row.famille].label));
@@ -126,6 +132,8 @@
         }
         const entry = view.node("div","base-relation");
         entry.append(view.button(row.libelle,() => navigate(row.famille,row.id)));
+        const roles = row.liens.filter(role => role !== "Enfant direct");
+        if (roles.length) entry.append(view.node("small","base-detail__qualification",roles.join(" · ")));
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
             if (!detail.getState().editing) locate(row.famille,row.id);
@@ -150,8 +158,6 @@
         });
         (item.definition.hasChildren ? view.children : view.extensions).append(button);
       }
-      if (item.definition.hasChildren && !view.children.childElementCount)
-        view.children.append(view.node("p","base-followup__status","Aucun objet enfant rattaché."));
     }
     append(item.links);
     if (key === "digues") {

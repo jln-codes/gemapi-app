@@ -26,8 +26,16 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
   Les compteurs ouvrent Vues avec le périmètre et les critères du bilan.
 - `GET /api/base/suivi/{famille}/{id}` pagine les observations directement
   rattachées, de la plus récente à la plus ancienne. Pour une observation ou
-  une prestation, il livre les métadonnées de son album par ordre puis UUID.
-  La lecture du média passe par `GET /api/photos/{photo_id}/content`.
+  une prestation, il livre les métadonnées de son album. Le paramètre
+  `photographies=true` donne l’album agrégé des observations du parent.
+  Pour un patrimoine, `galerie=desordres|observations|prestations` sélectionne
+  les photos du suivi direct, les photos d’observations directes ou celles des
+  prestations directement rattachées ou associées. Aucune remontée récursive
+  depuis les enfants. Chaque page contient au plus 20 photos distinctes,
+  classées par date de prise de vue (à défaut date d’observation ou fin de
+  prestation), puis UUID croissant. Les métadonnées identifient le propriétaire
+  et le désordre éventuel. Les aperçus et originaux sont lus sous les droits de
+  la session par `GET /api/photos/{photo_id}/content`.
 
 [Guide de consultation](frontend/consultation.md) · [Contrat des mutations](../docs/GEMAPI-MUTATIONS.md)
 

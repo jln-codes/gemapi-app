@@ -61,6 +61,77 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                         self.admin.execute("DELETE FROM observations WHERE id=%s", (obs,))
             self.assertEqual(c.get(f"/api/base/suivi/prestations/{uuid4()}?photographies=true").json()["items"], [])
 
+    def test_patrimonial_photo_galleries(self):
+        component, digue = self.admin.execute(
+            "SELECT id,digue_id FROM parties_physiques WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1"
+        ).fetchone()
+        disorder, direct_obs, disorder_obs, direct_service, linked_service = [uuid4() for _ in range(5)]
+        self.admin.execute("""INSERT INTO desordres(id,partie_physique_id,date_debut)
+            VALUES (%s,%s,'2024-01-01')""",(disorder,component))
+        self.admin.execute("""INSERT INTO observations(id,partie_physique_id,date_observation)
+            VALUES (%s,%s,'2024-12-01')""",(direct_obs,component))
+        self.admin.execute("""INSERT INTO observations(id,desordre_id,date_observation)
+            VALUES (%s,%s,'2024-12-02')""",(disorder_obs,disorder))
+        for fk, parent, service in (("partie_physique_id",component,direct_service),("digue_id",digue,linked_service)):
+            self.admin.execute(sql.SQL("""INSERT INTO prestations(id,{},designation,type_prestation_id,
+                prestataire_id,technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT %s,%s,'Galerie témoin',type_prestation_id,prestataire_id,technicien_id,statut_id,
+                date_debut,date_fin,ST_PointOnSurface(geom),'Prestation' FROM prestations
+                WHERE geom IS NOT NULL ORDER BY id LIMIT 1""").format(sql.Identifier(fk)),(service,parent))
+        self.admin.execute("""INSERT INTO prestations_objets(prestation_id,partie_physique_id,contribue_emprise)
+            VALUES (%s,%s,false)""",(linked_service,component))
+        self.admin.execute("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+            VALUES (%s,%s,true)""",(linked_service,disorder))
+        expected = {}
+        for category, fk, parents in (("desordres","observation_id",[disorder_obs]),
+                                      ("observations","observation_id",[direct_obs]),
+                                      ("prestations","prestation_id",[direct_service,linked_service])):
+            ids = [uuid4() for _ in parents]
+            expected[category] = set(map(str,ids))
+            for parent, photo in zip(parents,ids):
+                self.admin.execute(sql.SQL("INSERT INTO photos(id,{},date_photo) VALUES (%s,%s,'2099-12-31')")
+                    .format(sql.Identifier(fk)),(photo,parent))
+        try:
+            for user in ("lecture","prestation","patrimoine"):
+                with self.login(user) as client:
+                    seen = set()
+                    for category, ids in expected.items():
+                        path = f"/api/base/suivi/parties_physiques/{component}?galerie={category}"
+                        response = client.get(path)
+                        self.assertEqual(response.status_code,200,response.text)
+                        rows = response.json()["items"]
+                        actual = {r["id"] for r in rows}
+                        self.assertEqual(len(actual),len(rows))
+                        self.assertTrue(ids <= actual)
+                        self.assertFalse(actual & seen)
+                        self.assertFalse(any("storage_key" in r for r in rows))
+                        seen.update(actual)
+                        ancestor = client.get(f"/api/base/suivi/digues/{digue}?galerie={category}").json()
+                        ancestor_ids = {r["id"] for r in ancestor["items"]}
+                        if category == "prestations":
+                            direct = {r["id"] for r in rows if r["prestation_id"] == str(direct_service)}
+                            self.assertFalse(direct & ancestor_ids)
+                        else:
+                            self.assertFalse(ids & ancestor_ids)
+                    local = client.get(f"/api/base/suivi/desordres/{disorder}?photographies=true").json()
+                    self.assertEqual({r["id"] for r in local["items"]},expected["desordres"])
+                    self.assertEqual(local["items"][0]["desordre_id"],str(disorder))
+                    self.assertEqual(client.get(f"/api/base/suivi/parties_physiques/{component}?galerie=prestations&offset=100000").json()["items"],[])
+            with self.login("lecture") as client:
+                self.admin.execute("REVOKE SELECT ON photos FROM milieux_consultation")
+                try:
+                    denied = client.get(f"/api/base/suivi/parties_physiques/{component}?galerie=prestations")
+                    self.assertIn(denied.status_code,(401,403))
+                finally:
+                    self.admin.execute("GRANT SELECT ON photos TO milieux_consultation")
+        finally:
+            self.admin.execute("DELETE FROM photos WHERE observation_id=ANY(%s) OR prestation_id=ANY(%s)",
+                               ([direct_obs,disorder_obs],[direct_service,linked_service]))
+            self.admin.execute("DELETE FROM prestations_objets WHERE prestation_id=%s",(linked_service,))
+            self.admin.execute("DELETE FROM prestations WHERE id=ANY(%s)",([direct_service,linked_service],))
+            self.admin.execute("DELETE FROM observations WHERE id=ANY(%s)",([direct_obs,disorder_obs],))
+            self.admin.execute("DELETE FROM desordres WHERE id=%s",(disorder,))
+
     def test_photo_variants_keep_the_original_and_bound_the_preview(self):
         from PIL import Image
         with self.login("lecture") as client:
