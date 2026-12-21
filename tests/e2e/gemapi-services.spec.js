@@ -101,6 +101,7 @@ test("services sur demande, changement d’échéance, popup et effacement à la
   await expect(page.locator("#lidar-status")).toContainText(/503|Aucun SE\/AH/, {timeout:20000});
   await page.locator("#lidar-toggle").uncheck();
   await page.locator("#toggle-map-legend").click();
+  await page.locator("#toggle-integrations").click();
   await page.locator("#toggle-ai").click();
   await page.locator("#ai-message").fill("Combien de digues ?");
   await page.locator("#ai-send").click();

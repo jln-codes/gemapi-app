@@ -73,7 +73,7 @@ class DataViewTest(unittest.TestCase):
         self.assertIn("align-self: stretch", navigation_rule)
 
     def test_map_page_contains_only_map_navigation_modules(self):
-        for label in ("Créer", "Outils", "Assistant IA"):
+        for label in ("Créer", "Outils", "Intégrations", "Mistral AI"):
             self.assertIn(label, self.header_script)
         self.assertIn('id="toggle-heritage"', self.header_script)
         self.assertNotIn('id="toggle-queries"', self.map_page)

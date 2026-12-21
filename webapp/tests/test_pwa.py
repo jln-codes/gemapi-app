@@ -477,7 +477,7 @@ setTimeout(() => {
             ".map-page #status",
         ):
             self.assertNotIn(selector, standalone)
-        for visible_label in ("Créer", "Assistant IA"):
+        for visible_label in ("Créer", "Mistral AI"):
             self.assertIn(visible_label, header)
         self.assertIn('id="toggle-heritage"', header)
         self.assertIn('canAccessData = !standalone && Number(width) >= DATA_MIN_WIDTH', header)

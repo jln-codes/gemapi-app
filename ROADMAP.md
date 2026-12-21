@@ -33,18 +33,17 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Priorité | Chantier | Statut et dépendance |
 |---:|---|---|
-| 1 | GEMAPI-MENUS-01 | Prévu ; menu Intégrations Base/Carte, priorité suivante. |
-| 2 | GEMAPI-TRONCONS-01B-PG | À arbitrer ; changement de modèle et convergence SQLite 923 soumis à validation explicite. |
-| 3 | Nouvelle recette RECETTE-02A | En cours ; actualisation de l’instance isolée sur autorisation. |
-| 4 | GEMAPI-VUES-01 | Prévu. |
-| 5 | Rapports Prestations/Désordres | Prévu ; harmonisation à cadrer. |
-| 6 | Cartographie native et impression PDF | Prévu. |
-| 7 | Création cartographique des tronçons | Prévu ; borne sur l’axe de digue. |
-| 8 | Préparation hors connexion | À préciser ; simplification des périmètres. |
-| 9 | Organisation générale des menus et intégrations optionnelles | À arbitrer ; chantier ultérieur. |
-| 10 | RECETTE-02B et RECETTE-02C | Prévu après validation ; PostgreSQL distant, performances, PWA physique et multiutilisateur. |
+| 1 | GEMAPI-TRONCONS-01B-PG | À arbitrer ; convergence SQLite 923 et passage au modèle PostgreSQL 910 soumis à validation explicite. |
+| 2 | GEMAPI-VUES-01 | Prévu ; ergonomie des Vues relationnelles. |
+| 3 | Rapports Prestations/Désordres | Prévu ; harmonisation des rapports et de leurs accès. |
+| 4 | Cartographie native et impression PDF | Prévu. |
+| 5 | Création cartographique des tronçons | Prévu ; accrochage de la borne à l’axe de la digue. |
+| 6 | Actualisation et reprise de RECETTE-02A | En cours ; actualisation de l’instance isolée sur autorisation après les travaux locaux précédents. |
+| 7 | Préparation hors connexion | À préciser ; simplification des périmètres. |
+| 8 | RECETTE-02B | Prévu après validation ; PostgreSQL distant et performances opérationnelles. |
+| 9 | RECETTE-02C | Prévu après validation ; smartphone physique et multiutilisation. |
 
-Priorités indicatives, avec cycles humains intermédiaires sur autorisation. Les travaux différés et réserves des sections suivantes restent ouverts.
+Ordre validé pour préparer un candidat de recette locale complet et limiter les reconstructions d’images Docker. Les chantiers suivants et l’actualisation de RECETTE-02A nécessitent leur autorisation respective. Les travaux différés et réserves des sections suivantes restent ouverts.
 
 Les réserves environnementales et cartographiques entrent dans la recette de l’instance cible.
 
@@ -71,7 +70,7 @@ Le [contrat canonique GEMAPI 922 complet](https://github.com/jln-codes/gemapi-qg
 
 - **Intégrations différées après stabilisation Web/PWA.** Kraaft en lecture seule et qualification métier, adaptateur IA OpenAI, Mistral et DeepSeek, IA-02, Pl@ntNet, Seek et iNaturalist, import photographique en masse non prioritaire, GEMAPI-SERVICES-01. Réexamen de l'extension QGIS/PostgreSQL suspendu jusqu’à arbitrage ; l'export de projet QGIS est traité séparément ci-dessous. Aucun de ces sujets ne conditionne la convergence.
 
-- **Prévu — GEMAPI-MENUS-01, prochain chantier prioritaire.** Dans Base et Carte, remplacer le bouton Assistant IA isolé par le menu Intégrations avec, dans cet ordre, QGIS (modale temporaire « Chantier en cours »), Mistral AI (assistant existant), Kraaft (modale temporaire « Chantier en cours »). Employer les symboles graphiques SVG approuvés, sans leur nom déjà affiché en texte. Dans la PWA, conserver un bouton direct Mistral AI sans logo, ni accès à QGIS ou Kraaft. Préserver les parcours existants et la suspension du kit QGIS PostgreSQL. Aucun changement de modèle.
+- **Implémenté le 21 décembre 2026 — GEMAPI-MENUS-01, réserve de recette humaine.** Menu Intégrations commun à Base et Carte, dans l’ordre QGIS, Mistral AI, Kraaft, avec les symboles SVG approuvés. QGIS et Kraaft ouvrent une modale « Chantier en cours » ; Mistral AI ouvre l’assistant existant. Bouton direct Mistral AI sans logo dans la PWA. Qualification ciblée des thèmes, du clavier et des commandes tactiles simulées. Les rapports, menus généraux, options Docker et intégrations effectives restent des chantiers distincts. Le kit QGIS PostgreSQL reste suspendu. Modèle 909 inchangé.
 - **Prévu — intégrations optionnelles (chantier ultérieur).** Prévoir deux options indépendantes à la construction de l’image applicative pour inclure ou exclure l’IA et Kraaft, sans branche spécifique ni variation liée à l’hébergement PostgreSQL. Une intégration exclue ne doit présenter ni commande, ni réglage, ni accès API exploitable. Configurer les secrets au déploiement. Adapter les libellés et symboles au fournisseur IA actif lors de l’intégration multifournisseur ; qualifier les combinaisons d’options et l’absence effective des fonctions désactivées. Réutiliser strictement les mêmes images lors des recettes locale et distante. L’export de projet QGIS autonome reste traité séparément. Respecter les ressources et droits approuvés par le responsable ; conserver le symbole SVG sans le redessiner ni le déformer. Aucun changement de modèle.
 - **Prévu — variante métier SEAH-Suivi (non prioritaire, après stabilisation et qualification de GEMAPI-App).** Étudier une option de construction de l'image Docker sélectionnant soit le modèle GEMAPI complet, soit un schéma PostgreSQL allégé sans la famille `milieux_naturels`, en s'inspirant du mécanisme d'édition de gemapi-qgis. Cette variante doit être une exclusion structurelle cohérente, et non un simple masquage d'interface : adapter les relations, contraintes, services, permissions, API, formulaires, représentations cartographiques, PWA, rapports, exports et ressources de démonstration concernés. Ne supprimer aucune autre famille par anticipation. Conserver un seul dépôt, un socle applicatif commun et les mêmes invariants du contrat canonique pour les familles communes, sans forks ni rétrocompatibilité artificielle. Rendre ce choix de périmètre métier strictement indépendant des deux options de construction IA et Kraaft (huit combinaisons possibles) ; ne pas désactiver automatiquement l'IA dans SEAH-Suivi. Maintenir l'export de projet QGIS dans les deux éditions, selon le périmètre effectivement inclus. Prévoir la qualification ciblée des deux catalogues et des combinaisons d'intégrations, sans multiplier inutilement les qualifications redondantes. Réutiliser les mêmes images pour la recette locale et distante d'une configuration donnée. Aucune conversion automatique de bases existantes, aucune évolution immédiate du modèle 909 ni incidence sur RECETTE-02 ; cadrer et valider avant implémentation.
 

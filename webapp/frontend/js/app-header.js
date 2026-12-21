@@ -190,8 +190,20 @@
         <div class="app-navigation-viewport">
           <nav class="main-navigation" aria-label="Navigation ${interfaceType === "map" ? "principale" : "Données"}">
             ${commands}
-            <button disabled id="toggle-ai" type="button" class="menu-button"
-              aria-controls="ai-panel" aria-expanded="false">Assistant IA</button>
+            <div class="integration-menu">
+              <button disabled id="toggle-integrations" type="button" class="menu-button"
+                aria-haspopup="menu" aria-controls="integrations-menu-list" aria-expanded="false">Intégrations</button>
+              <div id="integrations-menu-list" class="tools-menu-list integration-menu-list"
+                role="menu" aria-labelledby="toggle-integrations" hidden>
+                <button type="button" role="menuitem" tabindex="-1" data-integration="QGIS" aria-haspopup="dialog">
+                  <img src="/branding/integrations/qgis_symbole.svg" alt="" width="24" height="24">QGIS</button>
+                <button disabled id="toggle-ai" type="button" role="menuitem" tabindex="-1"
+                  aria-controls="ai-panel" aria-expanded="false">
+                  <img src="/branding/integrations/mistral_symbole.svg" alt="" width="24" height="24">Mistral AI</button>
+                <button type="button" role="menuitem" tabindex="-1" data-integration="Kraaft" aria-haspopup="dialog">
+                  <img src="/branding/integrations/kraaft_symbole.svg" alt="" width="24" height="24">Kraaft</button>
+              </div>
+            </div>
             <button ${interfaceType === "map" ? "hidden" : ""} id="toggle-help" ${interfaceType === "data" ? "disabled" : ""} type="button" class="menu-button"
               aria-controls="help-modal" aria-expanded="false" aria-haspopup="dialog">Aide</button>
           </nav>
@@ -227,6 +239,12 @@
         </button>
       </div>
       ${settings(interfaceType)}
+      <dialog id="integration-dialog" class="app-modal-dialog integration-dialog" aria-labelledby="integration-title">
+        <div class="app-modal-header"><h2 id="integration-title"></h2>
+          <button type="button" class="app-modal-close" aria-label="Fermer" autofocus>×</button>
+        </div>
+        <p>Chantier en cours</p>
+      </dialog>
       <p id="status" role="status"></p>`;
     mountNotifications(header);
     const theme = header.querySelector?.("#interface-theme");
@@ -308,6 +326,78 @@
     const viewport = header.querySelector(".app-navigation-viewport");
     const networkButton = header.querySelector("#network-status");
     const standaloneQuery = windowTarget.matchMedia("(display-mode: standalone)");
+    const integrationGroup = header.querySelector(".integration-menu");
+    const integrationButton = header.querySelector("#toggle-integrations");
+    const integrationList = header.querySelector("#integrations-menu-list");
+    const aiButton = header.querySelector("#toggle-ai");
+    const aiIcon = aiButton.querySelector("img");
+    const integrationDialog = header.querySelector("#integration-dialog");
+    const kraaft = integrationList.querySelector('[data-integration="Kraaft"]');
+
+    function setIntegrationsOpen(open) {
+      if (integrationList.hidden === !open) return;
+      integrationList.hidden = !open;
+      integrationButton.setAttribute("aria-expanded", String(open));
+      positionMenus();
+    }
+    function availableIntegrations() {
+      return [...integrationList.querySelectorAll("button:not(:disabled)")]
+        .filter(button => button.getClientRects().length);
+    }
+    function openIntegrations(last = false) {
+      if (integrationButton.disabled || integrationButton.hidden) return;
+      setIntegrationsOpen(true);
+      const items = availableIntegrations();
+      items[last ? items.length - 1 : 0]?.focus();
+    }
+    integrationButton.addEventListener("click", () => {
+      if (integrationList.hidden) openIntegrations();
+      else setIntegrationsOpen(false);
+    });
+    integrationGroup.addEventListener("keydown", event => {
+      if (event.target === integrationButton && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+        event.preventDefault();
+        openIntegrations(event.key === "ArrowUp");
+      } else if (!integrationList.hidden && event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setIntegrationsOpen(false);
+        integrationButton.focus();
+      } else if (!integrationList.hidden && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        const items = availableIntegrations();
+        const index = items.indexOf(documentTarget.activeElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+          (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items[next]?.focus();
+      }
+    });
+    integrationGroup.addEventListener("focusout", event => {
+      if (event.relatedTarget && !integrationGroup.contains(event.relatedTarget)) setIntegrationsOpen(false);
+    });
+    documentTarget.addEventListener("click", event => {
+      if (!integrationGroup.contains(event.target)) setIntegrationsOpen(false);
+    });
+    integrationList.addEventListener("click", event => {
+      const item = event.target.closest("button");
+      if (!item || item.disabled || integrationList.hidden) return;
+      setIntegrationsOpen(false);
+      integrationButton.focus();
+      if (item.dataset.integration) {
+        integrationDialog.querySelector("#integration-title").textContent = item.dataset.integration;
+        integrationDialog.showModal();
+      }
+    });
+    integrationDialog.querySelector(".app-modal-close").addEventListener("click", () => integrationDialog.close());
+    integrationDialog.addEventListener("close", () => {
+      if (!integrationButton.hidden && !integrationButton.disabled) integrationButton.focus();
+    });
+    windowTarget.addEventListener("gemapi:session", event => {
+      integrationButton.disabled = !event.detail?.context;
+      setIntegrationsOpen(false);
+      if (integrationDialog.open) integrationDialog.close();
+    });
+
     let redirected = false;
     let current = null;
     let networkStatus = "unknown";
@@ -340,6 +430,23 @@
         standalone,
       });
       header.dataset.runtime = standalone ? "standalone" : "web";
+      // Le bouton de l'assistant reste le même élément et conserve ses écouteurs.
+      if (standalone && aiButton.parentElement !== integrationGroup) {
+        setIntegrationsOpen(false);
+        if (integrationDialog.open) integrationDialog.close();
+        integrationGroup.append(aiButton);
+        aiButton.classList.add("menu-button");
+        aiButton.removeAttribute("role");
+        aiButton.removeAttribute("tabindex");
+        aiIcon.remove();
+      } else if (!standalone && aiButton.parentElement !== integrationList) {
+        integrationList.insertBefore(aiButton, kraaft);
+        aiButton.classList.remove("menu-button");
+        aiButton.setAttribute("role", "menuitem");
+        aiButton.tabIndex = -1;
+        aiButton.prepend(aiIcon);
+      }
+      integrationButton.hidden = standalone;
       showNetworkIcon();
       header.dataset.canAccessData = String(current.canAccessData);
       if (current.canShowInterfaceSwitch) {
@@ -368,7 +475,7 @@
       return current;
     }
 
-    const dropdowns = [...header.querySelectorAll(".create-menu, .tools-menu")].map(group => ({
+    const dropdowns = [...header.querySelectorAll(".create-menu, .tools-menu, .integration-menu")].map(group => ({
       button: group.querySelector("button[aria-controls]"),
       menu: group.querySelector('[role="menu"]'),
     }));

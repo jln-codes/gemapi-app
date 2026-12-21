@@ -174,6 +174,7 @@ test("Assistant IA conserve son docking et son exclusivité sur la Carte", async
   await page.locator("#toggle-heritage").click();
   await openEditor(page);
   const calls = await invalidationCount(page);
+  await page.locator("#toggle-integrations").click();
   await page.locator("#toggle-ai").click();
   await expect(page.locator("#ai-panel")).toBeVisible();
   await expect(page.locator("#heritage-panel")).toBeHidden();
@@ -216,6 +217,7 @@ test("Patrimoine se superpose à Base et conserve la compatibilité avec l’Ass
   expectApproximately(heritageContent.left, initialContent.left);
   expectApproximately(heritageContent.right, initialContent.right);
 
+  await page.locator("#toggle-integrations").click();
   await page.locator("#toggle-ai").click();
   await expect(page.locator("#heritage-panel")).toBeVisible();
   await expect(page.locator("#ai-panel")).toBeVisible();

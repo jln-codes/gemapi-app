@@ -202,9 +202,9 @@
   }
 }
 
-dialog.interface-settings { margin: auto; }
-dialog.interface-settings:not([open]) { display: none; }
-dialog.interface-settings::backdrop { background: rgb(13 20 16 / 35%); }
+dialog:is(.interface-settings, .integration-dialog) { margin: auto; }
+dialog:is(.interface-settings, .integration-dialog):not([open]) { display: none; }
+dialog:is(.interface-settings, .integration-dialog)::backdrop { background: rgb(13 20 16 / 35%); }
 .interface-preferences { display: grid; gap: .65rem; }
 .interface-preferences label { display: flex; align-items: center; gap: .5rem; }
 .interface-preferences [role="status"]:empty { display: none; }
@@ -375,3 +375,6 @@ dialog.prestation-report {
 #sig-import [data-sig-preview] summary { cursor: pointer; }
 #sig-import .sig-preview-scroll { overflow-x: auto; margin-top: .5rem; }
 #sig-import [data-sig-mapping] select { max-width: 20rem; }
+
+.integration-dialog { width: 22rem; }
+.integration-dialog p { margin: .25rem 0; }

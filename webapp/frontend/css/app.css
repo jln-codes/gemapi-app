@@ -2434,7 +2434,8 @@ body.pwa-standalone #desordre-create-bornage {
 /* Extensions fonctionnelles présentes dans la version amendée                 */
 /* ========================================================================== */
 
-.tools-menu {
+.tools-menu,
+.integration-menu {
   display: flex;
   position: relative;
 }
@@ -2464,6 +2465,19 @@ body.pwa-standalone #desordre-create-bornage {
   font: inherit;
   padding: 0.65rem 0.75rem;
   text-align: left;
+}
+
+.integration-menu-list button {
+  align-items: center;
+  display: flex;
+  gap: 0.65rem;
+}
+
+.integration-menu-list img {
+  flex: 0 0 24px;
+  height: 24px;
+  width: 24px;
+  object-fit: contain;
 }
 
 .territoire-dialog {
@@ -4897,6 +4911,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 :root[data-theme="dark"] .entity-form__tabs [aria-selected="true"] { border-color:#a8dbca; }
 :root[data-theme="dark"] :is(.header-action,.menu-button,.app-brand,.heritage-tab) { color:#fff; }
 :root[data-theme="dark"] .app-header :is(.menu-button,.header-action):hover { background:#23443d; color:#fff; }
+:root[data-theme="dark"] #toggle-integrations[aria-expanded="true"] { background:#23443d; color:#fff; }
 :root[data-theme="dark"] .heritage-tab-shape { fill:#23443d; }
 :root[data-theme="dark"] :is(.entity-form,.base-detail,.interface-settings) :is(button,input,select,textarea):disabled { opacity:.65; }
 :root[data-theme="dark"] .entity-form__button[data-role="close"] { background:transparent; color:var(--app-text); }

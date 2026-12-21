@@ -178,3 +178,87 @@ test("Deux onglets synchronisent la consultation dans les deux sens", async ({pa
   await expect(page.locator(".heritage-path [aria-current]")).toHaveText(await name.textContent());
   await map.close();
 });
+
+test.describe("Intégrations", () => {
+  test.use({hasTouch:true, viewport:{width:1440,height:1000}});
+  test("menu Web commun, assistant existant et commande directe PWA", async ({page, baseURL}, info) => {
+    await page.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+    let chats = 0;
+    await page.route("**/api/ai/chat", route => {
+      expect(route.request().headers()["x-gemapi-context"]).toBeTruthy();
+      chats++;
+      return route.fulfill({json:{answer:"Deux digues fictives.",topics:["digues"],executed_queries:[]}});
+    });
+    await page.goto("/?retour=base");
+    await enterSession(page,"lecteur");
+    const trigger = page.getByRole("button",{name:"Intégrations",exact:true});
+    const menu = page.getByRole("menu",{name:"Intégrations"});
+    const dialog = page.locator("#integration-dialog");
+    const assistant = page.locator("#ai-panel");
+    const ai = page.locator("#toggle-ai");
+    for (const [screen, theme] of [["base","light"],["carte","dark"]]) {
+      await page.goto("/"+screen);
+      await page.locator("#open-interface-settings").click();
+      await page.locator("#interface-theme").selectOption(theme);
+      await page.locator("#interface-settings .app-modal-close").click();
+      await trigger.focus();
+      await trigger.press("ArrowDown");
+      await expect(menu.getByRole("menuitem")).toHaveText(["QGIS","Mistral AI","Kraaft"]);
+      await expect(menu.getByRole("menuitem",{name:"QGIS"})).toBeFocused();
+      for (const [i,name] of ["qgis","mistral","kraaft"].entries()) {
+        const image = menu.locator("img").nth(i);
+        await expect(image).toHaveAttribute("src","/branding/integrations/"+name+"_symbole.svg");
+        await expect.poll(()=>image.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+      }
+      await page.screenshot({path:info.outputPath(screen+"-"+theme+".png")});
+      await page.keyboard.press("End");
+      await expect(menu.getByRole("menuitem",{name:"Kraaft"})).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("heading")).toHaveText("Kraaft");
+      await expect(dialog).toContainText("Chantier en cours");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await trigger.click();
+      await menu.getByRole("menuitem",{name:"QGIS"}).click();
+      await expect(dialog.getByRole("heading")).toHaveText("QGIS");
+      await expect(dialog).toContainText("Chantier en cours");
+      await page.screenshot({path:info.outputPath(screen+"-qgis.png")});
+      await dialog.getByRole("button",{name:"Fermer",exact:true}).click();
+      await expect(dialog).toBeHidden();
+      await trigger.click();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await trigger.click();
+      await page.locator("#toggle-tools-menu").click();
+      await expect(menu).toBeHidden();
+      await trigger.click();
+      await expect(page.locator("#tools-menu-list")).toBeHidden();
+      await menu.getByRole("menuitem",{name:"Mistral AI"}).click();
+      await expect(assistant).toBeVisible();
+      await expect(menu).toBeHidden();
+      await page.locator("#ai-message").fill("Combien de digues ?");
+      await page.locator("#ai-send").click();
+      await expect(assistant.locator(".ai-message-assistant")).toContainText("Deux digues fictives.");
+      await page.locator("#close-ai").click();
+      await expect(assistant).toBeHidden();
+    }
+    await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+    await page.setViewportSize({width:390,height:844});
+    await page.goto("/carte");
+    await expect(trigger).toBeHidden();
+    await expect(menu).toBeHidden();
+    await expect(ai).toHaveText("Mistral AI");
+    await expect(ai.locator("img")).toHaveCount(0);
+    await expect(ai).toHaveClass("menu-button");
+    await expect(page.getByRole("link",{name:"Base",exact:true})).toHaveCount(0);
+    await page.screenshot({path:info.outputPath("pwa.png")});
+    await ai.tap();
+    await expect(assistant).toBeVisible();
+    await expect(ai).toHaveAttribute("aria-expanded","true");
+    await ai.tap();
+    await expect(assistant).toBeHidden();
+    expect(chats).toBe(2);
+  });
+});

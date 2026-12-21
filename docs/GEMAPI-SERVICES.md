@@ -2,7 +2,7 @@
 
 ## Utilisation et configuration
 
-Dans la légende de Carte, activer les précipitations pour choisir une échéance, l’hydrométrie pour consulter un site ou le relief LiDAR pour régler sa palette, sa plage et son opacité. L’assistant est accessible depuis Carte et Base. Chaque service se charge sur demande. Le changement de session efface les résultats de la session précédente.
+Dans la légende de Carte, activer les précipitations pour choisir une échéance, l’hydrométrie pour consulter un site ou le relief LiDAR pour régler sa palette, sa plage et son opacité. Dans Carte et Base, ouvrir Intégrations puis Mistral AI pour accéder à l’assistant existant. Dans la PWA installée, utiliser directement Mistral AI. Les entrées QGIS et Kraaft du menu Web ouvrent une fenêtre « Chantier en cours ». Chaque service se charge sur demande. Le changement de session efface les résultats de la session précédente.
 
 | Service | Accès HTTP privé | Source et portée |
 |---|---|---|
