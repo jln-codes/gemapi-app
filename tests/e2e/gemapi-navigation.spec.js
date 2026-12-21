@@ -198,6 +198,8 @@ test.describe("Intégrations", () => {
     const ai = page.locator("#toggle-ai");
     for (const [screen, theme] of [["base","light"],["carte","dark"]]) {
       await page.goto("/"+screen);
+      await expect(trigger).toBeEnabled({timeout:30000});
+      await expect(ai).toBeEnabled({timeout:30000});
       await page.locator("#open-interface-settings").click();
       await page.locator("#interface-theme").selectOption(theme);
       await page.locator("#interface-settings .app-modal-close").click();
