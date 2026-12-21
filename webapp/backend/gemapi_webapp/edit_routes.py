@@ -34,6 +34,12 @@ class GeometrySource(composition.Contract):
     signature: str | None = Field(default=None, pattern="^[0-9a-f]{32}$")
 
 
+class CreationChild(composition.Contract):
+    creation_id: UUID
+    champs: dict = Field(max_length=64)
+    references: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=64)
+
+
 class Changes(composition.Contract):
     champs: dict = Field(max_length=64)
     contexte: Literal["bureau", "terrain", "reprise"] | None = None
@@ -46,6 +52,8 @@ class Changes(composition.Contract):
     creation_id: UUID | None = None
     references: dict[str, dict[str, str]] = Field(default_factory=dict, max_length=64)
     source_geometrique: GeometrySource | None = None
+    observation_initiale: CreationChild | None = None
+    photographies: list[CreationChild] = Field(default_factory=list)
 
 
 def detail_path(key):
@@ -291,6 +299,41 @@ def register_edit_routes(app, auth):
 
         return await run_in_threadpool(write)
 
+    def composite(db, key, body, identifier, rights):
+        """Décrire les enfants de création et vérifier leurs habilitations avant le reçu."""
+        observation = body.observation_initiale
+        photos = body.photographies
+        if not observation and not photos:
+            return []
+        if identifier or not body.creation_id:
+            fail(422, "La création composite exige une nouvelle identité.")
+        children = []
+        photo_parent = key
+        photo_parent_id = body.creation_id
+        if observation:
+            fk = next((name for name, family in editing.MANAGEMENT_PARENTS["observations"].items()
+                       if family == key), None)
+            if not fk or key in ("observations", "prestations", "photos"):
+                fail(422, "Ce parent ne porte pas de première observation.")
+            if not rights["observations"]["creation"]:
+                fail(403, "Droits insuffisants pour créer l’observation.")
+            children.append(("observations", observation, fk, body.creation_id))
+            photo_parent = "observations"
+            photo_parent_id = observation.creation_id
+        if photos:
+            if photo_parent not in photo_records.PARENT_COLUMNS:
+                fail(422, "Une photographie exige une observation ou une prestation.")
+            if photo_parent not in rights["photos"]["parents"]:
+                fail(403, "Droits insuffisants pour les photographies de ce parent.")
+            children.extend(("photos", photo, photo_records.PARENT_COLUMNS[photo_parent], photo_parent_id)
+                            for photo in photos)
+        ids = {body.creation_id}
+        for family, child, _, _ in children:
+            if child.creation_id in ids or child.champs.keys() & editing.PARENTS[family].keys():
+                fail(422, "Identité ou rattachement enfant incompatible avec la création composite.")
+            ids.add(child.creation_id)
+        return children
+
     def mutate(request, key, body, identifier=None, *, preview=False):
         if key not in editing.FIELDS:
             fail(404, "Famille inconnue.")
@@ -307,11 +350,13 @@ def register_edit_routes(app, auth):
             fail(422, "UUID de création requis pour composer la prestation.")
 
         def write(db):
-            allowed = editing.capabilities(db)[key]
+            rights = editing.capabilities(db)
+            allowed = rights[key]
             if not allowed["edition" if identifier else "creation"]:
                 fail(403, "Droits insuffisants sur cette famille.")
             if key == "photos" and identifier:
                 photo_records.require_access(db, identifier, "UPDATE")
+            children = composite(db, key, body, identifier, rights)
 
             def apply():
                 if terrain:
@@ -326,6 +371,22 @@ def register_edit_routes(app, auth):
                         native_copy = native
                 evidence = {}
                 result = editing.save(db, key, identifier, body, request.headers.get("if-match"), evidence=evidence, native_copy=native_copy)
+                if children:
+                    saved = {}
+                    for family, child, fk, parent_id in children:
+                        command = Changes(champs=child.champs, contexte=body.contexte,
+                                          creation_id=child.creation_id, references=child.references)
+                        if terrain:
+                            # Le rattachement généré dans cette transaction n'est pas une
+                            # référence à un objet préparé avant la saisie.
+                            field_scope.check_references(db, family, command)
+                        command.champs = {**command.champs, fk: str(parent_id)}
+                        saved[str(child.creation_id)] = editing.save(db, family, None, command, None, evidence={})
+                    if body.observation_initiale:
+                        uid = body.observation_initiale.creation_id
+                        saved[str(uid)] = editing.snapshot(db, "observations", uid)
+                    result = editing.snapshot(db, key, target)
+                    result["enfants"] = saved
                 if transfer:
                     result["associations"] = reorganisation.transfer(db, key, identifier, result["champs"], evidence)
                 if preview or planned:
@@ -337,7 +398,7 @@ def register_edit_routes(app, auth):
                 return result
 
             return execute(db, request, key, target, intent, apply, preview,
-                           planned or transfer or key == "troncons_virtuels" or bool(body.revalider_decoupage))
+                           planned or transfer or key == "troncons_virtuels" or bool(body.revalider_decoupage) or bool(children))
 
         return write_sql(request, write)
 
@@ -361,6 +422,8 @@ def register_edit_routes(app, auth):
             json.dumps(body.champs if model is Changes else body.qualification, allow_nan=False)
             if model is not Changes:
                 return body
+            json.dumps([body.observation_initiale.model_dump(mode="json") if body.observation_initiale else None,
+                        [p.model_dump(mode="json") for p in body.photographies]], allow_nan=False)
             if body.source_geometrique:
                 json.dumps(body.source_geometrique.model_dump(mode="json"), allow_nan=False)
             quantity = body.champs.get("quantite")

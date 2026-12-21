@@ -48,6 +48,83 @@ class EditingTest(DisposableDemo, unittest.TestCase):
         self.assertEqual(res.headers["cache-control"], "private, no-store")
         return res.json()
 
+    def test_composite_creation_receipt_rollback_and_permissions(self):
+        def command(geometry=None):
+            parent, observation, *photos = [str(uuid4()) for _ in range(4)]
+            return {"creation_id":parent,"contexte":"terrain",
+                    "champs":{"designation":"Création composite témoin","digue_id":self.identifier("digues"),
+                              "date_debut":"2026-01-01","geometry":geometry},
+                    "observation_initiale":{"creation_id":observation,"champs":{
+                        "date_observation":"2026-01-02","commentaire":"Constat initial","urgence_id":"RefUrgence:99"}},
+                    "photographies":[{"creation_id":uid,"champs":{"designation":"Vue témoin"}} for uid in photos]}
+
+        def absent(body):
+            for family, ids in (("desordres",[body["creation_id"]]),
+                                ("observations",[body["observation_initiale"]["creation_id"]]),
+                                ("photos",[p["creation_id"] for p in body["photographies"]])):
+                self.assertEqual(self.admin.execute(sql.SQL("SELECT count(*) FROM {} WHERE id::text=ANY(%s)")
+                                 .format(sql.Identifier(family)),(ids,)).fetchone()[0],0)
+
+        for user in ("lecture","prestation"):
+            body = command()
+            with self.login(user) as client:
+                self.assertEqual(client.post(path("desordres"),json=body,headers={"Operation-Id":str(uuid4())}).status_code,403)
+            absent(body)
+
+        with self.login("patrimoine") as client:
+            rights = client.get("/api/edition/capacites").json()
+            self.assertEqual(len(rights["observations"]["rattachements"]),14)
+            for invalid in ("observation","photo","rattachement"):
+                body = command()
+                if invalid == "observation":
+                    body["observation_initiale"]["champs"]["date_observation"] = "2025-12-31"
+                elif invalid == "photo":
+                    body["photographies"][-1]["champs"]["date_photo"] = "10000-01-01"
+                else:
+                    body["photographies"][-1]["champs"]["prestation_id"] = self.identifier("prestations")
+                refused = client.post(path("desordres"),json=body,headers={"Operation-Id":str(uuid4())})
+                self.assertEqual(refused.status_code,422,refused.text)
+                absent(body)
+
+            body = command()
+            self.admin.execute("REVOKE INSERT ON photos FROM milieux_prestations")
+            try:
+                self.assertEqual(client.post(path("desordres"),json=body,headers={"Operation-Id":str(uuid4())}).status_code,403)
+                absent(body)
+            finally:
+                self.admin.execute("GRANT INSERT ON photos TO milieux_prestations")
+
+            for geometry in (None,{"type":"Point","coordinates":[4.8,45.6]}):
+                body = command(geometry)
+                headers = {"Operation-Id":str(uuid4())}
+                response = client.post(path("desordres"),json=body,headers=headers)
+                self.assertEqual(response.status_code,201,response.text)
+                receipt = response.json()
+                self.assertEqual(client.post(path("desordres"),json=body,headers=headers).json(),receipt)
+                self.assertEqual(receipt["id"],body["creation_id"])
+                self.assertEqual(receipt["champs"]["valid"],False)
+                self.assertEqual(receipt["champs"]["geometry"] is None,geometry is None)
+                obs = receipt["enfants"][body["observation_initiale"]["creation_id"]]
+                self.assertEqual(obs["champs"]["desordre_id"],receipt["id"])
+                self.assertEqual(obs["champs"]["valid"],False)
+                self.assertEqual(len(obs["photos"]),2)
+                for photo in obs["photos"]:
+                    self.assertEqual(photo["champs"]["observation_id"],obs["id"])
+                    self.assertFalse(photo["reference_fichier"])
+                    self.assertFalse(photo["champs"]["valid"])
+                body["champs"]["designation"] = "Intention modifiée"
+                self.assertEqual(client.post(path("desordres"),json=body,headers=headers).status_code,409)
+
+        with self.login("prestation") as client:
+            champs = self.template(client,"prestations")["champs"]
+            champs = {k:v for k,v in champs.items() if k not in PARENTS["prestations"]}
+            champs.update(geom={"type":"Point","coordinates":[4.8,45.6]},digue_id=self.identifier("digues"))
+            body = {"creation_id":str(uuid4()),"contexte":"bureau","champs":champs,
+                    "photographies":[{"creation_id":str(uuid4()),"champs":{"designation":"Prestation photographiée"}}]}
+            response = client.post(path("prestations"),json=body,headers={"Operation-Id":str(uuid4())})
+            self.assertEqual(response.status_code,201,response.text)
+            self.assertEqual(response.json()["photos"][0]["champs"]["prestation_id"],body["creation_id"])
+
     def test_storage_and_observation_fields(self):
         digue = self.identifier("digues")
         with self.login("patrimoine") as client:

@@ -117,11 +117,14 @@ test("Album terrain : intentions, liens, originaux, tri et retrait en une écrit
   assert.equal(commits.length,1);
   assert.equal(commits[0].length,2);
   assert.notEqual(commits[0][0].id,commits[0][1].id);
-  assert.equal(data.operations.length,6);
+  assert.equal(data.operations.length,3);
+  assert.deepEqual(Array.from(data.operations[0].membres),["photos/b","photos/a","photos/c"]);
+  assert.equal(data.operations[0].extra.photographies.length,3);
   for (const op of data.operations.slice(1)) {
     assert.equal(op.recu,true);
-    if (op.media) assert.equal(op.deps.length,1);
-    else assert.equal(op.references.prestation_id.p,state.revision);
+    assert.ok(op.media);
+    assert.equal(op.base,state.revision);
+    assert.deepEqual(Array.from(op.deps),[data.operations[0].op]);
   }
   const album = async () => (await editor.loadForm("prestations","p")).objet.photos;
   const photos = await album();

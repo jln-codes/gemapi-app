@@ -308,12 +308,12 @@
       }
     } finally { command.pending = false; }
   }
-  function pendingReceipt(key) {
+  function pendingReceipt(key, creationId = null) {
     const root = capabilities.get(key)?.path;
     if (!root || !owner) return;
     for (const [scope,command] of unconfirmed) {
-      const [account,path] = JSON.parse(scope);
-      if (account!==owner || command.pending) continue;
+      const [account,path,created] = JSON.parse(scope);
+      if (account!==owner || command.pending || (creationId && created!==creationId)) continue;
       if (path===root || path.startsWith(root+"/") || path.startsWith("/api/edition/"+key+"/")) {
         const originalOwner = owner;
         return () => {

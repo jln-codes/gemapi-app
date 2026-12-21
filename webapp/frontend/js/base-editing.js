@@ -6,7 +6,7 @@
     let state = null, seq = 0;
     function close(force = false) {
       if (state && !force && !EntityFormSession.mayLeave({
-        pending:state.pending, dirty:state.dirty,
+        pending:state.pending || Boolean(state.compositeResult || state.uncertain && state.compositeIntent), dirty:state.dirty,
         confirm:() => confirm("Abandonner les modifications de la fiche ?"),
       })) return false;
       ++seq;
@@ -31,7 +31,8 @@
       });
       let record = held ? held.original : spec.objet;
       const creationId = id ? null : held?.creationId || crypto.randomUUID();
-      const current = {dirty:false,pending:false,committed:Boolean(held?.committed)};
+      const current = {dirty:false,pending:false,committed:Boolean(held?.committed),
+        compositeIntent:held?.compositeIntent,compositeResult:held?.compositeResult};
       state = current;
       const isCurrent = () => state === current;
       const fields = EntityFormView.contextualFields(spec.champs.filter(f => !f.types &&
@@ -42,7 +43,7 @@
       if (key === "photos" && api.capabilities.get(key).edition)
         sections.characteristics.push({name:"original", label:"Fichier photographique", kind:"file", accept:"image/jpeg,image/png,image/webp"});
       const leave = () => {
-        if (close()) void onReturn({saved:current.committed});
+        if (close()) { api.forget(owner,"base",{key,id,creationId}); void onReturn({saved:current.committed}); }
       };
       const view = EntityFormView.create({descriptor:{family:key,fields:sections}, id:"base-edit",
         presentation:"extended", onClose:leave, onCancel:leave});
@@ -68,14 +69,16 @@
       }
       if (id) view.setContextActions([api.compareLink(key, id)]);
       const gallery = PhotoCollection.create(api, view.extensions, key, record, held, () => {current.dirty = true;});
-      const follow = id ? null : BusinessEditing.firstObservation(api,grid,key,held,()=>{current.dirty=true;});
+      const follow = id ? null : await BusinessEditing.firstObservation({api,view,key,held,creationId,
+        changed:()=>{current.dirty=true;},live:isCurrent});
+      if (!isCurrent()) return false;
       host.replaceChildren(view.element);
       current.hold = () => {
         const uploads = {};
         if (current.dirty || current.pending) api.preserve(owner,"base",{
           business:business.snapshot(), gallery:gallery?.snapshot(uploads), uploads,
           key,id,creationId,parent,contextLabel,fixed,original:record,committed:current.committed,
-          observeAfter:follow?.box.checked,
+          firstObservation:follow?.snapshot(uploads), compositeIntent:current.compositeIntent, compositeResult:current.compositeResult,
           uncertain:current.pending || current.uncertain, file:fileInput?.files[0],
           removeGeometry:removeGeometry?.checked,
           values:[...controls].filter(([name]) => name !== "original" && name !== "retirer_geometrie").map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
@@ -96,7 +99,9 @@
         }
         current.dirty = true;
         current.uncertain = held.uncertain;
-        save.disabled = held.uncertain;
+        if (current.compositeIntent) {view.fieldset.disabled=true; gallery?.busy(true); follow?.busy(true); cancel.disabled=true;}
+        save.disabled = held.uncertain && !current.compositeIntent;
+        if (current.compositeIntent) save.textContent = current.compositeResult ? "Reprendre les photographies" : "Vérifier et reprendre";
         status.textContent = held.uncertain
           ? "Résultat à vérifier avant une nouvelle saisie." : "Saisie de cet onglet retrouvée.";
         api.forget(owner,"base",held);
@@ -107,24 +112,42 @@
       form.oninput = () => { current.dirty = true; };
       form.onsubmit = async event => {
         event.preventDefault();
-        if (!isCurrent() || current.pending || current.uncertain) return;
-        const changes = api.changedFields(fields, controls, initial, !record);
+        if (!isCurrent() || current.pending || current.uncertain && !current.compositeIntent) return;
+        const changes = current.compositeIntent?.changes || api.changedFields(fields, controls, initial, !record);
         if (!record) Object.assign(changes, fixed);
         if (removeGeometry?.checked) changes.geometry = null;
         const file = fileInput?.files[0];
         try {
-          const extra = record ? {} : {creation_id:creationId};
-          business.prepare(changes,extra);
-          const photos = gallery?.changes(record?.id || creationId,extra.contexte);
-          if (record && !Object.keys(changes).length && !business.dirty() && !file && !photos?.length) {
+          const extra = current.compositeIntent?.extra || (record ? {} : {creation_id:creationId});
+          if (!current.compositeIntent) business.prepare(changes,extra);
+          const first = !current.compositeIntent ? follow?.prepare() : null;
+          const photos = !current.compositeIntent ? gallery?.changes(record?.id || creationId,extra.contexte) : [];
+          if (!record && !current.compositeIntent && (first || photos?.length)) {
+            if (first) extra.observation_initiale = first.observation;
+            extra.photographies = first ? first.gallery?.creation(first.photos) || [] : gallery.creation(photos);
+            current.compositeIntent = {changes,extra};
+          }
+          if (record && !current.compositeIntent && !Object.keys(changes).length && !business.dirty() && !file && !photos?.length) {
             close(true);
             await onReturn({saved:current.committed});
             return;
           }
+          current.repair?.remove();
           current.pending = save.disabled = cancel.disabled = true;
-          gallery?.busy(true);
+          gallery?.busy(true); follow?.busy(true);
           onStateChange();
-          if (!record || Object.keys(changes).length || business.dirty()) {
+          if (current.compositeIntent) {
+            if (!current.compositeResult) {
+              const retry = api.pendingReceipt(key,creationId);
+              current.compositeResult = await (retry ? retry() : business.save(null,changes,extra));
+            }
+            if (!isCurrent()) return;
+            current.committed = true;
+            record = current.compositeResult;
+            follow?.busy(true);
+            await follow?.finalize(record,isCurrent,extra.contexte);
+            await gallery?.finalize(record,isCurrent,extra.contexte);
+          } else if (!record || Object.keys(changes).length || business.dirty()) {
             if (key === "troncons_virtuels") Object.assign(extra, await api.division(api,record,changes));
             record = await business.save(record,changes,extra);
             if (!isCurrent()) return;
@@ -137,20 +160,28 @@
             if (!isCurrent()) return;
             current.committed = true;
           }
-          await gallery?.save(photos, isCurrent,extra.contexte);
+          if (!current.compositeIntent) await gallery?.save(photos, isCurrent,extra.contexte);
           if (!isCurrent()) return;
+          api.forget(owner,"base",{key,id,creationId});
           close(true);
           onMutationConfirmed?.({famille:key,id:record.id,parent});
-          await onReturn({saved:true,next:follow?.next(record),created:!id && !["observations","photos"].includes(key) ? {key,id:record.id} : null});
+          await onReturn({saved:true,created:!id && !["observations","photos"].includes(key) ? {key,id:record.id} : null});
         } catch (error) {
           if (!isCurrent()) return;
-          gallery?.busy(false);
+          gallery?.busy(false); follow?.busy(false);
           if (gallery?.committed) current.committed = true;
           current.pending = false;
-          current.uncertain = EntityFormSession.failureState(error).uncertain;
-          save.disabled = Boolean(error.status === 409 || current.uncertain);
-          cancel.disabled = false;
-          status.textContent = current.committed ? `Certaines écritures sont confirmées. ${error.message}` : error.message;
+          current.uncertain = EntityFormSession.failureState(error).uncertain || Boolean(current.compositeIntent && api.pendingReceipt(key,creationId));
+          if (current.compositeIntent && !current.compositeResult && !current.uncertain)
+            current.compositeIntent = null;
+          const frozen = Boolean(current.compositeIntent);
+          view.fieldset.disabled = frozen;
+          gallery?.busy(frozen); follow?.busy(frozen);
+          save.disabled = !frozen && Boolean(error.status === 409 || current.uncertain);
+          save.textContent = current.compositeResult ? "Reprendre les photographies" : frozen ? "Vérifier et reprendre" : "Enregistrer";
+          cancel.disabled = frozen;
+          if (current.compositeResult) current.repair = follow?.repair(view.extensions,error) || gallery?.repair(view.extensions,error);
+          status.textContent = current.compositeResult ? `Les fiches sont enregistrées. Les originaux restent à transmettre. ${error.message}` : current.committed ? `Certaines écritures sont confirmées. ${error.message}` : error.message;
           onStateChange();
         }
       };

@@ -317,20 +317,106 @@
     }
     return result;
   }
-  function firstObservation(api, host, key, held, changed) {
+  async function firstObservation({api, view, key, held, changed, live, creationId, geometryFactory}) {
     const child = children(api,key).find(item => item.family === "observations");
     if (!child) return null;
-    const box = check(host,"Ajouter une première observation après enregistrement",Boolean(held?.observeAfter));
-    box.addEventListener("change",changed);
-    return {box, next: state => box.checked ? {key:"observations",fixed:{[child.field]:state.id},
-      parent:{key,id:state.id}, contextLabel:state.champs.designation || family(key)} : null};
+    const spec = await api.loadForm("observations");
+    if (!live()) return null;
+    const block = section(view.fieldset,"Première observation");
+    block.classList.add("first-observation");
+    const box = check(block,"Ajouter une première observation",Boolean(held?.firstObservation));
+    const content = node("div");
+    content.className = "first-observation__fields";
+    content.hidden = !box.checked;
+    block.append(content);
+    let form, gallery, geometry, binding, initial, identifier, inputs;
+    const context = held?.business?.context || contextFor(api);
+    function open(draft) {
+      identifier = draft?.id || crypto.randomUUID();
+      const fixed = {[child.field]:creationId};
+      inputs = EntityFormView.contextualFields(spec.champs.filter(f=>!f.types),fixed);
+      const {fields} = EntityFormView.editingFields(api,inputs,"observations");
+      const geom = spec.champs.find(f=>f.types);
+      const descriptor = {family:"observations",fields};
+      if (geometryFactory && key !== "desordres" && geom) descriptor.geometry = {
+        types:[...new Set(geom.types.map(t=>t.replace("Multi","")))],
+        editable:true,required:false,controls:"draft",coordinates:true,vertexCoordinates:true,
+      };
+      form = EntityFormView.create({descriptor,id:"first-observation",submitAction:false});
+      form.sync({mode:"create"});
+      content.append(form.fieldset,form.extensions);
+      // The child contributes fields to the single outer form, with distinct names.
+      for (const input of form.controls.values()) if (input.name) input.name = "first_" + input.name;
+      if (form.geometry?.type) form.geometry.type.name = "first_geometry_type";
+      initial = EntityFormView.bindEditingFields(api,inputs,"observations",null,draft,form,live,
+        msg=>view.setStatus(msg,true));
+      if (draft) for (const [name,value,label] of draft.values) {
+        const input = form.controls.get(name);
+        if (!input) continue;
+        if (input.tagName === "SELECT" && value && ![...input.options].some(o=>o.value===value))
+          input.add(new Option(label || value,value));
+        input.value = value;
+      }
+      binding = bind({api,key:"observations",spec,state:null,controls:form.controls,host:form.extensions,
+        fixed,held:draft,changed,report:msg=>view.setStatus(msg,true),embedded:true,contexte:context});
+      if (draft) for (const [name,value] of draft.values) if (form.controls.has(name)) form.controls.get(name).value = value;
+      gallery = PhotoCollection.create(api,form.extensions,"observations",null,
+        draft && {...draft,uploads:held?.uploads},changed);
+      if (descriptor.geometry) {
+        geometry = geometryFactory(form,geom,spec.srid,()=>box.checked);
+        if (draft?.drawing) geometry.restore(draft.drawing);
+      } else {
+        const note = node("p","Localisation héritée du parent.");
+        note.className = "entity-form__help";
+        content.prepend(note);
+      }
+    }
+    if (box.checked) open(held.firstObservation);
+    box.onchange = () => {
+      if (!box.checked && form && !confirm("Abandonner la première observation et ses photographies ?")) {
+        box.checked = true;
+        return;
+      }
+      if (box.checked) open();
+      else {
+        geometry?.dispose();
+        content.replaceChildren();
+        form = gallery = geometry = binding = null;
+      }
+      content.hidden = !box.checked;
+      changed();
+    };
+    return {
+      get enabled() { return box.checked; },
+      snapshot(uploads) {
+        if (!box.checked || !form) return null;
+        return {id:identifier, business:binding.snapshot(),gallery:gallery?.snapshot(uploads),
+          values:[...form.controls].filter(([name])=>inputs.some(f=>f.name===name))
+            .map(([name,input])=>[name,input.value,input.selectedOptions?.[0]?.textContent]),
+          drawing:geometry?.capture()};
+      },
+      prepare() {
+        if (!box.checked) return null;
+        if (form.geometry?.coordinateEntry?.hasDraft?.()) throw problem("Confirmez les coordonnées de l’observation.");
+        const champs = api.changedFields(inputs,form.controls,initial,true);
+        if (geometry) Object.assign(champs,geometry.changes(false));
+        const extra = {};
+        binding.prepare(champs,extra);
+        const photos = gallery?.changes(identifier,context) || [];
+        return {observation:{creation_id:identifier,champs},photos,gallery};
+      },
+      finalize:(receipt,live,contexte) => gallery?.finalize(receipt,live,contexte),
+      repair:(host,error) => gallery?.repair(host,error),
+      busy(value) { content.inert = value; box.disabled = value; gallery?.busy(value); },
+      dispose() { geometry?.dispose(); },
+    };
   }
-  function bind({api,key,spec,state,controls,host,fixed={},held,changed,report,geometry}) {
+  function bind({api,key,spec,state,controls,host,fixed={},held,changed,report,geometry,embedded=false,contexte}) {
     const saved = held?.business;
     const group = section(host);
     host.prepend(group);
-    if (!api.local) recovery(group,api,key);
-    const context = saved?.context || contextFor(api);
+    if (!api.local && !embedded) recovery(group,api,key);
+    const context = saved?.context || contexte || contextFor(api);
     const valid = controls.get("valid");
     if (valid && !state && !held) valid.value = "true";
     if (valid && context === "terrain") {

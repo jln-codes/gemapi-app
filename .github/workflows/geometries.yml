@@ -49,7 +49,7 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
       - name: Qualifier les opérations transactionnelles, la traçabilité et l’import SIG
         run: |
-          PYTHONPATH=tests/model python -m unittest test_pg907 test_pg02 test_trace_907 test_import_sig test_editing.EditingTest.test_observation_geometrie_propre_et_heritee test_editing.EditingTest.test_heritage_et_changement_de_mode
+          PYTHONPATH=tests/model python -m unittest test_pg907 test_pg02 test_trace_907 test_import_sig test_editing.EditingTest.test_observation_geometrie_propre_et_heritee test_editing.EditingTest.test_heritage_et_changement_de_mode test_editing.EditingTest.test_composite_creation_receipt_rollback_and_permissions
           python tests/model/qualify_base_browser.py gemapi-import-sig.spec.js
       - name: Qualifier les rapports métier et leur accès privé
         run: |

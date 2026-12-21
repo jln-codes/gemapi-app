@@ -325,3 +325,11 @@ body.pwa-standalone .entity-form__geometry-methods > button:not([hidden]) { min-
 
 body.pwa-standalone .entity-form__geometry-methods.has-own-drawing { display: flex; flex-wrap: wrap; }
 body.pwa-standalone .entity-form__geometry-methods.has-own-drawing > .geometry-method-button { width: auto; }
+
+.first-observation {
+  border-top: 1px solid var(--app-separator);
+  padding-top: .75rem;
+  grid-column: 1/-1;
+}
+.first-observation__fields { display: grid; min-width: 0; gap: .75rem; }
+.first-observation__fields[hidden] { display: none; }

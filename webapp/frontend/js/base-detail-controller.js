@@ -14,7 +14,7 @@
     const document = panel.ownerDocument;
     let current = null, target = null, source = "statistics", generation = 0;
     let loading = false, editing = false, stale = false, originFocus = null, readScroll = 0;
-    let currentRead = null, openingEditor = false, editContext = null, continuing = false;
+    let currentRead = null, openingEditor = false, editContext = null;
     const stack = [];
     const live = (token = generation) => token === generation && !panel.hidden;
     const view = createView({panel, document, onBack:back, onClose:close, onEdit:startEditing, onMap:showMap});
@@ -173,15 +173,6 @@
       if (result?.saved === false && !stale) {
         sync(); view.scroll.scrollTop = readScroll; opener?.focus({ preventScroll: true }); return true;
       }
-      if (result?.next) {
-        const next = result.next;
-        continuing = true;
-        try {
-          if (await navigate(next.parent.key,next.parent.id))
-            return await createRelated(next.key,next.fixed,next.contextLabel);
-          return false;
-        } finally { continuing = false; }
-      }
       if (result?.created) return navigate(result.created.key,result.created.id);
       const loaded = await load(restore);
       if (loaded) (view.edit.hidden ? view.back : view.edit).focus({ preventScroll: true });
@@ -204,7 +195,7 @@
     }
     async function reloadCurrent({ propagateError = false } = {}) {
       if (!target) return false;
-      if (continuing || editing || hasDraft()) return markStale() && false;
+      if (editing || hasDraft()) return markStale() && false;
       return load({ ...snapshot(), focus: false, propagateError });
     }
     async function invalidate(families) {

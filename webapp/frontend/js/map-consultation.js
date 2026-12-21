@@ -842,14 +842,13 @@
     }
     const formEditor=MapEditing.mount({map,host,panel:editor,api:editing,
       onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
-      onSave:async (key,id,returnTo,next)=>{
+      onSave:async (key,id,returnTo)=>{
         invalidateRelief(key);
         closeDetail();
         if (id) await perform(inspect(returnTo?.key || key,returnTo?.id || id));
         void loadLayer(key);
         perform(heritage.invalidate());
         window.InterPageBus?.publish("edition-validee",{famille:key,id});
-        if (next) await perform(formEditor.open(next.key,null,null,next));
       }});
     function closeDetail(force=false) {
       if (!formEditor.discard(force===true)) return false;

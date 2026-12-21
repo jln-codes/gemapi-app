@@ -324,8 +324,9 @@ test("907 · date civile de création dans Base et conservation à l’édition"
   await expect(day).toHaveValue("2026-12-18");
 });
 
-test("PARCOURS-01 · création depuis Base, suivi et annulation",async ({page})=>{
+test("PARCOURS-02 · création depuis Base, suivi et annulation",async ({page})=>{
   test.setTimeout(180000);
+  await page.setViewportSize({width:1440,height:1200});
   await login(page);
   await detail(page,"digues",910);
   const pane = page.locator("#data-entity-detail");
@@ -336,9 +337,30 @@ test("PARCOURS-01 · création depuis Base, suivi et annulation",async ({page})=
   await expect(form.locator('[name=designation]')).toBeVisible();
   await expect(form.locator('[name=valid]')).toHaveValue("true");
   await expect(form.getByRole("combobox",{name:"Saisie",exact:true})).toHaveCount(0);
+  await form.locator('[name=designation]').fill("Constat annulé avant confirmation");
+  await form.getByLabel("Ajouter une première observation",{exact:true}).check();
+  await form.locator('[name=first_designation]').fill("Observation annulée");
+  page.once("dialog", dialog=>dialog.accept());
+  await action(form,"Annuler").click();
+  await expect(form).toHaveCount(0,{timeout:30000});
+  expect(await page.evaluate(async ()=>(await GemapiEditing.send("/api/consultation/recherche?famille=desordres&q=Constat%20annul%C3%A9%20avant%20confirmation")).items)).toEqual([]);
+  await group.evaluate(element=>element.open=true);
+  await group.getByRole("button",{name:"Créer · Désordres",exact:true}).click();
   await form.locator('[name=designation]').fill("Constat parcours Base");
-  await form.getByLabel("Ajouter une première observation après enregistrement").check();
+  await form.getByLabel("Ajouter une première observation",{exact:true}).check();
+  await form.locator('[name=first_designation]').fill("Constat initial Base");
+  await form.getByRole("button",{name:"Ajouter une photographie",exact:true}).click();
+  await form.locator('.photo-editor [data-photo-field=designation]').fill("Original Base");
+  await form.locator('.photo-editor input[type=file]').setInputFiles("demo/photos/photo_1x1.jpg");
+  await form.getByRole("button",{name:"Ajouter une photographie",exact:true}).click();
+  await form.locator('.photo-editor [data-photo-field=designation]').last().fill("Deuxième vue");
+  await form.locator('.photo-editor input[type=file]').last().setInputFiles("demo/photos/photo_4x3.jpg");
+  await form.locator(".first-observation > strong").scrollIntoViewIfNeeded();
+  await shot(page,"parcours-composite-base");
+  await form.locator(".photo-editor").scrollIntoViewIfNeeded();
+  await shot(page,"parcours-composite-base-album");
   const receipts = [];
+  let refused = false;
   await page.route("**/api/desordres",async route=>{
     if (route.request().method()!=="POST") return route.continue();
     receipts.push(route.request().headers()["operation-id"]);
@@ -346,34 +368,39 @@ test("PARCOURS-01 · création depuis Base, suivi et annulation",async ({page})=
     if (receipts.length===1 && response.ok()) return route.abort("failed");
     await route.fulfill({response});
   });
-  const created = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/desordres"));
+  await page.route("**/medias/original",async route=>{
+    if (route.request().method()==="PUT" && !refused) {
+      refused=true;
+      return route.fulfill({status:422,json:{detail:"Transfert témoin interrompu"}});
+    }
+    await route.continue();
+  });
+  const created = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/desordres") && r.ok());
   await action(form,"Enregistrer").click();
   const disorder = await (await created).json();
   expect(disorder.champs).toMatchObject({digue_id:id(910),geometry:null,valid:true});
   expect(receipts).toEqual([expect.any(String),receipts[0]]);
-  await expect(form.locator('[name=date_observation]')).toBeVisible({timeout:30000});
-  await form.locator('[name=designation]').fill("Constat initial Base");
-  await form.getByRole("button",{name:"Ajouter une photographie",exact:true}).click();
-  await form.locator('.photo-editor [data-photo-field=designation]').fill("Original Base");
-  await form.locator('.photo-editor input[type=file]').setInputFiles("demo/photos/photo_1x1.jpg");
-  const observation = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/observations"));
-  const upload = page.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/medias/original"));
-  await action(form,"Enregistrer").click();
-  const child = await (await observation).json();
+  const child = Object.values(disorder.enfants).find(item=>item.champs.desordre_id===disorder.id);
   expect(child.champs).toMatchObject({desordre_id:disorder.id,valid:true,geometry:null});
-  expect((await upload).ok()).toBe(true);
+  expect(child.photos).toHaveLength(2);
+  await expect(form).toContainText("Transfert témoin interrompu");
+  expect(await form.locator('.photo-editor input[type=file]').first().evaluate(i=>i.files[0]?.size)).toBeGreaterThan(0);
+  await expect(form.getByLabel("Remplacer l’original refusé")).toBeVisible();
+  await form.getByLabel("Remplacer l’original refusé").setInputFiles("demo/photos/photo_1x1.jpg");
+  await action(form,"Reprendre les photographies").click();
   await expect(form).toHaveCount(0,{timeout:30000});
+  expect(receipts).toHaveLength(2);
   await expect(pane.locator("#data-entity-detail-read")).toBeVisible();
   const state = await page.evaluate(async child=>(await GemapiEditing.loadForm("observations",child)).objet,child.id);
-  expect(state.photos).toHaveLength(1);
-  expect(state.photos[0].reference_fichier).toBe(true);
+  expect(state.photos).toHaveLength(2);
+  expect(state.photos.every(photo=>photo.reference_fichier)).toBe(true);
   await pane.getByRole("button",{name:"Ajouter une observation",exact:true}).click();
   await expect(form.locator('[name=date_observation]')).toBeVisible({timeout:30000});
   await action(form,"Annuler").click();
   await expect(pane.locator("#data-entity-detail-read")).toBeVisible();
 });
 
-test("PARCOURS-01 · composant et désordre propre depuis Carte",async ({page})=>{
+test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page})=>{
   test.setTimeout(180000);
   await login(page);
   await detail(page,"digues",910);
@@ -406,26 +433,33 @@ test("PARCOURS-01 · composant et désordre propre depuis Carte",async ({page})=
   await expect(type.locator('option').nth(1)).toBeAttached({timeout:20000});
   await type.selectOption({index:1});
   await drawPoint();
-  await form.getByLabel("Ajouter une première observation après enregistrement").check();
+  await form.getByLabel("Ajouter une première observation",{exact:true}).check();
+  await form.locator('[name=first_designation]').fill("Contrôle de l’équipement");
+  const childForm = form.locator(".first-observation__fields");
+  await childForm.locator('input[type=radio][value=lonlat]').check();
+  await childForm.locator('[name=first_coordinate_start_1]').fill("4.81");
+  await childForm.locator('[name=first_coordinate_start_2]').fill("45.61");
+  await action(childForm,"Confirmer les coordonnées").click();
+  await form.locator(".first-observation > strong").scrollIntoViewIfNeeded();
+  await shot(page,"parcours-composite-carte-sombre");
   const equipment=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/equipements-mesure"));
   await action(form,"Enregistrer").click();
   const item=await (await equipment).json();
   expect(item.champs.geometry.type).toBe("Point");
-  await expect(form).toHaveAttribute("data-family","observations",{timeout:30000});
-  await action(form,"Annuler").click();
+  expect(Object.values(item.enfants)[0].champs.equipement_mesure_id).toBe(item.id);
+  expect(Object.values(item.enfants)[0].champs.geometry.type).toBe("Point");
   await expect(page.locator("#map-read-detail")).toContainText("Équipement parcours",{timeout:30000});
   await detail(page,"digues",910,"carte");
   await createChild("Créer · Désordres");
   await form.locator('[name=designation]').fill("Constat dessin propre");
   await drawPoint();
-  await form.getByLabel("Ajouter une première observation après enregistrement").check();
+  await form.getByLabel("Ajouter une première observation",{exact:true}).check();
+  await form.locator('[name=first_designation]').fill("Constat propre observé");
   const disorder=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/desordres"));
   await action(form,"Enregistrer").click();
   const created=await (await disorder).json();
   expect(created.champs.geometry.type).toBe("Point");
-  await expect(form).toHaveAttribute("data-family","observations",{timeout:30000});
-  await form.locator('[name=designation]').fill("Constat propre observé");
-  await action(form,"Enregistrer").click();
+  expect(Object.values(created.enfants)[0].champs.desordre_id).toBe(created.id);
   await expect(page.locator("#map-read-detail")).toContainText("Constat dessin propre",{timeout:30000});
 });
 

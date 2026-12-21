@@ -10,7 +10,7 @@
         current &&
         !force &&
         !EntityFormSession.mayLeave({
-          pending: current.pending,
+          pending: current.pending || Boolean(current.compositeResult || current.uncertain && current.compositeIntent),
           dirty: current.dirty,
           confirm: () => confirm("Abandonner les modifications en cours ?"),
         })
@@ -18,6 +18,7 @@
         return false;
       generation++;
       opening = null;
+      if (!force) current?.forget?.();
       current?.dispose();
       current = null;
       return true;
@@ -33,7 +34,7 @@
       const owner = api.owner();
       const {fixed = {}, parent: returnTo, contextLabel} = context;
       let state = held?.state || spec.objet,
-        geometryEditor = null,
+        geometryEditor = null, follow = null,
         restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
       const draftId = held?.draftId || crypto.randomUUID();
@@ -90,7 +91,10 @@
       const editor = {
         dirty: false,
         pending: false,
+        compositeIntent:held?.compositeIntent, compositeResult:held?.compositeResult,
+        forget:() => api.forget(owner,"carte",{key,id,creationId,draftId}),
         dispose() {
+          follow?.dispose();
           geometryEditor?.dispose();
           view.element.remove();
           removeEventListener("beforeunload", warn);
@@ -115,7 +119,6 @@
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
       const gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed);
-      const follow = id ? null : BusinessEditing.firstObservation(api,view.fieldset,key,held,changed);
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
           const detach = api.button(
@@ -195,6 +198,15 @@
           canErase: () => live() && !editor.pending && !editor.uncertain,
           changed,
         });
+      view.save.disabled = true;
+      follow = id ? null : await BusinessEditing.firstObservation({api,view,key,held,creationId,changed,live,
+        geometryFactory:(child,field,srid,enabled) => MapGeometryEditor.create({
+          map,panel,view:{...child,setStatus:view.setStatus},field,srid,request:api.send,types:[...new Set(field.types.map(t=>t.replace("Multi","")))],
+          key:"observations",button:api.button,original:()=>null,
+          available:()=>live() && enabled() && !editor.pending && !editor.uncertain,changed,
+        })});
+      if (!live()) {follow?.dispose(); return;}
+      view.save.disabled = false;
       editor.hold = () => {
         if (!editor.dirty && !editor.pending && !geometryEditor?.active()) return;
         const values = {},
@@ -212,7 +224,7 @@
           draftId,
           creationId,
           relation:context,
-          observeAfter:follow?.box.checked,
+          firstObservation:follow?.snapshot(uploads), compositeIntent:editor.compositeIntent,compositeResult:editor.compositeResult,
           state,
           values,
           gallery: gallery?.snapshot(uploads),
@@ -250,7 +262,8 @@
         geometryEditor?.restore(held);
         editor.dirty = true;
         editor.uncertain = held.uncertain;
-        view.sync({ uncertain: editor.uncertain });
+        view.sync({ uncertain: editor.uncertain || Boolean(editor.compositeIntent), retryUncertain:Boolean(editor.compositeIntent) });
+        if (editor.compositeIntent) {gallery?.busy(true); follow?.busy(true); if (editor.compositeResult) view.save.textContent = "Reprendre les photographies";}
         view.setStatus(
           editor.uncertain
             ? "Résultat à vérifier avant de poursuivre"
@@ -290,34 +303,45 @@
       }
       async function save(event) {
         event.preventDefault();
-        if (!live() || editor.pending || editor.uncertain) return;
+        if (!live() || editor.pending || editor.uncertain && !editor.compositeIntent) return;
         if (MapGeometryEditor.busy(map)) {
           view.setStatus("Terminez ou annulez le relevé en cours.", true);
           return;
         }
         if (!view.form.reportValidity()) return;
-        const extras = state ? {} : { creation_id: creationId };
+        const extras = editor.compositeIntent?.extra || (state ? {} : { creation_id: creationId });
         try {
-          const changes = api.changedFields(inputs, view.controls, initial, !state);
-          if (!state) Object.assign(changes,fixed);
-          if (geometryEditor && !business.calculated()) {
-            const multi = geom.types.every(t => t.startsWith("Multi"));
-            Object.assign(changes, geometryEditor.changes(multi));
-            if (changes[geom.name] && geometryEditor.sourceProof()) extras.source_geometrique = geometryEditor.sourceProof();
+          const changes = editor.compositeIntent?.changes || api.changedFields(inputs, view.controls, initial, !state);
+          let photos = [];
+          if (!editor.compositeIntent) {
+            if (!state) Object.assign(changes,fixed);
+            if (geometryEditor && !business.calculated()) {
+              const multi = geom.types.every(t => t.startsWith("Multi"));
+              Object.assign(changes, geometryEditor.changes(multi));
+              if (changes[geom.name] && geometryEditor.sourceProof()) extras.source_geometrique = geometryEditor.sourceProof();
+            }
+            if (key === "troncons_virtuels") Object.assign(extras, await api.division(api,state,changes));
+            if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
+              if ((api.local || spec.terrain) && !confirm("Conserver les bornes métriques existantes et demander leur revalidation à la synchronisation ?")) return;
+              extras.revalider_decoupage = state.decoupage.revision;
+            }
+            business.prepare(changes,extras);
+            if (geom?.required && !state && !business.calculated() && !changes[geom.name])
+              throw new Error("Renseignez la géométrie obligatoire.");
+            const first = follow?.prepare();
+            photos = first ? first.photos : gallery?.changes(state?.id || creationId,extras.contexte) || [];
+            if (!state && (first || photos.length)) {
+              if (first) extras.observation_initiale = first.observation;
+              extras.photographies = (first?.gallery || gallery)?.creation(photos) || [];
+              editor.compositeIntent = {changes,extra:extras};
+            }
           }
-          if (key === "troncons_virtuels") Object.assign(extras, await api.division(api,state,changes));
-          if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
-            if ((api.local || spec.terrain) && !confirm("Conserver les bornes métriques existantes et demander leur revalidation à la synchronisation ?")) return;
-            extras.revalider_decoupage = state.decoupage.revision;
-          }
-          business.prepare(changes,extras);
-          if (geom?.required && !state && !business.calculated() && !changes[geom.name])
-            throw new Error("Renseignez la géométrie obligatoire.");
-          const photos = gallery?.changes(state?.id || creationId,extras.contexte);
+          editor.repair?.remove();
           editor.pending = true;
           view.sync({ pending: true });
-          gallery?.busy(true);
-          const bundled = gallery && (api.local || spec.terrain || (!extras.composition && api.durable?.(key,id)));
+          gallery?.busy(true); follow?.busy(true);
+          const bundled = (gallery || editor.compositeIntent) &&
+            (api.local || spec.terrain || (!extras.composition && api.durable?.(key,id)));
           const upload = key === "photos" && view.controls.get("original").files[0];
           if (upload && api.durable?.(key,id)) {
             state = await api.savePhoto(key,state,changes,extras,upload,draftId);
@@ -326,6 +350,15 @@
           } else if (bundled) {
             state = await api.saveBundle(key, state, changes, extras, photos, draftId);
             if (!live()) return;
+          } else if (editor.compositeIntent) {
+            if (!editor.compositeResult) {
+              const retry = api.pendingReceipt(key,creationId);
+              editor.compositeResult = await (retry ? retry() : business.save(null,changes,extras,draftId));
+            }
+            if (!live()) return;
+            state = editor.compositeResult;
+            await follow?.finalize(state,live,extras.contexte);
+            await gallery?.finalize(state,live,extras.contexte);
           } else if (!state || Object.keys(changes).length || extras.heriter_parent || business.dirty()) {
             state = await business.save(state, changes, extras, draftId);
             if (!live()) return;
@@ -341,23 +374,28 @@
             if (!live()) return;
             input.value = "";
           }
-          if (!bundled) await gallery?.save(photos, live,extras.contexte);
+          if (!bundled && !editor.compositeIntent) await gallery?.save(photos, live,extras.contexte);
           if (!live()) return;
           editor.pending = editor.dirty = false;
           api.forget(owner,"carte",{key,id,creationId,draftId});
-          const saved = state.id, next = follow?.next(state);
+          const saved = state.id;
           discard(true);
-          await onSave(key, saved, ["observations","photos"].includes(key) ? returnTo : null, next);
+          await onSave(key, saved, ["observations","photos"].includes(key) ? returnTo : null);
         } catch (e) {
           if (!live()) return;
           const uncertain = editor.pending && (extras.composition || !api.durable?.(key,id)) &&
-            EntityFormSession.failureState(e).uncertain;
-          gallery?.busy(false);
-          editor.uncertain = uncertain;
+            (EntityFormSession.failureState(e).uncertain || Boolean(editor.compositeIntent && api.pendingReceipt(key,creationId)));
+          gallery?.busy(false); follow?.busy(false);
+          if (editor.compositeIntent && !editor.compositeResult && !uncertain) editor.compositeIntent = null;
+          const frozen = Boolean(editor.compositeIntent);
+          editor.uncertain = uncertain || frozen;
           editor.pending = false;
-          view.sync({ pending: false, conflict: e.status === 409, uncertain });
+          view.sync({ pending: false, conflict: e.status === 409, uncertain:editor.uncertain,retryUncertain:frozen });
+          if (frozen) {gallery?.busy(true); follow?.busy(true); if (editor.compositeResult) view.save.textContent = "Reprendre les photographies";}
+          if (editor.compositeResult) editor.repair = follow?.repair(view.extensions,e) || gallery?.repair(view.extensions,e);
           view.setStatus(
-            uncertain
+            editor.compositeResult ? "Les fiches sont enregistrées. Les originaux restent à transmettre. " + e.message
+              : uncertain
               ? "Résultat non confirmé. Conservez la saisie et vérifiez le reçu avant toute nouvelle tentative."
               : (gallery?.committed ? "Certaines écritures sont confirmées. " : "") + e.message,
             true,

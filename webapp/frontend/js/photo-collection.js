@@ -54,6 +54,7 @@
       upload.accept = "image/jpeg,image/png,image/webp";
       if (api.saisie === "terrain") upload.setAttribute("capture","environment");
       const fileName = document.createElement("span");
+      row.fileName = fileName;
       fileName.textContent = row.file?.name || "";
       upload.onchange = () => {
         row.file = upload.files[0];
@@ -113,6 +114,9 @@
           if (row.original) delete fields.valid;
           else fields.valid = false;
         }
+        if (row.file && (!row.file.size || row.file.size > 16 * 1024 * 1024 ||
+            !["image/jpeg","image/png","image/webp"].includes(row.file.type)))
+          throw new Error("Original JPEG, PNG ou WebP de 16 Mio au plus attendu.");
         if (Object.keys(fields).length || row.file) {
           if ((row.original ? !edit : !canCreate) || (row.file && !edit))
             throw new Error("Droits photographiques insuffisants. Conservez la saisie.");
@@ -120,6 +124,55 @@
         }
       }
       return result;
+    }
+    function creation(batch) {
+      return (batch || []).map(({row,fields,remove}) => {
+        if (row.original || remove) throw new Error("Une création composite exige de nouvelles photographies.");
+        const { [link]: parentId, ...champs } = fields;
+        return {creation_id:row.id,champs};
+      });
+    }
+    async function finalize(receipt, live, contexte) {
+      for (const row of rows.filter(row => !row.removed)) {
+        if (!live()) return;
+        row.original ||= receipt.enfants?.[row.id];
+        if (!row.original) throw new Error("Référence photographique non confirmée.");
+        committed = true;
+        if (row.file) {
+          try {
+            row.original = await api.upload("photos",row.original,"original",row.file,contexte);
+          } catch (error) {
+            error.photoId = row.id;
+            throw error;
+          }
+          row.file = null;
+        }
+      }
+    }
+    function repair(host, error) {
+      if (![400,413,415,422].includes(error.status)) return;
+      const row = rows.find(row=>row.id === error.photoId && row.file);
+      if (!row) return;
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/jpeg,image/png,image/webp";
+      label.append("Remplacer l’original refusé",input);
+      input.onchange = () => {
+        const file = input.files[0];
+        if (!file) return;
+        if (!file.size || file.size > 16 * 1024 * 1024 || !["image/jpeg","image/png","image/webp"].includes(file.type)) {
+          input.setCustomValidity("Original JPEG, PNG ou WebP de 16 Mio au plus attendu.");
+          input.reportValidity();
+          return;
+        }
+        row.file = file;
+        row.fileName.textContent = file.name;
+        label.remove();
+        changed();
+      };
+      host.append(label);
+      return label;
     }
     async function save(batch, live, contexte) {
       for (const {row, fields, remove} of batch) {
@@ -141,7 +194,7 @@
         }
       }
     }
-    return {snapshot, changes, save, get committed() { return committed; }, busy(value) { block.disabled = value; }};
+    return {snapshot, changes, creation, finalize, repair, save, get committed() { return committed; }, busy(value) { block.disabled = value; }};
   }
   window.PhotoCollection = {create};
 })();

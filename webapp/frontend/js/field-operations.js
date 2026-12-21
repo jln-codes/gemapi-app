@@ -3,6 +3,7 @@
   "use strict";
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
+  const includesEntity = (op,key) => op.entity === key || op.membres?.includes(key);
   const MODEL_VERSION = 909;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
@@ -23,7 +24,7 @@
   function install(data, pack) {
     checkOwner(data.identite, pack.identite);
     const key = entity(pack.famille, pack.objet.id);
-    if (data.operations.some((o) => o.entity === key && o.status !== "confirmee"))
+    if (data.operations.some((o) => includesEntity(o,key) && o.status !== "confirmee"))
       throw new Error("Cette fiche comporte une saisie locale.");
     for (const [family, form] of Object.entries(pack.formulaires)) {
       const saved = data.forms[family];
@@ -37,7 +38,7 @@
     if (pack.objet.photos) {
       for (const old of children(data, pack.famille, pack.objet.id)) {
         const child = entity("photos", old.id);
-        if (data.operations.some(o => o.entity === child && o.status !== "confirmee") || data.drafts[child])
+        if (data.operations.some(o => includesEntity(o,child) && o.status !== "confirmee") || data.drafts[child])
           throw new Error("Une photographie comporte une saisie locale.");
         // Une fiche détachée ailleurs reste consultable hors ligne, hors de l’album actualisé.
         data.records[child].detached = true;
@@ -45,7 +46,7 @@
     }
     for (const photo of pack.objet.photos || []) {
       const child = entity("photos", photo.id);
-      if (data.operations.some(o => o.entity === child && o.status !== "confirmee") || data.drafts[child])
+      if (data.operations.some(o => includesEntity(o,child) && o.status !== "confirmee") || data.drafts[child])
         throw new Error("Une photographie comporte une saisie locale.");
       data.records[child] = {family:"photos", state:photo, medias:{}};
     }
@@ -246,13 +247,15 @@
       if (
         op.base === localRevision(previous.op) ||
         ids.has(localRevision(previous.op)) ||
-        (previous.action === "create" && ids.has(previous.id))
+        (previous.action === "create" && (ids.has(previous.id) || previous.membres?.some(key=>ids.has(key.split("/")[1]))))
       )
         op.deps.push(previous.op);
     }
     const state = {
       ...old, id, revision: localRevision(op.op), champs: { ...old?.champs, ...fields },
     };
+    if (!old && op.extra.contexte === "terrain" && data.forms[family].champs.some(f=>f.name==="valid"))
+      state.champs.valid = false;
     const record = { ...prior, family, state, medias: { ...prior?.medias } };
     if (family === "prestations" && !media) {
       const targets = data.forms[family].champs.filter(field => field.parent_unique);
@@ -305,6 +308,37 @@
     delete state.photos; // Recalculé depuis les fiches du dossier au prochain affichage.
     data.records[key] = record;
     data.operations.push(op);
+    return state;
+  }
+  function compositeIntent(data,family,changes,extra) {
+    // Réutiliser la construction des intentions pour les projections et preuves
+    // de référence, puis regrouper les créations dans une seule commande.
+    const context = extra.contexte ?? "terrain";
+    const state = intent(data,family,null,changes,structuredClone({...extra,contexte:context}));
+    const root = data.operations.at(-1);
+    root.membres = [];
+    let photoParent = family, photoParentId = state.id;
+    function child(key,command,fk,parentId) {
+      const row = intent(data,key,null,{...command.champs,[fk]:parentId},
+        {creation_id:command.creation_id,contexte:context});
+      const op = data.operations.pop();
+      root.membres.push(op.entity);
+      row.revision = localRevision(root.op);
+      delete op.references[fk];
+      command.references = op.references;
+      root.deps = [...new Set([...root.deps,...op.deps.filter(id=>id!==root.op)])];
+    }
+    const observation = root.extra.observation_initiale;
+    if (observation) {
+      const parent = Object.entries(data.pointer?.manifest?.parents?.observations ||
+        data.forms.observations.droits.rattachements).find(([,target])=>target===family);
+      if (!parent) throw new Error("Ce patrimoine ne porte pas de première observation.");
+      child("observations",observation,parent[0],state.id);
+      photoParent = "observations";
+      photoParentId = observation.creation_id;
+    }
+    for (const photo of root.extra.photographies || [])
+      child("photos",photo,photoParent === "observations" ? "observation_id" : "prestation_id",photoParentId);
     return state;
   }
   function adapter(vault, getData) {
@@ -430,19 +464,29 @@
       // Le parent, ses intentions filles et les octets sont écrits ensemble.
       saveBundle(family, old, changes, extra, photos, draftId) {
         const assets = [];
+        if (!old && photos.length && !extra.photographies) {
+          const link = family === "observations" ? "observation_id" : "prestation_id";
+          extra = {...extra,photographies:photos.map(({row,fields,remove}) => {
+            if (row.original || remove) throw new Error("Une création composite exige de nouvelles photographies.");
+            const {[link]:parentId,...champs} = fields;
+            return {creation_id:row.id,champs};
+          })};
+        }
         return vault.update(d => {
-          const state = !old || Object.keys(changes).length || extra.heriter_parent || extra.composition
-            ? intent(d, family, old, changes, extra) : old;
+          const composite = !old && (extra.observation_initiale || extra.photographies?.length);
+          const state = composite ? compositeIntent(d,family,changes,extra)
+            : !old || Object.keys(changes).length || extra.heriter_parent || extra.composition
+              ? intent(d, family, old, changes, extra) : old;
           if (d.records[entity(family, state.id)]?.state.revision !== state.revision)
             throw new Error("La fiche locale a changé.");
           const context = {contexte: extra.contexte ?? "terrain"};
           for (const {row, fields, remove} of photos) {
-            let child = row.original;
+            let child = composite ? d.records[entity("photos",row.id)]?.state : row.original;
             if (remove) {
               intent(d, "photos", child, {}, context, null, true);
               continue;
             }
-            if (Object.keys(fields).length) {
+            if (!composite && Object.keys(fields).length) {
               child = intent(d, "photos", child, fields, child ? context : {...context,creation_id:row.id});
             }
             if (row.file) {
@@ -511,6 +555,8 @@
       }
       const record = d.records[previous.entity];
       if (record.state.revision === from) record.state.revision = to;
+      for (const key of previous.membres || [])
+        if (d.records[key]?.state.revision === from) d.records[key].state.revision = to;
       record.state.champs[fk] = null;
       record.state.champs[target.champ] = target.id;
       previous.status = "remplacee";
@@ -547,28 +593,31 @@
               op.deps.some((id) => d.operations.find((x) => x.op === id)?.status !== "confirmee")
             )
               return null;
+            const receiptFor = (value,id) => {
+              const receipt = d.operations.find(x=>localRevision(x.op)===value)?.receipt;
+              return receipt?.id === id || !id ? receipt : receipt?.enfants?.[id];
+            };
             let revision = op.base;
-            if (revision?.startsWith("local:"))
-              revision = d.operations.find((x) => localRevision(x.op) === op.base)?.receipt?.revision;
+            if (revision?.startsWith("local:")) revision = receiptFor(revision,op.id)?.revision;
             if (op.base && !revision) throw new Error("La confirmation de l’opération précédente manque.");
             const references = structuredClone(op.references || {});
             const extra = structuredClone(op.extra || {});
-            const resolve = (value, collection=false) => {
+            const resolve = (value, collection=false, id=null) => {
               if (!value?.startsWith("local:")) return value;
-              const receipt = d.operations.find(x=>localRevision(x.op)===value)?.receipt;
+              const receipt = receiptFor(value,id);
               const result = collection ? receipt?.decoupage : receipt?.revision;
               if (!result) throw new Error("Confirmation d’une dépendance manquante.");
               return result;
             };
-            for (const proofs of Object.values(references))
-              for (const [k, v] of Object.entries(proofs)) {
-                if (v.startsWith("local:")) {
-                  proofs[k] = d.operations.find((x) => localRevision(x.op) === v)?.receipt?.revision;
-                  if (!proofs[k]) throw new Error("Confirmation du rattachement manquante.");
-                }
-              }
+            const resolveReferences = refs => {
+              for (const proofs of Object.values(refs || {}))
+                for (const [k,v] of Object.entries(proofs)) proofs[k] = resolve(v,false,k);
+            };
+            resolveReferences(references);
+            resolveReferences(extra.observation_initiale?.references);
+            for (const photo of extra.photographies || []) resolveReferences(photo.references);
             if (extra.composition?.preuves)
-              for (const [k,v] of Object.entries(extra.composition.preuves)) extra.composition.preuves[k] = resolve(v);
+              for (const [k,v] of Object.entries(extra.composition.preuves)) extra.composition.preuves[k] = resolve(v,false,k.split("/")[1]);
             if (extra.composition?.revision?.startsWith("local:")) {
               extra.composition.revision = d.operations.find(x=>localRevision(x.op)===extra.composition.revision)?.receipt?.associations;
               if (!extra.composition.revision) throw new Error("Confirmation de la collection manquante.");
@@ -631,16 +680,28 @@
             same();
             if (response.id !== op.id || !/^[a-f0-9]{64}$/.test(response.revision))
               throw new Error("Confirmation incomplète.");
+            for (const member of op.membres || []) {
+              const id = member.split("/")[1], child = response.enfants?.[id];
+              if (child?.id !== id || !/^[a-f0-9]{64}$/.test(child.revision))
+                throw new Error("Confirmation composite incomplète.");
+            }
             await vault.update((d) => {
               const current = d.operations.find((x) => x.op === op.op);
               current.status = "confirmee";
               current.receipt = { id: response.id, revision: response.revision,
                 decoupage:response.digue?.decoupage?.revision || response.decoupage?.revision,
                 associations:response.associations?.revision };
+              const {enfants,...parent} = response;
+              if (op.membres?.length) current.receipt.enfants = {};
+              for (const member of op.membres || []) {
+                const child = enfants[member.split("/")[1]];
+                current.receipt.enfants[child.id] = {id:child.id,revision:child.revision};
+                if (d.records[member].state.revision === localRevision(op.op)) d.records[member].state = child;
+              }
               const record = d.records[op.entity];
               if (record.state.revision === localRevision(op.op)) {
                 if (op.action === "delete") record.removed = true;
-                else record.state = response;
+                else record.state = parent;
               }
             });
           } catch (error) {

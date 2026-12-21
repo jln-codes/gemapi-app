@@ -139,9 +139,9 @@
         if (draftId) drafts.delete([owner,draftId]);
         const records = {};
         for (const op of data.operations) {
-          if (op.status !== "remplacee" && data.records[op.entity] && (op.status !== "confirmee" ||
-              journal?.records[op.entity])) {
-            records[op.entity] = data.records[op.entity];
+          for (const key of [op.entity,...(op.membres || [])]) {
+            if (op.status !== "remplacee" && data.records[key] && (op.status !== "confirmee" ||
+                journal?.records[key])) records[key] = data.records[key];
           }
         }
         for (const [id,item] of Object.entries(data.drafts))
@@ -349,7 +349,7 @@
             const local = pending.result;
             if (!local) return;
             for (const key of Object.keys(local.records)) {
-              if (!local.operations.some(op => op.entity === key && !settled.has(op.op)))
+              if (!local.operations.some(op => (op.entity === key || op.membres?.includes(key)) && !settled.has(op.op)))
                 delete local.records[key];
             }
             journal.put(local, owner);

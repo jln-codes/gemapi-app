@@ -474,13 +474,15 @@
         ops.checkOwner(data.identite,await api.send("/api/terrain/identite"));
         await s.store.update(d => {
           const known = new Set(d.operations.map(op => op.op));
-          const pending = new Set(d.operations.filter(op => !["confirmee","remplacee"].includes(op.status)).map(op => op.entity));
+          const pending = new Set(d.operations.filter(op => !["confirmee","remplacee"].includes(op.status)).flatMap(op => [op.entity,...(op.membres || [])]));
           for (const op of data.operations) {
             if (known.has(op.op)) continue;
             if (!["confirmee","remplacee"].includes(op.status)) {
-              if (pending.has(op.entity) || !op.recu || !data.records[op.entity])
-                throw new Error("Une intention nécessite un rapprochement manuel. Utilisez l’archive.");
-              d.records[op.entity] = data.records[op.entity];
+              for (const key of [op.entity,...(op.membres || [])]) {
+                if (pending.has(key) || !op.recu || !data.records[key])
+                  throw new Error("Une intention nécessite un rapprochement manuel. Utilisez l’archive.");
+                d.records[key] = data.records[key];
+              }
             }
             d.operations.push(op);
           }
