@@ -202,7 +202,10 @@ test.describe("Intégrations", () => {
       await expect(ai).toBeEnabled({timeout:30000});
       await page.locator("#open-interface-settings").click();
       await page.locator("#interface-theme").selectOption(theme);
+      const settings = page.locator("#interface-settings");
+      const closed = settings.evaluate(dialog => new Promise(resolve => dialog.addEventListener("close", () => resolve(true), {once:true})));
       await page.locator("#interface-settings .app-modal-close").click();
+      await closed;
       if (screen === "carte") await page.locator("#toggle-heritage").click();
       await trigger.focus();
       await trigger.press("ArrowDown");

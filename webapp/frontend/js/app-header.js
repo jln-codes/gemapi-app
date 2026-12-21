@@ -309,11 +309,23 @@
     const fieldTools = [...header.querySelectorAll('[data-capability="field-map-tools"]')];
     const dialog = header.querySelector("#interface-settings");
     const openSettings = header.querySelector("#open-interface-settings");
+    function restoreDialogFocus(closedDialog, trigger) {
+      // Le focus natif est normalement déjà restauré. Ne pas reprendre le
+      // focus si une autre commande a été utilisée avant l'événement close.
+      const currentFocus = documentTarget.activeElement;
+      if (!trigger.hidden && !trigger.disabled &&
+          (currentFocus === documentTarget.body || closedDialog.contains(currentFocus))) {
+        trigger.focus();
+      }
+    }
     openSettings.addEventListener("click", () => {
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        openSettings.focus();
+        dialog.showModal();
+      }
     });
     dialog.querySelector(".app-modal-close").addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => openSettings.focus());
+    dialog.addEventListener("close", () => restoreDialogFocus(dialog, openSettings));
     // <details> dispatches toggle asynchronously. Publish the real header edge
     // independently of opening a menu. The same measured edge anchors the
     // notification overlay without putting messages in the navigation flow.
@@ -393,9 +405,7 @@
       if (event.key === "Escape") event.stopPropagation();
     });
     integrationDialog.querySelector(".app-modal-close").addEventListener("click", () => integrationDialog.close());
-    integrationDialog.addEventListener("close", () => {
-      if (!integrationButton.hidden && !integrationButton.disabled) integrationButton.focus();
-    });
+    integrationDialog.addEventListener("close", () => restoreDialogFocus(integrationDialog, integrationButton));
     windowTarget.addEventListener("gemapi:session", event => {
       integrationButton.disabled = !event.detail?.context;
       setIntegrationsOpen(false);
