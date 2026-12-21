@@ -1,130 +1,38 @@
 (function (root, factory) {
-  const dependency = typeof module === "object" && module.exports
-    ? require("./heritage-panel.js") : root.HeritagePanel;
-  const heritageSelectionSync = factory(dependency);
-  if (typeof module === "object" && module.exports) {
-    module.exports = heritageSelectionSync;
-  }
-  root.HeritageSelectionSync = heritageSelectionSync;
-})(typeof globalThis !== "undefined" ? globalThis : this, function (HeritagePanel) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  root.HeritageSelectionSync = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-
   const EVENT_TYPE = "heritage-selection-changed";
-  const PREFERENCE_KEY = "gemapi-dev:heritage-selection-sync-enabled";
-
-  function browserStorage() {
-    try {
-      return globalThis.localStorage;
-    } catch (_error) {
-      return null;
-    }
-  }
-
-  function readPreference(storage = browserStorage()) {
-    try {
-      return storage?.getItem(PREFERENCE_KEY) !== "false";
-    } catch (_error) {
-      return true;
-    }
-  }
-
-  function writePreference(enabled, storage = browserStorage()) {
-    try {
-      storage?.setItem(PREFERENCE_KEY, String(Boolean(enabled)));
-    } catch (_error) {
-      // La préférence reste valable pour la page courante si le stockage est bloqué.
-    }
-  }
-
-  // Le canal vit avec la session SQL. Une navigation dans le même onglet retrouve
-  // uniquement les identités de son périmètre, vérifiées contre le contexte courant.
   const scopeKey = "gemapi:patrimoine:perimetre";
   function clearScope() {
-    try { globalThis.sessionStorage.removeItem(scopeKey); } catch { /* Stockage facultatif. */ }
+    try {
+      globalThis.sessionStorage.removeItem(scopeKey);
+      globalThis.sessionStorage.removeItem(scopeKey+":terrain");
+    } catch { /* Stockage facultatif. */ }
   }
-  function bindScope(bus, context, heritage) {
-    const enabled = () => readPreference();
+  function bindScope(bus, context, heritage, {terrain=false} = {}) {
+    const key = terrain ? scopeKey+":terrain" : scopeKey;
     function remember(selection) {
-      try { globalThis.sessionStorage.setItem(scopeKey, JSON.stringify({context, selection})); }
+      try { if (context) globalThis.sessionStorage.setItem(key,JSON.stringify({context,selection})); }
       catch { /* La synchronisation entre onglets reste disponible. */ }
     }
     try {
-      const saved = JSON.parse(globalThis.sessionStorage.getItem(scopeKey));
-      if (enabled() && saved?.context === context) heritage.applySelection(saved.selection);
-      else clearScope();
-    } catch { clearScope(); }
-    bus?.subscribe(EVENT_TYPE, selection => {
-      if (enabled() && heritage.applySelection(selection)) remember(heritage.getSelection());
-    });
-    bus?.subscribe("request-heritage-scope", () => {
-      if (enabled()) bus.publish(EVENT_TYPE, heritage.getSelection());
-    });
-    if (enabled()) bus?.publish("request-heritage-scope", null);
-    return selection => {
-      if (!enabled()) { clearScope(); return; }
-      remember(selection);
-      bus?.publish(EVENT_TYPE, selection);
-    };
-  }
-
-  function createController({
-    bus,
-    checkbox,
-    heritageController,
-    storage = browserStorage(),
-    windowTarget = typeof window !== "undefined" ? window : null,
-  }) {
-    if (!bus || !checkbox || !heritageController) {
-      throw new Error("Configuration de synchronisation Patrimoine incomplète.");
-    }
-
-    let enabled = readPreference(storage);
-    checkbox.checked = enabled;
-
-    function refreshPreference() {
-      if (storage) {
-        try {
-          enabled = storage?.getItem(PREFERENCE_KEY) !== "false";
-        } catch (_error) {
-          // Conserver l’état en mémoire lorsque le stockage devient indisponible.
-        }
-      }
-      checkbox.checked = enabled;
-      return enabled;
-    }
-
-    function publish(selection) {
-      const normalized = HeritagePanel.normalizeSelection(selection);
-      if (normalized) bus.publish(EVENT_TYPE, normalized);
-    }
-
-    function selectionChanged(selection, { origin = "user" } = {}) {
-      if (origin === "user" && refreshPreference()) publish(selection);
-    }
-
-    checkbox.addEventListener("change", () => {
-      const wasEnabled = enabled;
-      enabled = Boolean(checkbox.checked);
-      writePreference(enabled, storage);
-      if (!wasEnabled && enabled) publish(heritageController.getSelection());
-    });
-
-    windowTarget?.addEventListener("storage", (event) => {
-      if (event.key === PREFERENCE_KEY) refreshPreference();
-    });
-
-    bus.subscribe(EVENT_TYPE, (payload) => {
-      if (!refreshPreference()) return;
-      const selection = HeritagePanel.normalizeSelection(payload);
-      if (!selection) return;
-      heritageController.applySelection(selection, { origin: "remote" });
-    });
-
+      const saved = JSON.parse(globalThis.sessionStorage.getItem(key));
+      if (context && saved?.context === context) heritage.applySelection(saved.selection);
+    } catch { /* Périmètre local indisponible. */ }
+    const unsubscribe = [
+      bus?.subscribe(EVENT_TYPE, selection => {
+        if (heritage.applySelection(selection)) remember(heritage.getSelection());
+      }),
+      bus?.subscribe("request-heritage-scope", () => bus.publish(EVENT_TYPE,heritage.getSelection())),
+    ];
+    bus?.publish("request-heritage-scope",null);
     return {
-      isEnabled: () => enabled,
-      selectionChanged,
+      publish(selection) { remember(selection); bus?.publish(EVENT_TYPE,selection); },
+      close() { unsubscribe.forEach(stop=>stop?.()); },
     };
   }
-
-  return { EVENT_TYPE, PREFERENCE_KEY, bindScope, clearScope, createController, readPreference, writePreference };
+  return {EVENT_TYPE, bindScope, clearScope};
 });

@@ -18,113 +18,37 @@ class HeritageSelectionSyncTest(unittest.TestCase):
 const assert = require("node:assert/strict");
 const Sync = require("./webapp/frontend/js/heritage-selection-sync.js");
 
-class Storage {
-  constructor() { this.values = new Map(); }
-  getItem(key) { return this.values.has(key) ? this.values.get(key) : null; }
-  setItem(key, value) { this.values.set(key, value); }
-}
-class Checkbox {
-  constructor() { this.checked = false; this.listeners = {}; }
-  addEventListener(type, callback) { this.listeners[type] = callback; }
-  change(checked) { this.checked = checked; this.listeners.change(); }
-}
+const stored = new Map();
+globalThis.sessionStorage = {getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
 function busPair() {
-  const listeners = [new Map(), new Map()];
-  const publications = [[], []];
-  return [0, 1].map((index) => ({
-    publications: publications[index],
-    publish(type, payload) {
-      publications[index].push({ type, payload });
-      listeners[1 - index].get(type)?.(payload);
-    },
-    subscribe(type, callback) { listeners[index].set(type, callback); },
+  const listeners = [new Map(),new Map()];
+  return [0,1].map(index=>({
+    publications: [],
+    publish(type,payload) {this.publications.push({type,payload}); listeners[1-index].get(type)?.(payload);},
+    subscribe(type,callback) {listeners[index].set(type,callback); return ()=>listeners[index].delete(type);},
   }));
 }
-function selection(id) {
-  return { excluded:{systemes: [`s-${id}`], cours_eau: [`r-${id}`], parties_physiques: [`t-${id}`]} };
-}
-function heritage(initial, onRemote = () => {}) {
+const selection = id => ({excluded:{systemes:[id]}});
+function heritage(initial) {
   let current = initial;
-  return {
-    getSelection: () => current,
-    applySelection(next, context) { current = next; onRemote(next, context); },
-  };
+  return {getSelection:()=>current,applySelection(next){current=next; return true;}};
 }
-
-const storage = new Storage();
-assert.equal(Sync.readPreference(storage), true);
-Sync.writePreference(false, storage);
-assert.equal(Sync.readPreference(storage), false);
-Sync.writePreference(true, storage);
-assert.equal(Sync.readPreference(storage), true);
-
-const [mapBus, dataBus] = busPair();
-const mapCheckbox = new Checkbox();
-const dataCheckbox = new Checkbox();
-let mapSync;
-let dataSync;
-const mapHeritage = heritage(selection("map"), (next, context) => {
-  mapSync.selectionChanged(next, context);
-});
-const dataHeritage = heritage(selection("data"), (next, context) => {
-  dataSync.selectionChanged(next, context);
-});
-mapSync = Sync.createController({
-  bus: mapBus, checkbox: mapCheckbox, heritageController: mapHeritage,
-  storage, windowTarget: null,
-});
-dataSync = Sync.createController({
-  bus: dataBus, checkbox: dataCheckbox, heritageController: dataHeritage,
-  storage, windowTarget: null,
-});
-
-mapSync.selectionChanged(selection("map"), { origin: "user" });
-assert.equal(mapBus.publications.length, 1);
-assert.deepEqual(dataHeritage.getSelection(), selection("map"));
-assert.equal(dataBus.publications.length, 0); // une application distante ne reboucle pas
-
-dataSync.selectionChanged(selection("data-local"), { origin: "user" });
-assert.equal(dataBus.publications.length, 1);
-assert.deepEqual(mapHeritage.getSelection(), selection("data-local"));
-assert.equal(mapBus.publications.length, 1);
-
-mapCheckbox.change(false);
-assert.equal(storage.getItem(Sync.PREFERENCE_KEY), "false");
-mapSync.selectionChanged(selection("disabled"), { origin: "user" });
-assert.equal(mapBus.publications.length, 1);
-
-// Deux états locaux divergents sont conservés pendant la désactivation.
-mapHeritage.applySelection(selection("map-diverged"), { origin: "remote" });
-dataHeritage.applySelection(selection("data-diverged"), { origin: "remote" });
-mapCheckbox.change(true);
-assert.equal(storage.getItem(Sync.PREFERENCE_KEY), "true");
-assert.deepEqual(dataHeritage.getSelection(), selection("map-diverged"));
-assert.equal(mapBus.publications.length, 2);
-assert.equal(dataBus.publications.length, 1);
-
-// Même règle lorsque l’activation part de Base.
-dataCheckbox.change(false);
-mapHeritage.applySelection(selection("map-again"), { origin: "remote" });
-dataHeritage.applySelection(selection("data-wins"), { origin: "remote" });
-dataCheckbox.change(true);
-assert.deepEqual(mapHeritage.getSelection(), selection("data-wins"));
-assert.equal(dataBus.publications.length, 2);
-assert.equal(mapBus.publications.length, 2);
-
-const memoryOnlyCheckbox = new Checkbox();
-const memoryOnlyBus = { publications: [], publish(type, payload) {
-  this.publications.push({ type, payload });
-}, subscribe() {} };
-const memoryOnlySync = Sync.createController({
-  bus: memoryOnlyBus,
-  checkbox: memoryOnlyCheckbox,
-  heritageController: heritage(selection("memory")),
-  storage: null,
-  windowTarget: null,
-});
-memoryOnlyCheckbox.change(false);
-memoryOnlySync.selectionChanged(selection("memory"), { origin: "user" });
-assert.equal(memoryOnlyBus.publications.length, 0);
+const [mapBus,baseBus] = busPair();
+const map = heritage(selection("map")), base = heritage(selection("base"));
+const mapSync = Sync.bindScope(mapBus,"session",map);
+const baseSync = Sync.bindScope(baseBus,"session",base);
+assert.deepEqual(base.getSelection(),map.getSelection());
+const baseCount = baseBus.publications.length;
+mapSync.publish(selection("from-map"));
+assert.deepEqual(base.getSelection(),selection("from-map"));
+assert.equal(baseBus.publications.length,baseCount);
+baseSync.publish(selection("from-base"));
+assert.deepEqual(map.getSelection(),selection("from-base"));
+const terrain = heritage({excluded:{}});
+const terrainSync = Sync.bindScope(null,"session",terrain,{terrain:true});
+terrainSync.publish(selection("terrain"));
+assert.deepEqual(map.getSelection(),selection("from-base"));
+mapSync.close(); baseSync.close(); terrainSync.close();
 '''
         subprocess.run([node, "-e", program], cwd=PROJECT_DIRECTORY, check=True)
 
@@ -148,8 +72,8 @@ assert.equal(HeritagePanel.normalizeSelection({excluded:{inconnu:["x"]}}), null)
         header = (FRONTEND_DIRECTORY / "js" / "app-header.js").read_text(
             encoding="utf-8"
         )
-        self.assertIn("Synchroniser la fiche consultée entre Carte et Base", header)
-        self.assertEqual(header.count('id="sync-heritage-selection"'), 1)
+        self.assertIn('id="interface-theme"', header)
+        self.assertNotIn('id="sync-heritage-selection"', header)
         for name, entry_point in (("map.html", "map-consultation.js"), ("data.html", "data-view.js")):
             page = (FRONTEND_DIRECTORY / name).read_text(encoding="utf-8")
             with self.subTest(page=name):

@@ -12,7 +12,9 @@ async function load(page) {
 test("profil neuf puis réouverture des stockages GEMAPI sur la même origine", async ({page}) => {
   await load(page);
   const {code, databases} = await page.evaluate(async id => {
-    HeritageSelectionSync.writePreference(false);
+    localStorage.setItem("gemapi-dev:heritage-selection-sync-enabled","false");
+    const selection = {excluded:{digues:[id]}};
+    HeritageSelectionSync.bindScope(null,"recette",{applySelection(){},getSelection:()=>selection}).publish(selection);
     PwaMapSettings.saveSettings({tracking:{distanceMeters:17}});
     const code = FieldVault.newCode();
     const vault = await FieldVault.open(code,{format:1,intentions:[]});
@@ -57,14 +59,14 @@ test("profil neuf puis réouverture des stockages GEMAPI sur la même origine", 
     await current.remove(draft.key,id,2);
     if (await current.read(draft.key)) throw new Error("Abandon GPS impossible");
     return {intentions:dossier.intentions, photo:await file.text(), tile:[...new Uint8Array(await tile.arrayBuffer())], draft,
-      distance:PwaMapSettings.loadSettings().tracking.distanceMeters, selection:HeritageSelectionSync.readPreference(),
+      distance:PwaMapSettings.loadSettings().tracking.distanceMeters, selection:JSON.parse(sessionStorage.getItem("gemapi:patrimoine:perimetre")).selection,
       databases:(await indexedDB.databases()).map(item=>item.name).sort()};
   }, {id,code});
   expect(result.intentions).toEqual(["observation à transmettre"]);
   expect(result.photo).toBe("original fictif");
   expect(result.tile.slice(0,8)).toEqual([137,80,78,71,13,10,26,10]);
   expect(result.distance).toBe(17);
-  expect(result.selection).toBe(false);
+  expect(result.selection).toEqual({excluded:{digues:[id]}});
   expect(result.databases).toEqual([...databases,"gemapi-dev-gps-drafts:other"].sort());
   expect(result.databases).toContain("gemapi-dev-basemap-packages");
   expect(result.draft).toMatchObject({trackId:id, revision:1, points:[{timestamp:123}]});
@@ -108,12 +110,12 @@ for (const enumeration of [true,false]) {
       })));
       return {untouched:retained.every(row=>JSON.stringify(row)===JSON.stringify(legacy)),
         oldTile:await (await caches.match("/tile")).text(), names:(await inventory()).map(row=>row.name),
-        preference:HeritageSelectionSync.readPreference(), fresh:fresh===undefined,
+        preference:localStorage.getItem("gemapi-dev:heritage-selection-sync-enabled"), fresh:fresh===undefined,
         blocked:blocked.map(row=>row.reason?.code), incompatible:await mixed.read(key)};
     },{id,enumeration});
     expect(result.names).toEqual(expect.arrayContaining(["gemapi-dev-field-projection",
       "gemapi-dev-basemap-packages","gemapi-dev-gps-drafts:"+id]));
-    expect(result).toMatchObject({untouched:true, oldTile:"original", preference:true, fresh:true,
+    expect(result).toMatchObject({untouched:true, oldTile:"original", preference:null, fresh:true,
       blocked:["GPS_DRAFT_CONFLICT","GPS_DRAFT_CONFLICT"], incompatible:{schemaVersion:1,phase:"preview",revision:1}});
   });
 }

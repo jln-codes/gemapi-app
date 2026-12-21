@@ -57,6 +57,7 @@ jobs:
           PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf test_disorder_reports
           PYTHONPATH=tests/model python -m unittest \
             test_map_consultation.ConsultationTest.test_closed_inventory \
+            test_map_consultation.ConsultationTest.test_only_rivers_with_actual_references_are_in_the_tree \
             test_base_consultation.BaseConsultationTest.test_invalid_view_filters_never_widen_queries_or_exports \
             test_base_consultation.BaseConsultationTest.test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial \
             test_base_consultation.BaseConsultationTest.test_exports_selection_geometry_and_media \

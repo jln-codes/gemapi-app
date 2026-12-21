@@ -142,11 +142,10 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   await expect(report.locator("[data-report-family]")).toHaveValue("prestations");
   await closeReport();
   await prefs.click();
-  const sync=page.locator("#sync-heritage-selection"), newTab=page.locator("#open-interface-in-new-tab");
-  await sync.uncheck();await newTab.uncheck();await page.locator("#url-content-mode").selectOption("object");
+  await expect(page.locator("#sync-heritage-selection, #open-interface-in-new-tab, #url-content-mode")).toHaveCount(0);
+  await page.locator("#interface-theme").selectOption("dark");
   await page.keyboard.press("Escape");await page.reload();await expect(tools).toBeEnabled({timeout:30000});
-  await prefs.click();await expect(sync).not.toBeChecked();await expect(newTab).not.toBeChecked();
-  await expect(page.locator("#url-content-mode")).toHaveValue("object");await sync.check();await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   for(const resource of ["systemes","digues","parties_physiques","ah"]){
     if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
     const tree=page.locator("#heritage-tree");
@@ -159,7 +158,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
     });
     await expect(target).toBeVisible({timeout:30000});
     const id=await target.getAttribute("data-object-id");await target.click();
-    await expect.poll(()=>new URL(page.url()).searchParams.get("id")).toBe(id);
+    await expect(page.locator("#data-entity-detail")).toContainText(id);
     const got=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/base/rapports-desordres/compter"
       && r.request().postDataJSON().filtres[resource]?.includes(id),{timeout:30000});
     await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
@@ -169,15 +168,6 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
     await expect(report.locator("[data-report-count]")).toHaveText(new RegExp(`^${count} désordre`));
     await closeReport();
   }
-  const navigation = page.waitForRequest(request => request.isNavigationRequest() && new URL(request.url()).pathname === "/carte", {timeout:30000});
-  await page.getByRole("link",{name:"Carte",exact:true}).click();
-  const destination = new URL((await navigation).url());
-  expect(destination.searchParams.get("entity")).toBe("ah");
-  await expect(page.locator("#toggle-map-search")).toBeEnabled({timeout:45000});
-  await expect(page.locator("#map-read-detail")).toBeVisible({timeout:45000});
-  await expect.poll(()=>new URL(page.url()).searchParams.get("entity")).toBe("ah");
-  await page.getByRole("link",{name:"Base",exact:true}).click();await expect(tools).toBeEnabled({timeout:30000});
-  await prefs.click();await newTab.check();await page.keyboard.press("Escape");
   const popup=context.waitForEvent("page");
   await page.getByRole("link",{name:"Carte",exact:true}).click();
   const map=await popup;await expect(map.locator("#toggle-map-search")).toBeEnabled({timeout:30000});
@@ -186,7 +176,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   const site=map.locator('[data-object-resource="milieux_naturels"]').first();
   await site.click();const id=await site.getAttribute("data-object-id");
   await expect(site).toHaveAttribute("aria-current","true",{timeout:30000});
-  await expect.poll(()=>new URL(page.url()).searchParams.get("id"), {timeout:30000}).toBe(id);
+  await expect(page.locator("#data-entity-detail")).toContainText(id,{timeout:30000});
   const row=site.locator("..");const extent=map.waitForResponse(r=>r.url().includes(id) && r.url().includes("emprise"));
   await row.locator(".tree-zoom").click();expect((await extent).status()).toBe(200);
   await capture(map,browserName,"focus-site");

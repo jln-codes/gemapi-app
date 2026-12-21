@@ -169,7 +169,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
 
     def test_only_rivers_with_actual_references_are_in_the_tree(self):
         db = self.admin
-        rivers = [uuid4(), uuid4()]
+        rivers = [uuid4() for _ in range(24)]
+        prestations = [uuid4() for _ in range(12)]
         digue, previous = db.execute("SELECT id,cours_eau_id FROM digues ORDER BY id LIMIT 1").fetchone()
         ah, old = db.execute("SELECT id,cours_eau_id FROM ah ORDER BY id LIMIT 1").fetchone()
         before = db.execute("SELECT ST_AsBinary(geom) FROM digues WHERE id=%s", (digue,)).fetchone()
@@ -184,8 +185,12 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     items = [row["id"] for row in result.json()["cours_eau"] if row["id"] in set(map(str,rivers))]
                     self.assertCountEqual(items, map(str, expected))
                 in_tree()
-                features = client.get("/api/consultation/couches/cours_eau").json()["features"]
+                features = client.get("/api/consultation/couches/cours_eau",params={"limite":2000}).json()["features"]
                 self.assertTrue(set(map(str,rivers)).issubset(feature["id"] for feature in features))
+                filtered = client.post("/api/consultation/couches/cours_eau",params={"limite":2000},
+                                       json={"heritage_exclusions":{"cours_eau":list(map(str,rivers))}})
+                self.assertEqual(filtered.status_code,200)
+                self.assertCountEqual([f["id"] for f in features],[f["id"] for f in filtered.json()["features"]])
                 self.assertEqual(client.get("/api/edition/prestations/options/cours_eau_id", params={"id": rivers[0]})
                                  .json()["items"][0]["id"], str(rivers[0]))
                 data = client.post("/api/data/view-query", json={"root":"cours_eau", "search":"Cours témoin",
@@ -194,12 +199,28 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 db.execute("UPDATE digues SET cours_eau_id=%s WHERE id=%s", (rivers[0], digue))
                 in_tree(rivers[0])
                 db.execute("UPDATE ah SET cours_eau_id=%s WHERE id=%s", (rivers[1], ah))
-                in_tree(*rivers)
+                in_tree(*rivers[:2])
+                db.execute("UPDATE ah SET cours_eau_id=%s WHERE id=%s", (old, ah))
+                in_tree(rivers[0])
+                for prestation, river in zip(prestations,rivers[2:14]):
+                    db.execute("""INSERT INTO prestations(id,cours_eau_id,designation,type_prestation_id,
+                                prestataire_id,statut_id,date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le)
+                                SELECT %s,%s,'Prestation hydrographique témoin',type_prestation_id,
+                                prestataire_id,statut_id,date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le
+                                FROM prestations WHERE mode_geometrique='PROPRE' ORDER BY id LIMIT 1""",(prestation,river))
+                in_tree(rivers[0],*rivers[2:14])
+                followed = {r["id"]:r["prestations_directes"] for r in client.get("/api/systemes-endiguement").json()["cours_eau"]}
+                self.assertFalse(followed[str(rivers[0])])
+                self.assertTrue(all(followed[str(river)] for river in rivers[2:14]))
+                scope = {"heritage_exclusions":{"cours_eau":list(map(str,rivers[2:14]))}}
+                filtered_prestations = client.post("/api/consultation/couches/prestations",json=scope).json()["features"]
+                self.assertFalse(set(map(str,prestations)).intersection(f["id"] for f in filtered_prestations))
                 db.execute("UPDATE cours_eau SET geom=ST_Translate(geom,100,100) WHERE id=%s", (rivers[0],))
                 self.assertEqual(before, db.execute("SELECT ST_AsBinary(geom) FROM digues WHERE id=%s",(digue,)).fetchone())
         finally:
             db.execute("UPDATE digues SET cours_eau_id=%s WHERE id=%s", (previous, digue))
             db.execute("UPDATE ah SET cours_eau_id=%s WHERE id=%s", (old, ah))
+            db.execute("DELETE FROM prestations WHERE id=ANY(%s)", (prestations,))
             db.execute("DELETE FROM cours_eau WHERE id=ANY(%s)", (rivers,))
 
     def test_profiles_catalogue_layers_and_details(self):

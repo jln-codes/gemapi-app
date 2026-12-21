@@ -109,13 +109,9 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
   }),{key,changed,old,original,target});
 });
 
-test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépendante", async ({page,context,baseURL},info) => {
+test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchronisée", async ({page,context,baseURL},info) => {
   await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   await base(page,"lecteur");
-  await page.locator("#open-interface-settings").click();
-  await page.locator("#open-interface-in-new-tab").uncheck();
-  await page.locator("#sync-heritage-selection").uncheck();
-  await page.keyboard.press("Escape");
   await page.locator("#toggle-heritage").click();
   await familyRow(page,"systemes").click();
   const child = page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:"Digues",exact:true})}).locator(".base-relation button").first();
@@ -130,14 +126,21 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépend
   await expect(child).toBeVisible();
   await page.locator("#data-entity-detail-back").click();
   await expect(current).toHaveText(name);
+  if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
+  const digue = page.locator('.tree-row').filter({has:page.locator('.tree-name[data-object-resource="digues"]').filter({hasText:name})}).first();
+  await digue.getByRole("checkbox").uncheck();
+  const popup = context.waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
-  await expect(page.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
-  await page.getByRole("button",{name:"Voir dans Base"}).click();
+  const map = await popup;
+  await expect(map.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
+  await expect(map.locator("#map .leaflet-gemapi-selection-pane path").first()).toBeAttached();
+  await expect(digue.getByRole("checkbox")).not.toBeChecked();
+  await page.locator("#data-entity-detail-map").click();
+  expect(context.pages().length).toBe(2);
+  await map.getByRole("button",{name:"Voir dans Base"}).click();
   await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
-  await page.goBack();
-  await expect(page.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
-  await page.goBack();
-  await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
+  expect(context.pages().length).toBe(2);
+  await map.close();
   await page.locator("#data-entity-detail-back").click();
   await expect(child).toBeVisible();
   await child.click();
@@ -150,6 +153,11 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépend
 });
 
 test("Deux onglets synchronisent la consultation dans les deux sens", async ({page,context,baseURL}) => {
+  await context.addInitScript(()=>{
+    localStorage.setItem("gemapi-dev:heritage-selection-sync-enabled","false");
+    localStorage.setItem("gemapi-dev:interface-open-new-tab-enabled","false");
+    localStorage.setItem("gemapi:base:vues:lecteur:url","object");
+  });
   await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   await base(page,"lecteur");
   const map = await context.newPage();
@@ -160,6 +168,10 @@ test("Deux onglets synchronisent la consultation dans les deux sens", async ({pa
   const id = await system.getAttribute("data-object-id");
   await system.click();
   await expect(map.locator("#map-read-detail")).toContainText(id,{timeout:15000});
+  const zoom = map.waitForResponse(r=>r.url().endsWith("/"+id+"/emprise"));
+  await page.locator("#data-entity-detail-map").click();
+  expect((await zoom).ok()).toBe(true);
+  expect(context.pages().length).toBe(2);
   await map.locator(".entity-relation-group").filter({has:map.getByRole("heading",{name:"Digues",exact:true})}).locator(".map-read-relation button").first().click();
   const name = map.locator(".heritage-path [aria-current]");
   await expect(name).toBeVisible();

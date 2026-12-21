@@ -95,7 +95,11 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                     result = prepare(db, query, detail=True)
                     self.assertEqual({row["id"] for row in result["rows"]}, expected, (family, identifier))
             for option in choices["troncons_virtuels"]:
-                self.assertRegex(option["label"], r"^\d+(?:\.\d+)? – \d+(?:\.\d+)? m$")
+                designation, start, end = self.admin.execute(
+                    "SELECT designation,round(debut_m::numeric),round(fin_m::numeric) FROM troncons_virtuels_carte WHERE id=%s",
+                    (option["id"],)).fetchone()
+                metric = " – ".join(format(int(value),",d").replace(",","\u202f") for value in (start,end)) + " m"
+                self.assertEqual(option["label"],(designation or "").strip() or metric)
                 self.assertIsNotNone(option["digue_id"])
                 self.assertIsNotNone(option["systeme_id"])
             rows = all_rows["rows"]

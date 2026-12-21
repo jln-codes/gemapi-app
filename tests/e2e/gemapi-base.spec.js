@@ -97,21 +97,20 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await link.click(); await expect(page.locator("#data-entity-detail-read")).toContainText("Géométrie propre");
   await capture(page,"fiche-site");
   const popup=context.waitForEvent("page"); await page.locator("#data-entity-detail-map").click();
-  const map=await popup; await expect(map).toHaveURL(new RegExp(id));
+  const map=await popup;
   await expect(map.locator("#map-read-detail")).toBeVisible({timeout:20000});
   await map.close(); await page.locator("#data-entity-detail-back").click();
   await expect(page.locator(`button[data-entity-id="${id}"]`).first()).toBeFocused();
-  // Même onglet : revenir sur une ligne filtrée, même après un rechargement de Base.
+  // La Carte s’ouvre séparément et Base conserve la ligne filtrée.
   const searchText = id;
   await page.locator("#view-filters [name=search]").fill(searchText);
   await page.getByRole("button",{name:"Filtrer",exact:true}).click();
   await link.click();
-  await page.locator("#open-interface-settings").click();
-  await page.locator("#open-interface-in-new-tab").uncheck();
-  await page.keyboard.press("Escape");
+  const secondPopup = page.context().waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
-  await expect(page).toHaveURL(/\/carte\?/);
-  await page.goBack();
+  const secondMap = await secondPopup;
+  await expect(secondMap.locator("#map-read-detail")).toBeVisible();
+  await secondMap.close();
   await expectLoadedFiche(page,id);
   await expect(page.locator('[data-field=localisation]')).toContainText("Géométrie propre");
   await page.locator("#data-entity-detail-back").click();
@@ -731,7 +730,6 @@ test("UI-01B fiche commune, thème, panneau compact et réutilisation de Base", 
   await baseForm.getByRole("button",{name:"Annuler"}).click();
   await page.locator("#open-interface-settings").click();
   await page.locator("#interface-theme").selectOption("dark");
-  await page.locator("#open-interface-in-new-tab").check();
   await page.locator("#interface-settings .app-modal-close").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   await capture(page,"ui01b-base-sombre");

@@ -110,7 +110,7 @@
     if (!champs.designation?.trim()) {
       if (record.family === "ah_sections") return "Section " + id.slice(0, 8);
       if (record.family === "troncons_virtuels" && champs.debut_m != null && champs.fin_m != null)
-        return champs.debut_m + " – " + champs.fin_m + " m";
+        return [champs.debut_m, champs.fin_m].map(value=>new Intl.NumberFormat("fr-FR",{maximumFractionDigits:0}).format(value)).join(" – ") + " m";
     }
     return (
       ["designation", "nom", "libelle", "intitule"].map((k) => record.state.champs[k]).find(Boolean) ||

@@ -206,7 +206,9 @@ def display_name(family, alias):
     elif family == "photos":
         fallback = f"concat('Photographie ',left({alias}.id::text,8))"
     elif family == "troncons_virtuels":
-        fallback = f"concat({alias}.debut_m,' – ',{alias}.fin_m,' m')"
+        bounds = [f"replace(to_char(round({alias}.{column}::numeric),'FM999,999,999,999,990'),',',chr(8239))"
+                  for column in ("debut_m", "fin_m")]
+        fallback = f"concat({bounds[0]},' – ',{bounds[1]},' m')"
     else:
         fallback = "'" + FAMILIES[family].title.replace("'", "''") + "'"
     return f"coalesce({personal},{fallback})"
@@ -451,7 +453,7 @@ class MapReader:
             fail(404, "Couche inconnue.")
         spec = FAMILIES[family]
         where, args = self.filters(family, bbox, communes, archives)
-        if scope:
+        if scope and family != "cours_eau":
             where.append(scope.predicate(self, family, args))
         where.append(f"t.{spec.geom} IS NOT NULL")
         if cursor:
@@ -684,6 +686,9 @@ class MapReader:
                     f"{display_name(key, 't')} AS libelle",
                     *([f"t.{FAMILIES[key].geom} IS NOT NULL AS localisable"] if FAMILIES[key].geom else []),
                     *(f"t.{col}" for col in parents),
+                    *(["t.debut_m", "t.fin_m"] if key == "troncons_virtuels" else []),
+                    *([f"EXISTS (SELECT FROM {self.schema}.prestations p WHERE p.cours_eau_id=t.id) AS prestations_directes"]
+                      if key == "cours_eau" else []),
                 ]
             )
             where = " WHERE " + " OR ".join(river_references) if key == "cours_eau" else ""

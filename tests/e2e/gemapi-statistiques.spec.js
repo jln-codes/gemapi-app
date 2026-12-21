@@ -11,8 +11,10 @@ function metric(page, key) {
 }
 
 async function login(page, user) {
+  const received = page.waitForResponse(statisticResponse,{timeout:45000});
   await page.goto("/?retour=base");
   await enterSession(page,user);
+  expect((await received).ok()).toBe(true);
   await expect(page.locator("#statistics-perimeter")).toHaveText("Ensemble du territoire");
   await expect(metric(page,"desordres")).toBeVisible();
 }
@@ -22,21 +24,25 @@ function statisticResponse(response) {
 }
 
 async function chooseScope(page, family, {index=0, expandSystem=false}={}) {
-  await page.locator("#toggle-heritage").click();
+  if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
   const names = key => {
     const rows = page.locator(`#heritage-tree .tree-name[data-object-resource="${key}"]`);
     return key === "systemes" ? rows.filter({hasText:"SE des Prés"}) : rows;
   };
   if (expandSystem) {
-    await names("systemes").first().locator("..").locator(".tree-toggle").click();
+    const toggle=names("systemes").first().locator("..").locator(".tree-toggle");
+    if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
   }
   const target = names(family).filter({visible:true}).nth(index);
   await expect(target).toBeVisible();
   const id = await target.getAttribute("data-object-id");
   const received = page.waitForResponse(response => statisticResponse(response) &&
     response.request().postDataJSON()?.patrimoine?.id === id);
-  await target.locator("..").locator(".tree-statistics").click();
-  const response = await received;
+  await target.click();
+  await received;
+  const stats = page.waitForResponse(response => statisticResponse(response) && response.request().postDataJSON()?.patrimoine?.id === id);
+  await page.getByRole("button",{name:"Statistiques de ce patrimoine",exact:true}).click();
+  const response = await stats;
   expect(response.status()).toBe(200);
   const payload = await response.json();
   await expect(page.locator("#statistics-perimeter")).toHaveText(payload.patrimoine.libelle);

@@ -513,6 +513,7 @@
   window.FieldTerrain = {
     mount(map,selection,refresh,open) { selected=selection; repaint=refresh; resume=open; },
     show:run(show), editor, offline, restored, connect, localRead,
+    get scopeOwner() { return session?.identity?.proprietaire; },
     get local() { return disconnected && !!current; },
     get prepared() { return !!current; },
     pending(url) {

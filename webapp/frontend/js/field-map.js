@@ -76,13 +76,24 @@
     function hierarchy() {
       const slots = {ah:"amenagements_hydrauliques",ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages",ah_sections:"sections"};
       const tree = {systemes:[],amenagements_hydrauliques:[],cours_eau:[],milieux_naturels:[]};
+      const riverPrestations = new Set(rows.filter(row=>row.family === "prestations").map(row=>row.state.champs.cours_eau_id).filter(Boolean));
+      const localisable = row => Boolean(row.state.champs.geometry || row.state.champs.geom || row.state.champs.geom_reference || row.detail?.geometry);
       function append(parent,row) {
-        const node = {...link(row), digues:[]};
+        const node = {...link(row), digues:[], localisable:localisable(row)};
+        if (row.family === "cours_eau") node.prestations_directes = riverPrestations.has(row.state.id);
+        if (row.family === "troncons_virtuels" && parents.has(row)) {
+          const {champs} = details(row);
+          Object.assign(node,{debut_m:champs.debut_m,fin_m:champs.fin_m});
+          node.libelle = label({...row,state:{...row.state,champs}});
+        }
+        if (["systemes","ah"].includes(row.family)) node.localisable = (children.get(row) || []).some(localisable);
         (parent[slots[row.family] || row.family] ||= []).push(node);
         for (const child of children.get(row) || []) append(node,child);
       }
-      for (const row of rows) if (!parents.has(row) && !Object.keys(manifest.parents[row.family]).length)
-        append(tree,row);
+      const followedRivers = new Set(rows.filter(row => ["digues","ah","prestations"].includes(row.family))
+        .map(row=>row.state.champs.cours_eau_id).filter(Boolean));
+      for (const row of rows) if (!parents.has(row) && !Object.keys(manifest.parents[row.family]).length &&
+          (row.family !== "cours_eau" || followedRivers.has(row.state.id))) append(tree,row);
       return tree;
     }
     function details(row) {
@@ -121,7 +132,7 @@
         champs.derniere_observation_id = latest?.state.id;
         champs.dernier_niveau_urgence_id = latest?.state.champs.urgence_id;
       }
-      return {...view,...link(row),champs,localisable:!!view.geometry || children.has(row),
+      return {...view,...link(row),libelle:row.family === "troncons_virtuels" ? label({...row,state:{...row.state,champs}}) : label(row),champs,localisable:!!view.geometry || children.has(row),
         parent:parents.has(row) ? link(parents.get(row)) : null};
     }
     function features(list, onlyOwnObservations = false) {
@@ -157,7 +168,8 @@
         const excluded = body ? JSON.parse(body).heritage_exclusions : {};
         const visible = row => !excluded[row.family]?.includes(row.state.id) &&
           (row.family !== "desordres" || !row.state.champs.date_fin || q.get("archives")==="true");
-        const filtered = rows.filter(row => row.family === layer.famille && visible(row) && ancestry(row).every(visible));
+        const filtered = rows.filter(row => row.family === layer.famille && (row.family === "cours_eau" ||
+          visible(row) && (!["desordres","observations","photos","prestations"].includes(row.family) || ancestry(row).every(visible))));
         return {features:features(filtered, true),suite:null};
       }
       const spec = catalogue.find(s => path.startsWith(s.fiche) && path.slice(s.fiche.length).length===36);

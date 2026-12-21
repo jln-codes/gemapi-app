@@ -400,17 +400,18 @@ test("PARCOURS-02 · création depuis Base, suivi et annulation",async ({page})=
   await expect(pane.locator("#data-entity-detail-read")).toBeVisible();
 });
 
-test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page})=>{
+test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,context})=>{
   test.setTimeout(180000);
   await login(page);
   await detail(page,"digues",910);
   await page.locator("#open-interface-settings").click();
   await page.locator("#interface-theme").selectOption("dark");
-  await page.locator("#open-interface-in-new-tab").uncheck();
   await page.locator("#interface-settings .app-modal-close").click();
   const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
   await baseGroup.locator("summary").click();
+  const popup = context.waitForEvent("page");
   await baseGroup.getByRole("button",{name:"Créer · Équipements de mesure sur Carte",exact:true}).click();
+  page = await popup;
   await page.waitForURL(url=>url.pathname==="/carte");
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   const form=page.locator("#terrain-edition");

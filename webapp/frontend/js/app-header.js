@@ -125,76 +125,8 @@
           <label for="interface-theme">Thème
             <select id="interface-theme"><option value="light">Clair</option><option value="dark">Sombre</option></select>
           </label>
-        <div class="interface-preferences">
-          <label data-capability="inter-interface-preferences">
-            <input id="sync-heritage-selection" type="checkbox">
-            Synchroniser la fiche consultée entre Carte et Base et la visibilité entre cartes
-          </label>
-          <label data-capability="inter-interface-preferences">
-            <input id="open-interface-in-new-tab" type="checkbox">
-            Ouvrir Carte/Base dans un nouvel onglet
-          </label>
-          <label for="url-content-mode">Contenu de l'adresse
-            <select id="url-content-mode" disabled>
-              <option value="minimal">Minimal</option>
-              <option value="position" selected>Position cartographique</option>
-              <option value="object">Objet sélectionné</option>
-            </select>
-          </label>
-          <span id="url-content-status" role="status"></span>
-          ${interfaceType === "map" ? '<div class="editor-actions"><button type="button" id="save-map-preferences">Enregistrer</button></div>' : ''}
-        </div>
         ${interfaceType === "map" ? '<div id="map-settings-host"></div>' : ''}
       </dialog>`;
-  }
-
-  function bindPreferences({getAccount, onSelectionChange, onUrlChange}) {
-    const sync = document.querySelector("#sync-heritage-selection");
-    const newTab = document.querySelector("#open-interface-in-new-tab");
-    const urlMode = document.querySelector("#url-content-mode");
-    const status = document.querySelector("#url-content-status");
-    const tabKey = "gemapi-dev:interface-open-new-tab-enabled";
-    const urlKey = () => getAccount() && "gemapi:base:vues:" + encodeURIComponent(getAccount().login) + ":url";
-    function read(key) {
-      try { return key && localStorage?.getItem(key); } catch { return null; }
-    }
-    function save(key, value) {
-      if (!key) return;
-      try { localStorage.setItem(key,value); status.textContent = ""; }
-      catch { status.textContent = "Stockage local indisponible."; }
-    }
-    function refresh() {
-      sync.checked = HeritageSelectionSync.readPreference();
-      newTab.checked = read(tabKey) !== "false";
-      urlMode.disabled = !getAccount();
-      urlMode.value = read(urlKey()) || "position";
-      status.textContent = "";
-    }
-    sync.addEventListener("change", () => {
-      HeritageSelectionSync.writePreference(sync.checked);
-      onSelectionChange(sync.checked);
-    });
-    document.querySelector("#save-map-preferences")?.addEventListener("click", () => {
-      try {
-        localStorage.setItem(HeritageSelectionSync.PREFERENCE_KEY, String(sync.checked));
-        localStorage.setItem(tabKey, String(newTab.checked));
-        if (urlKey()) localStorage.setItem(urlKey(), urlMode.value);
-        document.querySelector("#interface-settings").close();
-      } catch { status.textContent = "Stockage local indisponible."; }
-    });
-    newTab.addEventListener("change", () => save(tabKey, String(newTab.checked)));
-    urlMode.addEventListener("change", () => { save(urlKey(),urlMode.value); onUrlChange(); });
-    addEventListener("storage", event => {
-      if (event.key === tabKey) newTab.checked = read(tabKey) !== "false";
-      if (event.key === HeritageSelectionSync.PREFERENCE_KEY) {
-        sync.checked = HeritageSelectionSync.readPreference();
-        if (!sync.checked) onSelectionChange(false);
-      }
-      if (event.key && event.key === urlKey()) { urlMode.value = read(urlKey()) || "position"; onUrlChange(); }
-    });
-    refresh();
-    document.querySelector("#open-interface-settings").disabled = false;
-    return {newTab, sync, urlMode, refresh};
   }
 
   function mountNotifications(header) {
@@ -351,9 +283,7 @@
       event.preventDefault();
       event.stopImmediatePropagation();
     }, true);
-    const interInterfacePreferences = [
-      ...header.querySelectorAll('[data-capability="inter-interface-preferences"]'),
-    ];
+
     const desktopTools = [...header.querySelectorAll('[data-capability="desktop-map-tools"]')];
     const externalMapLayers = [
       ...documentTarget.querySelectorAll('[data-capability="external-map-layers"]'),
@@ -424,13 +354,7 @@
         brand.setAttribute("aria-label","gemapi.app");
         brand.title = "gemapi.app";
       }
-      interInterfacePreferences.forEach((item) => {
-        item.hidden = interfaceType === "map" ? standalone : !current.canUseInterInterfacePreferences;
-      });
-      if (interfaceType === "map") {
-        dialog.querySelector(".interface-preferences").hidden = standalone;
-        dialog.querySelector("#map-settings-host").hidden = !standalone;
-      }
+      if (interfaceType === "map") dialog.querySelector("#map-settings-host").hidden = !standalone;
       desktopTools.forEach((item) => { item.hidden = !current.canUseDesktopMapTools; });
       externalMapLayers.forEach((item) => { item.hidden = !current.canShowExternalMapLayers; });
       fieldTools.forEach((item) => { item.hidden = !current.canUseFieldMapTools; });
@@ -464,7 +388,6 @@
   }
 
   return {
-    bindPreferences,
     DATA_MIN_WIDTH,
     capabilities,
     createController,

@@ -37,7 +37,7 @@
     reseau_equipement_id: "reseaux_equipements",
     cheminement_id: "cheminements", vegetation_id: "vegetation", desordre_id: "desordres", observation_id: "observations",
   });
-  const measureUnits = {longueur_m:"m", surface_m2:"m²", surface_ha:"ha", surface_km2:"km²"};
+  const measureUnits = {debut_m:"m",fin_m:"m",longueur_m:"m", surface_m2:"m²", surface_ha:"ha", surface_km2:"km²"};
   const geometryModes = {PROPRE:"Géométrie propre", PARENT:"Géométrie héritée du parent", ASSOCIATIONS:"Géométrie issue des objets associés"};
   function readMeasure(name, value) {
     if (!Object.hasOwn(measureUnits,name) || value == null || !Number.isFinite(Number(value))) return undefined;

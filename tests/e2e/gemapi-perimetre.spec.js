@@ -81,7 +81,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
     // Témoin navigateur sans emprise sous une digue. La base de démonstration reste intacte.
     const sample = "00000000-0000-4000-8000-000000000099";
-    await page.route("**/api/systemes-endiguement", async route => {
+    await context.route("**/api/systemes-endiguement", async route => {
       const response = await route.fetch();
       const tree = await response.json();
       tree.systemes.flatMap(row => row.digues)[0].equipements_mesure.push({id:sample, libelle:"Capteur sans emprise", localisable:false});
@@ -98,19 +98,32 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(base.locator("#family-statistics dl").first()).toBeVisible({timeout:30000});
     await expand(base);
     await checkColumns(page);
-    await expect(base.locator("#heritage-tree input[type=checkbox]")).toHaveCount(0);
-    await expect(base.locator("#heritage-tree .tree-statistics").first()).toBeVisible();
+    await expect(base.locator("#heritage-tree input[type=checkbox]").first()).toBeVisible();
+    await expect(base.locator("#heritage-tree .tree-statistics, #heritage-tree .tree-zoom")).toHaveCount(0);
+    if (process.env.GEMAPI_HERITAGE_CAPTURES) await base.locator("#heritage-panel").screenshot({path:path.join(process.env.GEMAPI_HERITAGE_CAPTURES,"base-"+width+".png")});
     await expect(page.locator(".navigation-tabs button").first()).toHaveId("toggle-heritage");
     expect((await page.locator("#toggle-heritage").boundingBox()).y).toBe(
       (await base.locator("#toggle-heritage").boundingBox()).y);
     const refresh = [];
     base.on("request", r => { if (r.url().endsWith("/api/base/statistiques")) refresh.push(r.postDataJSON()); });
     for (const resource of resources) {
-      const row = rowFor(page,resource);
+      let row = rowFor(page,resource);
+      if (resource === "cours_eau") {
+        const linked = page.locator('.tree-row:has(.tree-name[data-object-resource="cours_eau"]):has(.tree-visibility:enabled)');
+        if (!await linked.count()) {
+          await expect(row.getByRole("checkbox")).toBeDisabled();
+          continue;
+        }
+        row = linked.first();
+      }
+      const id = await row.locator(".tree-name").getAttribute("data-object-id");
       const local = row.getByRole("checkbox");
       await local.uncheck();
       await expect(local).not.toBeChecked();
-      await local.check();
+      const remote = rowFor(base,resource,id).getByRole("checkbox");
+      await expect(remote).not.toBeChecked();
+      await remote.check();
+      await expect(local).toBeChecked();
     }
     await expect(page.locator("#map-read-detail")).toHaveCount(0);
     // Le filtrage n'active aucune couche que la légende a masquée.
@@ -128,7 +141,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     const siteTotal = Number(await stat.textContent());
     const filtered = page.waitForResponse(r=>r.url().includes("/api/consultation/couches/milieux_naturels?") &&
       r.request().method()==="POST" && r.request().postDataJSON().heritage_exclusions.milieux_naturels?.includes(id));
-    await site.getByRole("checkbox").uncheck();
+    await rowFor(base,"milieux_naturels",id).getByRole("checkbox").uncheck();
     const layer = await filtered;
     expect(layer.status()).toBe(200);
     expect((await layer.json()).features.map(f=>f.id)).not.toContain(id);

@@ -10,15 +10,15 @@
   const statsButton = $("#show-statistics"), viewsButton = $("#toggle-views");
   const toolsButton = $("#toggle-tools-menu"), toolsMenu = $("#tools-menu-list");
   const qgisDownload = $('[data-tool-action=qgis-download]');
-  const status = $("#status"), selectionSync = $("#sync-heritage-selection");
-  const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help"),$("#url-content-mode")];
+  const status = $("#status");
+  const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help")];
   const definitions = Object.create(null);
   const statisticsRoots = new Set(["systemes", "digues", "ah", "milieux_naturels"]);
   const statisticNumber = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 3});
   let statisticsDirty = false;
   let statisticsScope = null, statisticsScopeLabel = "", statisticsSources = null;
   const subscriptions = [];
-  let account, preferenceKey, central = "statistics", selected, remoteSelection, focusedRow;
+  let account, preferenceKey, central = "statistics", selected, remoteSelection, focusedRow, scopeSync;
   const {request,json} = BaseAccess;
   const followup = BaseFollowup.create({request,json});
   const prefs = {
@@ -37,21 +37,12 @@
       status.textContent = "Terminez la modification en cours avant de changer de fiche.";
       return;
     }
-    void detail.open(target.entityClass,target.id);
+    if (selected?.key !== target.entityClass || selected.id !== target.id) void detail.open(target.entityClass,target.id);
   },window);
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
   function locate(key,id,create) {
     const url = typeof create === "string" ? EntityNavigation.mapUrl(key,id,{create}) : objectUrl(key,id);
-    if ($("#open-interface-in-new-tab").checked) EntityNavigation.openInterface(url,account?.context);
-    else {
-      history.replaceState({...history.state,baseReturn:{
-        context:account.context, detail:detail.historySnapshot(), row:focusedRow,
-        source:central === "detail" ? detail.getSource() : central, view:builder.snapshot(),
-        statisticsScope, panel:navigation.getState().heritage,
-      }}, "");
-      location.assign(url);
-    }
-    return true;
+    return EntityNavigation.openInterface(url,account?.context);
   }
   const repository = BaseDetailRepository.create({definitions, request:json,
     fieldLabel:BaseDetailView.fieldLabel, validationLabel:EntityFormView.validationLabel, isDate:DisplayDate.isField});
@@ -216,8 +207,7 @@
   }
   function syncUrl() {
     if (!account) return;
-    const mode = $("#url-content-mode").value;
-    const current = EntityNavigation.automaticUrl(location.href,{view:"data",mode,selected:selected && {entityClass:selected.key,id:selected.id}});
+    const current = EntityNavigation.automaticUrl(location.href,{view:"data",mode:"minimal"});
     history.replaceState(history.state,"",current);
   }
   const detail = BaseDetailController.createController({
@@ -231,32 +221,23 @@
     getSource:() => central, onShow:() => { followup.clear(); setMode("detail"); },
     onReady:({entityClass:key,entityId:id}) => {
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
+      const changed = selected?.key !== key || selected.id !== id;
       selected = {key,id};
       heritage.focusResource(key,id);
       syncUrl();
       const received = remoteSelection?.famille === key && remoteSelection.id === id;
-      if (selectionSync.checked && !received) window.InterPageBus?.publish("base-selection",{famille:key,id});
+      if (changed && !received) window.InterPageBus?.publish("base-selection",{famille:key,id});
     },
     onClose:({source}) => { dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:null}));
-      followup.clear(); selected = null; syncUrl(); setMode(source);
+      followup.clear(); selected = null; heritage.focusResource(null,null); syncUrl(); setMode(source);
       if (focusedRow) workspace.querySelector(`button[data-entity-id="${CSS.escape(focusedRow)}"]`)?.focus(); },
   });
   const heritage = HeritagePanel.createController({
-    navigationOnly:true,
+    showZoom:false,
     onDataChange:() => { if (selected) heritage.focusResource(selected.key,selected.id); },
-    fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,key) => locate(key,item.id),
-    statisticsAction: (family, item, label) => statisticsRoots.has(family)
-      ? () => {
-        if (central === "detail" && !detail.close()) return;
-        navigation.close("heritage");
-        setStatisticsScope({famille:family, id:item.id}, label);
-        openMode("statistics");
-        statisticsPerimeter.focus();
-      } : null,
-    onSelection:async (s,{origin}) => {
-      if (origin !== "restore") return detail.open(s.resource,s.item.id);
-      return true;
-    },
+    fetchJson:json,
+    onScopeChange:(selection,{origin}) => { if (origin !== "remote") scopeSync?.publish(selection); },
+    onSelection:s => detail.open(s.resource,s.item.id),
   });
   async function checkQgisDownload() {
     const identity = account;
@@ -307,16 +288,12 @@
   };
   viewsButton.onclick = () => openMode(central === "views" ? "statistics" : "views");
   toolsButton.hidden = !toolsMenu.querySelector('[role="menuitem"]:not([hidden])');
-  const preferences = AppHeader.bindPreferences({getAccount:() => account, onUrlChange:syncUrl,
-    onSelectionChange(enabled) {
-      if (enabled && account && selected) window.InterPageBus?.publish("base-selection",{famille:selected.key,id:selected.id});
-    },
-  });
-  const {newTab} = preferences;
+  $("#open-interface-settings").disabled = false;
   $(".view-switcher").onclick = e => {
     if (!account || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    if (selected && selectionSync.checked) { e.preventDefault(); locate(selected.key,selected.id); }
-    else if (newTab.checked) { e.preventDefault(); EntityNavigation.openInterface("/carte",account?.context); }
+    e.preventDefault();
+    if (selected) locate(selected.key,selected.id);
+    else EntityNavigation.openInterface("/carte",account.context);
   };
   const communeInput = $("#view-filters [name=commune]"), communeList = $("#view-communes");
   let communeTimer;
@@ -393,6 +370,7 @@
   function reset() {
     prestationReports?.reset();
     for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
+    scopeSync?.close(); scopeSync = null;
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     clearTimeout(communeTimer); communeList.replaceChildren();
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=remoteSelection=null;
@@ -403,7 +381,6 @@
       qgisDownload.disabled=true; qgisDownload.textContent="Kit QGIS 901 indisponible";
     }
     focusedRow=null; followup.clear(); privateControls.forEach(c => c.disabled=true);
-    preferences.refresh();
     workspace.hidden=true;
     navigation.close("heritage"); navigation.close("tools");
     if (detail.getState().open) detail.close({force:true});
@@ -427,10 +404,7 @@
     account=identity; BaseAccess.reset(identity);
     await window.GemapiChanges?.beforeRead(identity.context);
     if (identity !== account) return;
-    if (history.state?.baseReturn && history.state.baseReturn.context !== identity.context)
-      history.replaceState({...history.state,baseReturn:null},"");
     preferenceKey="gemapi:base:vues:"+encodeURIComponent(identity.login);
-    preferences.refresh();
     const mapCatalog=await json("/api/consultation/catalogue-carte");
     const catalog=await json("/api/data/view-catalog");
     await GemapiEditing.permissions();
@@ -438,12 +412,14 @@
     Object.assign(definitions, BaseDetailRegistry.fromCatalog(mapCatalog, catalog));
     privateControls.forEach(c=>c.disabled=false); workspace.hidden=false;
     const bus=window.InterPageBus;
+    scopeSync = HeritageSelectionSync.bindScope(bus,identity.context,heritage);
     if (bus) {
+      subscriptions.push(EntityNavigation.bindInterfaceBus(bus,identity.context));
       subscriptions.push(bus.subscribe("edition-validee", item => {
         if (account === identity && item?.famille) invalidateFamilies([item.famille]);
       }));
       subscriptions.push(bus.subscribe("map-selection",async item=>{
-      if (!selectionSync.checked || detail.getState().editing || !definitions[item?.famille]) return;
+      if (detail.getState().editing || !definitions[item?.famille]) return;
       if (item.famille === selected?.key && item.id === selected?.id) return;
       remoteSelection = item;
       try { await detail.open(item.famille,item.id); }
@@ -452,7 +428,6 @@
     }
     let link;
     try { link=EntityNavigation.fromSearch(location.search); } catch { status.textContent="Lien de consultation invalide."; }
-    const back=history.state?.baseReturn;
     const draft=GemapiEditing.recover(GemapiEditing.owner(),"base");
     if (draft?.parent && definitions[draft.parent.key] && GemapiEditing.capabilities.get(draft.key)?.creation) {
       await detail.open(draft.parent.key,draft.parent.id);
@@ -460,20 +435,9 @@
     } else if(draft && definitions[draft.key] && GemapiEditing.capabilities.get(draft.key)?.edition) {
       await detail.open(draft.key,draft.id);
       if(account===identity) await detail.startEditing();
-    } else if (back?.context === identity.context) {
-      history.replaceState({...history.state,baseReturn:null},"");
-      if (back.statisticsScope) setStatisticsScope(back.statisticsScope);
-      if (back.panel) navigation.open("heritage");
-      if (back.source === "views") {
-        setMode("views");
-        await builder.restore(back.view);
-        if (identity !== account) return;
-        focusedRow = back.row;
-      }
-      if (back.detail?.current) await detail.resume(back.detail);
     } else if (link && definitions[link.entityClass]) await detail.open(link.entityClass,link.id);
     else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
-    else if (selectionSync.checked) bus?.publish("request-selection",null);
+    else bus?.publish("request-selection",null);
     if (identity !== account) return;
     interruptedSelection = null;
     if (resumeStatistics) setStatisticsScope(resumeStatistics.scope, resumeStatistics.label);
@@ -677,6 +641,7 @@
       });
     }
   }
+  addEventListener("gemapi:navigation-refusee",()=>{status.textContent="Autorisez l’ouverture de Carte dans le navigateur.";});
   addEventListener("gemapi:modifications", ({detail:change}) => {
     if (account?.context === change.context) invalidateFamilies(change.families);
   });

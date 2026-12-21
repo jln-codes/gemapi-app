@@ -1892,23 +1892,6 @@ button.header-action:focus-visible {
 
 .tree-row-actions > [hidden] { display: none; }
 
-.tree-statistics {
-  grid-column: 3;
-  grid-row: 1;
-  border: 0;
-  border-radius: .2rem;
-  background: transparent;
-  color: var(--app-green-dark);
-  font: inherit;
-  font-size: .73rem;
-  padding: .25rem;
-  cursor: pointer;
-}
-
-.tree-statistics:hover, .tree-statistics:focus-visible {
-  background: var(--app-green-pale);
-}
-
 .tree-visibility {
   grid-column: 1;
   cursor: pointer;
@@ -4788,9 +4771,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .environment-status[data-warning]::before { content: "⚠︎"; margin-inline-end: .3rem; }
 
 /* Base utilise l’arbre pour la navigation. Les tableaux disposent de toute la largeur. */
-.data-page .tree-row-actions { grid-template-columns: 1.65rem 2.5rem; gap: .25rem; }
-.data-page .tree-zoom { grid-column: 1; }
-.data-page .tree-statistics { grid-column: 2; }
+.data-page .tree-row-actions { grid-template-columns: 1.05rem; }
 .data-page main[data-central-view="views"] :is(.navigation-tabs, #heritage-panel) { display: none; }
 .data-page main[data-central-view="views"] :is(.data-view-builder, .data-view-result-header, .data-view-result-scroll) {
   padding-inline-start: .75rem;

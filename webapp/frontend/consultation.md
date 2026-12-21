@@ -1,6 +1,6 @@
 # Consulter le patrimoine dans Base
 
-Statistiques présente les effectifs et les mesures de l’instance. Dans le panneau Patrimoine, utilisez le bouton **Stat.** sur un système d’endiguement, une digue, un aménagement hydraulique ou un milieu naturel. Le nom de l’objet indique le périmètre actif. **Revenir à l’ensemble du territoire** rétablit la synthèse globale.
+Statistiques présente les effectifs et les mesures de l’instance. Depuis la fiche d’un système d’endiguement, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel, utilisez **Statistiques de ce patrimoine**. Le nom de l’objet indique le périmètre actif. **Revenir à l’ensemble du territoire** rétablit la synthèse globale.
 
 Cliquez sur un effectif pour ouvrir les lignes correspondantes dans Vues. Le périmètre de la statistique et le filtre Actifs ou Archivés du compteur restent appliqués. La vue peut ensuite être triée, filtrée et exportée. Chaque ligne correspond à un objet de la **Famille principale** tant qu’aucun regroupement n’est choisi.
 
@@ -18,7 +18,7 @@ Cliquez sur une désignation pour ouvrir la fiche. Retour retrouve la ligne du t
 
 Le fil d’Ariane de la fiche donne accès aux parents de gestion. Dans Base, ouvrez un enfant puis utilisez **Retour** pour retrouver la fiche précédente. Une référence hydrographique sur une digue ou un AH reste descriptive. Les tronçons indiquent un découpage analytique de la digue.
 
-**Ouvrir dans Vues** affiche l’objet patrimonial et son périmètre. Changez de famille pour explorer ses descendants. Les actions **Voir sur Carte** et **Voir dans Base** fonctionnent aussi lorsque la synchronisation des fiches est désactivée. Dans le même onglet, utilisez le retour du navigateur pour retrouver votre écran précédent.
+**Ouvrir dans Vues** affiche l’objet patrimonial et son périmètre. Changez de famille pour explorer ses descendants. Les actions **Voir sur Carte** et **Voir dans Base** réutilisent les onglets ouverts. Elles ouvrent la fiche demandée et, sur Carte, localisent son dessin même lorsqu’il est exclu du périmètre. La mise en évidence temporaire conserve les choix de périmètre et de légende. Une fiche en cours de modification est conservée. L’adresse reste minimale après ouverture d’un lien direct.
 
 Les fiches de Base réunissent les caractéristiques, la carte et les relations patrimoniales à gauche, le suivi et les photographies à droite. Les galeries de patrimoine distinguent **Désordres**, **Observations directes** et **Prestations**. Elles présentent uniquement les rattachements directs et les associations explicites des prestations. Ouvrez la fiche d'un enfant pour consulter ses photographies. Un désordre présente les photos de toutes ses observations. Une observation ou une prestation présente son propre album.
 
@@ -27,11 +27,13 @@ Cliquez sur une miniature pour sélectionner une photo, puis sur l'aperçu pour 
 Les dates de consultation apparaissent au format jour/mois/année. Les heures affichées suivent le fuseau horaire du navigateur. Les longueurs et surfaces géométriques sont affichées à l'unité, les quantités conservent leur précision. Les valeurs d'origine restent disponibles pour les calculs et exports. Les coordonnées détaillées du dessin se consultent dans les outils d'édition géométrique.
 
 
-Dans le panneau Patrimoine de Carte, les cases définissent le périmètre affiché. Au départ, tous les objets sont inclus. Décochez une branche pour en retirer l’objet et ses descendants. Une case mixte indique une branche partiellement incluse. Une digue présente sous son système et son cours d’eau conserve le même état aux deux endroits.
+Les panneaux Patrimoine de Base, Carte et PWA utilisent la même arborescence de gestion. Cliquez sur les désignations pour consulter les fiches et sur les flèches pour développer les enfants. Les cases définissent le périmètre cartographique. Au départ, tous les objets sont inclus. Décochez une branche pour en retirer l’objet et ses descendants. Une case mixte indique une branche partiellement incluse. Carte et PWA proposent aussi le cadrage d’un objet.
 
-Les cases se combinent avec les couches de Légende. Elles agissent uniquement sur Carte. La préférence de synchronisation partage la fiche consultée entre Carte et Base et les cases de visibilité entre cartes. Les statistiques de Base restent sur le périmètre choisi. Les résultats partiels portent le nom du patrimoine concerné.
+La fiche consultée et le périmètre sont synchronisés dans les deux sens entre les onglets Web Base et Carte. La PWA conserve son périmètre terrain indépendant et ses réglages de collecte. Les cases se combinent avec les couches de Légende. La sélection des statistiques et les filtres de Vues demeurent indépendants. Les paramètres Web proposent le choix du thème.
 
-Dans Base, Patrimoine est un navigateur. Il disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection. Les statistiques distinguent les mesures des captures historiques, les quantités déclarées par unité et les répartitions disponibles pour les prestations et le suivi.
+L’hydrographie générique constitue une couche de contexte cartographique visible par défaut, indépendante des cases patrimoniales. Seuls les cours d’eau référencés par une digue, un aménagement hydraulique ou une prestation entrent dans la branche **Cours d’eau suivis**. Les suivis de ces patrimoines sont accessibles par leurs filiations et leurs fiches, y compris les observations de désordres. La case d’un cours d’eau agit sur ses prestations directement rattachées et reste indisponible en leur absence. La carte et la recherche donnent accès à l’ensemble des cours d’eau du périmètre disponible. Les références descriptives ne créent pas une seconde filiation. Les bornes et longueurs des tronçons sont affichées au mètre près.
+
+Dans Base, Patrimoine disparaît pendant la consultation des tableaux de Vues. Depuis la fiche d’un système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel, utilisez les compteurs de la synthèse pour ouvrir une Vue. **Retirer le périmètre patrimonial** conserve les autres filtres. Les rapports de prestations ont leurs propres critères de sélection. Les statistiques distinguent les mesures des captures historiques, les quantités déclarées par unité et les répartitions disponibles pour les prestations et le suivi.
 
 ## Saisir et réorganiser
 

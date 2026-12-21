@@ -100,9 +100,10 @@
 
   // Named windows are also registered on direct entry. A live target receives
   // a selection without a document reload (which would disturb its draft).
-  let registeredListener;
+  let registeredListener, registeredInterface, connection;
   function registerInterface(view, onSelection, win = globalThis) {
     const expected = view === "data" ? "/base" : "/carte";
+    registeredInterface = {path:expected,onSelection,win};
     win.name = view === "data" ? "gemapi-base" : "gemapi-carte";
     if (registeredListener) win.removeEventListener("message", registeredListener);
     registeredListener = event => {
@@ -116,7 +117,61 @@
     win.addEventListener("message", registeredListener);
   }
 
+  // Le canal de session permet aussi d'atteindre les onglets ouverts indépendamment,
+  // que Chromium ne retrouve pas toujours par leur nom de fenêtre.
+  function bindInterfaceBus(bus, context) {
+    if (!bus || !registeredInterface) return () => {};
+    const {path,onSelection,win} = registeredInterface;
+    const token = win.crypto.randomUUID();
+    const pending = new Map();
+    const state = {bus,context,pending};
+    connection = state;
+    const stops = [
+      bus.subscribe("interface-query", request => {
+        if (request?.path === path && request.context === context)
+          bus.publish("interface-ready",{request:request.id,token});
+      }),
+      bus.subscribe("interface-ready", reply => pending.get(reply?.request)?.(reply.token)),
+      bus.subscribe("interface-open", message => {
+        if (message?.token !== token || message.context !== context) return;
+        let url, selected;
+        try {
+          url = new URL(message.url,win.location.origin);
+          if (url.origin !== win.location.origin || url.pathname !== path) return;
+          selected = fromSearch(url.search);
+        } catch { return; }
+        if (selected) onSelection(selected,context);
+        win.focus();
+      }),
+    ];
+    return () => {
+      if (connection === state) connection = null;
+      for (const stop of stops) stop();
+      for (const finish of pending.values()) finish(null,true);
+    };
+  }
   function openInterface(href, context, win = globalThis) {
+    const url = new URL(href,win.location.origin);
+    if (url.origin !== win.location.origin || !["/base","/carte"].includes(url.pathname)) throw new Error("Interface inconnue.");
+    if (!connection || connection.context !== context) return openNamedInterface(url,context,win);
+    const {bus,pending} = connection;
+    const id = win.crypto.randomUUID();
+    // Une réponse du document existant évite toute ouverture de fenêtre. En son
+    // absence, le clic utilisateur reste utilisable pour la fenêtre nommée.
+    const timer = win.setTimeout(()=>finish(null),300);
+    function finish(token,cancelled=false) {
+      win.clearTimeout(timer);
+      pending.delete(id);
+      if (cancelled) return;
+      if (token) bus.publish("interface-open",{token,context,url:url.href});
+      else if (!openNamedInterface(url,context,win))
+        win.dispatchEvent(new CustomEvent("gemapi:navigation-refusee"));
+    }
+    pending.set(id,finish);
+    bus.publish("interface-query",{id,path:url.pathname,context});
+    return true;
+  }
+  function openNamedInterface(href, context, win) {
     const url = new URL(href, win.location.origin);
     if (url.origin !== win.location.origin || !["/base","/carte"].includes(url.pathname)) throw new Error("Interface inconnue.");
     const destination = win.open("", url.pathname === "/base" ? "gemapi-base" : "gemapi-carte");
@@ -129,5 +184,5 @@
     destination.focus();
     return true;
   }
-  return { ENTITY_CLASSES, registerInterface, openInterface, automaticUrl, fromSearch, mapSearch, mapUrl, positionFromSearch, target };
+  return { ENTITY_CLASSES, registerInterface, bindInterfaceBus, openInterface, automaticUrl, fromSearch, mapSearch, mapUrl, positionFromSearch, target };
 });
