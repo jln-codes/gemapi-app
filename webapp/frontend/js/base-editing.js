@@ -68,7 +68,7 @@
       }
       if (id) view.setContextActions([api.compareLink(key, id)]);
       const gallery = PhotoCollection.create(api, view.extensions, key, record, held, () => {current.dirty = true;});
-      const follow = !id && BusinessEditing.firstObservation(api,grid,key,held,()=>{current.dirty=true;});
+      const follow = id ? null : BusinessEditing.firstObservation(api,grid,key,held,()=>{current.dirty=true;});
       host.replaceChildren(view.element);
       current.hold = () => {
         const uploads = {};

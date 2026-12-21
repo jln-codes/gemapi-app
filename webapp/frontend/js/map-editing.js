@@ -115,7 +115,7 @@
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
       const gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed);
-      const follow = !id && BusinessEditing.firstObservation(api,view.fieldset,key,held,changed);
+      const follow = id ? null : BusinessEditing.firstObservation(api,view.fieldset,key,held,changed);
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
           const detach = api.button(
