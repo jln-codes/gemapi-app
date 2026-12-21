@@ -201,6 +201,7 @@ test.describe("Intégrations", () => {
       await page.locator("#open-interface-settings").click();
       await page.locator("#interface-theme").selectOption(theme);
       await page.locator("#interface-settings .app-modal-close").click();
+      if (screen === "carte") await page.locator("#toggle-heritage").click();
       await trigger.focus();
       await trigger.press("ArrowDown");
       await expect(menu.getByRole("menuitem")).toHaveText(["QGIS","Mistral AI","Kraaft"]);
@@ -219,6 +220,10 @@ test.describe("Intégrations", () => {
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(trigger).toBeFocused();
+      if (screen === "carte") {
+        await expect(page.locator("#toggle-heritage")).toHaveAttribute("aria-expanded","true");
+        await page.locator("#toggle-heritage").click();
+      }
       await trigger.click();
       await menu.getByRole("menuitem",{name:"QGIS"}).click();
       await expect(dialog.getByRole("heading")).toHaveText("QGIS");

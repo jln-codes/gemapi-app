@@ -388,6 +388,10 @@
         integrationDialog.showModal();
       }
     });
+    integrationDialog.addEventListener("keydown", event => {
+      // Échap ferme le dialogue natif sans atteindre les panneaux de Carte.
+      if (event.key === "Escape") event.stopPropagation();
+    });
     integrationDialog.querySelector(".app-modal-close").addEventListener("click", () => integrationDialog.close());
     integrationDialog.addEventListener("close", () => {
       if (!integrationButton.hidden && !integrationButton.disabled) integrationButton.focus();
