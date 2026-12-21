@@ -39,6 +39,8 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 - Avant chaque commit, examiner l’index avec `git diff --cached` et exécuter le [contrôle de contenu publiable](scripts/README.md#contrôle-du-contenu-publiable). Rejouer ce contrôle dans la CI et les constructions de publication concernées. Tenir à jour [ROADMAP.md](ROADMAP.md), seule feuille de route, selon les règles de rétention ci-dessous.
 - Appliquer la règle de rétrocompatibilité tout en préservant l’intégrité, la sécurité et les données métier. Conserver les sources, tests automatisés, migrations SQL autorisées et documents techniques nécessaires au logiciel courant.
 
+- Pour la bibliothèque photographique fictive commune de Montagny, viser 6 000 000 octets et respecter le plafond de 8 000 000 octets cumulés des JPEG originaux distribués. Contrôler automatiquement ce budget lors de la construction et de la qualification de la distribution. Les copies générées à l’installation sont exclues de ce budget. Tout dépassement du plafond requiert une validation explicite du responsable.
+
 ## Architecture et données
 
 - Le dépôt maintient une seule définition SQL du modèle PostgreSQL/PostGIS de gemapi-app, utilisée par la webapp et sa démonstration. Le plugin QGIS PostgreSQL et le générateur QGZ sont des composants complémentaires qui se raccordent à ce modèle.

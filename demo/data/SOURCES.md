@@ -24,14 +24,6 @@ L’identité UUIDv5 utilise le namespace URL et la chaîne `https://id.eaufranc
 
 Le patrimoine, les interventions et les constats sont fictifs. Le produit SQLite livré reprend les identités patrimoniales et les photographies d’illustration de la démonstration QGIS, issue de `gemapi-app-sirs` au commit `90bf36947be15f834905f20f73148adc9c45d197`. Les six prestataires fictifs conservent les UUID des données source. Les associations aux cours d’eau, les captures de prestations, les auteurs et les dates figurent explicitement dans les lots PostgreSQL. Les onze décisions de reconstruction des cheminements et des désordres sont conservées dans `reconstruction-901.json`, copie de `demo/data/reconstruction-901.json` à la révision de livraison.
 
-Les JPEG suivants correspondent octet pour octet à `dist/photos/` dans la livraison. Le stockage de démonstration sert les fichiers sous les clés relatives `photos/…`.
-
-| Original | SHA-256 |
-| --- | --- |
-| photo_16x9.jpg | `eed126c8a7052c8a0360732753bd1898d819435fe03101406aae07a39724245e` |
-| photo_1x1.jpg | `5aa47d7a987a573150091288ae4888cee8bfdbdda6c51151b0332aa6d80912bf` |
-| photo_3x4.jpg | `6eac21f17c62b9e42a0a172ce25c3ac1b7ed1e9dbd43dc24bc7de7c0235a50ae` |
-| photo_4x3.jpg | `999b2b893621219db51c5192fd43a13404d28a13cd5282a7c67b6bd17826032a` |
-| photo_9x16.jpg | `1e6269eee44a96b5bf7dbc5ee2fb2585c0863bdefa883d0634ad0c5f3e421938` |
+La bibliothèque photographique est celle de [GEMAPI-QGIS 0.9.61, commit 4dcd4c363d879ef02c1d9c47c30425ce57d41790](https://github.com/jln-codes/gemapi-qgis/tree/4dcd4c363d879ef02c1d9c47c30425ce57d41790/demo/photos). Le fichier SQLite qualifié de transmission utilisé pour les fiches photo a pour SHA-256 `a198acab05c1a3c29dfcc09dc970a730ea93fe36c87fb6a13aa990ae555969b1`. Les 36 JPEG fictifs (cinq historiques optimisés et 31 synthétiques) sont identiques octet pour octet aux ressources qualifiées. Leurs empreintes figurent dans `scripts/ressources-publiables.sha256`. Le lot 16 ajoute exclusivement les 33 fiches photographiques de cette révision. Les 110 fiches initiales, les observations et les autres données métier sont conservées. Le stockage utilise les clés relatives `photos/…` ; le manifeste `photos_montagny.json` reprend les 123 correspondances disponibles et rend explicites les 20 absences intentionnelles par des valeurs NULL JSON. Le budget des originaux est de 6 067 448 octets.
 
 La reprise fictive vers PostgreSQL 908 ajoute `mode_geometrique=PROPRE` aux 100 prestations du lot 15. Le témoin de référence 907 vérifie toutes les valeurs et géométries conservées, y compris les onze liens. PostgreSQL 909 utilise les mêmes lots, dont les dates civiles et références photographiques satisfont les contraintes de domaine renforcées.

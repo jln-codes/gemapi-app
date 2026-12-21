@@ -279,7 +279,7 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             self.assertEqual(csvrows[1:], [[r["id"],*r["values"]] for r in wanted])
             photo_query = payload("photos", ("photos", "designation"))
             for root, definition, count, spatial in [
-                    ("prestations", req, len(wanted), True), ("photos", photo_query, 110, True),
+                    ("prestations", req, len(wanted), True), ("photos", photo_query, 143, True),
                     ("systemes", payload("systemes", ("systemes","designation")), 4, False)]:
                 res = c.post("/api/data/export-gpkg",json=definition)
                 self.assertEqual(res.status_code,200)

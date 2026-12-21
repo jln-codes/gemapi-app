@@ -23,6 +23,14 @@ from demo_runtime import install_photos, photo_plan, reset_media
 
 
 class DemoInstallTests(unittest.TestCase):
+    def test_photo_budget(self):
+        from demo_runtime import photo_files
+        files = photo_files(ROOT / "demo/photos")
+        self.assertEqual((len(files), sum(p.stat().st_size for p in files)), (36, 6_067_448))
+        with patch("demo_runtime.PHOTO_BYTES_MAX", 6_000_000):
+            with self.assertRaisesRegex(ValueError, "plafond"):
+                photo_files(ROOT / "demo/photos")
+
     def test_media_is_additive_and_reports_conflicts(self):
         fixtures = ROOT / "demo/photos"
         plan = photo_plan(fixtures)
@@ -32,7 +40,7 @@ class DemoInstallTests(unittest.TestCase):
             install_photos(fixtures, volume, seed=True)
             copies = {root / key: original for key, original in plan.items() if original}
             absent = [root / key for key, original in plan.items() if original is None]
-            self.assertEqual((len(copies), len(absent)), (90, 20))
+            self.assertEqual((len(copies), len(absent)), (123, 20))
             self.assertEqual(set(volume.iterdir()), set(copies))
             self.assertEqual(len({p.stat().st_ino for p in copies}), len(copies))
             for path, source in copies.items():

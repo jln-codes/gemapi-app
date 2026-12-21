@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 
+from demo_runtime import PHOTO_COUNT, photo_plan
+
 MANIFEST = "gemapi-distribution.json"
 MODEL = "0.9.9"
 MODEL_SQL = (
@@ -51,7 +53,7 @@ def validate_manifest(manifest, registry):
     ):
         raise ValueError("Références d’images du kit incompatibles.")
     files = manifest["files"]
-    if not FILES <= files.keys() or sum(bool(PHOTO.fullmatch(p)) for p in files) != 5:
+    if not FILES <= files.keys() or sum(bool(PHOTO.fullmatch(p)) for p in files) != PHOTO_COUNT:
         raise ValueError("Inventaire du kit incomplet.")
     if PROXY_FILES.intersection(files) and not PROXY_FILES.issubset(files):
         raise ValueError("Support du proxy externe incomplet.")
@@ -75,6 +77,7 @@ def load(root, registry, *, verify_files=True):
         photos = {str(p.relative_to(root)) for p in (root / "demo/photos").iterdir()}
         if photos != {p for p in manifest["files"] if PHOTO.fullmatch(p)}:
             raise ValueError("Le dossier des photos diffère de l’inventaire du kit.")
+        photo_plan(root / "demo/photos")
     return manifest
 
 

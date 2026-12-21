@@ -6,7 +6,7 @@ const password=process.env.GEMAPI_TEST_PASSWORD;
 // La fixture optionnelle ajoute un désordre archivé, trois sites, 26 observations et 23 photos.
 const withSheets=Boolean(process.env.GEMAPI_TEST_BASE_FICHES);
 const expected={archives:withSheets?76:75,sites:withSheets?8:5,
-  observations:withSheets?187:161,photos:withSheets?133:110};
+  observations:withSheets?187:161,photos:withSheets?166:143};
 test.skip(!password,"Recette avec le cluster SCRAM jetable.");
 test.use({trace:"off",timezoneId:"Europe/Paris",serviceWorkers:"block"});
 test.describe.configure({timeout:240000});
@@ -579,7 +579,7 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await expectChildForm(pane,"Photo","Contexte parental");
   await capture(page,"enfant-photo-depuis-observation");
   await editor.locator('[name="designation"]').fill("Photographie ajoutée dans Base");
-  const fixture = require("node:fs").readdirSync(path.join(__dirname,"../../demo/photos")).find(name=>name.endsWith(".jpg"));
+  const fixture = "photo_16x9.jpg";
   await editor.locator('[name="original"]').setInputFiles(path.join(__dirname,"../../demo/photos",fixture));
   await editor.getByRole("button",{name:"Enregistrer"}).click();
   const figure=pane.locator("figure").filter({hasText:"Photographie ajoutée dans Base"});

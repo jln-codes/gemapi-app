@@ -61,7 +61,7 @@ def backup_restore(db, env, reference, expected_media):
             paths = [item for item in (restored / "photos").iterdir()]
             assert {str(item.relative_to(restored)): hashlib.sha256(item.read_bytes()).hexdigest()
                     for item in paths} == expected_media
-            assert len({item.stat().st_ino for item in paths}) == 90
+            assert len({item.stat().st_ino for item in paths}) == 123
             conn = psycopg2.connect(host=env["PGHOST"], port=env["PGPORT"], user=env["PGUSER"], dbname=restored_db)
             try:
                 with conn, conn.cursor() as cur:
@@ -80,6 +80,7 @@ def qualify(socket, port, user, reference, output):
     env = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
     env.update(PGHOST=str(socket), PGPORT=str(port), PGUSER=user, PGCLIENTENCODING="UTF8")
     photos = verified_photos(ROOT / "demo/photos")
+    assert len(photos) == 36 and sum(p.stat().st_size for p in photos) == 6_067_448
     media_proofs = []
     for _ in range(2):
         with tempfile.TemporaryDirectory(prefix="gemapi-medias-907-") as directory:
@@ -89,7 +90,7 @@ def qualify(socket, port, user, reference, output):
             install_photos(ROOT / "demo/photos", media / "photos", seed=False)
             actual = {str(item.relative_to(media)): item for item in (media / "photos").iterdir()}
             assert actual.keys() == {key for key, source in plan.items() if source}
-            assert len({item.stat().st_ino for item in actual.values()}) == 90
+            assert len({item.stat().st_ino for item in actual.values()}) == 123
             media_proofs.append({key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in sorted(actual.items())})
     assert media_proofs[0] == media_proofs[1]
     proofs = {}
@@ -136,7 +137,7 @@ def qualify(socket, port, user, reference, output):
               "cles_absentes": sorted(key for key, source in plan.items() if source is None)}
     if output:
         output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    print("Deux reconstructions, un reset et une restauration identiques par ID sur les 49 tables. Cinq sources et 90 copies vérifiées.")
+    print("Deux reconstructions, un reset et une restauration identiques par ID sur les 49 tables. 36 sources et 123 copies vérifiées.")
 
 
 def main():

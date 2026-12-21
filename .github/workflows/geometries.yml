@@ -29,6 +29,8 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           npm ci
           npx playwright install --with-deps chromium
+      - name: Vérifier le budget et la reconstruction des photographies de Montagny
+        run: PYTHONPATH=tests/model python -m unittest test_install_demo.DemoInstallTests.test_photo_budget test_install_demo.DemoInstallTests.test_media_is_additive_and_reports_conflicts
       - name: Vérifier les unités et le contrat du bornage métrique
         run: |
           node --test tests/*.test.cjs

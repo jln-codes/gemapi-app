@@ -156,11 +156,11 @@ def main():
             install_photos(ROOT / "demo/photos", media / "photos", seed=True)
             if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
                 from shutil import copyfile
-                sources = sorted((ROOT / "demo" / "photos").glob("*.jpg"))
+                sources = sorted((ROOT / "demo" / "photos").glob("photo_*.jpg"))
                 for index in range(1,7):
                     copyfile(sources[(index-1) % len(sources)],media / "photos" / f"ui01c-{index}.jpg")
             if os.getenv("GEMAPI_TEST_BASE_FICHES"):
-                source = sorted((ROOT / "demo" / "photos").glob("*.jpg"))[0]
+                source = sorted((ROOT / "demo" / "photos").glob("photo_*.jpg"))[0]
                 with Image.open(source) as picture:
                     for suffix, size in (("recent-a", (1600, 900)), ("recent-b", (900, 1600)),
                                          ("precedent-a", (1200, 1200)), ("site", (900, 1600))):

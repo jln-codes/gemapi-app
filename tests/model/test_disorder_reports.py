@@ -81,7 +81,7 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
         self.admin.execute("""INSERT INTO photos(observation_id,commentaire,date_photo,storage_key)
             VALUES (%s,'Photo sans fichier',DATE '2026-01-09',NULL),(%s,'Référence manquante',DATE '2026-01-08','temoin-absent.jpg')""", (new,new))
         self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE observation_id=%s", (new,))
-        for order, source in enumerate(sorted(Path("demo/photos").glob("*.jpg"))[:3],3):
+        for order, source in enumerate(sorted(Path("demo/photos").glob("photo_*.jpg"))[:3],3):
             relative = f"photos/temoin-{new}-{order}.jpg"
             destination = self.media / relative
             copyfile(source, destination)

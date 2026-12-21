@@ -20,7 +20,7 @@ FILES = {
     "11_cours_eau.sql": "b1771e893cb45ee1bb6913db4a7d2508c8e4755a19754c06884652d985de21ce",
     "14_patrimoine.sql": "3bc6f25b2af1826ab5d1d53bab28704da95dd3b0e0c9195dd9a0f451fea02f62",
     "15_prestations.sql": "c1f9e1077490efd1638b2d3ada047ab2a98912f3a727c9370899fb6338617159",
-    "16_suivi.sql": "b85fa9a735372ac637e4dc4ccb45f1826ab5f4ba3e926113d5839376bb9b3537",
+    "16_suivi.sql": "8683f49f6f916f104c56681366ce15f92a8337fe10442de9899d0fe137229f34",
 }
 
 
@@ -59,15 +59,15 @@ END $guard$;
 def check_media_sql(schema, plan):
     """Confronter chaque clé photographique aux associations du scénario livré."""
     declared = ", ".join(literal(key) for key in sorted(plan))
-    if len(plan) != 110 or sum(source is not None for source in plan.values()) != 90:
+    if len(plan) != 143 or sum(source is not None for source in plan.values()) != 123:
         raise ValueError("Inventaire photographique de Montagny incomplet")
     return f"SELECT set_config('gemapi_demo.photos', ARRAY[{declared}]::text[]::text, true);\n" + render("""
 DO $medias$
 BEGIN
     IF (SELECT array_agg(storage_key ORDER BY storage_key COLLATE "C") FROM gemapi.photos)
         IS DISTINCT FROM current_setting('gemapi_demo.photos')::text[] OR
-       (SELECT count(prestation_id) FROM gemapi.photos) <> 105 OR
-       (SELECT count(observation_id) FROM gemapi.photos) <> 5
+       (SELECT count(prestation_id) FROM gemapi.photos) <> 113 OR
+       (SELECT count(observation_id) FROM gemapi.photos) <> 30
     THEN RAISE EXCEPTION 'Inventaire photographique de Montagny incohérent'; END IF;
 END $medias$;
 """, schema)

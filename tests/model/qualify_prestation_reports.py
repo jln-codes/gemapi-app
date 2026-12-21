@@ -65,7 +65,7 @@ def seed_gallery(db):
     site = db.execute("""INSERT INTO milieux_naturels(date_debut,designation,geom)
         SELECT '2024-01-01','Site fictif des photographies',geom FROM milieux_naturels ORDER BY id LIMIT 1
         RETURNING id""").fetchone()[0]
-    originals = sorted(p.name for p in (ROOT / "demo/photos").glob("*.jpg"))
+    originals = sorted(p.name for p in (ROOT / "demo/photos").glob("photo_*.jpg"))
     for number, total in enumerate((0, 1, 2, 3, 4, 2)):
         pid = db.execute("""INSERT INTO prestations(milieu_naturel_id,geom,origine_mesures,capture_le,date_debut,date_fin,
                designation,description,type_prestation_id,prestataire_id,technicien_id,statut_id)

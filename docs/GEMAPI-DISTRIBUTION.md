@@ -22,7 +22,7 @@ Le remplacement préserve le fichier opérateur, les données, les volumes, les 
 
 ## Installer Montagny 909
 
-Utiliser un nouveau kit 909 et une base jetable vide pour la recette. Le constructeur installe directement le catalogue 909. L’installation charge les lots WKB et matérialise 90 originaux indépendants à partir des cinq JPEG livrés. Les 20 autres références sont volontairement absentes. Vérifier les 105 cours d’eau, 5 digues, 100 prestations et 100 désordres. Chaque instance neuve reçoit sa propre identité et sa propre génération de données. Les dossiers déjà préparés restent accessibles à leur propriétaire pour consulter les intentions et les originaux à rapprocher. [Sources de Montagny](../demo/data/SOURCES.md) · [Préparation hors connexion](https://github.com/jln-codes/gemapi-app/blob/main/docs/GEMAPI-TERRAIN.md)
+Utiliser un nouveau kit 909 et une base jetable vide pour la recette. Le constructeur installe directement le catalogue 909. L’installation charge les lots WKB et matérialise 123 copies indépendantes à partir des 36 JPEG originaux livrés (6 067 448 octets, plafond vérifié de 8 000 000 octets). Les 20 autres références sont volontairement absentes. Vérifier les 105 cours d’eau, 5 digues, 100 prestations et 100 désordres. Chaque instance neuve reçoit sa propre identité et sa propre génération de données. Les dossiers déjà préparés restent accessibles à leur propriétaire pour consulter les intentions et les originaux à rapprocher. [Sources de Montagny](../demo/data/SOURCES.md) · [Préparation hors connexion](https://github.com/jln-codes/gemapi-app/blob/main/docs/GEMAPI-TERRAIN.md)
 
 ## VPS dédié à gemapi.dev
 

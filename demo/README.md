@@ -13,7 +13,7 @@ psql -X -v ON_ERROR_STOP=1 -d demo_montagny -c 'CREATE EXTENSION postgis'
 bash demo/data/importer_base_neuve.sh demo_montagny --schema gemapi
 ```
 
-Le nom du schéma métier et celui du schéma de PostGIS peuvent être distincts du défaut. Appliquer ensuite les droits des groupes SQL du déploiement. La configuration de la webapp utilise aussi le volume média. L’installateur matérialise les clés du scénario dans son sous-répertoire `photos/` depuis les cinq originaux de `demo/photos/` et le manifeste versionné. [Installation du modèle](../model/README.md) · [Guide de la démonstration](../docs/GEMAPI-DEPLOY.md)
+Le nom du schéma métier et celui du schéma de PostGIS peuvent être distincts du défaut. Appliquer ensuite les droits des groupes SQL du déploiement. La configuration de la webapp utilise aussi le volume média. L’installateur matérialise les clés du scénario dans son sous-répertoire `photos/` depuis les 36 originaux de `demo/photos/` et le manifeste versionné. [Installation du modèle](../model/README.md) · [Guide de la démonstration](../docs/GEMAPI-DEPLOY.md)
 
 ## Recette humaine de l’installateur sur un poste distinct
 
@@ -51,7 +51,7 @@ Les lots autonomes sont issus de l’édition GEMAPI complète 920. Le contrôle
 
 Les trois réseaux et équipements, les équipements de mesure et les cinq cours d’eau AH conservent leurs identités et leurs géométries natives. Les bornes de fin des tronçons sont calculées.
 
-Les 110 fiches photo possèdent toutes leur UUID et leur clé relative. Cinq dépendent d’observations et 105 de prestations. L’installation et le reset matérialisent 90 fichiers indépendants à partir des cinq JPEG originaux, puis vérifient les vingt clés volontairement indisponibles. Les dates et les commentaires proviennent du scénario. Une modification du contenu d’une copie préserve les autres fiches issues du même original.
+Les 143 fiches photo possèdent toutes leur UUID et leur clé relative. Trente dépendent d’observations et 113 de prestations. L’installation et le reset matérialisent 123 fichiers indépendants à partir des 36 JPEG originaux (6 067 448 octets), puis vérifient les vingt clés volontairement indisponibles. La bibliothèque commune illustre onze observations patrimoniales supplémentaires et quatre séries chronologiques de désordres. Le plafond de 8 000 000 octets d’originaux est contrôlé à la construction du kit et à la reconstruction. Les dates et les commentaires proviennent du scénario. Une modification du contenu d’une copie préserve les autres fiches issues du même original.
 
 ## Vérification indépendante
 
@@ -61,10 +61,10 @@ Le test crée deux bases sur un cluster PostgreSQL privé, une avec `gemapi` et 
 /usr/bin/python3 tests/model/test_demo_local.py --rapport audits/montagny-909.json
 ```
 
-Pour confronter aussi chaque valeur directement à une copie de la livraison source, ajouter `--sqlite CHEMIN/montagny-920.sqlite`. Pour vérifier la transcription des sept lots à partir de cette livraison, exécuter la commande ci-dessous avec Python et mod_spatialite.
+Pour confronter aussi les valeurs du lot initial et les 110 fiches photographiques historiques à une copie de la livraison source 920, ajouter `--sqlite CHEMIN/montagny-920.sqlite`. Pour vérifier la transcription des sept lots à partir de cette livraison et des seules fiches photo de la livraison 923, exécuter la commande ci-dessous avec Python et mod_spatialite.
 
 ```sh
-python3 scripts/export_montagny.py CHEMIN/montagny-920.sqlite --output demo/sql --verifier
+python3 scripts/export_montagny.py CHEMIN/montagny-920.sqlite --photos-sqlite CHEMIN/montagny-923.sqlite --output demo/sql --verifier
 ```
 
 Les 11 décisions de reconstruction fictive sont consignées dans [reconstruction-901.json](data/reconstruction-901.json). Les limites et contours portent l’attribution **© les contributeurs d’OpenStreetMap sous licence ODbL**. Les cours d’eau proviennent de BD TOPAGE®, IGN et OFB. [Sources, traitements et licences](data/SOURCES.md)
