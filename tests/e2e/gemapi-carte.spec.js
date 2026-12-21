@@ -181,7 +181,7 @@ test("filtre communal, tronçons, aménagements et archives depuis Carte", async
   await form.getByRole("button",{name:"Rechercher",exact:true}).click();
   await page.locator("#map-results button").filter({hasText:"Tronçons"}).first().click();
   await expect(page.locator("#map-read-detail")).toContainText("Tracé calculé sur la digue");
-  await page.locator(".map-read-relation button").filter({hasText:/^Digues ·/}).first().click();
+  await page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:"Digues",exact:true})}).locator(".map-read-relation button").first().click();
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
   await page.locator("#map-read-detail [data-role=close]").click();
   await page.locator("#toggle-heritage").click();

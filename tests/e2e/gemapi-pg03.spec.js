@@ -272,7 +272,9 @@ test("907 · observation localisée et retrait explicite",async ({page})=>{
   await form.locator('[name=coordinate_start_1]').fill("4.8");
   await form.locator('[name=coordinate_start_2]').fill("45.6");
   await action(form,"Confirmer les coordonnées").click();
-  await expect(action(page.locator("#editor-panel"),"Retirer la géométrie propre")).toBeVisible();
+  const erase = action(page.locator("#editor-panel"),"Effacer la géométrie propre");
+  await expect(erase).toBeVisible();
+  await expect(erase).toBeEnabled();
   const response=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/observations"));
   await action(form,"Enregistrer").click();
   const result=await response;

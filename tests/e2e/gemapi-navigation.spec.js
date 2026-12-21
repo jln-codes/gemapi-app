@@ -118,7 +118,7 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépend
   await page.keyboard.press("Escape");
   await page.locator("#toggle-heritage").click();
   await familyRow(page,"systemes").click();
-  const child = page.locator(".base-relation button").filter({hasText:/^Digues ·/}).first();
+  const child = page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:"Digues",exact:true})}).locator(".base-relation button").first();
   await child.click();
   const trail = page.getByRole("navigation",{name:"Fil d’Ariane patrimonial"});
   const current = trail.locator("[aria-current]");
@@ -160,7 +160,7 @@ test("Deux onglets synchronisent la consultation dans les deux sens", async ({pa
   const id = await system.getAttribute("data-object-id");
   await system.click();
   await expect(map.locator("#map-read-detail")).toContainText(id,{timeout:15000});
-  await map.locator(".map-read-relation button").filter({hasText:/^Digues ·/}).first().click();
+  await map.locator(".entity-relation-group").filter({has:map.getByRole("heading",{name:"Digues",exact:true})}).locator(".map-read-relation button").first().click();
   const name = map.locator(".heritage-path [aria-current]");
   await expect(name).toBeVisible();
   await expect(page.locator(".heritage-path [aria-current]")).toHaveText(await name.textContent());
