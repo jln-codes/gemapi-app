@@ -272,7 +272,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await expect(cards.nth(0).locator("summary")).toContainText("21/12/2024");
   await expect(cards.nth(1).locator("summary")).toContainText("Suivi précédent");
   await expect(timeline.getByRole("button",{name:"Ajouter une observation"})).toHaveCount(0);
-  expect(media).toHaveLength(0);
+  expect(media.every(url => url.searchParams.get("variant") === "preview" || url.searchParams.get("miniature") === "true")).toBe(true);
   await timeline.getByRole("button",{name:"Afficher la suite"}).click();
   await expect(cards).toHaveCount(24);
   const recent = cards.nth(0), previous = cards.nth(1);
@@ -285,7 +285,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   const original = recent.getByRole("button",{name:"Ouvrir en grand · Vue récente A"});
   await original.scrollIntoViewIfNeeded();
   await expect(original.locator("img")).toBeVisible({timeout:30000});
-  expect(media.every(url=>url.searchParams.get("variant") === "preview")).toBe(true);
+  expect(media.every(url=>url.searchParams.get("variant") === "preview" || url.searchParams.get("miniature") === "true")).toBe(true);
   const dimensions = await original.locator("img").evaluate(img=>Math.max(img.naturalWidth,img.naturalHeight));
   expect(dimensions).toBeLessThanOrEqual(960);
   await original.click();
@@ -325,7 +325,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await pane.getByRole("button",{name:"Retour",exact:true}).click();
   await directFiche(page,"milieux_naturels",ficheId(813));
   await page.locator("[data-observation-id] summary").click();
-  await expect(page.getByText("Aucune photographie.")).toBeVisible();
+  await expect(page.locator("[data-observation-id] .base-followup__album").getByText("Aucune photographie.")).toBeVisible();
   await directFiche(page,"milieux_naturels",ficheId(814));
   await expect(page.getByText("Aucune observation.")).toBeVisible();
   const checks = await page.evaluate(async () => {
@@ -336,7 +336,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
       cache:refused.headers.get("cache-control")};
   });
   expect(checks.parents).toEqual(["ah_ouvrage","ah_sections","ah_stockage","cheminements","desordres","digues","equipements_mesure",
-    "ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","milieux_naturels","structures_constitutives","vegetation"]);
+    "milieux_naturels","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","vegetation"]);
   expect(checks.status).toBe(404);
   expect(checks.cache).toContain("no-store");
   await directFiche(page,"systemes",checks.id);

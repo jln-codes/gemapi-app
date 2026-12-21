@@ -239,7 +239,7 @@
             if (photo.commentaire) caption.append(view.node("span", null, photo.commentaire));
             const links = [["Fiche photographique", () => navigate("photos", photo.id)]];
             if (photo.observation_id && resource !== "observations")
-              links.push([photo.observation || "Observation", () => navigate("observations",photo.observation_id)]);
+              links.push([photo.observation || (photo.date_observation ? "Observation du " + date(photo.date_observation) : "Observation"), () => navigate("observations",photo.observation_id)]);
             if (photo.prestation_id && resource !== "prestations")
               links.push([photo.prestation || "Prestation", () => navigate("prestations",photo.prestation_id)]);
             if (photo.desordre_id && resource !== "desordres")
@@ -353,7 +353,7 @@
       } else if (resource === "photos") {
         const section = view.slot("photo", "Photographie", {parent:view.children});
         section.classList.add("base-photo-sheet");
-        section.append(previewButton({id, media: true}, item.title || "Photographie"));
+        section.append(previewButton({id, media: item.values.reference_fichier === true}, item.title || "Photographie"));
       } else if (resource === "prestations") {
         const block = view.slot("photos-prestation", "Photographies de la prestation", {parent:view.children});
         gallery(block, id, null, "Prestation", resource);

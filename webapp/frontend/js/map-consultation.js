@@ -891,7 +891,7 @@
         if ((name.endsWith("_id") && name.slice(0,-3) in values) ||
             (["designation","nom","libelle"].includes(name) && values[name] === data.libelle)) continue;
         const validation = EntityFormView.validationLabel(name,key);
-        const technical = Boolean(validation) || name === "identite" || name === "id" || name.endsWith("_id") ||
+        const technical = name === "identite" || name === "id" || name.endsWith("_id") ||
           ["cree_le","cree_par","modifie_par","date_modification","version","storage_key","id_cible","famille_cible","type_geometrie_postgis","mode_geometrique"].includes(name);
         const section = technical ? "technical" : ["geometry","mode_geometrique","origine_mesures","capture_le","nombre_points","longueur_m","surface_m2","surface_ha","surface_km2","type_geometrie"].includes(name) ? "geometry" : ["nom","designation","libelle"].includes(name)
           ? "identification" : name.endsWith("_id") ? "classification" : "characteristics";
