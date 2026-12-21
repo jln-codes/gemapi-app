@@ -37,8 +37,18 @@
       status.textContent = "Terminez la modification en cours avant de changer de fiche.";
       return;
     }
-    if (selected?.key !== target.entityClass || selected.id !== target.id) void detail.open(target.entityClass,target.id);
+    void openDestination(target, context);
   },window);
+  async function openDestination(target, context) {
+    if (selected?.key !== target.entityClass || selected.id !== target.id) {
+      if (!await detail.open(target.entityClass, target.id)) return;
+    }
+    if (target.report && account?.context === context && !detail.getState().editing &&
+        selected?.key === target.entityClass && selected.id === target.id) {
+      const report = DisorderReports.reportContext(selected.key, selected.id, selected.title);
+      if (report) prestationReports.open(report.family, report.target);
+    }
+  }
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
   function locate(key,id,create) {
     const url = typeof create === "string" ? EntityNavigation.mapUrl(key,id,{create}) : objectUrl(key,id);
@@ -176,12 +186,11 @@
       });
       block.append(load);
     }
-    if (!["cours_eau", "troncons_virtuels", "observations", "photos"].includes(key)) {
+    if (DisorderReports.reportContext(key, id, item.title)) {
       const block = view.slot("reports","Documents");
       const button = view.button(key === "desordres" ? "Fiche PDF" : "Éditer un rapport", () => {
         if (isCurrent() && !detail.getState().creatingChild) {
-          const family = key === "prestations" ? "prestations" : "desordres";
-          const target = {key:["desordres","prestations"].includes(key) ? "objet" : key, id, label:item.title};
+          const {family,target} = DisorderReports.reportContext(key,id,item.title);
           prestationReports.open(family,target,button);
         }
       });
@@ -219,10 +228,10 @@
     },
     repository, readExtensions:extensions, onLocate:locate,
     getSource:() => central, onShow:() => { followup.clear(); setMode("detail"); },
-    onReady:({entityClass:key,entityId:id}) => {
+    onReady:({entityClass:key,entityId:id,entity}) => {
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
       const changed = selected?.key !== key || selected.id !== id;
-      selected = {key,id};
+      selected = {key,id,title:entity.title};
       heritage.focusResource(key,id);
       syncUrl();
       const received = remoteSelection?.famille === key && remoteSelection.id === id;
@@ -417,7 +426,7 @@
     } else if(draft && definitions[draft.key] && GemapiEditing.capabilities.get(draft.key)?.edition) {
       await detail.open(draft.key,draft.id);
       if(account===identity) await detail.startEditing();
-    } else if (link && definitions[link.entityClass]) await detail.open(link.entityClass,link.id);
+    } else if (link && definitions[link.entityClass]) await openDestination(link,identity.context);
     else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
     else bus?.publish("request-selection",null);
     if (identity !== account) return;

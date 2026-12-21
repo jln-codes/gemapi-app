@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .heritage import MANAGEMENT_PARENTS, ancestor_ctes, descendant_ctes_for_selection, descendant_families
 from .map_reads import FAMILIES, display_name, fail
-from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, selection_revision, verify_access
+from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, scope_summary, selection_revision, verify_access
 from .surveillance import NEVER_OBSERVED, OBSERVATION_ORDER, latest_observation
 
 STRUCTURAL = {key: FAMILIES[key].title for key in MANAGEMENT_PARENTS
@@ -192,6 +192,7 @@ def _records(db, ids):
     return db.rows(f"""WITH {', '.join(ctes)}
         SELECT d.id::text, {display_name('desordres','d')} AS designation, d.commentaire,
           d.date_debut,d.date_fin,d.valid,d.modifie_par,d.date_modification,
+          d.geometry_propre IS NOT NULL AS geometry_propre,
           coalesce(d.type_desordre_id,'RefTypeDesordre:99') AS type_id, d.categorie_desordre_id AS categorie_id,
           coalesce(t.libelle,'Indéfini') AS type,c.libelle AS categorie, cote.libelle AS cote,pos.libelle AS position,
           CASE WHEN d.date_fin IS NULL THEN 'actif' ELSE 'archive' END AS etat_id,
@@ -217,7 +218,7 @@ def _records(db, ids):
         ORDER BY a.labels, a.identities, designation,d.id""", {"ids": ids})
 
 
-def _history(db, rows, photos):
+def _history(db, rows, photo_mode, photo_count):
     schema = db.schema
     ids = [row["id"] for row in rows]
     observations = db.rows(f"""SELECT o.id::text,o.desordre_id::text,o.designation,
@@ -235,15 +236,25 @@ def _history(db, rows, photos):
     for observation in observations:
         observation["photos"] = []
         by_id[observation["desordre_id"]]["observations"].append(observation)
-    if not photos or not observations:
+    if photo_mode == "none" or not observations:
         return
     by_observation = {o["id"]: o for o in observations}
-    images = db.rows(f"""SELECT observation_id::text,designation,storage_key,commentaire,date_photo
-        FROM {schema}.photos WHERE observation_id=ANY(%s::uuid[]) ORDER BY observation_id,
-        coalesce(date_photo,(SELECT date_observation FROM {schema}.observations WHERE id=observation_id)) DESC,id
-        LIMIT {MAX_PHOTOS+1}""", (list(by_observation),))
+    # Le rang porte sur toutes les observations du désordre.
+    images = db.rows(f"""WITH ranked AS (
+        SELECT f.id,f.observation_id::text, f.designation,f.storage_key,f.commentaire,f.date_photo,
+            row_number() OVER (PARTITION BY o.desordre_id
+                ORDER BY coalesce(f.date_photo,o.date_observation) DESC,f.id) AS rang,
+            count(*) OVER (PARTITION BY o.desordre_id) AS effectif
+        FROM {schema}.photos f JOIN {schema}.observations o ON o.id=f.observation_id
+        WHERE o.id=ANY(%(ids)s::uuid[])
+    )
+    SELECT id,observation_id,designation,storage_key,commentaire,date_photo FROM ranked
+    WHERE %(mode)s='all' OR (%(mode)s='recent' AND rang<=%(n)s)
+        OR (%(mode)s='ends' AND rang IN (1,effectif))
+    ORDER BY observation_id,rang LIMIT {MAX_PHOTOS+1}""",
+        {"ids": list(by_observation), "mode": photo_mode, "n": photo_count})
     if len(images) > MAX_PHOTOS:
-        fail(413, "Le rapport contient trop de photos. Réduisez le périmètre ou décochez les photos.")
+        fail(413, "Le rapport contient trop de photos. Réduisez le périmètre ou limitez les photographies.")
     for image in images:
         by_observation[image["observation_id"]]["photos"].append(image)
 
@@ -265,7 +276,7 @@ def _totals(rows):
     return {"count": len(rows), "urgences": dict(Counter(row["urgence"] for row in rows))}
 
 
-def prepare(db, query, *, detail=False, kind="fiches", photos=True):
+def prepare(db, query, *, detail=False, kind="fiches", photo_mode="all", photo_count=2):
     verify_access(db, REPORT_TABLES)
     selection, revision = _select(db, query)
     count = selection["effectif"]
@@ -277,7 +288,7 @@ def prepare(db, query, *, detail=False, kind="fiches", photos=True):
     ids = selection["ids"]
     if ids:
         size, = db.rows(f"""SELECT coalesce(sum(ST_NPoints(geometry)),0) AS vertices
-                         FROM {db.schema}.desordres WHERE id=ANY(%s)""", (ids,))
+                         FROM {db.schema}.desordres_effectifs WHERE id=ANY(%s)""", (ids,))
         if size["vertices"] > MAX_REPORT_VERTICES:
             fail(413, "La sélection comporte trop de sommets à cartographier.")
     rows = _records(db, ids) if ids else []
@@ -289,9 +300,14 @@ def prepare(db, query, *, detail=False, kind="fiches", photos=True):
                 direct = any(p["direct"] and p["famille"] == family and p["id"] == str(identifier)
                              for p in row["parents"])
                 row["lien_perimetre"] = scope_link(direct)
-        _history(db, rows, photos)
+        _history(db, rows, photo_mode, photo_count)
     totals = _totals(rows)
     return {**result, "rows": rows, "totals": totals, "axes": AXES,
             "groups": group_records(rows, query.regroupements, _values, _totals),
+            "scope_label": scope_summary(db, query.filtres, rows, axes=AXES, references=REFERENCES,
+                                         structural=STRUCTURAL, states=STATES, state_key="etat",
+                                         family="Tous les désordres"),
+            "grouping_label": " → ".join(AXES[axis] for axis in query.regroupements) or "Sans regroupement",
+            "photo_mode": photo_mode, "photo_count": photo_count,
             "warnings": ["Un désordre peut appartenir à plusieurs communes. Le total compte chaque UUID une fois."]
                         if "commune" in query.regroupements else []}

@@ -13,6 +13,20 @@
   const NETWORK_MESSAGE =
     "Le serveur est injoignable ; vérifiez votre connexion puis réessayez.";
 
+  const disorderScopes = new Set(["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
+    "milieux_naturels","parties_physiques","structures_constitutives","equipements_mesure","reseaux_equipements",
+    "ouvrages_hydrauliques","ouvrages_particuliers","cheminements","vegetation"]);
+
+  function reportContext(resource, id, label) {
+    if (resource === "prestations" || resource === "desordres")
+      return {family:resource, target:{key:"objet",id,label}};
+    if (disorderScopes.has(resource))
+      return {family:"desordres", target:{key:resource,id,label}};
+    if (["cours_eau","troncons_virtuels"].includes(resource))
+      return {family:"prestations", target:{key:resource,id,label}};
+    return null;
+  }
+
   function isNetworkError(error) {
     return error instanceof TypeError || error?.name === "TimeoutError";
   }
@@ -123,5 +137,5 @@
     }
   }
 
-  return {generateDisorderReport, downloadName, downloadResponse, reportErrorMessage, setStatus};
+  return {reportContext, generateDisorderReport, downloadName, downloadResponse, reportErrorMessage, setStatus};
 });

@@ -206,7 +206,12 @@
             </select>
           </label>
         </div>
-        <label data-report-photos hidden><input type="checkbox" checked> Inclure les photographies des observations</label>
+        <div class="prestation-report-configuration" data-report-photos hidden>
+          <label>Photographies <select data-report-photo-mode></select></label>
+          <label data-report-photo-quantity hidden>Nombre par désordre
+            <input data-report-photo-count type="number" min="1" max="600" step="1" value="2" required>
+          </label>
+        </div>
         <fieldset class="prestation-report-groups" data-report-groups hidden>
           <legend>Regroupements</legend>
           <div class="prestation-report-configuration">

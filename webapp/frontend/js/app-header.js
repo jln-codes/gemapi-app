@@ -93,8 +93,6 @@
             aria-haspopup="dialog">Préparer le hors ligne…</button>
           <button type="button" role="menuitem" data-tool-action="offline-basemaps"
             aria-haspopup="dialog">Préparer les fonds hors ligne…</button>
-          <button type="button" role="menuitem"
-            data-tool-action="disorder-catalogue">Catalogue des désordres…</button>
         </div>
       </div>`;
   }

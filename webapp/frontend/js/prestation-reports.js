@@ -46,7 +46,9 @@
     const type = control("type");
     const family = control("family");
     const photoOption = control("photos");
-    const photos = photoOption.querySelector("input");
+    const photos = control("photo-mode");
+    const photoCount = control("photo-count");
+    const photoQuantity = control("photo-quantity");
     const filterHelp = control("filter-help");
     const background = control("background");
     const grouping = control("groups");
@@ -82,9 +84,11 @@
     function update(run) {
       const active = isActive(run.job);
       family.disabled = run.starting || active;
-      photoOption.hidden = run.family !== "desordres" || type.value !== "fiches";
+      photoOption.hidden = type.value !== "fiches";
+      photoQuantity.hidden = run.family !== "desordres" || photos.value !== "recent";
       settings.disabled = !run.options || run.starting || active;
-      generate.disabled = !run.count?.effectif || run.starting || active || run.downloading;
+      generate.disabled = !run.count?.effectif || run.starting || active || run.downloading ||
+        (!photoOption.hidden && !photoQuantity.hidden && !photoCount.validity.valid);
       cancel.hidden = !active;
       cancel.disabled = run.cancelling;
       download.hidden = run.job?.etat !== "termine";
@@ -269,6 +273,8 @@
         run.selected = new Map(run.criteria.map(([key]) => [key, new Set()]));
         if (run.family === "desordres" && context?.key !== "objet") run.selected.get("etat").add("actif");
         if (context && run.selected.has(context.key)) run.selected.get(context.key).add(context.id);
+        else if (context) filterHelp.textContent += " Le patrimoine précédent ne constitue pas un critère de cette famille.";
+
         setAxes(run, run.family === "prestations" ? prestationCriteria.filter(([key]) => key !== "achevement") : Object.entries(axes));
         run.options = Object.fromEntries(run.criteria.map(([key]) => [key, (options[key] || []).map(option =>
           ({...option, id: key === "annee" ? Number(option.id) : String(option.id)}))]));
@@ -369,7 +375,9 @@
       try {
         const job = await json(run.api + "/taches", post({
           ...payload(run), type:type.value, fond:background.value, revision:run.count.revision,
-          ...(run.family === "desordres" && {photos:photos.checked}),
+          ...(run.family === "desordres"
+            ? {photo_mode:photos.value, photo_count:photos.value === "recent" && type.value === "fiches" ? photoCount.valueAsNumber : 2}
+            : {photo_count:Number(photos.value)}),
         }));
         if (!current(run)) {
           if (isActive(job)) abandon(run,job.id);
@@ -457,6 +465,13 @@
       editor = {context, family:familyKey, api:endpoint(familyKey), target, trigger, abort:new AbortController(),
         count:null, options:null, criteria:[], ancestry:{}, selected:new Map(), pickers:new Map()};
       family.value = familyKey;
+      const modes = familyKey === "desordres"
+        ? [["none","Aucune photographie"],["recent","N dernières photographies"],
+           ["ends","Première et dernière photographie"],["all","Toutes les photographies"]]
+        : [["0","Aucune photographie"],["1","Dernière photographie"],["2","Deux dernières photographies"]];
+      photos.replaceChildren(...modes.map(([value,label]) => new Option(label,value)));
+      photos.value = modes.at(-1)[0];
+      photoCount.value = "2";
       grouping.hidden = type.value !== "synthese";
       filterHelp.textContent = familyKey === "desordres"
         ? "Les choix d’un même critère s’ajoutent. Les critères différents se croisent. Sans état coché, tous les désordres sont retenus."
@@ -472,7 +487,6 @@
       closeMenu();
       type.value = "fiches";
       background.value = "epure";
-      photos.checked = true;
       dialog.showModal();
       init(familyKey, context, target, trigger);
     }
@@ -483,13 +497,15 @@
       clearTimeout(run.timer);
       run.abort.abort();
       filters.replaceChildren();
-      init(family.value, run.context, null, run.trigger);
+      init(family.value, run.context, run.target?.key === "objet" ? null : run.target, run.trigger);
     });
-    photos.addEventListener("change", () => {
+    function photoSettingsChanged() {
       discardResult(editor);
       notify(editor);
       update(editor);
-    });
+    }
+    photos.addEventListener("change", photoSettingsChanged);
+    photoCount.addEventListener("input", photoSettingsChanged);
     control("close").addEventListener("click", () => dismiss(true));
     dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(true); });
     control("clear").addEventListener("click", () => {

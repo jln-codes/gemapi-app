@@ -140,7 +140,7 @@ Header.render(header, "map");
 assert.match(header.innerHTML, /class="app-brand view-switcher" href="\/base"/);
 assert.match(header.innerHTML, /href="\/base"[^>]*aria-label="Base"[^>]*title="Ouvrir Base de données"/);
 assert.doesNotMatch(header.innerHTML, /show-statistics/);
-assert.match(header.innerHTML, /data-tool-action="disorder-catalogue"/);
+assert.doesNotMatch(header.innerHTML, /data-tool-action="disorder-catalogue"/);
 assert.match(header.innerHTML, /data-tool-action="print-map"/);
 assert.match(header.innerHTML, /class="header-actions"/);
 assert.throws(() => Header.render(header, "admin"), /Interface inconnue/);
@@ -157,7 +157,8 @@ for (const page of ["map", "data"]) {
   assert.ok(header.innerHTML.indexOf("Paramètres, compte et état du serveur") < header.innerHTML.indexOf(account));
   assert.ok(header.innerHTML.indexOf(account) > header.innerHTML.indexOf('id="network-status"'));
   assert.doesNotMatch(header.innerHTML, /open-business-session|href="\/diagnostics"/);
-  assert.match(header.innerHTML, page === "data" ? /data-tool-action="prestation-report"/ : /data-tool-action="disorder-catalogue"/);
+  if (page === "data") assert.match(header.innerHTML, /data-tool-action="prestation-report"/);
+  else assert.doesNotMatch(header.innerHTML, /data-tool-action="disorder-catalogue"/);
   if (page === "map") assert.doesNotMatch(header.innerHTML, /data-create-type="reseau-technique"/);
   if (page === "data") assert.match(header.innerHTML, /class="base-commands">/);
   const tabs = header.innerHTML.match(/<div class="navigation-tabs"[\s\S]*?<\/div>/)[0];

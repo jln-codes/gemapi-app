@@ -59,7 +59,7 @@ body[data-business-create="false"] :is(#toggle-create-menu, [data-create-type], 
 body[data-business-update="false"] :is(#data-entity-detail-edit, #edit-photo-localisation, #edit-photo-metadata, #start-point-edit, #start-line-edit, #observation-suite-form button[type="submit"], #heritage-object-editor button[type="submit"], #desordre-form button[type="submit"], [data-requires="business.update"], [data-tool-action="territoire-administratif"]),
 body[data-sql-read="false"] :is(#toggle-queries, #queries-view),
 body[data-ai-read="false"] :is(#toggle-ai, #ai-panel),
-body[data-exports-read="false"] :is(.data-export-bar, #sql-export-csv, [data-tool-action="disorder-catalogue"], [data-tool-action="print-map"]),
+body[data-exports-read="false"] :is(.data-export-bar, #sql-export-csv, [data-tool-action="print-map"]),
 body[data-offline-prepare="false"] #prepare-offline,
 body[data-offline-write="false"] [data-requires="offline.write"] { display: none !important; }
 

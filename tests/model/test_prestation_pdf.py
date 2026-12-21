@@ -104,6 +104,18 @@ class PrestationPdfTest(TestCase):
         with self.assertRaisesRegex(RuntimeError, "annulation témoin"):
             render_report(data, kind="fiches", progress=stop)
 
+    def test_legende_photographique_longue_et_continuation(self):
+        data = prepared_report()
+        data["rows"][0]["photos"] = [
+            {"storage_key": None, "commentaire": "Légende complète. " * 600 + "Fin de la légende."}
+        ]
+        pages = text_pages(render_report(data, kind="fiches"))
+        text = " ".join(" ".join(pages).split())
+        self.assertEqual(text.count("Légende complète."), 600)
+        self.assertIn("Fin de la légende.", text)
+        self.assertGreater(len(pages), 1)
+        self.assertTrue(all("Prestation témoin" in page for page in pages))
+
     def test_fond_uniforme_annonce_indisponible(self):
         buffer = BytesIO()
         Image.new("RGB",(256,256),"white").save(buffer,format="PNG")

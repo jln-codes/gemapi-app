@@ -16,7 +16,7 @@ class EntityNavigationTest(unittest.TestCase):
         self.assertEqual(offsets, sorted(offsets))
         consultation = (FRONTEND / 'js/map-consultation.js').read_text()
         self.assertLess(consultation.index('MapEditing.mount('), consultation.index('await formEditor.resume()'))
-        self.assertLess(consultation.index('await formEditor.resume()'), consultation.index('await inspect(family,id) &&'))
+        self.assertLess(consultation.index('await formEditor.resume()'), consultation.index('await inspect(family,id,{reveal:true})'))
 
     def test_explicit_position_and_login_search_are_bounded(self):
         module = FRONTEND / "js" / "entity-navigation.js"
@@ -32,6 +32,10 @@ const query = Navigation.mapSearch('lat=45.5&lon=4.25&zoom=10&entity=cours_eau&i
   + '00000000-0000-4000-8000-000000000001&retour=https%3A%2F%2Fexample.test&extra=1');
 assert.equal(query, 'lat=45.5&lon=4.25&zoom=10&entity=cours_eau&id=00000000-0000-4000-8000-000000000001');
 assert.equal(Navigation.mapSearch('entity=/admin&id=bad&next=https://example.test'), '');
+const report = 'entity=digues&id=00000000-0000-4000-8000-000000000001&report=1';
+assert.equal(Navigation.fromSearch(report).report, true);
+assert.equal(Navigation.mapSearch(report), report);
+assert.equal(Navigation.automaticUrl('/base?'+report,{{view:'data',mode:'minimal'}}),'/base');
 """
         subprocess.run(["node", "-e", program], check=True, timeout=30, capture_output=True, text=True)
 

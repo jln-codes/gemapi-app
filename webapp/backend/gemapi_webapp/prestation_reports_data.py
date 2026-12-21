@@ -11,7 +11,7 @@ from .map_reads import FAMILIES, display_name, fail
 from .sector_contacts import sector_contacts_ctes
 
 
-from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, selection_revision, verify_access
+from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, scope_summary, selection_revision, verify_access
 from .composition import TARGET_KEYS
 
 STRUCTURAL = {key: FAMILIES[key].title for key in (
@@ -197,9 +197,9 @@ def _select(db, query):
     return row, selection_revision(query, row)
 
 
-def _rows(db, identifiers, query, *, include_associations):
+def _rows(db, identifiers, query, *, include_associations, photo_count):
     schema = db.schema
-    args = {"selected": identifiers}
+    args = {"selected": identifiers, "photo_count": photo_count}
     ctes = ["selected AS (SELECT unnest(%(selected)s::uuid[]) AS id)"]
     heritage, reached = ancestor_ctes(db, "prestations", "SELECT id AS subject_id,id FROM selected")
     ctes.extend(heritage)
@@ -256,7 +256,7 @@ def _rows(db, identifiers, query, *, include_associations):
             {contacts},
             ARRAY(SELECT jsonb_build_object('id',ph.id,'designation',ph.designation,'date_photo',ph.date_photo,
                                            'storage_key',ph.storage_key,'commentaire',ph.commentaire)
-                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY coalesce(ph.date_photo,p.date_fin) DESC,ph.id LIMIT 2) AS photos
+                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY coalesce(ph.date_photo,p.date_fin) DESC,ph.id LIMIT %(photo_count)s) AS photos
         FROM selected z JOIN {schema}.prestations_effectives p USING (id)
         JOIN {schema}.cotes cote ON cote.id=p.cote_id
         JOIN {schema}.positions pos ON pos.id=p.position_id
@@ -329,23 +329,7 @@ def _groups(rows, criteria):
     return group_records(rows, criteria, _values, report_totals)
 
 
-def _scope_label(query, count):
-    selected = query.filtres
-    parts = []
-    if selected.annee:
-        parts.append("Années : " + ", ".join(map(str, sorted(set(selected.annee)))))
-    if len(set(selected.achevement)) == 1:
-        parts.append(COMPLETION[selected.achevement[0]])
-    for key, label in AXES.items():
-        if key == "annee":
-            continue
-        values = getattr(selected, key)
-        if values:
-            parts.append(f"{label} ({len(set(values))})")
-    return " · ".join(parts or ["Toutes les prestations"]) + f" — {count} prestation" + ("s" if count != 1 else "")
-
-
-def prepare(db, query, *, detail=False, kind="fiches", metrics=None):
+def prepare(db, query, *, detail=False, kind="fiches", photo_count=2, metrics=None):
     """Calculer la sélection puis lire ses données depuis la même transaction de session."""
     started = perf_counter()
     verify_access(db, REPORT_TABLES | {"troncons_virtuels_carte"})
@@ -367,7 +351,7 @@ def prepare(db, query, *, detail=False, kind="fiches", metrics=None):
         )
         if geometry["vertices"] > MAX_REPORT_VERTICES:
             fail(413, "La sélection comporte trop de sommets à cartographier. Précisez le périmètre.")
-    rows = _rows(db, ids, query, include_associations=kind == "fiches") if ids else []
+    rows = _rows(db, ids, query, include_associations=kind == "fiches", photo_count=photo_count if kind == "fiches" else 0) if ids else []
     loaded_at = perf_counter()
     groups = _groups(rows, query.regroupements)
     totals = report_totals(rows)
@@ -384,5 +368,7 @@ def prepare(db, query, *, detail=False, kind="fiches", metrics=None):
     if query.filtres.annee or "annee" in query.regroupements:
         warnings.append("Le classement annuel utilise l’année de début. Les mesures ne sont pas ventilées entre les années.")
     return {**result, "rows": rows, "groups": groups, "totals": totals, "warnings": warnings,
-            "scope_label": _scope_label(query, count),
+            "scope_label": scope_summary(db, query.filtres, rows, axes=AXES, references=REFERENCES,
+                                         structural=STRUCTURAL, states=COMPLETION, state_key="achevement",
+                                         family="Toutes les prestations"), "photo_count": photo_count,
             "grouping_label": " → ".join(AXES[axis] for axis in query.regroupements) or "Sans regroupement"}

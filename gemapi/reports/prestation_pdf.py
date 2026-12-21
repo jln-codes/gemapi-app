@@ -10,13 +10,13 @@ from collections.abc import Callable
 from time import perf_counter
 
 from reportlab.lib import colors
-from reportlab.platypus import Flowable, KeepTogether, PageBreak, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, PageBreak, Spacer
 
-from .prestation_assets import ReportBasemap, ReportPhoto
+from .prestation_assets import PINK, ReportBasemap
 from .report_layout import (
-    ALERT, BLUE, BODY, BOLD, CAPTION, DARK_BLUE, LABEL, METRIC, PALE, SCOPE, SECTION,
-    SMALL, SUBJECT, TABLE_HEADER, TABLE_LABEL, TOTAL, WIDTH, _TimedMaps, _leaves,
-    _paragraph, _table, _text, association_paragraphs, group_band, report_document,
+    SECTION, SMALL, WIDTH, _TimedMaps, _leaves, _paragraph, _text,
+    association_paragraphs, date_label, detail_metadata, detail_subject, map_legend, photo_blocks,
+    registry_table, report_document, synthetic_story,
 )
 
 AXES = {
@@ -51,7 +51,7 @@ def _number(value, digits=1):
 
 
 def _date_range(row):
-    return f"{_text(row.get('date_debut'))} → {_text(row.get('date_fin'))}"
+    return f"{date_label(row.get('date_debut'))} → {date_label(row.get('date_fin'))}"
 
 
 def _prestation_count(number):
@@ -124,146 +124,77 @@ def _totals_lines(totals):
 
 
 def _detail_card(row):
-    measurements = " · ".join(_mesures(row))
+    yield _paragraph("FICHE DE PRESTATION", SECTION)
+    yield detail_subject(row.get("designation"))
+    yield Spacer(1, 4)
+    yield detail_metadata([
+        ("Type", _classification(row)), ("Statut", row.get("statut")),
+        ("Prestataire", row.get("prestataire")), ("Technicien", row.get("technicien")),
+        ("Dates", _date_range(row)), ("Quantité déclarée", _quantity(row.get("quantite"), row.get("unite"))),
+        ("Patrimoine de rattachement", _rattachement(row)),
+        ("Communes", _communes(row)), ("Mesures", " · ".join(_mesures(row))),
+    ])
+    if context := _context(row):
+        yield _paragraph("Contexte patrimonial : " + context, SMALL)
+    for sector in row.get("secteurs", ()):
+        yield _paragraph(_sector_line(sector), SMALL)
     metadata = f"Auteur : {_text(row.get('modifie_par'))}"
     if row.get("date_modification"):
         metadata += " · Dernière modification : " + _text(row["date_modification"])
     if row.get("cree_le"):
         metadata += " · Création : " + _text(row["cree_le"])
-    rows = [
-        [_paragraph("FICHE DE PRESTATION", SECTION), "", "", ""],
-        [_paragraph(row.get("designation"), SUBJECT), "", "", ""],
-        [_paragraph("Type", LABEL), _paragraph(_classification(row)), _paragraph("Statut", LABEL), _paragraph(row.get("statut"))],
-        [_paragraph("Prestataire", LABEL), _paragraph(row.get("prestataire")), _paragraph("Technicien", LABEL), _paragraph(row.get("technicien"))],
-        [_paragraph("Dates", LABEL), _paragraph(_date_range(row)), _paragraph("Quantité déclarée", LABEL),
-         _paragraph(_quantity(row.get("quantite"), row.get("unite")))],
-        [_paragraph("Communes", LABEL), _paragraph(_communes(row)), "", ""],
-        [_paragraph("Mesures", LABEL), _paragraph(measurements, METRIC), "", ""],
-    ]
-    footer = [[_paragraph("Rattachement : " + _rattachement(row), SMALL)]]
-    if context := _context(row):
-        footer.append([_paragraph("Contexte patrimonial : " + context, SMALL)])
-    footer.append([_paragraph(metadata, SMALL)])
-    if sectors := row.get("secteurs"):
-        footer.append([_paragraph("\n".join(_sector_line(item) for item in sectors), SMALL)])
-    style = [
-        ("BACKGROUND", (0, 0), (-1, -1), PALE),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
-        ("LEFTPADDING", (0, 0), (0, -1), 11),
-        ("RIGHTPADDING", (-1, 0), (-1, -1), 11),
-    ]
-    header_style = [
-        ("TOPPADDING", (0, 0), (-1, 0), 7),
-        ("SPAN", (0, 0), (-1, 0)),
-        ("SPAN", (0, 1), (-1, 1)),
-        ("SPAN", (1, 5), (3, 5)),
-        ("SPAN", (1, 6), (3, 6)),
-    ]
-    return [
-        _table(rows, (68, WIDTH - 261, 92, 101), style + header_style),
-        _table([[_paragraph("Description", LABEL), _paragraph(row.get("description"))]],
-               (68, WIDTH - 68), style),
-        _table(footer, (WIDTH,), style + [("BOTTOMPADDING", (0, -1), (-1, -1), 9)]),
-    ]
+    yield _paragraph(metadata, SMALL)
+    yield Spacer(1, 6)
+    yield _paragraph("Description", SECTION)
+    yield _paragraph(row.get("description"))
 
 
-class _PhotoPanel(Flowable):
-    """Ajuste la hauteur des vignettes dans la place de la fiche en cours."""
-
-    def __init__(self, slots, photo_width, captions, style, loader, on_render):
-        super().__init__()
-        self.width = WIDTH
-        self.photo_width = photo_width
-        self.slots = slots
-        self.captions = captions
-        self.style = style
-        self.loader = loader
-        self.on_render = on_render
-        self.title = _paragraph("PHOTOGRAPHIES", SECTION)
-
-    def wrap(self, avail_width, avail_height):
-        _, note_height = self.captions.wrapOn(self.canv, avail_width, avail_height)
-        _, title_height = self.title.wrapOn(self.canv, avail_width, avail_height)
-        # Laisser la place des légendes courtes. Une note longue peut se
-        # poursuivre sur une nouvelle page sans réduire davantage les photos.
-        height = min(196, max(136, avail_height - title_height - min(note_height, 28) - 9))
-        cells = [ReportPhoto(self.photo_width, height, slot.get("storage_key"), self.loader,
-                             self.on_render, bold_font=BOLD,
-                             absent_label="Fiche sans fichier" if slot else "Aucune photographie associée")
-                 for slot in self.slots]
-        self.images = _table([[cells[0], "", cells[1]]], (self.photo_width, 10, self.photo_width), self.style)
-        _, self.image_height = self.images.wrapOn(self.canv, avail_width, avail_height)
-        self.height = self.image_height + 4 + title_height
-        return self.width, self.height
-
-    def draw(self):
-        self.title.drawOn(self.canv, 0, self.image_height + 4)
-        self.images.drawOn(self.canv, 0, 0)
+def _photos(row, loader, on_render, count):
+    yield _paragraph("PHOTOGRAPHIES", SECTION)
+    images = row.get("photos") or ()
+    if count == 0:
+        yield _paragraph("Photographies non demandées", SMALL)
+    elif not images:
+        yield _paragraph("Aucune photographie associée", SMALL)
+    else:
+        yield from photo_blocks(images[:count], loader, on_render)
 
 
-def _photos(row, loader, on_render):
-    images = list(row.get("photos") or ())[:2]
-    if not images:
-        return [KeepTogether([_paragraph("PHOTOGRAPHIES", SECTION), Spacer(1, 7),
-                              _paragraph("Aucune photographie associée", SMALL)])]
-    while len(images) < 2:
-        images.append({})
-    w = (WIDTH - 10) / 2
-    notes = [" · ".join(str(slot[key]) for key in ("designation","date_photo","commentaire") if slot.get(key))
-             for slot in images]
-    notes = [_paragraph(note,CAPTION) if note else "" for note in notes]
-    style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 2),
-             ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 0),
-             ("RIGHTPADDING", (0, 0), (-1, -1), 0)]
-    captions = _table([[notes[0], "", notes[1]]], (w, 10, w), style)
-    return [_PhotoPanel(images, w, captions, style, loader, on_render), captions]
-
-
-def _band(node, depth):
-    label = AXES.get(node["axis"], node["axis"])
-    totals = node["totals"]
-    count = totals["count"]
-    text = "\n".join((_prestation_count(count) + (" distincte" if count == 1 else " distinctes"), *_totals_lines(totals)))
-    return group_band(f"{label} : {node['label']}", text, depth)
+def _legend(rows, picture):
+    return map_legend([("Emprise de prestation", PINK, PINK)], context=bool(picture.context))
 
 
 def _synthetic_table(rows, path):
+    grouped = {node["axis"] for node in path}
     columns = ["Dates", "Prestation", "Intervenants", "Territoire / mesures"]
-    context = " > ".join(str(node["label"]) for node in path)
-    labelled = bool(context)
-    values = [[_paragraph(context, TABLE_LABEL), "", "", ""]] if labelled else []
-    values.append([_paragraph(label, TABLE_LABEL) for label in columns])
+    values = []
     for row in rows:
-        names = "\n".join((f"Prestataire : {_text(row.get('prestataire'))}",
-                           f"Technicien : {_text(row.get('technicien'))}"))
+        names = "\n".join(f"{label} : {_text(row.get(key))}" for key, label in
+                          (("prestataire", "Prestataire"), ("technicien", "Technicien")) if key not in grouped)
         territory = [
-            f"Commune(s) : {_communes(row)}", f"Rattachement : {_rattachement(row)}",
-            *(f"{label} : {row[key]}" for key, label in (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key)),
-            *_mesures(row), f"Quantité déclarée : {_quantity(row.get('quantite'), row.get('unite'))}",
+            *([] if "commune" in grouped and len(row.get("communes", ())) == 1 else
+              [f"Commune(s) : {_communes(row)}"]),
+            f"Rattachement : {_rattachement(row)}",
+            " · ".join(f"{label} : {row[key]}" for key, label in
+                       (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key)),
+            " · ".join(_mesures(row)), f"Quantité déclarée : {_quantity(row.get('quantite'), row.get('unite'))}",
         ]
         territory.extend(_sector_line(sector) for sector in row.get("secteurs", ()))
-        values.append([
-            _paragraph(f"{_text(row.get('date_debut'))}\n{_text(row.get('date_fin'))}"),
-            _paragraph(f"{_text(row.get('designation'))}\nType : {_text(row.get('type'))}\nStatut : {_text(row.get('statut'))}"),
-            _paragraph(names), _paragraph("\n".join(territory)),
-        ])
-    head = int(labelled)
-    style = [
-        ("BACKGROUND", (0, head), (-1, head), TABLE_HEADER),
-        ("ROWBACKGROUNDS", (0, head + 1), (-1, -1), (colors.white, colors.HexColor("#F8FAFC"))),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("LINEBELOW", (0, head), (-1, head), 0.6, colors.white),
-        ("LINEAFTER", (0, head+1), (2, -1), 2, colors.white),
-    ]
-    if labelled:
-        style.append(("SPAN", (0, 0), (-1, 0)))
-    return _table(values, (78, 148, 135, WIDTH - 361), style, repeat=head + 1, long=True)
+        designation = [_text(row.get("designation"))]
+        designation.extend(f"{label} : {_text(row.get(key))}" for key, label in
+                           (("type", "Type"), ("statut", "Statut")) if key not in grouped)
+        values.append([_paragraph(f"{date_label(row.get('date_debut'))}\n{date_label(row.get('date_fin'))}"),
+                       _paragraph("\n".join(designation)), _paragraph(names), _paragraph("\n".join(territory))])
+    return registry_table(columns, values, (68, 127, 115, WIDTH - 310), path)
+
+
+def _group_map(maps, selected, path):
+    sector_id = next((node["id"] for node in path if node["axis"] == "troncons_virtuels"), None)
+    return maps.flowable(selected, 220, sector_id=sector_id, prefix="Emprises effectives · ")
+
+
+def _totals(totals):
+    return "\n".join((_prestation_count(totals["count"]) + (" distincte" if totals["count"] == 1 else " distinctes"), *_totals_lines(totals)))
 
 
 def render_report(data, *, kind, basemap="sans", photo_loader: PhotoLoader | None = None,
@@ -296,34 +227,18 @@ def render_report(data, *, kind, basemap="sans", photo_loader: PhotoLoader | Non
                 maps.checkpoint("Préparation des fiches")
             if i:
                 story.append(PageBreak())
-            locality = KeepTogether([_paragraph("LOCALISATION", SECTION), Spacer(1, 6), maps.flowable([row], 207)])
-            story.extend((*_detail_card(row), Spacer(1, 7)))
+            picture = maps.flowable([row], 150)
+            locality = KeepTogether([_paragraph("LOCALISATION", SECTION), picture, *_legend([row], picture)])
+            story.extend((*_detail_card(row), Spacer(1, 6)))
             story.extend(association_paragraphs(row))
-            story.extend((locality, Spacer(1, 11)))
-            story.extend(_photos(row, photo_loader, lambda: maps.checkpoint("Préparation des photographies")))
+            story.extend((locality, Spacer(1, 7)))
+            story.extend(_photos(row, photo_loader, lambda: maps.checkpoint("Préparation des photographies"),
+                                 data.get("photo_count", 2)))
     else:
-        scope = data.get("scope_label") or "Prestations sélectionnées"
-        total = data["totals"]
-        story.extend((_paragraph(f"Périmètre : {scope}", SCOPE), Spacer(1, 4)))
-        if data.get("grouping_label"):
-            story.extend((_paragraph("Organisation : " + data["grouping_label"], SMALL), Spacer(1, 6)))
-        story.append(_paragraph("Total général : " + _prestation_count(total["count"]), SCOPE))
-        story.extend(_paragraph(line, TOTAL) for line in _totals_lines(total))
-        for warning in data.get("warnings", ()):
-            story.extend((Spacer(1, 4), _paragraph(warning, ALERT)))
-        story.append(Spacer(1, 7))
-        for index, (path, identifiers) in enumerate(terminal_groups):
-            if index % 25 == 0:
-                maps.checkpoint("Préparation des groupes")
-            if index:
-                story.append(PageBreak())
-            selected = [rows[str(rid)] for rid in identifiers]
-            sector_id = next((node["id"] for node in path if node["axis"] == "troncons_virtuels"), None)
-            headers = []
-            for level, node in enumerate(path):
-                headers.extend((_band(node, level), Spacer(1, 3)))
-            contract_map = maps.flowable(selected, 262, sector_id=sector_id, prefix="Emprises enregistrées · ")
-            story.extend((KeepTogether([*headers, contract_map]), Spacer(1, 4), _synthetic_table(selected, path)))
+        story.extend(synthetic_story(data, rows, terminal_groups, maps, axes=AXES, totals=_totals,
+                     total_title="Total général : " + _prestation_count(data["totals"]["count"]),
+                     group_map=lambda selected, path: _group_map(maps, selected, path),
+                     legend=_legend, table=_synthetic_table, general_totals=lambda total: "\n".join(_totals_lines(total))))
     story_ms = (perf_counter() - report_start) * 1000
 
     build_start = perf_counter()

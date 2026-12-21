@@ -21,7 +21,7 @@ const isReportResponse = (suffix, method = "POST") => response =>
 async function login(page, user = "lecteur") {
   await page.goto("/?retour=base");
   await enterSession(page, user);
-  await expect(page.getByRole("button", {name:"Outils", exact:true})).toBeEnabled();
+  await expect(page.getByRole("button", {name:"Outils", exact:true})).toBeEnabled({timeout:30000});
 }
 
 async function openReport(page) {
@@ -70,13 +70,18 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
     const groups = dialog.locator("[data-report-groups]");
     await expect(groups).toBeHidden();
-    await expect(dialog.getByText("Inclure les photographies des observations")).toBeVisible();
+    await expect(dialog.locator("[data-report-photo-mode]")).toHaveValue("all");
+    await dialog.locator("[data-report-photo-mode]").selectOption("recent");
+    await expect(dialog.locator("[data-report-photo-count]")).toBeVisible();
+    await dialog.locator("[data-report-photo-count]").fill("1");
+    if (process.env.GEMAPI_REPORT_CAPTURES)
+      await page.screenshot({path:info.outputPath("options-photographiques.png")});
     await expect(criterion(dialog,"annee")).toBeVisible();
     await expect(criterion(dialog,"urgence").getByText("Jamais observé")).toBeVisible();
     await expect(criterion(dialog,"urgence").getByText("Indéfini",{exact:true})).toBeVisible();
     await dialog.locator("[data-report-type]").selectOption("synthese");
     await expect(groups).toBeVisible();
-    await expect(dialog.getByText("Inclure les photographies des observations")).toBeHidden();
+    await expect(dialog.locator("[data-report-photo-mode]")).toBeHidden();
     await groups.locator("select").nth(0).selectOption("urgence");
     await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
     await dialog.locator("[data-report-background]").selectOption("sans");
@@ -239,43 +244,32 @@ test("segments incompatibles, révision périmée, annulation et changement de c
   }
 });
 
-test("Carte utilise le patrimoine consulté, indépendamment de la visibilité", async ({page,context,baseURL}) => {
+test("Carte ouvre le constructeur de Base sur le patrimoine consulté", async ({page,context,baseURL}, info) => {
   await context.route("**/*",route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
-  const requests = [];
-  let release;
-  const pending = new Promise(resolve => { release = resolve; });
-  await page.route("**/api/base/rapports-desordres/compter", async route => {
-    requests.push(route.request().postDataJSON());
-    await pending;
-    await route.fulfill({json:{effectif:0}});
-  });
-  const action = page.locator("[data-tool-action=disorder-catalogue]");
   try {
-    await page.goto("/");
-    await enterSession(page);
-    await page.locator("#toggle-heritage").click();
-    const system = page.locator(".tree-name[data-object-resource=systemes]").first();
+    await login(page);
+    const carte = await context.newPage();
+    await carte.goto("/carte");
+    await expect(carte.locator("#toggle-heritage")).toBeEnabled();
+    await carte.locator("#toggle-heritage").click();
+    const system = carte.locator(".tree-name[data-object-resource=systemes]").first();
     await expect(system).toBeVisible();
-    await page.locator("#heritage-tree .tree-visibility").first().uncheck();
-    await page.locator("#toggle-tools-menu").click();
-    await action.click();
-    await expect(page.getByText("Consultez un objet du patrimoine pour choisir son périmètre.", {exact:true})).toBeVisible();
-    expect(requests).toEqual([]);
-    if (!await system.isVisible()) await page.locator("#toggle-heritage").click();
+    await carte.locator("#heritage-tree .tree-visibility").first().uncheck();
     const id = await system.getAttribute("data-object-id");
-    const detail = page.waitForResponse(r => new URL(r.url()).pathname === "/api/systemes-endiguement/"+id);
     await system.click();
-    expect((await detail).status()).toBe(200);
-    await expect(page.locator("#map-read-detail")).toBeVisible();
-    await page.locator("#toggle-tools-menu").click();
-    await action.click();
-    await expect.poll(() => requests).toEqual([{filtres:{systemes:[id],etat:[]}}]);
-    await expect(action).toBeDisabled();
-    release();
-    await expect(action).toBeEnabled();
-    await expect(page.getByText("Aucun désordre dans ce périmètre.", {exact:true})).toBeVisible();
+    await expect(carte.locator("#map-read-detail")).toBeVisible();
+    await carte.locator("#map-read-detail").getByRole("button",{name:"Éditer un rapport"}).click();
+    const dialog = page.getByRole("dialog",{name:"Éditer un rapport"});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("[data-report-family]")).toHaveValue("desordres");
+    await expect(criterion(dialog,"systemes").locator('input[type="checkbox"][value="'+id+'"]')).toBeChecked();
+    expect(context.pages().length).toBe(2);
+    if (process.env.GEMAPI_REPORT_CAPTURES)
+      await page.screenshot({path:info.outputPath("rapport-contextuel.png")});
+    await dialog.locator("[data-report-family]").selectOption("prestations");
+    await expect(criterion(dialog,"systemes").locator('input[type="checkbox"][value="'+id+'"]')).toBeChecked();
+    await carte.close();
   } finally {
-    release();
     await closeTestSession({context,baseURL});
   }
 });

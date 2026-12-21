@@ -157,6 +157,12 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
         self.assertEqual([(ph["id"],ph["storage_key"],ph["commentaire"]) for ph in photo_list],
                          [(str(r[1]),None,r[2]) for r in sorted(rows)[:2]])
         self.assertTrue(all(ph["date_photo"] and ph["designation"] is None for ph in photo_list))
+        with self.reader() as db:
+            query = ReportQuery(filtres={"objet":[parent]})
+            for count in (0, 1, 2):
+                snapshot = prepare(db, query, detail=True, photo_count=count)
+                self.assertEqual([photo["id"] for photo in snapshot["rows"][0]["photos"]],
+                                 [str(row[1]) for row in sorted(rows)[:count]])
         self.admin.execute("UPDATE photos SET date_photo=CURRENT_DATE-4 WHERE id=%s", (min(rows)[1],))
         changed = self.report()
         self.assertNotEqual(first["revision"],changed["revision"])

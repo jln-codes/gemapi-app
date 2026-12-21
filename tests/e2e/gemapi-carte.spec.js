@@ -188,12 +188,8 @@ test("filtre communal, tronçons, aménagements et archives depuis Carte", async
   await page.locator('[data-object-resource="ah"]').first().click();
   await expect(page.locator("#map-read-detail")).toContainText("Aménagement hydraulique");
   await expect(page.locator(".map-read-relation").first()).toBeVisible();
+  await expect(page.locator("#map-read-detail").getByRole("button",{name:"Éditer un rapport"})).toBeVisible();
   await page.locator("#map-read-detail [data-role=close]").click();
-  await page.locator("#toggle-tools-menu").click();
-  const catalogue = page.waitForResponse(r => r.url().endsWith("/rapports-desordres/compter") &&
-    Boolean(r.request().postDataJSON().filtres.ah?.length));
-  await page.locator('[data-tool-action="disorder-catalogue"]').click();
-  expect((await catalogue).status()).toBe(200);
   if (!await form.isVisible()) await page.locator("#toggle-map-search").click();
   await form.locator("[name=family]").selectOption("desordres");
   const archived = page.waitForResponse(r => r.url().includes("/api/consultation/recherche?") && r.url().includes("archives=true"));

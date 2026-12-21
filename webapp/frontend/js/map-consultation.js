@@ -282,9 +282,6 @@
     searchPicker.ontoggle = () => {
       if (searchPicker.open && !searchPicker.hidden) perform(searchCommunePage());
     };
-    const reportScopes = new Set(["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
-      "milieux_naturels","parties_physiques","structures_constitutives","equipements_mesure","reseaux_equipements",
-      "ouvrages_hydrauliques","ouvrages_particuliers","cheminements","vegetation"]);
     async function disorderReport(action, filters) {
       const context = identity?.context;
       if (!context || action.disabled) return;
@@ -303,17 +300,6 @@
     for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
       if (action.dataset.toolAction === "import-sig") action.onclick = () => { openTools(false); perform(sigImport.open()); };
       else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show();};}
-      else if (action.dataset.toolAction === "disorder-catalogue") {
-        action.onclick = () => {
-          openTools(false);
-          const resource = selectedObject?.resource;
-          if (!reportScopes.has(resource)) {
-            DisorderReports.setStatus(status,"Consultez un objet du patrimoine pour choisir son périmètre.",true);
-            return;
-          }
-          void disorderReport(action,{[resource]:[selectedObject.item.id],etat:[]});
-        };
-      }
       else action.remove();
     }
 
@@ -661,12 +647,13 @@
         }
       })());
     });
-    function openBase(selection) {
+    function openBase(selection, report = false) {
       const target = new URL("/base",location.origin);
       if (selection) {
         target.searchParams.set("entity",selection.resource);
         target.searchParams.set("id",selection.item.id);
       }
+      if (report) target.searchParams.set("report","1");
       if (webNavigation()) EntityNavigation.openInterface(target.href,identity.context);
     }
     function fit(box) {
@@ -947,8 +934,13 @@
         perform(heritage.invalidate());
         for (const f of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(f);
       },transfer);
-      if (key === "desordres") {
-        const report = button("Fiche PDF", () => void disorderReport(report,{objet:[id],etat:[]}));
+      const reportTarget = DisorderReports.reportContext(key,id);
+      if (reportTarget && webNavigation() && $(".app-header")?.dataset.canAccessData !== "false") {
+        view.extensions.append(button("Éditer un rapport", () => openBase({resource:key,item:{id}},true)));
+      } else if (reportTarget?.family === "desordres") {
+        const direct = key === "desordres";
+        const report = button(direct ? "Fiche PDF" : "Catalogue des désordres…",
+          () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));
         view.extensions.append(report);
       }
       if (key === "photos") {

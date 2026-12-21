@@ -173,6 +173,27 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
             with patch("gemapi_webapp.disorder_reports_data.MAX_PHOTOS",1):
                 self.generate(client,{"filtres":{"objet":self.ids}},"fiches",413)
 
+    def test_options_photos_classement_inter_observations(self):
+        old = self.obs[0]
+        self.admin.execute("""INSERT INTO photos(observation_id,commentaire,date_photo)
+            VALUES (%s,'PRISE-PLUS-RECENTE','2026-02-01'),(%s,'PRISE-PLUS-ANCIENNE','2024-12-01')""", (old,old))
+        self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE observation_id=%s", (old,))
+        query = {"filtres":{"objet":[self.ids[1]]}}
+        with self.login("lecture") as client:
+            for mode, count, expected in (
+                ("none", 2, (False,False,False)), ("recent", 2, (True,False,True)),
+                ("ends", 2, (True,True,False)), ("all", 2, (True,True,True)),
+            ):
+                with self.subTest(mode=mode):
+                    job = self.generate(client,query,"fiches",photo_mode=mode,photo_count=count)
+                    text = " ".join(page.extract_text() for page in self.document(client,job).pages)
+                    self.assertIn("Témoin urgence historique",text)
+                    self.assertIn("FIN-TEMOIN-CHRONOLOGIE",text)
+                    self.assertEqual(tuple(label in text for label in
+                        ("PRISE-PLUS-RECENTE","PRISE-PLUS-ANCIENNE","Photo sans fichier")), expected)
+            self.generate(client,query,"fiches",422,photo_count=0)
+            self.generate(client,query,"fiches",422,photo_mode="inconnu")
+
     def test_pagination_longue_et_texte_litteral(self):
         ids = self.admin.execute("""
             INSERT INTO observations(desordre_id,date_observation,commentaire)
@@ -202,7 +223,7 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
             for value in ("FIN-TEMOIN-CHRONOLOGIE","Jamais observé","Indéfini","Témoin urgence historique",
                           "Commentaire sans fichier","Photographie indisponible","Référence manquante","Légende 5 de l’album"):
                 self.assertIn(value,text)
-            pdf = self.document(client,self.generate(client,query,"fiches",photos=False),"catalogue-sans-photos")
+            pdf = self.document(client,self.generate(client,query,"fiches",photo_mode="none"),"catalogue-sans-photos")
             self.assertNotIn("Référence manquante"," ".join(page.extract_text() for page in pdf.pages))
             for axes in ([],["digues"],["digues","type"],["systemes","digues","urgence"]):
                 job = self.generate(client,query | {"regroupements":axes},"synthese")

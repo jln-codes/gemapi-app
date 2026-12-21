@@ -116,6 +116,18 @@ await generate(i=>[
                 self.assertIn(text, result["message"])
                 self.assertEqual(result["downloads"], [])
 
+    def test_contextes_admissibles_du_constructeur_et_des_pdf_directs(self):
+        result = run_scenario("""
+const contexts = Object.fromEntries(["digues","vegetation","desordres","prestations","troncons_virtuels","photos"]
+  .map(key=>[key,Reports.reportContext(key,"id","Objet")]));
+process.stdout.write(JSON.stringify(contexts));""")
+        self.assertEqual(result["digues"]["target"]["key"], "digues")
+        self.assertEqual(result["vegetation"]["family"], "desordres")
+        self.assertEqual(result["desordres"]["target"]["key"], "objet")
+        self.assertEqual(result["prestations"]["target"]["key"], "objet")
+        self.assertEqual(result["troncons_virtuels"]["family"], "prestations")
+        self.assertIsNone(result["photos"])
+
     def test_module_is_loaded_on_both_pages_and_precached(self):
         script = "/static/js/disorder-reports.js"
         for page in ("map.html", "data.html"):

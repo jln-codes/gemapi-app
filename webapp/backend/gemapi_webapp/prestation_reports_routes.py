@@ -35,6 +35,8 @@ class GenerationSettings(BaseModel):
 
 
 class GenerationRequest(prestation_reports_data.ReportQuery, GenerationSettings):
+    photo_count: Literal[0, 1, 2] = 2
+
     @model_validator(mode="after")
     def detailed_without_groups(self):
         if self.type == "fiches" and self.regroupements:
@@ -43,7 +45,8 @@ class GenerationRequest(prestation_reports_data.ReportQuery, GenerationSettings)
 
 
 class DisorderGenerationRequest(disorder_reports_data.ReportQuery, GenerationSettings):
-    photos: bool = True
+    photo_mode: Literal["none", "recent", "ends", "all"] = "all"
+    photo_count: int = Field(default=2, ge=1, le=disorder_reports_data.MAX_PHOTOS)
 
     @model_validator(mode="after")
     def detailed_without_groups(self):
@@ -116,7 +119,9 @@ def _register(app, read, verify_origin, jobs, root, data, generation_model, rend
                     fail(422, "Cette sélection est vide.")
                 if body.type == "fiches" and selection["effectif"] > MAX_SHEETS:
                     fail(413, f"Sélectionnez au plus {MAX_SHEETS} {family} pour les fiches.")
-                settings = {"kind": body.type, "photos": body.photos} if isinstance(body, DisorderGenerationRequest) else {"kind": body.type}
+                settings = {"kind": body.type, "photo_count": body.photo_count}
+                if isinstance(body, DisorderGenerationRequest):
+                    settings["photo_mode"] = body.photo_mode
                 snapshot = data.prepare(db, query, detail=True, **settings)
                 snapshot["author"] = db.db.info.user
             logo = (frontend_directory() / "branding" / "cartouche.png").read_bytes()

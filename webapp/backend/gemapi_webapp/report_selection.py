@@ -36,6 +36,49 @@ def selection_revision(query, row):
     ).encode()).hexdigest()
 
 
+def scope_summary(db, filters, rows, *, axes, references, structural, states, state_key, family):
+    """Libellés des critères réellement sélectionnés, lus dans le même instantané."""
+    values = filters.model_dump(mode="json")
+    parts = []
+    if values["objet"]:
+        names = [row["designation"] or "Sans désignation" for row in rows]
+        parts.append(f"Objets sélectionnés ({len(set(values['objet']))})" +
+                     (f" : {', '.join(names[:4])}" + ("…" if len(names) > 4 else "") if names else ""))
+    if values["annee"]:
+        parts.append("Années : " + ", ".join(map(str, sorted(set(values["annee"])))))
+    if len(set(values[state_key])) == 1:
+        parts.append(states[values[state_key][0]])
+    reads, args = [], {}
+    for axis, identifiers in values.items():
+        if not identifiers or axis not in {*references, *structural}:
+            continue
+        args[axis] = [str(identifier) for identifier in set(identifiers)]
+        if axis in references:
+            table, label = references[axis][:2]
+        else:
+            table = "troncons_virtuels_carte" if axis == "troncons_virtuels" else axis
+            label = display_name(axis, "o")
+        domain = "uuid" if isinstance(getattr(filters, axis)[0], UUID) else "text"
+        reads.append(f"SELECT '{axis}' AS axis,id::text,{label} AS label FROM {db.schema}.{table} o "
+                     f"WHERE o.id=ANY(%({axis})s::{domain}[])")
+    matches = {}
+    if reads:
+        for record in db.rows(" UNION ALL ".join(reads), args):
+            matches.setdefault(record["axis"], []).append(record["label"] or "Sans désignation")
+    for axis, identifiers in args.items():
+        labels = sorted(matches.get(axis, []))
+        if axis == "urgence" and "jamais_observe" in identifiers:
+            labels.append("Jamais observé")
+        missing = len(identifiers) - len(labels)
+        if missing:
+            labels.append(f"{missing} valeur(s) indisponible(s)")
+        summary = ", ".join(labels[:4])
+        if len(labels) > 4:
+            summary += f" (+ {len(labels) - 4})"
+        parts.append(f"{axes[axis]} : {summary}")
+    return " · ".join(parts or [family])
+
+
 def distinct_records(rows):
     return list({row["id"]: row for row in rows}.values())
 
