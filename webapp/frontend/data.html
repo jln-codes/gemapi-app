@@ -34,41 +34,38 @@
           <div id="family-statistics" aria-busy="false"></div>
         </section>
         <section id="data-view-builder-workspace" class="data-view-builder-workspace" aria-label="Constructeur de vues" hidden>
-          <section id="base-summary" class="base-summary" aria-labelledby="base-summary-title" hidden>
-            <h2 id="base-summary-title">Synthèse de la base</h2>
-            <dl class="base-summary-grid">
-              <div class="base-summary-item">
-                <dt>Système de coordonnées</dt>
-                <dd id="base-summary-crs"></dd>
-              </div>
-            </dl>
-          </section>
           <section class="data-view-builder" aria-label="Construire une vue">
-            <div class="data-view-builder-controls">
-              <label>
-                Famille principale
-                <select id="data-view-root"></select>
-              </label>
-              <label>
-                Table associée
-                <select id="data-view-table"></select>
-              </label>
-              <label>
-                Champ
-                <select id="data-view-field"></select>
-              </label>
-              <button id="data-view-add-field" type="button">Ajouter</button>
+            <div class="view-builder-top data-view-builder-controls">
+              <label>Famille principale <select id="data-view-root"></select></label>
+              <div id="view-mode" class="view-mode" role="group" aria-label="Présentation">
+                <button type="button" data-mode="detail" aria-pressed="true">Liste détaillée</button>
+                <button type="button" data-mode="summary" aria-pressed="false">Synthèse</button>
+              </div>
+              <span id="view-grain" class="field-help"></span>
             </div>
-            <div class="view-axes" id="view-axes" role="group" aria-label="Regroupements facultatifs">
-              <strong>Regrouper par</strong>
+            <div class="view-axes" id="view-axes" role="group" aria-label="Regroupements" hidden>
+              <strong>Regroupements</strong>
               <select aria-label="Regroupement 1"></select>
               <select aria-label="Regroupement 2"></select>
               <select aria-label="Regroupement 3"></select>
-              <span id="view-grain"></span>
             </div>
-            <div class="data-view-selected-fields" aria-label="Champs ajoutés">
-              <span>Champs sélectionnés</span>
-              <div id="data-view-field-list"></div>
+            <div class="view-builder-line">
+              <strong>Colonnes</strong>
+              <button id="data-view-add-field" type="button" class="view-add">+ Colonne</button>
+              <div id="data-view-field-list" aria-label="Colonnes sélectionnées"></div>
+            </div>
+            <div class="view-builder-line">
+              <strong>Filtres</strong>
+              <button type="button" id="view-add-filter" class="view-add">+ Filtre</button>
+              <div id="view-active" aria-label="Filtres actifs" aria-live="polite"></div>
+              <button type="button" id="view-clear-filters" class="view-quiet" hidden>Tout retirer</button>
+              <label id="view-filter-scope" hidden>Portée relationnelle
+                <select id="view-scope">
+                  <option value="associated">Filtrer les données associées</option>
+                  <option value="primary">Restreindre les objets principaux</option>
+                </select>
+              </label>
+              <span id="view-scope-help" class="field-help" hidden></span>
             </div>
           </section>
           <div
@@ -84,21 +81,15 @@
             <header class="data-view-result-header">
               <h2 id="data-view-result-title" tabindex="-1">Tableau résultant</h2>
               <p id="data-view-result-status" role="status"></p>
+              <p id="base-summary" class="view-crs" title="Système de coordonnées" hidden><span id="base-summary-crs"></span></p>
               <div id="data-view-perimeter" class="statistics-scope" hidden>
                 <p id="data-view-perimeter-label"></p>
                 <button type="button" id="data-view-perimeter-clear">Retirer le périmètre patrimonial</button>
               </div>
-              <form id="view-filters" class="data-view-builder-controls">
-                <label>Recherche dans le résultat <input name="search" maxlength="128" type="search"></label>
-                <label>Filtrer sur <select name="family"></select></label>
-                <label>Champ du filtre <select name="column"></select></label>
-                <label>Valeur exacte <input name="value" maxlength="128"></label>
-                <label>Commune (INSEE) <input name="commune" list="view-communes" maxlength="5" pattern="[0-9A-Za-z]{5}" autocomplete="off"></label>
-                <datalist id="view-communes"></datalist>
-                <label>État <select name="archive"><option value="tous">Tous</option><option value="actifs">Actifs</option><option value="archives">Archivés</option></select></label>
-                <button type="submit">Filtrer</button>
+              <form id="view-filters" class="view-result-search">
+                <label>Recherche dans le résultat <input name="search" maxlength="128" type="search" placeholder="Rechercher…"></label>
+                <button type="submit">Rechercher</button>
               </form>
-              <div id="view-active" aria-label="Filtres actifs" aria-live="polite"></div>
             </header>
             <div class="data-view-result-scroll data-grid-scroll">
               <table id="data-view-result-table" class="data-grid-table" hidden>
@@ -174,6 +165,23 @@
     </main>
     <section id="session-login" class="session-login" aria-label="Connexion" hidden></section>
     <script src="/static/vendor/marked/marked.umd.js"></script>
+    <dialog id="view-field-dialog" class="app-modal-dialog view-field-dialog" aria-labelledby="view-field-dialog-title">
+      <header class="view-picker-heading"><h2 id="view-field-dialog-title"></h2><button type="button" id="view-picker-cancel" class="icon-button" aria-label="Fermer">×</button></header>
+      <label id="view-picker-search-label">Rechercher une famille ou un champ <input id="view-picker-search" type="search" placeholder="Ex. désordre, surface, date…"></label>
+      <div id="view-picker-fields" class="view-picker-fields"></div>
+      <form id="view-filter-editor" hidden>
+        <p id="view-filter-subject"></p>
+        <button type="button" id="view-filter-change-field" class="view-quiet">Choisir un autre champ</button>
+        <label id="view-filter-condition">Condition <select disabled><option>Est égal à</option></select></label>
+        <label id="view-filter-value-label">Valeur <span id="view-filter-value"></span></label>
+        <p id="view-filter-error" role="status"></p>
+      </form>
+      <footer class="app-modal-actions view-picker-actions">
+        <button type="button" id="view-picker-back" class="secondary">Annuler</button>
+        <button type="button" id="view-picker-apply">Ajouter</button>
+      </footer>
+    </dialog>
+
     <dialog id="prestation-report" class="app-modal-dialog prestation-report" aria-labelledby="prestation-report-title">
       <header class="app-modal-header">
         <h2 id="prestation-report-title">Éditer un rapport</h2>

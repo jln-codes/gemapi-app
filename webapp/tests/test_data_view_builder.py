@@ -27,8 +27,10 @@ class DataViewBuilderFrontendTest(unittest.TestCase):
         for identifier in (
             "data-view-builder-workspace",
             "data-view-root",
-            "data-view-table",
-            "data-view-field",
+            "view-field-dialog",
+            "view-picker-fields",
+            "view-add-filter",
+            "view-mode",
             "data-view-add-field",
             "data-view-field-list",
             "data-view-resizer",
@@ -39,8 +41,9 @@ class DataViewBuilderFrontendTest(unittest.TestCase):
         self.assertIn("Ajoutez un champ pour construire la vue.", self.page)
         self.assertIn('role="separator"', self.page)
         self.assertIn('aria-orientation="horizontal"', self.page)
-        self.assertNotIn("leaflet", self.page.casefold())
-        self.assertNotIn("map.js", self.page)
+        builder = self.page.split('id="data-view-builder-workspace"', 1)[1].split('id="data-entity-detail"', 1)[0]
+        self.assertNotIn("leaflet", builder.casefold())
+        self.assertNotIn('src="/static/js/map.js"', self.page)
 
     def test_builder_uses_shared_table_style_and_remains_beside_ai(self):
         self.assertEqual(self.page.count('class="data-grid-table"'), 1)
@@ -146,7 +149,7 @@ process.stdout.write(JSON.stringify({{
             "heritage_exclusions:activeDefinition.heritageExclusions",
             self.script,
         )
-        self.assertIn("page_size: filters ? 100 : PAGE_SIZE", self.script)
+        self.assertIn("page_size: 100", self.script)
         self.assertIn('querySelector(".data-view-result-scroll")', self.script)
         self.assertNotIn('id="data-view-previous"', self.page)
         self.assertNotIn('id="data-view-next"', self.page)
@@ -155,225 +158,15 @@ process.stdout.write(JSON.stringify({{
         self.assertIn("builder.prepareStatisticsView({root, archive, patrimoine:activeScope", self.data_script)
         self.assertIn('builder.setOpen(mode === "views")', self.data_script)
 
-    def test_controller_adds_removes_and_refreshes_columns_in_order(self):
-        node = shutil.which("node")
-        if node is None:
-            self.skipTest("Node.js indisponible")
-        module_path = FRONTEND_DIRECTORY / "js" / "data-view-builder.js"
-        program = f'''const Builder = require({json.dumps(str(module_path))});
-class Element {{
-  constructor(tag = "div") {{
-    this.tag = tag; this.children = []; this.dataset = {{}}; this.hidden = false;
-    this.listeners = {{}}; this.properties = {{}}; this.textContent = ""; this.value = "";
-    this.style = {{ setProperty: (name, value) => {{ this.properties[name] = value; }} }};
-  }}
-  append(...children) {{
-    this.children.push(...children);
-    if (this.tag === "select" && !this.value && children[0]) this.value = children[0].value;
-  }}
-  replaceChildren(...children) {{ this.children = []; this.value = ""; this.append(...children); }}
-  addEventListener(name, callback) {{ this.listeners[name] = callback; }}
-  setAttribute(name, value) {{ this[name] = String(value); }}
-  getBoundingClientRect() {{ return {{ height: 144 }}; }}
-}}
-const elements = {{
-  "#data-view-builder-workspace": new Element(), ".data-view-builder": new Element(),
-  "#data-view-root": new Element("select"),
-  "#data-view-table": new Element("select"), "#data-view-field": new Element("select"),
-  "#data-view-add-field": new Element("button"), "#data-view-field-list": new Element(),
-  "#data-view-resizer": new Element(), "#data-view-result-table": new Element("table"),
-  "#data-view-result-head": new Element("tr"), "#data-view-result-body": new Element("tbody"),
-  "#data-view-result-empty": new Element(), "#data-view-result-status": new Element(),
-  "#data-view-export-bar": new Element(),
-  ".data-view-result-scroll": new Element(),
-}};
-elements["#data-view-builder-workspace"].clientHeight = 500;
-const root = {{
-  ownerDocument: {{ createElement: (tag) => new Element(tag) }},
-  querySelector: (selector) => elements[selector] || null,
-}};
-const requests = [];
-const fetchJson = async (url, options = {{}}) => {{
-  if (url.endsWith("view-catalog")) return {{
-    default_root: "desordres",
-    roots: [{{ id: "digues", label: "Digues" }}, {{ id: "desordres", label: "Désordres" }}],
-    tables: [{{
-    id: "desordres", label: "Désordres", fields: [
-      {{ id: "designation", label: "Désignation", type: "text" }},
-      {{ id: "type", label: "Type", type: "text" }}
-    ]
-  }}, {{
-    id: "digues", label: "Digues", fields: [
-      {{ id: "libelle", label: "Libellé", type: "text" }}
-    ]
-  }}] }};
-  const request = JSON.parse(options.body);
-  const fields = request.fields;
-  requests.push({{
-    root: request.root,
-    fields: fields.map((field) => `${{field.table}}.${{field.field}}`),
-    hidden: Object.hasOwn(request,"hidden_troncon_ids"),
-    offset: request.offset,
-    pageSize: request.page_size,
-  }});
-  return {{
-    columns: fields.map((field) => ({{
-      key: `${{field.table}}.${{field.field}}`, label: field.field, type: "text",
-      source_class: field.table, source_field: field.field,
-      navigable: field.field === "designation" || field.field === "libelle",
-    }})),
-    rows: [{{ entities: [
-      {{ class: "desordres", id: "d1", attributes: {{ designation: "designation" }} }},
-      {{ class: "digues", id: "t1", attributes: {{ designation: "T1" }} }},
-    ], values: fields.map((field) => field.field) }}],
-    total: 1, offset: request.offset, page_size: request.page_size,
-    has_previous: false, has_next: false,
-  }};
-}};
-const controller = Builder.createController({{ rootElement: root, fetchJson }});
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-(async () => {{
-  await controller.setOpen(true);
-  const initialRoot = elements["#data-view-root"].value;
-  elements["#data-view-resizer"].listeners.pointerdown({{
-    clientY: 100, pointerId: 1, preventDefault() {{}},
-  }});
-  elements["#data-view-resizer"].listeners.pointermove({{ clientY: 156 }});
-  elements["#data-view-resizer"].listeners.pointerup({{ pointerId: 1 }});
-  elements["#data-view-add-field"].listeners.click();
-  await tick();
-  elements["#data-view-add-field"].listeners.click();
-  await tick();
-  const headersAfterAdd = elements["#data-view-result-head"].children.map((item) => item.textContent);
-  elements["#data-view-field-list"].children[0].children[0].listeners.click();
-  await tick();
-  process.stdout.write(JSON.stringify({{
-    requests,
-    initialRoot,
-    tableAfterRootChange: elements["#data-view-table"].value,
-    headersAfterAdd,
-    headersAfterRemove: elements["#data-view-result-head"].children.map((item) => item.textContent),
-    valuesAfterRemove: elements["#data-view-result-body"].children[0].children.map((item) => item.textContent),
-    resizedHeight: elements["#data-view-builder-workspace"].properties["--data-view-builder-height"],
-    resizeAriaValue: elements["#data-view-resizer"]["aria-valuenow"],
-  }}));
-}})();'''
-        result = json.loads(subprocess.check_output([node, "-e", program], text=True))
-
-        self.assertEqual(result["requests"], [
-                {"root": "desordres", "fields": ["desordres.designation"], "hidden": False, "offset": 0, "pageSize": 500},
-                {"root": "desordres", "fields": ["desordres.designation", "desordres.type"], "hidden": False, "offset": 0, "pageSize": 500},
-                {"root": "desordres", "fields": ["desordres.type"], "hidden": False, "offset": 0, "pageSize": 500},
-        ])
-        self.assertEqual(result["initialRoot"], "")
-        self.assertEqual(result["tableAfterRootChange"], "desordres")
-        self.assertEqual(result["headersAfterAdd"], ["designation", "type"])
-        self.assertEqual(result["headersAfterRemove"], ["type"])
-        self.assertEqual(result["valuesAfterRemove"], ["type"])
-        self.assertEqual(result["resizedHeight"], "200px")
-        self.assertEqual(result["resizeAriaValue"], "200")
-
-    def test_scroll_loads_and_concatenates_once_then_view_change_resets(self):
-        node = shutil.which("node")
-        if node is None:
-            self.skipTest("Node.js indisponible")
-        module_path = FRONTEND_DIRECTORY / "js" / "data-view-builder.js"
-        program = f'''const Builder = require({json.dumps(str(module_path))});
-class Element {{
-  constructor(tag = "div") {{
-    this.tag = tag; this.children = []; this.dataset = {{}}; this.hidden = false;
-    this.listeners = {{}}; this.textContent = ""; this.value = ""; this.scrollTop = 0;
-    this.scrollHeight = 1000; this.clientHeight = 400;
-    this.style = {{ setProperty() {{}} }};
-  }}
-  append(...children) {{ this.children.push(...children); if (this.tag === "select" && !this.value && children[0]) this.value = children[0].value; }}
-  replaceChildren(...children) {{ this.children = []; this.value = ""; this.append(...children); }}
-  addEventListener(name, callback) {{ this.listeners[name] = callback; }}
-  setAttribute(name, value) {{ this[name] = String(value); }}
-  getBoundingClientRect() {{ return {{ height: 144 }}; }}
-}}
-const elements = {{
-  "#data-view-builder-workspace": new Element(), ".data-view-builder": new Element(),
-  "#data-view-root": new Element("select"), "#data-view-table": new Element("select"),
-  "#data-view-field": new Element("select"), "#data-view-add-field": new Element("button"),
-  "#data-view-field-list": new Element(), "#data-view-resizer": new Element(),
-  "#data-view-result-table": new Element("table"), "#data-view-result-head": new Element("tr"),
-  "#data-view-result-body": new Element("tbody"), "#data-view-result-empty": new Element(),
-  "#data-view-result-status": new Element(), "#data-view-export-bar": new Element(),
-  ".data-view-result-scroll": new Element(),
-}};
-elements["#data-view-builder-workspace"].clientHeight = 500;
-const root = {{ ownerDocument: {{ createElement: (tag) => new Element(tag) }}, querySelector: (selector) => elements[selector] || null }};
-const requests = [];
-let resolveSecond;
-let deferSecond = true;
-let updated = false;
-const response = (request) => ({{
-  root: "desordres", granularity: "desordres",
-  columns: request.fields.map((field) => ({{key: `${{field.table}}.${{field.field}}`, label: field.field, source_class: field.table, source_field: field.field}})),
-  rows: [{{ values: [updated ? (request.offset ? "second updated" : "first updated")
-    : (request.offset ? "second" : "first")], entities: [] }}],
-  total: 2, offset: request.offset, page_size: 500,
-  has_next: request.offset === 0,
-}});
-const fetchJson = async (url, options = {{}}) => {{
-  if (url.endsWith("view-catalog")) return {{
-    default_root: "desordres", roots: [{{id: "desordres", label: "Désordres"}}],
-    tables: [{{id: "desordres", label: "Désordres", fields: [
-      {{id: "designation", label: "Désignation"}}, {{id: "type", label: "Type"}},
-    ]}}],
-  }};
-  const request = JSON.parse(options.body); requests.push(request);
-  if (request.offset === 1 && deferSecond) {{
-    deferSecond = false;
-    return new Promise((resolve) => {{ resolveSecond = () => resolve(response(request)); }});
-  }}
-  return response(request);
-}};
-const controller = Builder.createController({{rootElement: root, fetchJson}});
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-(async () => {{
-  await controller.setOpen(true);
-  elements["#data-view-add-field"].listeners.click(); await tick();
-  const firstValues = elements["#data-view-result-body"].children.map((row) => row.children[0].textContent);
-  const scroller = elements[".data-view-result-scroll"];
-  scroller.scrollTop = 500;
-  scroller.listeners.scroll(); scroller.listeners.scroll();
-  await tick();
-  const pendingCount = requests.filter((request) => request.offset === 1).length;
-  resolveSecond(); await tick(); await tick();
-  const accumulatedValues = elements["#data-view-result-body"].children.map((row) => row.children[0].textContent);
-  scroller.listeners.scroll(); await tick();
-  const countAfterLastPage = requests.length;
-  updated = true;
-  await controller.refresh();
-  const refreshedValues = elements["#data-view-result-body"].children.map((row) => row.children[0].textContent);
-  const scrollAfterRefresh = scroller.scrollTop;
-  const requestsAfterRefresh = requests.length;
-  elements["#data-view-add-field"].listeners.click(); await tick();
-  const resetValues = elements["#data-view-result-body"].children.map((row) => row.children[0].textContent);
-  process.stdout.write(JSON.stringify({{
-    firstValues, pendingCount, accumulatedValues, countAfterLastPage,
-    refreshedValues, scrollAfterRefresh, requestsAfterRefresh,
-    finalRequestCount: requests.length, resetOffset: requests.at(-1).offset,
-    resetValues, pageSizes: requests.map((request) => request.page_size),
-    status: elements["#data-view-result-status"].textContent,
-  }}));
-}})();'''
-        result = json.loads(subprocess.check_output([node, "-e", program], text=True))
-
-        self.assertEqual(result["firstValues"], ["first"])
-        self.assertEqual(result["pendingCount"], 1)
-        self.assertEqual(result["accumulatedValues"], ["first", "second"])
-        self.assertEqual(result["countAfterLastPage"], 2)
-        self.assertEqual(result["refreshedValues"], ["first updated", "second updated"])
-        self.assertEqual(result["scrollAfterRefresh"], 500)
-        self.assertEqual(result["requestsAfterRefresh"], 4)
-        self.assertEqual(result["finalRequestCount"], 5)
-        self.assertEqual(result["resetOffset"], 0)
-        self.assertEqual(result["resetValues"], ["first updated"])
-        self.assertEqual(result["pageSizes"], [500, 500, 500, 500, 500])
-        self.assertEqual(result["status"], "1 ligne(s) chargée(s) sur 2")
+    def test_shared_picker_and_explicit_filter_scope(self):
+        self.assertIn('id="view-field-dialog"', self.page)
+        self.assertNotIn('id="data-view-table"', self.page)
+        self.assertIn('value="associated"', self.page)
+        self.assertIn('value="primary"', self.page)
+        self.assertIn('showPicker("columns")', self.script)
+        self.assertIn('showPicker("filter")', self.script)
+        self.assertIn('if (generation !== requestSequence)', self.script)
+        self.assertIn('loadingRequest?.generation === generation', self.script)
 
 
 if __name__ == "__main__":

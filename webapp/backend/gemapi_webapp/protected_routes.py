@@ -21,6 +21,7 @@ PROTECTED_ROUTES = {
     ('POST', '/api/data/export-csv'): 'exports.read',
     ('POST', '/api/data/export-gpkg'): 'exports.read',
     ('GET', '/api/data/view-catalog'): 'business.read',
+    ('GET', '/api/data/view-options/{root}/{family}/{field}'): 'business.read',
     ('POST', '/api/data/view-query'): 'business.read',
     ('GET', '/api/desordres'): 'business.read',
     ('POST', '/api/desordres'): 'business.create',

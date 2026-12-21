@@ -55,15 +55,17 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await page.locator("#toggle-views").click();
   const root=page.locator("#data-view-root"),rows=page.locator("#data-view-result-body tr");
   await expect(root).toHaveValue("desordres"); await expect(rows).toHaveCount(100);
-  const sorted = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.sort === 2);
-  await page.getByRole("button",{name:"Désordres · Date de début",exact:true}).click();
+  const sorted = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.sort === 6);
+  await page.getByRole("button",{name:"Date de début",exact:true}).click();
   const {rows:ordered} = await (await sorted).json();
-  const rowDates = ordered.map(row => row.values[2]).filter(Boolean);
+  const rowDates = ordered.map(row => row.values[6]).filter(Boolean);
   expect(rowDates.length).toBeGreaterThan(1);
   expect(rowDates).toEqual([...rowDates].sort());
-  await expect(rows.first().locator("td").nth(3)).toHaveText(rowDates[0].split("-").reverse().join("/"));
-  await page.locator("#view-filters [name=archive]").selectOption("archives");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await expect(rows.first().locator("td").nth(7)).toHaveText(rowDates[0].split("-").reverse().join("/"));
+  await page.locator("#view-add-filter").click();
+  await page.locator('input[value="$scope.archive"]').check();
+  await page.getByLabel("Valeur du filtre").selectOption("archives");
+  await page.locator("#view-picker-apply").click();
   await expect(rows).toHaveCount(expected.archives);
   await rows.filter({hasText:"Affaissement de crête réparé"}).getByRole("button",{name:"Fiche",exact:true}).click();
   await expect(page.locator('[data-field="localisation"]')).toContainText("Géométrie propre");
@@ -80,8 +82,10 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
   await page.locator("#data-entity-detail-back").click(); await expect(rows).toHaveCount(expected.archives);
   await root.selectOption("prestations"); await expect(rows).toHaveCount(100);
-  await page.locator("#data-view-table").selectOption("vegetation");
-  await page.locator("#data-view-field").selectOption("designation"); await page.locator("#data-view-add-field").click();
+  await page.locator("#data-view-add-field").click();
+  await page.locator('#view-picker-fields details[data-family="vegetation"] > summary').click();
+  await page.locator('input[value="vegetation.designation"]').check();
+  await page.locator("#view-picker-apply").click();
   await expect(page.locator("#data-view-result-head")).toContainText("Végétation");
   await rows.first().getByRole("checkbox").check();
   await capture(page,"vues-prestations");
@@ -104,7 +108,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   // La Carte s’ouvre séparément et Base conserve la ligne filtrée.
   const searchText = id;
   await page.locator("#view-filters [name=search]").fill(searchText);
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await page.getByRole("button",{name:"Rechercher",exact:true}).click();
   await link.click();
   const secondPopup = page.context().waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
@@ -133,14 +137,16 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await page.locator("#toggle-views").click();
   for (const [key,n] of [["observations",expected.observations],["photos",expected.photos]]) {
     const loaded = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root === key);
-    await expect(page.locator(`#data-view-root option[value="${key}"]`)).toHaveCount(0);
+    await expect(page.locator(`#data-view-root option[value="${key}"]`)).toHaveCount(1);
     await page.locator("#show-statistics").click();
     await page.locator(`#family-statistics button[data-metric="${key}"]`).click();
     const result = await (await loaded).json();
     expect(result.total).toBe(n);
     await expect(page.locator("#data-view-result-body tr").nth(result.rows.length-1)).toBeAttached();
   }
-  const commune = page.locator("#view-filters [name=commune]");
+  await page.locator("#view-add-filter").click();
+  await page.locator('input[value="$scope.commune"]').check();
+  const commune = page.getByRole("searchbox",{name:"Filtrer Commune"});
   const foundCommune = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === "/api/territoire-administratif" && url.searchParams.get("q") === "Beauv";
@@ -149,18 +155,17 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   const communeResponse = await foundCommune;
   expect(communeResponse.status()).toBe(200);
   expect(await communeResponse.json()).toEqual(expect.arrayContaining([expect.objectContaining({insee:"69179"})]));
-  await expect(page.locator('#view-communes option[value="69179"]')).toBeAttached();
-  await commune.fill("69179");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await expect(page.getByLabel("Valeur du filtre").locator('option[value="69179"]')).toBeAttached();
+  await page.getByLabel("Valeur du filtre").selectOption("69179");
+  await page.locator("#view-picker-apply").click();
   await expect(page.locator("#data-view-result-body tr")).toHaveCount(0);
-  await commune.fill("");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await page.locator("#view-active").getByRole("button",{name:/Retirer le filtre Commune/}).click();
   const photoRows = page.locator("#data-view-result-body tr");
   await expect(photoRows.nth(99)).toBeAttached();
   await photoRows.nth(99).scrollIntoViewIfNeeded();
   await expect(photoRows).toHaveCount(expected.photos);
   await page.locator("#view-filters [name=search]").fill("Détail du constat");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await page.getByRole("button",{name:"Rechercher",exact:true}).click();
   const photo=page.locator("#data-view-result-body tr").filter({hasText:"Détail du constat"}).first();
   const link = photo.getByRole("button",{name:"Fiche",exact:true});
   const photoId = await link.getAttribute("data-entity-id");

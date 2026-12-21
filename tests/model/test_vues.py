@@ -14,8 +14,8 @@ from test_map_consultation import DisposableDemo
 
 class CatalogueTest(unittest.TestCase):
     def test_relations(self):
-        self.assertEqual({r["id"] for r in catalogue()["roots"] if not r["selectable"]},
-                         {"photos", "observations"})
+        self.assertTrue(all(r["selectable"] for r in catalogue()["roots"]))
+        self.assertTrue({"photos", "observations"} <= {r["id"] for r in catalogue()["roots"]})
         for pair in (("digues", "cours_eau"), ("ah", "cours_eau"), ("desordres", "prestations"),
                      ("prestations", "troncons_virtuels"), ("observations", "prestations")):
             self.assertFalse(compatible(*pair))
@@ -76,6 +76,53 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
             year = {"table":"prestations","field":"annee","value":"2026"}
             self.assertEqual(values([year])[:4],[4,5,"8 m",20])
             self.assertEqual(values([year,dict(year,field="unite",value="kg")])[:4],[0,5,None,None])
+
+    def test_portee_et_colonnes_initiales(self):
+        q = payload("digues", ("digues", "designation"), ("prestations", "effectif"),
+                    selected_ids=self.digues, filters=[{"table":"prestations", "field":"annee", "value":"2026"}])
+        with self.login("lecture") as client:
+            def query(spec):
+                r = client.post("/api/data/view-query", json=spec)
+                self.assertEqual(r.status_code, 200, r.text[:300])
+                return r.json()
+            self.assertEqual(query(q)["total"], 2)
+            primary = {**q, "filter_scope":"primary"}
+            rows = query(primary)["rows"]
+            self.assertEqual([(r["id"], r["values"][-1]) for r in rows], [(self.digues[0], 4)])
+            self.assertEqual(query({**primary, "filters":[*q["filters"], {"table":"prestations","field":"unite","value":"kg"}]})["total"], 0)
+            # Un filtre peut restreindre le périmètre même sans colonne descendant.
+            self.assertEqual(query({**primary, "fields":q["fields"][:1]})["total"], 1)
+            grouped = {**primary, "selected_ids":[], "axes":["systemes"], "fields":[q["fields"][1]],
+                       "filters":[*q["filters"], {"table":"digues","field":"designation","value":"Homonyme"}]}
+            self.assertEqual(query(grouped)["rows"][0]["values"][-2:], [1,4])
+            csv_response = client.post("/api/data/export-csv", json=primary)
+            self.assertEqual(csv_response.status_code,200)
+            csv_rows = list(csv.reader(io.StringIO(csv_response.content.decode("utf-8-sig")),delimiter=";"))
+            self.assertEqual(csv_rows[1:], [[self.digues[0], "Homonyme", "4"]])
+            gpkg = client.post("/api/data/export-gpkg", json=primary)
+            self.assertEqual(gpkg.status_code,200)
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "filtre.gpkg"
+                path.write_bytes(gpkg.content)
+                with sqlite3.connect(path) as db:
+                    self.assertEqual(db.execute("SELECT count(*) FROM vue_resultats").fetchone()[0],1)
+            for root in catalogue()["roots"]:
+                result = query({"root":root["id"], "fields":root["default_fields"], "page_size":1})
+                self.assertEqual(result["root"],root["id"])
+                self.assertTrue(result["columns"])
+            choices = client.get("/api/data/view-options/digues/digues/id",params={"q":"Homonyme"}).json()["items"]
+            self.assertEqual({item["id"] for item in choices},set(self.digues))
+            self.assertEqual(len({item["label"] for item in choices}),2)
+            self.assertEqual(query({**q,"filters":[{"table":"digues","field":"id","value":choices[0]["id"]}]})["total"],1)
+            choices = client.get("/api/data/view-options/digues/desordres/categorie_desordre")
+            self.assertEqual(choices.status_code,200,choices.text[:200])
+            self.assertTrue(choices.json()["items"])
+            cat = choices.json()["items"][0]["id"]
+            types = client.get("/api/data/view-options/digues/desordres/type_desordre",params={"categorie":cat})
+            self.assertEqual(types.status_code,200,types.text[:200])
+            self.assertEqual(client.get("/api/data/view-options/digues/geom/geom").status_code,422)
+            client.post("/api/auth/logout")
+            self.assertEqual(client.get("/api/data/view-options/digues/desordres/categorie_desordre").status_code,401)
 
     def test_zero_et_inconnues(self):
         self.admin.execute("""UPDATE prestations SET quantite=CASE WHEN unite='m' THEN 0 END
@@ -230,6 +277,9 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
                 filters=[{"table":"associes_reseaux_equipements","field":"role_association","value":"Informative"},
                          {"table":"associes_reseaux_equipements","field":"id","value":networks[0]}]
                 self.assertEqual(query(q|{"filters":filters})["rows"][0]["values"][4],0)
+                self.assertEqual(query(q|{"filters":filters,"filter_scope":"primary"})["total"],0)
+                filters[1]["value"] = networks[2]
+                self.assertEqual(query(q|{"filters":filters,"filter_scope":"primary"})["rows"][0]["values"][4],1)
                 reverse = payload("digues",("prestations_associees","effectif"),("prestations_associees","quantite"),
                                   ("prestations_associees","surface_m2"),("prestations","effectif"),selected_ids=self.digues)
                 results = {r["id"]:r["values"] for r in query(reverse)["rows"]}
@@ -242,6 +292,9 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
                                   filters=[{"table":"digues","field":"designation","value":"Homonyme"}])
                 rows = query(grouped)["rows"]
                 self.assertEqual(rows[0]["values"][-2:], [1,"17 kg"])
+                restricted = query(grouped|{"filter_scope":"primary", "filters":[*grouped["filters"],
+                    {"table":"prestations_associees", "field":"role_association", "value":"Contributive"}]})
+                self.assertEqual(restricted["rows"][0]["values"][-3:], [1,1,"17 kg"])
                 report = client.post("/api/base/rapports-prestations/compter",json={"filtres":{"objet":[p]}})
                 self.assertEqual(report.json()["effectif"],1)
                 stats = client.post("/api/base/statistiques",json={"patrimoine":{"famille":"digues","id":other}}).json()

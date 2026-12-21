@@ -253,7 +253,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 )
 
     def test_closed_inventory(self):
-        self.assertEqual(len(PROTECTED_ROUTES), 89)
+        self.assertEqual(len(PROTECTED_ROUTES), 90)
         self.assertFalse(OPEN_HISTORICAL & OPEN_BASE)
         closed = PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_BASE - OPEN_WRITES - OPEN_ENVIRONMENT - OPEN_LIDAR - OPEN_ASSISTANT
         self.assertEqual(len(closed), 26)

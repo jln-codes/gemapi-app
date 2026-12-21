@@ -295,23 +295,6 @@
     if (selected) locate(selected.key,selected.id);
     else EntityNavigation.openInterface("/carte",account.context);
   };
-  const communeInput = $("#view-filters [name=commune]"), communeList = $("#view-communes");
-  let communeTimer;
-  function suggestCommunes() {
-    const captured = account, term = communeInput.value;
-    clearTimeout(communeTimer);
-    communeTimer = setTimeout(async () => {
-      try {
-        const rows = await json("/api/territoire-administratif?q="+encodeURIComponent(term));
-        if (captured === account && term === communeInput.value)
-          communeList.replaceChildren(...rows.map(row => new Option(row.nom,row.insee)));
-      } catch (error) {
-        if (captured === account && error.name !== "AbortError") status.textContent=error.message;
-      }
-    },200);
-  }
-  communeInput.addEventListener("focus",suggestCommunes);
-  communeInput.addEventListener("input",suggestCommunes);
   let statsCatalog=null, statsGeneration=0;
   let interruptedSelection = null, interruptedStatistics = null;
   addEventListener("gemapi:interruption", event => {
@@ -372,7 +355,6 @@
     for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
     scopeSync?.close(); scopeSync = null;
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
-    clearTimeout(communeTimer); communeList.replaceChildren();
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=remoteSelection=null;
     setStatisticsScope(null);
     statisticsStatus.textContent = ""; statisticsExclusions.textContent = "";

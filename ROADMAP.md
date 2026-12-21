@@ -33,14 +33,13 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 
 | Priorité | Chantier | Statut et dépendance |
 |---:|---|---|
-| 1 | GEMAPI-VUES-01 | Prévu ; ergonomie des Vues relationnelles. |
-| 2 | Rapports Prestations/Désordres | Prévu ; harmonisation, factorisation et accès. |
-| 3 | Cartographie native et impression PDF | Prévu. |
-| 4 | Création cartographique des tronçons et correction des curseurs | Prévu ; accrochage de la borne à l’axe de digue. |
-| 5 | Actualisation et reprise de RECETTE-02A | En cours ; actualisation de l’instance isolée sur autorisation après les travaux locaux précédents. |
-| 6 | Préparation hors connexion | À préciser ; simplification des périmètres. |
-| 7 | RECETTE-02B | Prévu après validation ; PostgreSQL distant et performances opérationnelles. |
-| 8 | RECETTE-02C | Prévu après validation ; smartphone physique et multiutilisation. |
+| 1 | Rapports Prestations/Désordres | Prévu ; harmonisation, factorisation et accès. |
+| 2 | Cartographie native et impression PDF | Prévu. |
+| 3 | Création cartographique des tronçons et correction des curseurs | Prévu ; accrochage de la borne à l’axe de digue. |
+| 4 | Actualisation et reprise de RECETTE-02A | En cours ; actualisation de l’instance isolée sur autorisation après les travaux locaux précédents. |
+| 5 | Préparation hors connexion | À préciser ; simplification des périmètres. |
+| 6 | RECETTE-02B | Prévu après validation ; PostgreSQL distant et performances opérationnelles. |
+| 7 | RECETTE-02C | Prévu après validation ; smartphone physique et multiutilisation. |
 
 Ordre validé pour préparer un candidat de recette locale complet et limiter les reconstructions d’images Docker. Les chantiers suivants et l’actualisation de RECETTE-02A nécessitent leur autorisation respective. Les travaux différés et réserves des sections suivantes restent ouverts.
 
@@ -82,7 +81,7 @@ Les constats du premier tour de recette locale du 20 décembre 2026 sont des tra
 - **Implémenté le 21 décembre 2026 — GEMAPI-NAVIGATION-01, réserve de recette humaine.** Arborescence et cases partagées, focus Carte/PWA uniquement, synchronisation des périmètres et fiches Web, réutilisation des onglets y compris ouverts séparément, localisation explicite hors périmètre, hydrographie indépendante et cours d’eau suivis, repères métriques arrondis en consultation et paramètres Web limités au thème. Vérifier la réactivation des onglets par le navigateur et les usages sur le candidat local, puis sur PWA physique.
 - **Implémenté le 21 décembre 2026 — GEMAPI-DEMO-PHOTOS-01, réserve de recette humaine.** Scénario commun de [GEMAPI-QGIS 0.9.61, 4dcd4c3](https://github.com/jln-codes/gemapi-qgis/tree/4dcd4c363d879ef02c1d9c47c30425ce57d41790) : 36 JPEG identiques (6 067 448 octets), 143 références (30 observations, 113 prestations), 123 copies indépendantes et 20 absences intentionnelles. Onze observations patrimoniales et quatre séries chronologiques illustrées. Reconstruction, reset et restauration contrôlés ; modèle PostgreSQL 909 inchangé. Vérifier les galeries sur l’instance actualisée de RECETTE-02A, après autorisation.
 - **Implémenté le 21 décembre 2026 — GEMAPI-UI-01C, réserve de recette humaine.** Fiches compactes et étendues, mesures et horodatages de consultation, commandes de dessin regroupées et galeries de Base par relations directes (désordres, observations, prestations). Navigation vers les propriétaires des photos, pagination et préservation de PARCOURS-01. Actualisation de RECETTE-02A sur autorisation distincte.
-- **Prévu — GEMAPI-VUES-01.** Réexaminer l’ergonomie des Vues relationnelles à partir des constats de recette, en conservant les restitutions et garanties métier qualifiées.
+- **Clôturé le 21 décembre 2026 — GEMAPI-VUES-01 (qualification locale).** Constructeur commun Liste détaillée et Synthèse, 21 familles, colonnes et filtres à la demande, sélection individuelle par identité, deux portées relationnelles, trois regroupements et exports synchronisés. Voir le [contrat des Vues](webapp/README.md#vues-relationnelles). Réserve ouverte de recette humaine RECETTE-02A sur le candidat local. Les rapports Prestations/Désordres attendent leur autorisation.
 - **À arbitrer — mode Bornage.** Réexaminer son utilité et les parcours cartographiques associés ; conserver les commandes et mécanismes actuels jusqu’à validation explicite.
 
 | Réf. | Sujet | Statut | Travail restant / critères |

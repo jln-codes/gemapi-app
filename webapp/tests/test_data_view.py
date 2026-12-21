@@ -95,7 +95,7 @@ class DataViewTest(unittest.TestCase):
 
     def test_base_home_contains_a_discreet_extensible_summary(self):
         self.assertIn('id="base-summary"', self.data_page)
-        self.assertIn('id="base-summary-title">Synthèse de la base', self.data_page)
+        self.assertIn('id="base-summary" class="view-crs"', self.data_page)
         self.assertIn("Système de coordonnées", self.data_page)
         self.assertNotIn('id="base-summary"', self.map_page)
         self.assertNotIn("RGF93 / CC50", self.data_page)

@@ -53,7 +53,7 @@ emploient le fond local PLAN.IGN lorsque le service répond.
 
 `GET /api/data/view-catalog` expose les familles, les relations, les champs et
 les axes autorisés. `POST /api/data/view-query` accepte jusqu’à 100 champs,
-huit filtres et trois axes, avec des pages de 2 000 lignes au maximum.
+huit filtres et trois axes, avec des pages de 2 000 lignes au maximum. Le catalogue fournit les colonnes initiales pour chaque famille et les informations de présentation des champs. Les observations et photographies sont des familles principales sélectionnables. `GET /api/data/view-options/{root}/{family}/{field}` retourne les choix métier paginés pour un filtre compatible ; les types de désordres peuvent être limités à une catégorie.
 La requête est construite côté serveur à partir de ce catalogue.
 
 Les trois POST de consultation et d’export reçoivent les critères dans le
@@ -68,8 +68,8 @@ Sans axe, une ligne correspond à un UUID de la famille principale. Les
 ascendants univoques sont affichés directement. Les descendants de chaque
 branche sont synthétisés indépendamment. Un filtre descendant réduit la
 synthèse de sa branche et conserve les lignes principales, y compris sans
-descendant correspondant. Les filtres appliqués à une même famille de
-descendants doivent être satisfaits par le même objet. Les regroupements utilisent
+descendant correspondant (`filter_scope="associated"`, valeur par défaut). Avec `filter_scope="primary"`, les mêmes filtres exigent une relation correspondante pour chaque famille liée filtrée, évaluée par UUID principal avant les regroupements. Les filtres appliqués à une même famille de
+descendants ou d’associés doivent être satisfaits par le même objet. Les regroupements utilisent
 l’identité des valeurs liées et les quantités déclarées restent séparées par unité.
 Les observations et les photographies sont accessibles par leurs rattachements exclusifs. Les relations « association explicite » du pivot `prestations_objets` sont proposées séparément : depuis une prestation, les neuf familles cibles ; depuis un patrimoine ou un désordre, les prestations associées aux objets de sa filiation. Une prestation associée peut également être rattachée au même patrimoine. Les deux colonnes conservent leur sens respectif. Chaque synthèse réduit les liens à une ligne par UUID et par groupe avant les calculs, même si plusieurs objets mènent à la même prestation. Le rôle indique Informative, Contributive ou les deux lorsqu’un objet est atteint par des liens de rôles différents dans le groupe. Les filtres de relation réduisent cette branche selon le même contrat `filters`. Les mesures historiques par dimension et la quantité par unité proviennent de la prestation enregistrée.
 

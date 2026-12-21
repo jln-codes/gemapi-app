@@ -17,7 +17,8 @@ from .resources import frontend_directory
 from .surveillance import OBSERVATION_ORDER
 
 OPEN_BASE = {("GET", path) for path in ("/api/base-summary", "/api/data/view-catalog",
-                                      "/api/help/documents", "/api/help/documents/{document_id}")}
+                                      "/api/help/documents", "/api/help/documents/{document_id}",
+                                      "/api/data/view-options/{root}/{family}/{field}")}
 OPEN_BASE.update(("POST", "/api/data/" + op) for op in ("view-query", "export-csv", "export-gpkg"))
 OPEN_BASE.add(("POST", "/api/base/statistiques"))
 OBSERVATION_PARENTS = {family: fk for fk, family in PARENTS["observations"].items()}
@@ -68,6 +69,15 @@ def register_base_routes(app, read, verify_origin):
         with read(request):
             return {**base_reads.catalogue(), "observation_parents": OBSERVATION_PARENTS,
                     "parents_with_children": sorted({family for parents in PARENTS.values() for family in parents.values()})}
+
+    @app.get("/api/data/view-options/{root}/{family}/{field}")
+    def base_view_options(root: str, family: str, field: str, request: Request,
+                          q: str = Query("", max_length=128), offset: int = Query(0, ge=0),
+                          id: str | None = Query(None, max_length=128),
+                          categorie: str | None = Query(None, max_length=128)):
+        with read(request) as db:
+            items = base_reads.filter_choices(db, root, family, field, q, offset, id, categorie)
+            return {"items": items[:50], "suite": offset + 50 if len(items) > 50 else None}
 
     @app.get("/api/base/suivi/{famille}/{id}")
     def base_followup(famille: str, id: UUID, request: Request, offset: int = Query(0, ge=0),

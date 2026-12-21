@@ -38,9 +38,9 @@ LABELS = {"id": "Identifiant", "designation": "Désignation", "libelle": "Libell
           "surface_ha": "Surface (ha)", "surface_km2": "Surface (km²)", "longueur_m": "Longueur (m)"}
 DESIGNATIONS = {k: [column.removesuffix("_id") for column, _ in refs] for k, refs in REFERENCE_FIELDS.items()}
 INITIAL_COLUMNS = {
-    "prestations": ["designation","statut","quantite","unite"],
-    "desordres": ["designation","categorie_desordre","date_debut","date_fin"],
-    "observations": ["designation","date_observation","urgence"],
+    "prestations": ["designation", "type_prestation", "statut", "quantite", "unite"],
+    "desordres": ["designation", "categorie_desordre", "type_desordre", "date_debut", "date_fin"],
+    "observations": ["designation", "date_observation", "urgence"],
     "parties_physiques": ["designation","type_partie","cote","valid"],
     "structures_constitutives": ["designation","type_structure","date_debut","valid"],
     "cheminements": ["designation","type_cheminement","date_debut","valid"],
@@ -64,6 +64,7 @@ class ViewFilter(DataViewFieldSelection):
 class ViewRequest(HeritageScope):
     filters: list[ViewFilter] = Field(default_factory=list, max_length=8)
     patrimoine: HeritageTarget | None = None
+    filter_scope: Literal["associated", "primary"] = "associated"
     axes: list[str] = Field(default_factory=list, max_length=3)
     fields: list[DataViewFieldSelection] = Field(max_length=DATA_VIEW_MAX_FIELDS)
     offset: int = Field(default=0, ge=0)
@@ -124,6 +125,7 @@ DISTRIBUTIONS = set("classement categorie famille_vegetation valid valide "
                     "type_ecoulement origine_mesures mode_geometrique type_geometrie unite origine_suivi annee localisation urgence_actuelle etat role_association".split())
 MEASURES = {"longueur_m", "surface_m2", "surface_ha", "surface_km2", "nombre_points"}
 LABELS.update(annee="Année", origine_suivi="Rattachement", effectif="Effectif", quantite="Quantité déclarée",
+              type_geometrie="Type de géométrie", debut_m="Borne de début (m)", fin_m="Borne de fin (m)",
               nombre_points="Nombre de points", localisation="Localisation", urgence_actuelle="Urgence actuelle",
               etat="État", role_association="Rôle de l’association")
 COMPUTED = {}
@@ -150,12 +152,23 @@ for family, fields in FIELDS.items():
     fields.extend(calculated)
 
 FIELDS["desordres"].append("urgence_actuelle")
+FIELDS["vegetation"].append("famille_vegetation_libelle")
+LABELS["famille_vegetation_libelle"] = "Famille de végétation"
+for family in ROOTS:
+    if MANAGEMENT_PARENTS[family]:
+        FIELDS[family].append("rattachement")
+LABELS["rattachement"] = "Objet de rattachement"
+FIELDS["photos"].append("objet_suivi")
+LABELS["objet_suivi"] = "Objet suivi"
+
 for key, family in ASSOCIATED.items():
     FIELDS[key] = [*FIELDS[family], "role_association"]
 
 
 def reference_key(family, field):
     family = relation_family(family)
+    if family == "vegetation" and field == "famille_vegetation_libelle":
+        return "famille_vegetation"
     if family == "prestations" and field in ("statut", "type_prestation", "prestataire", "technicien"):
         return field + "_id"
     if field in DESIGNATIONS.get(family, ()) or field + "_id" in DETAIL_REFERENCES.get(family, {}):
@@ -178,6 +191,8 @@ def aggregation(family, field):
 def field_label(family, field, summary=False):
     name = label(field)
     family = relation_family(family)
+    if field == "famille_vegetation" and family == "vegetation":
+        name = "Code de famille de végétation"
     if field == "annee":
         name = "Année de début" if DATES[family] == "date_debut" else "Année"
     if family == "prestations" and field in MEASURES:
@@ -216,6 +231,10 @@ def view_sources(root, target):
         for path in lineage(child, ancestor):
             sources.update(table for _, table in path)
     for family in {root, target}:
+        sources.update(MANAGEMENT_PARENTS.get(family, {}).values())
+        if family == "photos":
+            for parent in MANAGEMENT_PARENTS[family].values():
+                sources.update(MANAGEMENT_PARENTS[parent].values())
         sources.update(table for _, table in REFERENCE_FIELDS.get(family, ()))
         sources.update(DETAIL_REFERENCES.get(family, {}).values())
         if family == "prestations":
@@ -264,11 +283,49 @@ def detail_sources(family):
     return sorted(sources)
 
 
+# Les colonnes proposées à l'ouverture restent des choix de présentation du catalogue.
+DEFAULT_COLUMNS = {
+    "digues": [("digues", "designation"), ("systemes", "designation"), ("digues", "longueur_m")],
+    "desordres": [("desordres", f) for f in ("designation", "rattachement", "categorie_desordre", "type_desordre", "urgence_actuelle", "etat", "date_debut", "date_fin")],
+    "prestations": [("prestations", f) for f in ("designation", "rattachement", "type_prestation", "date_debut", "date_fin", "statut", "quantite", "unite")],
+    "observations": [("observations", f) for f in ("date_observation", "rattachement", "commentaire", "urgence")] + [("photos", "effectif")],
+    "photos": [("photos", f) for f in ("date_photo", "objet_suivi", "rattachement", "origine_suivi", "designation", "commentaire")],
+    "vegetation": [("vegetation", f) for f in ("designation", "rattachement", "famille_vegetation_libelle", "commentaire")],
+    "troncons_virtuels": [("troncons_virtuels", f) for f in ("designation", "rattachement", "debut_m", "fin_m", "longueur_m")],
+}
+
+
+def technical_field(field):
+    return field == "id" or field.endswith("_id") or field in {"famille_vegetation", "version", "type_geometrie_postgis", "cree_par", "modifie_par", "cree_le", "date_modification"}
+
+
+def default_fields(root):
+    fields = DEFAULT_COLUMNS.get(root)
+    if fields is None:
+        preferred = [*INITIAL_COLUMNS.get(root, ()), "designation", "rattachement", *FIELDS[root]]
+        fields = [(root, f) for f in dict.fromkeys(preferred)
+                  if f in FIELDS[root] and not technical_field(f)][:5]
+    return [{"table": table, "field": field} for table, field in fields]
+
+
+def filter_kind(family, field):
+    if field in {"valid", "valide", "direction"}:
+        return "boolean"
+    if field.startswith("date_") and field != "date_modification":
+        return "date"
+    if field in MEASURES | {"debut_m", "fin_m", "population_protegee", "section", "version", "annee", "quantite"}:
+        return "number"
+    if (reference_key(family, field) or field in DISTRIBUTIONS or field.endswith("_id") or
+            field in ("id", "designation", "rattachement", "objet_suivi", "prestataire", "technicien")):
+        return "choice"
+    return "text"
+
+
 @cache
 def catalogue():
     return {
         "roots": [{"id": k, "label": FAMILIES[k].title, "group": g,
-                   "selectable": k not in ("observations", "photos"),
+                   "selectable": True, "default_fields": default_fields(k),
                    "axes": [{"id": a, "label": title,
                              "incompatible": [other for other in axes(k) if not compatible_axes(a, other)]}
                             for a, title in axes(k).items()]} for k, g in ROOTS.items()],
@@ -285,15 +342,15 @@ def catalogue():
         "dependances_vue": {root: {target: sorted(view_sources(root, target)) for target in FIELDS
                                   if compatible(root, target)} for root in ROOTS},
         "default_root": "desordres",
-        "default_view": {"root": "desordres", "fields": [{"table": "desordres", "field": k} for k in
-                          INITIAL_COLUMNS["desordres"]]},
-        "tables": [{"id": k, "label": relation_title(k),
+        "default_view": {"root": "desordres", "fields": default_fields("desordres")},
+        "tables": [{"id": k, "label": relation_title(k), "association": k in ASSOCIATED,
                     "compatible_roots": [r for r in ROOTS if compatible(r, k)],
                     "descendant_roots": [r for r in ROOTS if r != k and (k in descendant_families(r) or
                                          (k in ASSOCIATED and compatible(r,k)))],
                     "fields": [{"id": f, "label": field_label(k, f), "aggregate": aggregation(k, f),
                                 "summary_label": field_label(k, f, True),
-                                "source_class": relation_family(k), "navigable": f == "designation"} for f in fields]}
+                                "source_class": relation_family(k), "navigable": f == "designation",
+                                "technical": technical_field(f), "type": filter_kind(k, f)} for f in fields]}
                    for k, fields in FIELDS.items()],
     }
 
@@ -318,12 +375,32 @@ def summary(db, scope):
             "effectifs": {r["famille"]: r["effectif"] for r in db.rows(" UNION ALL ".join(parts), args)}}
 
 
+def parent_caption(db, family, alias):
+    names = []
+    for fk, parent in MANAGEMENT_PARENTS[family].items():
+        title = FAMILIES[parent].title.replace("'", "''")
+        name = display_name(parent, "p")
+        if parent == "observations":
+            name = "coalesce(nullif(btrim(p.designation),''), 'Observation du ' || p.date_observation::text)"
+        names.append(f"(SELECT '{title} · ' || {name} FROM {db.schema}.{parent} p WHERE p.id={alias}.{fk})")
+    return f"coalesce({','.join(names)}, NULL)"
+
+
 def table(db, key):
     key = relation_family(key)
     if key == "ah":
         return db.ah_with_surfaces()
     source = f"{db.schema}.prestations_fiches" if key == "prestations" else db.source(key)
     columns, joins = db.reference_labels(key, detail=True)
+    if key == "vegetation":
+        columns.append("fv.libelle AS famille_vegetation_libelle")
+        joins += f" LEFT JOIN {db.schema}.familles_vegetation fv ON fv.id=t.famille_vegetation"
+    if MANAGEMENT_PARENTS.get(key):
+        columns.append(f"{parent_caption(db,key,'t')} AS rattachement")
+    if key == "photos":
+        captions = [f"(SELECT {parent_caption(db,parent,'owner')} FROM {db.schema}.{parent} owner WHERE owner.id=t.{fk})"
+                    for fk,parent in MANAGEMENT_PARENTS[key].items()]
+        columns.append(f"coalesce({','.join(captions)}) AS objet_suivi")
     if key == "desordres":
         joins += " " + latest_observation(db.schema, "t")
         columns.extend((f"coalesce(obs.urgence_id,'{NEVER_OBSERVED}') AS urgence_actuelle_id",
@@ -344,6 +421,52 @@ def view_column(family, field, alias):
     return f"{alias}.{field}"
 
 
+def filter_choices(db, root, key, field, query, offset, selected=None, category=None):
+    if root not in ROOTS or not compatible(root, key) or field not in FIELDS.get(key, ()) or filter_kind(key, field) != "choice":
+        fail(422, "Choix de filtre incompatible.")
+    family = relation_family(key)
+    if field == "role_association":
+        values = ["Informative", "Contributive", "Informative et contributive"]
+        return [{"id": v, "label": v} for v in values if query.casefold() in v.casefold() and (selected is None or v == selected)]
+    refs = {**dict(REFERENCE_FIELDS.get(family, ())), **DETAIL_REFERENCES.get(family, {})}
+    if family == "vegetation":
+        refs["famille_vegetation"] = "familles_vegetation"
+    if family == "prestations":
+        refs.update(type_prestation_id="types_prestations", statut_id="statuts_prestations")
+    ref_key = field if field in refs else reference_key(family, field)
+    reference = refs.get(ref_key)
+    args = {"query": query, "selected": selected, "offset": offset}
+    conditions = ""
+    if reference:
+        value = "t.id" if field == ref_key else "t.libelle"
+        title = "t.libelle"
+        source = f"{db.schema}.{reference}"
+        if category is not None:
+            if reference != "types_desordre":
+                fail(422, "Ce filtre ne dépend pas d’une catégorie de désordre.")
+            args["category"] = category
+            conditions = (f"WHERE (t.categorie_id IN (SELECT id FROM {db.schema}.categories_desordre "
+                          "WHERE id=%(category)s OR libelle=%(category)s) OR t.code='IND')")
+    else:
+        if category is not None:
+            fail(422, "Ce filtre ne dépend pas d’une catégorie de désordre.")
+        value = view_column(key, field, "t")
+        title = value
+        source = table(db,key)
+        if field == "id":
+            title = display_name(family,"t")
+            if MANAGEMENT_PARENTS[family]:
+                title = f"concat_ws(' · ',{title},t.rattachement)"
+        elif field in MANAGEMENT_PARENTS[family]:
+            title = "t.rattachement"
+    choice_label = "CASE WHEN count(*) OVER (PARTITION BY label)>1 THEN label || ' · ' || right(id,8) ELSE label END" if field == "id" else "label"
+    return db.rows(f"""SELECT id,{choice_label} AS label FROM (SELECT DISTINCT ({value})::text AS id,
+        coalesce(({title})::text, ({value})::text) AS label FROM {source} t {conditions}) choices
+        WHERE id IS NOT NULL AND id<>'' AND length(id)<=128 AND (%(selected)s::text IS NULL OR id=%(selected)s)
+          AND (strpos(lower(label),lower(%(query)s))>0 OR id=%(query)s)
+        ORDER BY label,id OFFSET %(offset)s LIMIT 51""", args)
+
+
 def field_identity(family, field, alias):
     """Clé de regroupement commune aux colonnes, axes et répartitions statistiques."""
     if field == "quantite":
@@ -357,36 +480,36 @@ def field_identity(family, field, alias):
     return f"{alias}.{fk}" if fk else view_column(family,field,alias)
 
 
-def branch_ctes(db, req, needed, predicates):
+def branch_ctes(db, req, needed, predicates, *, members="members", prefix="link", individual=False):
     """Chaque FK de gestion mène à un seul parent. Filtrer avant de poursuivre la descente."""
     root = req.root
-    yield f"link_{root} AS (SELECT gid,id FROM members)"
+    yield f"{prefix}_{root} AS (SELECT {'id AS gid' if individual else 'gid'},id FROM {members})"
     for key in needed[1:]:
-        paths = [f"SELECT l.gid,c.id FROM link_{parent} l JOIN {db.schema}.{key} c ON c.{fk}=l.id"
+        paths = [f"SELECT l.gid,c.id FROM {prefix}_{parent} l JOIN {db.schema}.{key} c ON c.{fk}=l.id"
                  for fk, parent in MANAGEMENT_PARENTS[key].items() if parent in needed]
         sql = " UNION ALL ".join(paths)
         if predicates.get(key):
             sql = (f"SELECT p.gid,p.id FROM ({sql}) p JOIN {table(db,key)} r USING(id) "
                    f"WHERE {' AND '.join(predicates[key])}")
-        yield f"link_{key} AS MATERIALIZED ({sql})"
+        yield f"{prefix}_{key} AS MATERIALIZED ({sql})"
 
 
-def association_cte(db, root, key, needed, predicates):
+def association_cte(db, root, key, needed, predicates, *, prefix="link"):
     """Réduire le pivot par groupe et UUID, en préservant les deux rôles possibles."""
     pivot = f"{db.schema}.prestations_objets"
     if key == "prestations_associees":
-        branches = [f"SELECT l.gid,p.prestation_id AS id,p.contribue_emprise FROM link_{family} l "
+        branches = [f"SELECT l.gid,p.prestation_id AS id,p.contribue_emprise FROM {prefix}_{family} l "
                     f"JOIN {pivot} p ON p.{fk}=l.id" for family, fk in TARGET_KEYS.items() if family in needed]
     else:
         fk = TARGET_KEYS[ASSOCIATED[key]]
-        branches = [f"SELECT l.gid,p.{fk} AS id,p.contribue_emprise FROM link_{root} l "
+        branches = [f"SELECT l.gid,p.{fk} AS id,p.contribue_emprise FROM {prefix}_{root} l "
                     f"JOIN {pivot} p ON p.prestation_id=l.id WHERE p.{fk} IS NOT NULL"]
     sql = f"""SELECT gid,id,CASE WHEN bool_and(contribue_emprise) THEN 'Contributive'
         WHEN NOT bool_or(contribue_emprise) THEN 'Informative' ELSE 'Informative et contributive' END AS role_association
         FROM ({' UNION ALL '.join(branches)}) links GROUP BY gid,id"""
     if predicates:
         sql = f"SELECT l.* FROM ({sql}) l JOIN {table(db,key)} r USING(id) WHERE {' AND '.join(predicates)}"
-    return f"link_{key} AS MATERIALIZED ({sql})"
+    return f"{prefix}_{key} AS MATERIALIZED ({sql})"
 
 
 def summarize(db, key, selections, source, navigate):
@@ -487,8 +610,11 @@ def view(db, req, *, export=False, spatial=False):
                 or (summary and not aggregation(key, name))):
             fail(422, "Colonne incompatible avec cette Vue.")
         groups[key].append((i, name))
+        direct_parent = not grouped and key == root and name == "rattachement"
+        relation = key if key in ASSOCIATED else "rattachement" if direct_parent else None
         columns.append({"key": f"{key}.{name}", "label": f"{relation_title(key)} · {field_label(key,name,summary)}",
-                        "source_class": relation_family(key), **({"relation":key} if key in ASSOCIATED else {}), "source_field": name, "navigable": not grouped and name == "designation"})
+                        "source_class": relation_family(key), **({"relation":relation} if relation else {}),
+                        "source_field": name, "navigable": not grouped and (name == "designation" or direct_parent)})
 
     args = {"offset": 0 if export else req.offset, "limit": EXPORT_LIMIT + 1 if export else req.page_size}
     predicates = predicates_for(req, args, descendants)
@@ -526,6 +652,10 @@ def view(db, req, *, export=False, spatial=False):
                     projections.append(f"CASE WHEN {alias}.id IS NOT NULL THEN "
                                        f"jsonb_build_array(jsonb_build_array({alias}.id,{value})) END AS targets_{key}")
             projections.append(f"{value} AS c{i}")
+            if key == root and name == "rattachement" and not export:
+                targets = [f"WHEN t.{fk} IS NOT NULL THEN jsonb_build_object('class','{parent}','id',t.{fk})"
+                           for fk,parent in MANAGEMENT_PARENTS[root].items()]
+                projections.append(f"CASE {' '.join(targets)} END AS parent_target")
     if req.selected_ids:
         where.append("t.id=ANY(%(selected)s)")
         args["selected"] = req.selected_ids
@@ -575,22 +705,50 @@ def view(db, req, *, export=False, spatial=False):
                  "FROM members GROUP BY gid)")
     else:
         projections.append("t.id AS gid")
-    ctes.append(f"members AS MATERIALIZED (SELECT {', '.join(projections)} FROM {table(db,root)} t "
+    descendant_filters = set(predicates) & descendants
+    restrict = req.filter_scope == "primary" and bool(descendant_filters)
+    member_source = "candidates" if restrict else "members"
+    ctes.append(f"{member_source} AS MATERIALIZED (SELECT {', '.join(projections)} FROM {table(db,root)} t "
                 f"{' '.join(joins)} WHERE {' AND '.join(where)})")
     association_keys = (groups.keys() | predicates.keys()) & ASSOCIATED.keys()
-    requested = groups.keys() | {root}
+    requested = groups.keys() | descendant_filters | {root}
     if "prestations_associees" in association_keys:
         requested = requested | TARGET_KEYS.keys()
     needed = descendant_sources(root, requested)
     for key in needed[1:]:
         if req.heritage_exclusions:
             predicates[key].append(req.predicate(db,key,args,"r"))
-    ctes.extend(branch_ctes(db, req, needed, predicates))
-    for key in sorted(association_keys):
+    association_predicates = {}
+    for key in association_keys:
         clauses = list(predicates[key])
         if req.heritage_exclusions:
             clauses.append(req.predicate(db, relation_family(key), args, "r"))
-        ctes.append(association_cte(db, root, key, needed, clauses))
+        association_predicates[key] = clauses
+    if restrict:
+        # Évaluer les existences par UUID principal, avant tout regroupement.
+        targets = descendant_filters | {root}
+        if "prestations_associees" in descendant_filters:
+            targets.update(TARGET_KEYS)
+        matching = descendant_sources(root, targets)
+        ctes.extend(branch_ctes(db, req, matching, predicates, members=member_source,
+                                prefix="match", individual=True))
+        for key in sorted(association_keys & descendant_filters):
+            ctes.append(association_cte(db, root, key, matching, association_predicates[key], prefix="match"))
+        conditions = [f"EXISTS (SELECT 1 FROM match_{key} m WHERE m.gid=c.id)"
+                      for key in sorted(descendant_filters)]
+        ctes.append(f"members AS MATERIALIZED (SELECT c.* FROM candidates c WHERE {' AND '.join(conditions)})")
+    ctes.extend(branch_ctes(db, req, needed, predicates))
+    for key in sorted(association_keys):
+        if restrict and key in descendant_filters:
+            # Conserver les liens satisfaisant le filtre au niveau de chaque objet principal.
+            # Un regroupement peut réunir plusieurs objets conduisant à la même association.
+            ctes.append(f"""link_{key} AS MATERIALIZED (SELECT m.gid,l.id,
+                CASE WHEN bool_and(l.role_association='Contributive') THEN 'Contributive'
+                WHEN bool_and(l.role_association='Informative') THEN 'Informative'
+                ELSE 'Informative et contributive' END AS role_association
+                FROM members m JOIN match_{key} l ON l.gid=m.id GROUP BY m.gid,l.id)""")
+        else:
+            ctes.append(association_cte(db, root, key, needed, association_predicates[key]))
     projected, branches = ["base.*"], []
     for key, selections in groups.items():
         if not grouped and key not in descendants:
@@ -646,6 +804,8 @@ def view(db, req, *, export=False, spatial=False):
             entity["origine_localisation"] = (row["measure_source"] if root in ("observations", "desordres") else
                                               geometry_origin(root, row.get("measure_source"), row["wkb"] is not None))
         entities = [entity]
+        if row.get("parent_target"):
+            entities.append({**row["parent_target"], "relation":"rattachement", "attributes":{"rattachement":entity["attributes"]["rattachement"]}})
         for key, field in linked_labels.items():
             for identifier, designation in row[f"targets_{key}"] or ():
                 entities.append({"class":relation_family(key), "id":identifier,

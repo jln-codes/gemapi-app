@@ -103,7 +103,7 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     expect(response.request().postDataJSON().archive).toBe(archive);
     expect(view.total).toBe(count);
     await expect(page.locator("#data-view-perimeter-label")).toHaveText(system.payload.patrimoine.libelle);
-    await expect(page.locator("#view-filters [name=archive]")).toHaveValue(archive);
+    await expect(page.locator("#view-active")).toContainText(archive === "actifs" ? "Actifs" : "Archivés");
     await expect(page.locator("#data-view-result-status")).toHaveText(new RegExp(`sur ${count}$`));
     await page.screenshot({path:info.outputPath("vues-desordres-perimetre.png")});
     for (const kind of ["csv","gpkg"]) {
