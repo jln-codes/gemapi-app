@@ -1,10 +1,10 @@
 """Contrat du catalogue installé, partagé par la maintenance et la webapp."""
 
-MODEL_RELEASE = "0.9.9"
-MODEL_VERSION = 909
+MODEL_RELEASE = "0.9.10"
+MODEL_VERSION = 910
 
-# Empreinte des colonnes et des contraintes de domaines 909 installées. Le SCR est qualifié séparément.
-MODEL_SIGNATURE = "929931bbcd272a04ea21ea10cefd490f"
+# Empreinte des colonnes et des contraintes de domaines 910 installées. Le SCR est qualifié séparément.
+MODEL_SIGNATURE = "4906ad468f52de01d45688fc1c51a5b1"
 MODEL_STRUCTURE = """
     SELECT md5(string_agg(concat_ws('|', c.relkind, c.relname, c.relrowsecurity, a.attnum, a.attname,
            t.typname, CASE WHEN t.typname='geometry' AND a.atttypmod>=0 THEN

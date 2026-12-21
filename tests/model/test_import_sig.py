@@ -83,6 +83,8 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                 with self.subTest(key=key):
                     fields=client.get(API+"/cibles/"+key).json()
                     self.assertNotIn("valid", {f["name"] for f in fields["champs"]})
+                    if key == "troncons_virtuels":
+                        self.assertTrue({"date_debut", "date_fin"}.isdisjoint(f["name"] for f in fields["champs"]))
                     values = {}
                     for field in fields["champs"]:
                         name=field["name"]
@@ -117,6 +119,8 @@ class ImportSig(DisposableDemo, unittest.TestCase):
                     before=self.admin.execute(f"SELECT count(*) FROM {key}").fetchone()[0]
                     file=self.upload(client,[("objets",kind,[(values,wkt)]),("autre",ogr.wkbNone,[({"nom":"Ignoré"},None)])])
                     self.assertEqual({layer["nom"] for layer in file["couches"]},{"objets","autre"})
+                    if key == "troncons_virtuels":
+                        self.preview(client,file["source"],key,{**mapping,"date_debut":{"colonne":"date_debut"}},expected=422)
                     prepared=self.preview(client,file["source"],key,mapping)
                     self.assertEqual(prepared["admissibles"],1,prepared)
                     self.assertEqual(self.admin.execute(f"SELECT count(*) FROM {key}").fetchone()[0],before)

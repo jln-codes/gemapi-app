@@ -1,4 +1,4 @@
-"""Commandes 909 sous SCRAM, lecture indépendante des résultats PostgreSQL."""
+"""Commandes 910 sous SCRAM, lecture indépendante des résultats PostgreSQL."""
 
 from concurrent.futures import ThreadPoolExecutor
 from itertools import permutations
@@ -480,6 +480,13 @@ class Operations(DisposableDemo, unittest.TestCase):
                     "references":{"digue_id":{state["id"]:parent["revision"]}}}),status)
 
             one = insert(state, 0)
+            form = self.check(c.get(f"/api/edition/troncons_virtuels/formulaire?id={one['id']}"))
+            for obsolete in ("date_debut", "date_fin"):
+                self.assertNotIn(obsolete, {field["name"] for field in form["champs"]})
+                self.assertNotIn(obsolete, form["objet"]["champs"])
+                rejected = self.check(c.put(url+"/"+one["id"], headers={**terrain,**match(one),"Operation-Id":uid()},
+                    json={**division(one["digue"]),"champs":{obsolete:None}}),422)
+                self.assertIn("Champ inconnu",rejected["detail"])
             insert(state, 20, 409)
             two = insert(one["digue"], 20)
             three = insert(two["digue"], 50)

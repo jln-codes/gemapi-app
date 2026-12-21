@@ -752,9 +752,6 @@ CREATE TABLE gemapi.bassin_hydrographique (
 
 CREATE TABLE gemapi.troncons_virtuels (
     version bigint NOT NULL DEFAULT 1 CHECK (version BETWEEN 1 AND 9007199254740991),
-    date_debut date CONSTRAINT ck_date_civile_date_debut CHECK (date_debut BETWEEN make_date(1, 1, 1) AND make_date(9999, 12, 31)),
-    date_fin date CONSTRAINT ck_date_civile_date_fin CHECK (date_fin BETWEEN make_date(1, 1, 1) AND make_date(9999, 12, 31)),
-    CHECK (date_fin >= date_debut),
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     designation text,
     digue_id uuid NOT NULL REFERENCES gemapi.digues(id) ON DELETE RESTRICT,

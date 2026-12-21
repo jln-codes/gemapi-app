@@ -59,6 +59,9 @@ def sqlite_reference(path):
         for (table,) in names:
             types = {row[1]: row[2] for row in db.execute(f'PRAGMA table_xinfo("{table}")')
                      if row[1] not in SQLITE_FIELDS}
+            if table == "troncons_virtuels":
+                assert not db.execute("SELECT 1 FROM troncons_virtuels WHERE date_debut IS NOT NULL OR date_fin IS NOT NULL").fetchone()
+                del types["date_debut"], types["date_fin"]
             if table == "techniciens":
                 types["login"] = "TEXT"
             columns = sorted(types)

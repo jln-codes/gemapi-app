@@ -1,4 +1,4 @@
-/* Projection terrain 909. Les pages sont activées ensemble après validation des effectifs. */
+/* Projection terrain 910. Les pages sont activées ensemble après validation des effectifs. */
 (() => {
   "use strict";
 
@@ -53,7 +53,7 @@
   async function open(identity) {
     if (!REVISION.test(identity?.proprietaire) || !UUID.test(identity.instance) ||
         !UUID.test(identity.generation) || !/^[a-f0-9]{32}$/.test(identity.modele) ||
-        identity.version_modele !== 909 || !Number.isInteger(identity.srid)) {
+        identity.version_modele !== 910 || !Number.isInteger(identity.srid)) {
       throw new Error("Identité du périmètre terrain invalide.");
     }
     const owner = identity.proprietaire;

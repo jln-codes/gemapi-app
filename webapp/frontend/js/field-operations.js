@@ -4,7 +4,7 @@
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
   const includesEntity = (op,key) => op.entity === key || op.membres?.includes(key);
-  const MODEL_VERSION = 909;
+  const MODEL_VERSION = 910;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }

@@ -130,6 +130,7 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   for (const start of [0,5]) {
     await action(page,"Découpage de la digue").first().click({timeout:15000});
     const dialog = page.locator(".business-dialog").first();
+    await expect(dialog.locator('[name=date_debut],[name=date_fin],input[type=date]')).toHaveCount(0);
     const begin = dialog.getByLabel("Début (m)");
     if (start) await begin.fill(String(start));
     else {

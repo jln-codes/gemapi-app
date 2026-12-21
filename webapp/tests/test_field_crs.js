@@ -5,7 +5,7 @@ const { readFileSync } = require("node:fs");
 
 const controls = JSON.parse(readFileSync(require.resolve("../../tests/fixtures/metropolitan-crs-controls.json")));
 const codes = [...new Set(controls.controls.map((c) => c.srid))];
-const scope = { instance: "instance", generation: "generation", modele: "modele", version_modele: 909, proprietaire: "compte" };
+const scope = { instance: "instance", generation: "generation", modele: "modele", version_modele: 910, proprietaire: "compte" };
 const sandbox = { window: {}, navigator: { locks: {} },
   OfflineOperations: { coordinateReplay: (_, __, callback) => callback() } };
 vm.runInNewContext(readFileSync(require.resolve("../frontend/js/field-operations.js"), "utf8"), sandbox);
@@ -16,7 +16,7 @@ test("les dix SCR sont explicites, sans valeur présumée pour un dossier ancien
     ops.checkOwner({ ...scope, srid }, { ...scope, srid });
     assert.throws(() => ops.checkOwner(scope, { ...scope, srid }), /diffère/);
     assert.throws(() => ops.checkOwner({ ...scope, version_modele: 800, srid }, { ...scope, srid }), /diffère/);
-    assert.throws(() => ops.checkOwner({ ...scope, version_modele: 908, srid }, { ...scope, srid }), /diffère/);
+    assert.throws(() => ops.checkOwner({ ...scope, version_modele: 909, srid }, { ...scope, srid }), /diffère/);
   }
 });
 
@@ -37,4 +37,18 @@ test("un CRS différent bloque le replay avant la revendication, y compris pour 
       assert.equal(JSON.stringify(data), before);
     }
   }
+});
+
+test("un dossier 909 conserve les intentions, brouillons et références d’originaux", async () => {
+  const data = ops.initial({ ...scope, version_modele: 909, srid: 2154 });
+  data.operations.push({ family:"troncons_virtuels", status:"attente", champs:{date_debut:null, debut_m:0} });
+  data.operations.push({ family:"photos", status:"attente", media:{ref:"original"} });
+  data.drafts.segment = { designation:"En cours", date_fin:null };
+  const before = JSON.stringify(data);
+  assert.equal(ops.compatible(data),false);
+  await assert.rejects(ops.synchronize({ read: () => data }, {
+    context: () => "session",
+    send: () => assert.fail("Un ancien dossier ne doit rien transmettre"),
+  }), /modèle du dossier a changé/);
+  assert.equal(JSON.stringify(data),before);
 });

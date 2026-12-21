@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 
 REFERENCE = "3a7955acfa380ea666542b0715a0eb5c4a01d9a1c33ff63e592ff90b8c6108d9"
-PHOTO_REFERENCE = "a198acab05c1a3c29dfcc09dc970a730ea93fe36c87fb6a13aa990ae555969b1"
+REFERENCE_923 = "a198acab05c1a3c29dfcc09dc970a730ea93fe36c87fb6a13aa990ae555969b1"
 SQLITE_FIELDS = {"controle_rattachement", "geom_points", "geom_lignes", "geom_polygones", "multi_explicite"}
 BATCHES = {
     "03_communes": ("communes",),
@@ -101,13 +101,13 @@ def reference(path, digest, version):
         yield db
 
 
-def export(source, photo_source, output, verify):
-    with reference(source, REFERENCE, 920) as db, reference(photo_source, PHOTO_REFERENCE, 923) as photos:
+def export(source, source923, output, verify):
+    with reference(source, REFERENCE, 920) as db, reference(source923, REFERENCE_923, 923) as current:
         for stem, tables in BATCHES.items():
             lines = ["-- Montagny PostgreSQL 907, gemapi-qgis 5db49bd. Provenance et licences : demo/data/SOURCES.md.",
                      "-- À charger dans la transaction de demo/data/import_demo.py."]
             for table in tables:
-                lines.extend(table_sql(photos if table == "photos" else db, table))
+                lines.extend(table_sql(current if table in ("photos", "troncons_virtuels") else db, table))
             if stem == "15_prestations":
                 lines.extend(measurement_check(db))
             path = output / (stem + ".sql")
@@ -123,8 +123,8 @@ def export(source, photo_source, output, verify):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("sqlite", type=Path, help="montagny.sqlite GEMAPI complet généré depuis les sources de 5db49bd")
-    cli.add_argument("--photos-sqlite", type=Path, required=True, help="montagny.sqlite qualifié GEMAPI 923 du scénario photographique 4dcd4c3")
+    cli.add_argument("--sqlite-923", type=Path, required=True, help="montagny.sqlite qualifié GEMAPI 923 (tronçons et scénario photographique 4dcd4c3)")
     cli.add_argument("--output", type=Path, required=True, help="Répertoire des sept lots SQL")
     cli.add_argument("--verifier", action="store_true", help="Comparer les fichiers sans les écrire")
     args = cli.parse_args()
-    export(args.sqlite, args.photos_sqlite, args.output, args.verifier)
+    export(args.sqlite, args.sqlite_923, args.output, args.verifier)

@@ -149,6 +149,9 @@
         status.textContent = Boolean(descriptor.geometrie)===selection.spatiale
           ? "Vérifiez les correspondances. Les champs protégés sont gérés par PostgreSQL."
           : "Cette couche est incompatible avec la nature spatiale ou attributaire de la cible.";
+        if (family.value === "troncons_virtuels" && selection.champs.some(column => ["date_debut", "date_fin"].includes(column.toLowerCase()))) {
+          status.textContent += " Les dates de suivi de la source ne sont plus des champs des tronçons.";
+        }
         showMapping(descriptor);
       });
     }

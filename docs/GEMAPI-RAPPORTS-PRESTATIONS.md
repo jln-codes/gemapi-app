@@ -22,7 +22,7 @@ Les cartes des fiches et des groupes terminaux projettent les géométries effec
 
 La génération borne le temps réseau cumulé du fond à 40 secondes pour Épuré, compte tenu des mesures sur cache froid, et à 12 secondes pour les orthophotographies. Le délai de lecture des tuiles orthophotographiques reste de 2,5 secondes par tentative. Ce budget inclut les nouvelles tentatives. Une mosaïque incomplète ou uniforme laisse place à la carte vectorielle avec son message. Une emprise ayant échoué garde ce repli dans le document. Une autre emprise peut encore utiliser le fond si le budget le permet. Deux échecs de requête successifs arrêtent les acquisitions de ce document. Ces règles concernent les quatre compositions de rapports.
 
-L’implémentation réutilise le catalogue PostgreSQL de filiation, le calcul PostGIS des contacts et les aides cartographiques de `gemapi/reports/`, la consultation privée des médias, ReportLab et Pillow. Le dialogue et la mise en page s’appuient sur les exemples publiés de gemapi-qgis 0.9.9. Le rendu et les sélections ont été écrits pour le socle Apache 2.0 de gemapi-app. [Référence fonctionnelle et graphique](https://github.com/jln-codes/gemapi-qgis/blob/f759a38/docs/GEMAPI-RAPPORTS-01A.md) · [Contrat métier commun 921](https://github.com/jln-codes/gemapi-qgis/blob/439070ad790dd90457e1430de7867b04b1459513/docs/CONTRAT-METIER-CANONIQUE.md#mesures-quantités-et-restitution)
+L’implémentation réutilise le catalogue PostgreSQL de filiation, le calcul PostGIS des contacts et les aides cartographiques de `gemapi/reports/`, la consultation privée des médias, ReportLab et Pillow. Le dialogue et la mise en page s’appuient sur les exemples publiés de gemapi-qgis 0.9.10. Le rendu et les sélections ont été écrits pour le socle Apache 2.0 de gemapi-app. [Référence fonctionnelle et graphique](https://github.com/jln-codes/gemapi-qgis/blob/f759a38/docs/GEMAPI-RAPPORTS-01A.md) · [Contrat métier commun 921](https://github.com/jln-codes/gemapi-qgis/blob/439070ad790dd90457e1430de7867b04b1459513/docs/CONTRAT-METIER-CANONIQUE.md#mesures-quantités-et-restitution)
 
 ## Contrôles sur une installation jetable
 
@@ -46,7 +46,7 @@ docker compose ps
 docker compose logs --tail=80 app basemap
 ```
 
-Sur une installation jetable existante du modèle 909, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
+Sur une installation jetable existante du modèle 910, la commande suivante reconstruit les images et redémarre avec la base et les médias existants.
 
 ```bash
 docker compose build app basemap

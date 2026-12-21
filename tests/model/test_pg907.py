@@ -1,4 +1,4 @@
-"""Intégrité métier 921 sur le catalogue 909, avec connexions SCRAM indépendantes."""
+"""Intégrité métier 921 sur le catalogue 910, avec connexions SCRAM indépendantes."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
@@ -360,7 +360,7 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
         periods = {"systemes", "digues", "ah", "ah_ouvrage", "ah_stockage", "ah_sections",
                    "milieux_naturels", "parties_physiques", "structures_constitutives", "ouvrages_hydrauliques",
                    "ouvrages_particuliers", "reseaux_equipements", "equipements_mesure", "cheminements",
-                   "vegetation", "desordres", "prestations", "troncons_virtuels"}
+                   "vegetation", "desordres", "prestations"}
         expected = {(family, column) for family in periods for column in ("date_debut", "date_fin")}
         expected |= {("observations", "date_observation"), ("photos", "date_photo")}
         columns = self.db.execute("""
@@ -369,11 +369,11 @@ class Catalogue907(DisposableDemo, unittest.TestCase):
             USING(table_catalog,table_schema,table_name)
             WHERE c.table_schema=%s AND t.table_type='BASE TABLE' AND c.data_type='date'
         """, (SCHEMA,)).fetchall()
-        self.assertEqual(len(columns), 38)
+        self.assertEqual(len(columns), 36)
         self.assertEqual({(table, column) for table, column, _, _ in columns}, expected)
         for table, column, nullable, default in columns:
             with self.subTest(table=table, column=column):
-                optional = table == "troncons_virtuels" or column == "date_photo" or (
+                optional = column == "date_photo" or (
                     column == "date_fin" and table != "prestations")
                 self.assertEqual(nullable, "YES" if optional else "NO")
                 self.assertIsNone(default)

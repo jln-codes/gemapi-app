@@ -260,21 +260,29 @@ test("Composition et découpage préparés hors ligne, confirmation après retou
   },setup.work);
   await page.evaluate(async digue=>{
     const api=FieldTerrain.editor;
+    const form=await api.loadForm("troncons_virtuels",null);
+    if (form.champs.some(field=>["date_debut","date_fin"].includes(field.name))) throw new Error("Dates de suivi des tronçons encore présentes.");
+    let lastId;
     for (const debut_m of [0,20]) {
       const fields={digue_id:digue,debut_m};
-      await api.mutation("troncons_virtuels",null,fields,{creation_id:crypto.randomUUID(),...await api.division(api,null,fields)});
+      lastId=crypto.randomUUID();
+      await api.mutation("troncons_virtuels",null,fields,{creation_id:lastId,...await api.division(api,null,fields)});
     }
+    const last=(await api.loadForm("troncons_virtuels",lastId)).objet;
+    const changes={debut_m:30,designation:"Subdivision terrain"};
+    await api.mutation("troncons_virtuels",last,changes,await api.division(api,last,changes));
   },setup.digue);
-  await expect(page.locator("[data-count=pending]")).toHaveText("4");
+  await expect(page.locator("[data-count=pending]")).toHaveText("5");
   await context.setOffline(false);
-  await expect(page.locator("[data-count=synced]")).toHaveText("4",{timeout:90000});
+  await expect(page.locator("[data-count=synced]")).toHaveText("5",{timeout:90000});
   const confirmed=await page.evaluate(async id=>(await GemapiEditing.loadForm("prestations",id)).objet,setup.work);
   expect(confirmed.mode_geometrique).toBe("PARENT");
   expect(confirmed.champs.geom).toBeNull();
   expect(confirmed.associations.liens).toHaveLength(1);
   expect(confirmed.associations.liens[0]).toMatchObject({id:linkId,contribue_emprise:false});
   const division=await page.evaluate(async id=>(await GemapiEditing.loadForm("digues",id)).objet.decoupage,setup.digue);
-  expect(division.troncons.map(t=>t.debut_m)).toEqual([0,20]);
+  expect(division.troncons.map(t=>t.debut_m)).toEqual([0,30]);
+  expect(division.troncons[1].designation).toBe("Subdivision terrain");
 });
 
 test("PARCOURS-02 · constat complet hors connexion depuis une digue", async ({page,context}) => {

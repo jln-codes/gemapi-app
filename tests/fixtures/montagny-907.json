@@ -742,8 +742,6 @@
     "columns": [
       "cree_le",
       "cree_par",
-      "date_debut",
-      "date_fin",
       "date_modification",
       "debut_m",
       "designation",
@@ -754,7 +752,7 @@
     ],
     "geometry": [],
     "count": 5,
-    "sha256": "ee60e395c95f04a11dad4cdfa0bc24551b4d94a009e20982d759429e34e51987"
+    "sha256": "915c91a0db19af5a4004fac1bbc502c704c9ce93ae009d08a1941bde18a0114c"
   },
   "types_cheminement": {
     "columns": [

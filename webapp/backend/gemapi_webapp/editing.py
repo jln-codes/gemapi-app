@@ -19,7 +19,7 @@ FIELDS = {
     "digues": "designation date_debut date_fin commentaire geom",
     "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin cote_id geometry",
     "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id geometry",
-    "troncons_virtuels": "designation date_debut date_fin debut_m",
+    "troncons_virtuels": "designation debut_m",
     "cours_eau": "designation type_ecoulement direction source geom",
     "ah": "designation date_debut date_fin categorie",
     "ah_ouvrage": "designation date_debut date_fin geom",
@@ -424,7 +424,7 @@ def save(db, key, identifier, body, revision, *, evidence, native_copy=None):
     merged = {**old, **values}
     if key == "observations" and merged.get("desordre_id") and merged.get("geometry") is not None:
         fail(422, "Retirez explicitement la géométrie propre avant de rattacher cette observation à un désordre.")
-    if "date_debut" in fields(key) and key not in ("troncons_virtuels", "prestations"):
+    if "date_debut" in fields(key) and key != "prestations":
         if not merged.get("date_debut"):
             fail(422, "La date de début est obligatoire.")
     values = validation(db, key, values, previous, body.contexte)
