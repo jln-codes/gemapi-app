@@ -40,8 +40,8 @@
     void detail.open(target.entityClass,target.id);
   },window);
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
-  function locate(key,id) {
-    const url = objectUrl(key,id);
+  function locate(key,id,create) {
+    const url = typeof create === "string" ? EntityNavigation.mapUrl(key,id,{create}) : objectUrl(key,id);
     if ($("#open-interface-in-new-tab").checked) EntityNavigation.openInterface(url,account?.context);
     else {
       history.replaceState({...history.state,baseReturn:{
@@ -101,6 +101,15 @@
     }
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
+    const children = BusinessEditing.children(GemapiEditing,key).filter(child => !["observations","photos"].includes(child.family));
+    if (children.length) {
+      const group = view.slot("create-children","Ajouter à cette fiche",{parent:view.children,collapsed:true});
+      for (const child of children) {
+        const inBase = ["desordres","troncons_virtuels","prestations"].includes(child.family);
+        group.append(view.button("Créer · " + (definitions[child.family]?.label || child.family) + (inBase ? "" : " sur Carte"),
+          () => inBase ? createRelated(child.family,{[child.field]:id},item.title) : locate(key,id,child.family)));
+      }
+    }
     const relationGroups = new Map();
     function append(page) {
       for (const row of page.items) {

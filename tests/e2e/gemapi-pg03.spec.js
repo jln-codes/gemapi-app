@@ -151,6 +151,11 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await action(page,"Retirer le découpage").click();
   await expect(page.locator(".business-dialog")).toHaveCount(0,{timeout:15000});
   expect((await read(page,"digues",910)).decoupage.troncons).toEqual([]);
+  await page.addInitScript(() => {
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = query => query === "(display-mode: standalone)"
+      ? {matches:true,addEventListener(){},removeEventListener(){}} : media(query);
+  });
   await page.goto("/carte");
   await page.clock.setFixedTime("2026-12-20T07:59:59Z");
   await page.locator("#toggle-create-menu").click();
@@ -167,15 +172,10 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await expect(start).toHaveValue("");
   await start.fill("2024-01-01");
   const panel = page.locator("#editor-panel");
-  const intent = panel.getByRole("combobox",{name:"Saisie",exact:true});
+  await expect(panel.getByRole("combobox",{name:"Saisie",exact:true})).toHaveCount(0);
   const validation = form.locator("[name=valid]");
-  await expect(validation).toHaveValue("true");
-  await validation.selectOption("false");
-  await intent.selectOption("terrain");
-  await expect(validation).toBeDisabled();
-  await intent.selectOption("bureau");
   await expect(validation).toHaveValue("false");
-  await intent.selectOption("terrain");
+  await expect(validation).toBeDisabled();
   const result = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/systemes-endiguement"));
   await action(panel,"Enregistrer").click();
   const created = await (await result).json();
@@ -235,6 +235,7 @@ test("Catégories de désordres et type Indéfini dans Base",async ({page})=>{
   const form = page.locator(".base-detail-editor");
   const category = form.locator("[name=categorie_desordre_id]");
   const type = form.locator("[name=type_desordre_id]");
+  expect(await category.evaluate(el=>Boolean(el.compareDocumentPosition(el.form.querySelector("[name=type_desordre_id]")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await category.focus();
   await expect(category.locator("option").nth(2)).toBeAttached({timeout:15000});
   const group = await category.locator("option").evaluateAll(rows=>rows.find(o=>o.value && !o.selected).value);
@@ -265,6 +266,10 @@ test("907 · observation localisée et retrait explicite",async ({page})=>{
   const family = form.locator("[name=famille_patrimoniale]");
   await family.selectOption("digue_id");
   const parent=form.locator("[name=digue_id]");
+  const search = form.locator(".entity-form__field:has([name=digue_id]) input[type=search]");
+  await search.fill("Digue");
+  await search.press("Enter");
+  await expect(form.locator("[name=designation]")).toHaveValue("Observation 920");
   await parent.focus();
   await expect(parent.locator("option").nth(1)).toBeAttached({timeout:20000});
   await parent.selectOption({index:1});
@@ -317,4 +322,109 @@ test("907 · date civile de création dans Base et conservation à l’édition"
   await page.goto("/base?entity=observations&id="+observation.id);
   await page.locator("#data-entity-detail-edit").click();
   await expect(day).toHaveValue("2026-12-18");
+});
+
+test("PARCOURS-01 · création depuis Base, suivi et annulation",async ({page})=>{
+  test.setTimeout(180000);
+  await login(page);
+  await detail(page,"digues",910);
+  const pane = page.locator("#data-entity-detail");
+  const group = pane.locator("details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+  await group.locator("summary").click();
+  await group.getByRole("button",{name:"Créer · Désordres",exact:true}).click();
+  const form = pane.locator(".entity-form[data-presentation=extended]");
+  await expect(form.locator('[name=designation]')).toBeVisible();
+  await expect(form.locator('[name=valid]')).toHaveValue("true");
+  await expect(form.getByRole("combobox",{name:"Saisie",exact:true})).toHaveCount(0);
+  await form.locator('[name=designation]').fill("Constat parcours Base");
+  await form.getByLabel("Ajouter une première observation après enregistrement").check();
+  const receipts = [];
+  await page.route("**/api/desordres",async route=>{
+    if (route.request().method()!=="POST") return route.continue();
+    receipts.push(route.request().headers()["operation-id"]);
+    const response = await route.fetch();
+    if (receipts.length===1 && response.ok()) return route.abort("failed");
+    await route.fulfill({response});
+  });
+  const created = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/desordres"));
+  await action(form,"Enregistrer").click();
+  const disorder = await (await created).json();
+  expect(disorder.champs).toMatchObject({digue_id:id(910),geometry:null,valid:true});
+  expect(receipts).toEqual([expect.any(String),receipts[0]]);
+  await expect(form.locator('[name=date_observation]')).toBeVisible({timeout:30000});
+  await form.locator('[name=designation]').fill("Constat initial Base");
+  await form.getByRole("button",{name:"Ajouter une photographie",exact:true}).click();
+  await form.locator('.photo-editor [data-photo-field=designation]').fill("Original Base");
+  await form.locator('.photo-editor input[type=file]').setInputFiles("demo/photos/photo_1x1.jpg");
+  const observation = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/observations"));
+  const upload = page.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/medias/original"));
+  await action(form,"Enregistrer").click();
+  const child = await (await observation).json();
+  expect(child.champs).toMatchObject({desordre_id:disorder.id,valid:true,geometry:null});
+  expect((await upload).ok()).toBe(true);
+  await expect(form).toHaveCount(0,{timeout:30000});
+  await expect(pane.locator("#data-entity-detail-read")).toBeVisible();
+  const state = await page.evaluate(async child=>(await GemapiEditing.loadForm("observations",child)).objet,child.id);
+  expect(state.photos).toHaveLength(1);
+  expect(state.photos[0].reference_fichier).toBe(true);
+  await pane.getByRole("button",{name:"Ajouter une observation",exact:true}).click();
+  await expect(form.locator('[name=date_observation]')).toBeVisible({timeout:30000});
+  await action(form,"Annuler").click();
+  await expect(pane.locator("#data-entity-detail-read")).toBeVisible();
+});
+
+test("PARCOURS-01 · composant et désordre propre depuis Carte",async ({page})=>{
+  test.setTimeout(180000);
+  await login(page);
+  await detail(page,"digues",910);
+  await page.locator("#open-interface-settings").click();
+  await page.locator("#interface-theme").selectOption("dark");
+  await page.locator("#open-interface-in-new-tab").uncheck();
+  await page.locator("#interface-settings .app-modal-close").click();
+  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+  await baseGroup.locator("summary").click();
+  await baseGroup.getByRole("button",{name:"Créer · Équipements de mesure sur Carte",exact:true}).click();
+  await page.waitForURL(url=>url.pathname==="/carte");
+  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+  const form=page.locator("#terrain-edition");
+  async function createChild(name) {
+    const group=page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+    await group.locator("summary").click();
+    await group.getByRole("button",{name,exact:true}).click();
+    await expect(form.locator('[name=designation]')).toBeVisible({timeout:30000});
+  }
+  async function drawPoint() {
+    await form.locator('input[type=radio][value=lonlat]').check();
+    await form.locator('[name=coordinate_start_1]').fill("4.8");
+    await form.locator('[name=coordinate_start_2]').fill("45.6");
+    await action(form,"Confirmer les coordonnées").click();
+  }
+  await expect(form.locator('[name=designation]')).toBeVisible({timeout:30000});
+  await form.locator('[name=designation]').fill("Équipement parcours");
+  const type=form.locator('[name=type_id]');
+  await type.focus();
+  await expect(type.locator('option').nth(1)).toBeAttached({timeout:20000});
+  await type.selectOption({index:1});
+  await drawPoint();
+  await form.getByLabel("Ajouter une première observation après enregistrement").check();
+  const equipment=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/equipements-mesure"));
+  await action(form,"Enregistrer").click();
+  const item=await (await equipment).json();
+  expect(item.champs.geometry.type).toBe("Point");
+  await expect(form).toHaveAttribute("data-family","observations",{timeout:30000});
+  await action(form,"Annuler").click();
+  await expect(page.locator("#map-read-detail")).toContainText("Équipement parcours",{timeout:30000});
+  await detail(page,"digues",910,"carte");
+  await createChild("Créer · Désordres");
+  await form.locator('[name=designation]').fill("Constat dessin propre");
+  await drawPoint();
+  await form.getByLabel("Ajouter une première observation après enregistrement").check();
+  const disorder=page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/desordres"));
+  await action(form,"Enregistrer").click();
+  const created=await (await disorder).json();
+  expect(created.champs.geometry.type).toBe("Point");
+  await expect(form).toHaveAttribute("data-family","observations",{timeout:30000});
+  await form.locator('[name=designation]').fill("Constat propre observé");
+  await action(form,"Enregistrer").click();
+  await expect(page.locator("#map-read-detail")).toContainText("Constat dessin propre",{timeout:30000});
 });

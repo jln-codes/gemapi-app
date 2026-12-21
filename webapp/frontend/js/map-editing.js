@@ -22,7 +22,7 @@
       current = null;
       return true;
     }
-    async function open(key, id, held = null) {
+    async function open(key, id, held = null, context = held?.relation || {}) {
       if (!discard()) return;
       const seq = generation;
       opening = key;
@@ -31,6 +31,7 @@
       finally { if (seq === generation) opening = null; }
       if (seq !== generation || MapGeometryEditor.busy(map)) return;
       const owner = api.owner();
+      const {fixed = {}, parent: returnTo, contextLabel} = context;
       let state = held?.state || spec.objet,
         geometryEditor = null,
         restoring = Boolean(held);
@@ -39,7 +40,7 @@
       const columns = spec.champs;
       const geom = columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
-      const inputs = columns.filter(f => !f.types && !(state && f.parent_unique && HeritageTransfer.available(api,key)));
+      const inputs = EntityFormView.contextualFields(columns.filter(f => !f.types && !(state && f.parent_unique && HeritageTransfer.available(api,key))),fixed);
       const { fields, parent } = EntityFormView.editingFields(api, inputs, key, state);
       const files = {};
       for (const slot of key === "photos" ? ["original"] : []) {
@@ -60,13 +61,15 @@
         vertexCoordinates: Boolean(id),
       };
       if (descriptor.geometry?.coordinates && !PwaGeolocation.isStandalone() &&
-          inputs.some(field => field.name === "digue_id")) {
+          (fixed.digue_id || inputs.some(field => field.name === "digue_id"))) {
+        if (fixed.digue_id) fields.attachments.push({name:"digue_id",label:"Digue de rattachement",kind:"select",
+          hidden:true, options:[[fixed.digue_id,contextLabel || "Digue"]]});
         Object.assign(descriptor.geometry, {reperageParent:"digue_id", metricAxis:true});
       }
       const close = () => {
         if (discard()) {
           api.forget(owner,"carte",{key,id,creationId,draftId});
-          onReturn(key, state?.id);
+          onReturn(returnTo?.key || key, returnTo?.id || state?.id);
         }
       };
       const view = EntityFormView.create({
@@ -106,11 +109,13 @@
       const initial = EntityFormView.bindEditingFields(api, inputs, key, state, held, view, live,
         msg => view.setStatus(msg, true));
       view.setSubject({objectName: state?.libelle || state?.champs.designation});
+      if (returnTo) view.setSectionNotice("identification", "Rattachement · " + (contextLabel || EntityFormView.familyLabel(returnTo.key)));
       if (id && !api.local) view.extensions.append(api.compareLink(key, id));
       view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
       const gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed);
+      const follow = !id && BusinessEditing.firstObservation(api,view.fieldset,key,held,changed);
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
           const detach = api.button(
@@ -170,6 +175,7 @@
       }
       const observationOwnAllowed = () => {
         if (key !== "observations") return true;
+        if (returnTo && Object.keys(fixed).length) return returnTo.key !== "desordres";
         const family = view.controls.get("famille_patrimoniale")?.value;
         return Boolean(family && family !== "desordre_id" && !view.controls.get("desordre_id")?.value);
       };
@@ -205,6 +211,8 @@
           id,
           draftId,
           creationId,
+          relation:context,
+          observeAfter:follow?.box.checked,
           state,
           values,
           gallery: gallery?.snapshot(uploads),
@@ -245,7 +253,7 @@
         view.sync({ uncertain: editor.uncertain });
         view.setStatus(
           editor.uncertain
-            ? "Résultat à vérifier pour la fiche " + (state?.id || creationId)
+            ? "Résultat à vérifier avant de poursuivre"
             : "Saisie de cet onglet retrouvée. Vérifiez-la avant enregistrement.",
         );
         if (!api.durable?.(key,id)) api.forget(owner, "carte", held);
@@ -269,7 +277,7 @@
         view.form.addEventListener("input", updateObservationGeometry);
         updateObservationGeometry();
       }
-      const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,
+      const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,fixed,
         changed,report:msg=>view.setStatus(msg,true),geometry:view.geometry?.block});
       if (geometryEditor && state && ["desordres","observations","prestations"].includes(key) &&
           !state.champs[geom.name] && state.geometry_effective && !state.champs.desordre_id &&
@@ -291,6 +299,7 @@
         const extras = state ? {} : { creation_id: creationId };
         try {
           const changes = api.changedFields(inputs, view.controls, initial, !state);
+          if (!state) Object.assign(changes,fixed);
           if (geometryEditor && !business.calculated()) {
             const multi = geom.types.every(t => t.startsWith("Multi"));
             Object.assign(changes, geometryEditor.changes(multi));
@@ -336,9 +345,9 @@
           if (!live()) return;
           editor.pending = editor.dirty = false;
           api.forget(owner,"carte",{key,id,creationId,draftId});
-          const saved = state.id;
+          const saved = state.id, next = follow?.next(state);
           discard(true);
-          onSave(key, saved);
+          await onSave(key, saved, ["observations","photos"].includes(key) ? returnTo : null, next);
         } catch (e) {
           if (!live()) return;
           const uncertain = editor.pending && (extras.composition || !api.durable?.(key,id)) &&
@@ -349,9 +358,7 @@
           view.sync({ pending: false, conflict: e.status === 409, uncertain });
           view.setStatus(
             uncertain
-              ? "Résultat non confirmé. Conservez la saisie et vérifiez la fiche " +
-                  (state?.id || creationId) +
-                  " avant toute nouvelle tentative."
+              ? "Résultat non confirmé. Conservez la saisie et vérifiez le reçu avant toute nouvelle tentative."
               : (gallery?.committed ? "Certaines écritures sont confirmées. " : "") + e.message,
             true,
           );

@@ -148,6 +148,10 @@
     return validate({ family: profile.classId, fields, geometry, children,
       ...(observations ? { observations: { resource: observations, read: true, create: true } } : {}) });
   }
+  function contextualFields(inputs, fixed) {
+    const lockedParent = inputs.some(f => f.parent_unique && Object.hasOwn(fixed,f.name));
+    return inputs.filter(f => !Object.hasOwn(fixed,f.name) && !(lockedParent && f.parent_unique));
+  }
   function editingFields(api, inputs, family, record) {
     const fields = { identification: [], classification: [], characteristics: [], attachments: [] };
     const parent = api.parentSelector(inputs, family, api.capabilities.get(family), !!record);
@@ -172,7 +176,7 @@
       input.value = api.initialFieldValue(family, field, record, today) ?? "";
       initial.set(field.name, input.value);
       if (field.reference) api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
-        live, report, undefined, {...options, label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
+        live, report, undefined, {...options, searchable: api.capabilities.has(field.reference), label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
     }
     return initial;
   }
@@ -638,6 +642,9 @@
     setFormId(form.id);
     const extensions = node("div", "extensions");
     general.append(extensions);
+    form.addEventListener("keydown", event => {
+      if (event.key === "Enter" && event.target.matches('input[type="search"]')) event.preventDefault();
+    });
     form.addEventListener("submit", onSubmit);
     let observationList = null, createObservation = null;
     if (observations) {
@@ -789,5 +796,5 @@
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { create, validate, fromFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
+  return { create, validate, fromFields, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

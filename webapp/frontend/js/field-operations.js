@@ -333,7 +333,9 @@
         field = parts[5],
         form = data.forms[family],
         target = form?.champs.find((f) => f.name === field)?.reference;
-      const choices = new Map((form?.options[field] || []).map((o) => [o.id, o.label]));
+      const category = u.searchParams.get("categorie");
+      const choices = new Map((form?.options[field] || []).filter(o => !category || o.categorie_id === category ||
+        (field === "type_desordre_id" && o.id === "RefTypeDesordre:99")).map(o => [o.id, o.label]));
       for (const record of Object.values(data.records))
         if (!record.removed && target && record.family === target) choices.set(record.state.id, label(record));
       const id = u.searchParams.get("id"),
@@ -355,16 +357,18 @@
     return {
       ...api,
       local: true,
+      saisie: "terrain",
       send: read,
       owner: () => getData().identite.proprietaire,
       get capabilities() {
+        const data = getData();
         return new Map(
-          Object.entries(getData().forms).map(([k, f]) => [k, compatible(getData())
-            ? { ...f.droits, suppression: k === "troncons_virtuels" && f.droits.suppression }
+          Object.entries(data.forms).map(([k, f]) => [k, compatible(data)
+            ? { ...f.droits, rattachements: data.pointer?.manifest?.parents?.[k] || f.droits.rattachements, suppression: k === "troncons_virtuels" && f.droits.suppression }
             : { ...f.droits, edition: false, creation: false, suppression: false }]),
         );
       },
-      attachOptions: (input, url, live, error) => api.attachOptions(input, url, live, error, read),
+      attachOptions: (input, url, live, error, _read, options) => api.attachOptions(input, url, live, error, read, options),
       async loadForm(key, id) {
         const data = await vault.read(),
           form = data.forms[key],

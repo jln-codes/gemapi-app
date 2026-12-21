@@ -383,6 +383,7 @@
   }
   const editor = {
     ...api, send, durable,
+    get saisie() { return AppHeader.isStandalone(window) ? "terrain" : "bureau"; },
     terrainCandidates:url=>session.editor.send(url),
     get local() { return disconnected; },
     get capabilities() { return disconnected && current ? session.editor.capabilities : api.capabilities; },
@@ -392,7 +393,7 @@
       const rights = editor.capabilities.get(key);
       return rights?.edition && (key!=="photos" || api.allowedPhoto(rights,fields.prestation_id ? "prestations":"observations","UPDATE"));
     },
-    attachOptions:(input,url,live,error) => api.attachOptions(input,url,live,error,send),
+    attachOptions:(input,url,live,error,_read,options) => api.attachOptions(input,url,live,error,send,options),
     async loadForm(key,id) {
       if (!disconnected && !current?.records[key+"/"+id]?.state.revision.startsWith("local:")) {
         try { return await api.loadForm(key,id); }

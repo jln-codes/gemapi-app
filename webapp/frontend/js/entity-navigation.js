@@ -35,7 +35,9 @@
     const id = parameters.get("id");
     if (entityClass === null && id === null) return null;
     if (entityClass === null || id === null) throw new Error("Lien Carte incomplet.");
-    return target(entityClass, id);
+    const selected = target(entityClass, id);
+    const create = parameters.get("create");
+    return classes.has(create) ? {...selected, create} : selected;
   }
 
   function positionFromSearch(search, maxZoom = 24) {
@@ -55,18 +57,20 @@
       if (entity) {
         result.set("entity", entity.entityClass);
         result.set("id", entity.id);
+        if (entity.create) result.set("create",entity.create);
       }
     } catch { /* Une cible invalide ne fait pas partie du lien de retour. */ }
     return result.toString();
   }
 
   function mapUrl(entityClass, id, {
-    origin = globalThis.location?.origin || "http://localhost",
+    origin = globalThis.location?.origin || "http://localhost", create,
   } = {}) {
     const selected = target(entityClass, id);
     const url = new URL("/carte", origin);
     url.searchParams.set("entity", selected.entityClass);
     url.searchParams.set("id", selected.id);
+    if (classes.has(create)) url.searchParams.set("create",create);
     return `${url.pathname}${url.search}${url.hash}`;
   }
 
@@ -74,7 +78,7 @@
     origin = globalThis.location?.origin || "http://localhost" } = {}) {
     const url = new URL(href, origin);
     if (view !== "map" && view !== "data") throw new Error("Interface de navigation inconnue.");
-    for (const parameter of ["lat", "lon", "zoom", "entity", "id"]) url.searchParams.delete(parameter);
+    for (const parameter of ["lat", "lon", "zoom", "entity", "id", "create"]) url.searchParams.delete(parameter);
     const validPosition = view === "map" && mode !== "minimal"
       && Number.isFinite(position?.lat) && position.lat >= -90 && position.lat <= 90
       && Number.isFinite(position?.lon) && position.lon >= -180 && position.lon <= 180

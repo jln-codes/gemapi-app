@@ -52,6 +52,7 @@
       }
       const upload = control(original?.reference_fichier ? "Remplacer l’original" : "Original", "file");
       upload.accept = "image/jpeg,image/png,image/webp";
+      if (api.saisie === "terrain") upload.setAttribute("capture","environment");
       const fileName = document.createElement("span");
       fileName.textContent = row.file?.name || "";
       upload.onchange = () => {

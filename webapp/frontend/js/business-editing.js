@@ -141,7 +141,7 @@
 
   function hierarchy(api,key,controls,host,report,held) {
     const type = controls.get(key === "prestations" ? "type_prestation_id":"type_desordre_id");
-    if (!type || api.local) return;
+    if (!type || (api.local && key === "prestations")) return;
     const category = key === "prestations" ? select(host,"Catégorie de prestation",[["","Toutes"]])
       : controls.get("categorie_desordre_id");
     if (!category) return;
@@ -152,10 +152,11 @@
     let edited = false;
     category.addEventListener("change",()=>{
       edited = true;
+      if (![...type.options].some(option => option.value === "")) type.add(new Option("—", ""),0);
       type.value = "";
       refresh();
     });
-    type.dataset.categorie = category.value;
+    refresh();
     if (key === "prestations") {
       api.send("/api/edition/prestations/categories").then(rows => {
         for (const r of rows) category.add(new Option(r.libelle,r.id));
@@ -303,34 +304,50 @@
       snapshot:()=>({existing,links:[...selected.values()],mode:mode.value})};
   }
 
-  const contexts = new Map();
-  const contextFor = api => contexts.get(api.owner()) || "bureau";
+  const contextFor = api => api.saisie || "bureau";
+  function children(api, parent) {
+    const result = [];
+    for (const [family, rights] of api.capabilities) {
+      if (!rights.creation || (family === "photos" && !api.allowedPhoto(rights,parent,"INSERT"))) continue;
+      for (const [field, target] of Object.entries(rights.rattachements || {}))
+        if (target === parent) result.push({family,field});
+    }
+    return result;
+  }
+  function firstObservation(api, host, key, held, changed) {
+    const child = children(api,key).find(item => item.family === "observations");
+    if (!child) return null;
+    const box = check(host,"Ajouter une première observation après enregistrement",Boolean(held?.observeAfter));
+    box.addEventListener("change",changed);
+    return {box, next: state => box.checked ? {key:"observations",fixed:{[child.field]:state.id},
+      parent:{key,id:state.id}, contextLabel:state.champs.designation || family(key)} : null};
+  }
   function bind({api,key,spec,state,controls,host,fixed={},held,changed,report,geometry}) {
     const saved = held?.business;
-    const owner = api.owner();
     const group = section(host);
     host.prepend(group);
     if (!api.local) recovery(group,api,key);
-    const context = select(group,"Saisie",[["bureau","Bureau"],["terrain","Collecte terrain"]]);
-    context.value = saved?.context || contextFor(api);
+    const context = saved?.context || contextFor(api);
     const valid = controls.get("valid");
-    let officeValue = saved?.officeValue ?? (state ? valid?.value : "true");
-    valid?.addEventListener("change",()=>{ if (!valid.disabled) officeValue = valid.value; });
+    if (valid && !state && !held) valid.value = "true";
+    if (valid && context === "terrain") {
+      valid.disabled = true;
+      if (!state) valid.value = "false";
+    }
     if (valid && state?.reference_fichier) (controls.get("original") || host.querySelector("[name=original]"))?.addEventListener("change", event => {
-      if (event.target.files.length) officeValue = valid.value = "false";
+      if (event.target.files.length && context === "bureau") valid.value = "false";
     });
-    const updateContext = () => {
-      if (valid) {
-        valid.disabled = context.value === "terrain";
-        if (valid.disabled && !state) valid.value = "false";
-        else if (!valid.disabled) valid.value = officeValue;
-      }
-      (host.closest("form") || host).classList.toggle("field-collection",context.value==="terrain");
-    };
-    context.onchange = () => { contexts.set(owner,context.value); updateContext(); changed(); };
-    updateContext();
+    (host.closest("form") || host).classList.toggle("field-collection",context === "terrain");
+    host.closest(".entity-form")?.classList.toggle("field-collection",context === "terrain");
     for (const f of spec.champs) if (f.automatique && controls.has(f.name))
       controls.get(f.name).placeholder = "Automatique si vide";
+    if (key === "observations" && Object.keys(fixed).length && !fixed.desordre_id) {
+      const urgency = controls.get("urgence_id");
+      if (urgency) {
+        urgency.value = "RefUrgence:99";
+        urgency.closest(".entity-form__field").hidden = true;
+      }
+    }
     const category = hierarchy(api,key,controls,group,report,saved);
     const composition = key==="prestations" &&
       (!state || state.associations && (api.local || spec.terrain || !state.revision.startsWith("local:")))
@@ -345,17 +362,17 @@
     }
     if (key===segments && state) group.append(node("small","Fin calculée · "+state.champs.fin_m+" m"));
     function prepare(changes,extras) {
-      extras.contexte = context.value;
-      if (context.value==="terrain") delete changes.valid;
+      extras.contexte = context;
+      if (context==="terrain") delete changes.valid;
       if (category?.value) extras.categorie_prestation = category.value;
       if (associatedOffline && (changes.geom || spec.champs.some(f=>f.parent_unique && Object.hasOwn(changes,f.name))))
         throw problem("Le changement de rattachement ou d’emprise d’une prestation associée nécessite une connexion.");
       if (localParent?.checked) {
         if (changes.geom) throw problem("Choisissez le dessin propre ou le rattachement.");
         extras.heriter_parent = true;
-        const support = spec.champs.find(f => f.parent_unique && controls.get(f.name)?.value);
+        const support = spec.champs.find(f => f.parent_unique && (controls.get(f.name)?.value || fixed[f.name]));
         if (!support) throw problem("Choisissez le rattachement préparé.");
-        changes[support.name] = controls.get(support.name).value;
+        changes[support.name] = fixed[support.name] || controls.get(support.name).value;
       }
       if (!composition || group.inert) return;
       const delta = composition.delta();
@@ -376,7 +393,7 @@
       calculated:()=>associatedOffline || localParent?.checked || (composition && composition.mode.value!==own),
       ownGeometry:()=>{ if (composition) { composition.mode.value = own; composition.mode.onchange(); } },
       dirty:()=>localParent?.checked || composition?.dirty(),
-      snapshot:()=>({context:context.value,officeValue,category:category?.value,localParent:localParent?.checked,...composition?.snapshot()}),
+      snapshot:()=>({context,category:category?.value,localParent:localParent?.checked,...composition?.snapshot()}),
       prepare,
       save:(record,changes,extras,draftId) => {
         if (!api.local && !spec.terrain && (extras.composition || extras.revalider_decoupage || key===segments))
@@ -619,5 +636,5 @@
       }
     } catch(e) { if (block.isConnected) block.textContent = e.message; }
   }
-  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape};
+  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservation};
 })();

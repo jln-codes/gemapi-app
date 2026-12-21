@@ -34,9 +34,8 @@
       const current = {dirty:false,pending:false,committed:Boolean(held?.committed)};
       state = current;
       const isCurrent = () => state === current;
-      const fields = spec.champs.filter(f => !f.types &&
-        !(record && f.parent_unique && HeritageTransfer.available(api,key)) &&
-        !Object.hasOwn(fixed,f.name) && !(parent && key === "photos" && f.parent_unique) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
+      const fields = EntityFormView.contextualFields(spec.champs.filter(f => !f.types &&
+        !(record && f.parent_unique && HeritageTransfer.available(api,key))),fixed);
       const { fields: sections, parent: parentSelector } = EntityFormView.editingFields(api, fields, key, record);
       if (key === "observations" && record?.champs.geometry)
         sections.geometry = [{name:"retirer_geometrie", label:"Retirer la géométrie propre", kind:"checkbox", value:Boolean(held?.removeGeometry)}];
@@ -69,12 +68,14 @@
       }
       if (id) view.setContextActions([api.compareLink(key, id)]);
       const gallery = PhotoCollection.create(api, view.extensions, key, record, held, () => {current.dirty = true;});
+      const follow = !id && BusinessEditing.firstObservation(api,grid,key,held,()=>{current.dirty=true;});
       host.replaceChildren(view.element);
       current.hold = () => {
         const uploads = {};
         if (current.dirty || current.pending) api.preserve(owner,"base",{
           business:business.snapshot(), gallery:gallery?.snapshot(uploads), uploads,
           key,id,creationId,parent,contextLabel,fixed,original:record,committed:current.committed,
+          observeAfter:follow?.box.checked,
           uncertain:current.pending || current.uncertain, file:fileInput?.files[0],
           removeGeometry:removeGeometry?.checked,
           values:[...controls].filter(([name]) => name !== "original" && name !== "retirer_geometrie").map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
@@ -140,7 +141,7 @@
           if (!isCurrent()) return;
           close(true);
           onMutationConfirmed?.({famille:key,id:record.id,parent});
-          await onReturn({saved:true});
+          await onReturn({saved:true,next:follow?.next(record),created:!id && !["observations","photos"].includes(key) ? {key,id:record.id} : null});
         } catch (error) {
           if (!isCurrent()) return;
           gallery?.busy(false);

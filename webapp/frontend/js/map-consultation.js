@@ -660,7 +660,10 @@
         return;
       }
       perform((async () => {
-        if (await inspect(target.entityClass,target.id)) await zoom(target.entityClass,target.id);
+        if (await inspect(target.entityClass,target.id)) {
+          if (target.create) await openRelated(target.create);
+          else await zoom(target.entityClass,target.id);
+        }
       })());
     });
     function openBase(selection) {
@@ -839,13 +842,14 @@
     }
     const formEditor=MapEditing.mount({map,host,panel:editor,api:editing,
       onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
-      onSave:(key,id)=>{
+      onSave:async (key,id,returnTo,next)=>{
         invalidateRelief(key);
         closeDetail();
-        if (id) perform(inspect(key,id));
+        if (id) await perform(inspect(returnTo?.key || key,returnTo?.id || id));
         void loadLayer(key);
         perform(heritage.invalidate());
         window.InterPageBus?.publish("edition-validee",{famille:key,id});
+        if (next) await perform(formEditor.open(next.key,null,null,next));
       }});
     function closeDetail(force=false) {
       if (!formEditor.discard(force===true)) return false;
@@ -857,6 +861,13 @@
       if (selectedObject && preferences.sync.checked)
         window.InterPageBus?.publish("map-selection", {famille:selectedObject.resource,
           id:selectedObject.item.id,libelle:selectedObject.item.libelle});
+    }
+    async function openRelated(family) {
+      const data = active;
+      const child = data && BusinessEditing.children(editing,data.famille).find(item => item.family === family);
+      if (!child) throw new Error("Création liée indisponible pour ce rattachement.");
+      await formEditor.open(family,null,null,{fixed:{[child.field]:data.id},
+        parent:{key:data.famille,id:data.id},contextLabel:data.libelle});
     }
     async function inspect(key,id,{focusDetail = false, announce = true} = {}) {
       if (!catalogue.has(key)) return false;
@@ -914,6 +925,22 @@
           modify.classList.add("entity-form__button", "entity-form__primary-action");
           view.context.prepend(modify);
         }
+      const related = BusinessEditing.children(editing,key);
+      if (related.length) {
+        const group = document.createElement("details");
+        const heading = document.createElement("summary");
+        heading.textContent = "Ajouter à cette fiche";
+        group.append(heading);
+        for (const child of related) {
+          const caption = child.family === "observations" ? "Ajouter une observation" : child.family === "photos"
+            ? "Ajouter une photographie" : "Créer · " + catalogue.get(child.family)?.titre;
+          const action = button(caption, () => perform(openRelated(child.family)));
+          action.classList.add("entity-form__button");
+          if (["observations","photos"].includes(child.family)) view.context.append(action);
+          else group.append(action);
+        }
+        if (group.children.length > 1) view.extensions.prepend(group);
+      }
       let transfer;
       if (HeritageTransfer.available(editing,key))
         transfer = button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
@@ -1139,8 +1166,10 @@
         if (incomingTarget) {
           const family = incomingTarget.entityClass, id = incomingTarget.id;
           try {
-            if (await inspect(family,id) && !cameraRevision && !signal.aborted &&
-                await zoom(family,id,{revision:0,quiet:true})) return;
+            if (await inspect(family,id)) {
+              if (incomingTarget.create) { await openRelated(incomingTarget.create); return; }
+              if (!cameraRevision && !signal.aborted && await zoom(family,id,{revision:0,quiet:true})) return;
+            }
           } catch (error) { report(error); }
         }
         if (incomingPosition || cameraRevision || signal.aborted) return;

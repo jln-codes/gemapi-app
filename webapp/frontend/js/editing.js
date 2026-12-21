@@ -209,13 +209,16 @@
     }
     return {field, bind};
   }
-  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, label} = {}) {
+  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, searchable = !compact, label} = {}) {
     const search = document.createElement("input");
     search.type = "search";
     search.className = "entity-form__control";
     search.placeholder = "Filtrer les choix";
     search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-label") || input.getAttribute("aria-labelledby") || "les choix"));
-    search.hidden = compact;
+    search.hidden = !searchable;
+    search.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
+    });
     const more = button("Suite des choix", () => load(offset));
     input.after(search, more);
     more.hidden = true;
@@ -238,7 +241,7 @@
           else input.add(new Option(item.label, item.id));
         }
         offset = result.suite;
-        if (compact && result.suite !== null) search.hidden = false;
+        if (result.suite !== null || search.value) search.hidden = false;
         more.hidden = offset === null;
       } catch (err) {
         if (!isCurrent() || seq !== generation) return;
@@ -329,7 +332,7 @@
     return {revision_trace:objet.revision, revision_troncons:objet.decoupage.revision};
   }
   function mutation(key, state, changes, extras = {}) {
-    const submit = (key === "prestations" && (state || extras.creation_id)) ||
+    const submit = (!state && extras.creation_id) || (key === "prestations" && state) ||
       key === "photos" || key === "troncons_virtuels" || extras.revalider_decoupage ||
       (state && capabilities.get(key).transfert) ? sendWithReceipt : send;
     return submit(capabilities.get(key).path + (state ? "/" + state.id : ""), {

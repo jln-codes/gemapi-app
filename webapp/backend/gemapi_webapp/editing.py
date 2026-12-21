@@ -12,6 +12,7 @@ from .base_reads import label
 from . import composition, photo_records
 from .map_reads import FAMILIES, PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, display_name, fail
 from .prestation_quantity import writable_quantity
+from .heritage import MANAGEMENT_PARENTS
 
 FIELDS = {
     "systemes": "designation date_debut date_fin commentaire classement population_protegee niveau_protection valid",
@@ -32,7 +33,7 @@ FIELDS = {
     "ouvrages_hydrauliques": "designation cote_id position_id type_id commentaire date_debut date_fin valid geometry",
     "reseaux_equipements": "designation nature_id service_id implantation_id commentaire date_debut date_fin cote_id position_id valid geometry",
     "prestations": "designation description type_prestation_id statut_id prestataire_id technicien_id date_debut date_fin quantite unite cote_id position_id rive_id geom",
-    "desordres": "designation commentaire type_desordre_id categorie_desordre_id cote_id position_id date_debut date_fin valid geometry",
+    "desordres": "designation commentaire categorie_desordre_id type_desordre_id cote_id position_id date_debut date_fin valid geometry",
     "observations": "designation date_observation urgence_id commentaire suite_apporter_id valid geometry",
     "photos": photo_records.PHOTO_FIELDS,
 }
@@ -74,6 +75,8 @@ def capabilities(db):
         (db.schema, list(FIELDS)),
     )
     result = {r["relname"]: dict(r, path=path(r["relname"])) for r in rows}
+    for key, rights in result.items():
+        rights["rattachements"] = MANAGEMENT_PARENTS.get(key, {})
     for key in (*PATRIMONY_ELEMENTS, *TREE_EQUIPMENT):
         result[key]["transfert"] = result[key]["edition"]
     can_reclass, = db.db.execute(
