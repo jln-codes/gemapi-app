@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const owners = new WeakMap();
-  function create({ map, panel, view, field, types, key, srid, request, button, original, available, changed }) {
+  function create({ map, panel, view, field, types, key, srid, request, button, original, available, canErase = available, changed }) {
     const controls = view.geometry;
     const main = document.querySelector("main");
     const bar = document.querySelector("#editor-map-interaction");
@@ -24,8 +24,10 @@
       disposed = false;
     const effective = () => (value === undefined ? original() : value);
     const entry = controls.coordinateEntry;
-    let metricPreview, sourceProof;
-    const mayStart = () => !disposed && available() && !owners.has(map) && !entry?.hasDraft?.();
+    let metricPreview, sourceProof, erase, originNotice;
+    const idle = () => !disposed && !owners.has(map) && !entry?.hasDraft?.();
+    const mayStart = () => available() && idle();
+    const mayErase = () => canErase() && idle();
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
@@ -35,6 +37,11 @@
         appendButton.hidden = !available() || effective()?.type.replace(/^Multi/, "") !== type ||
           !field.types.includes("Multi" + type);
       }
+      if (erase) erase.disabled = !effective() || !mayErase();
+      controls.draw.disabled = !mayStart();
+      if (originNotice) originNotice.textContent = effective()
+        ? "Géométrie propre, indépendante du rattachement."
+        : "Sans dessin propre, localisation héritée du rattachement.";
       gps?.refresh();
       entry?.refresh?.();
     }
@@ -121,7 +128,7 @@
     position.classList.add("geometry-method-button");
     controls.methods.append(position);
     const adjust = button("Ajuster les sommets existants", () => editShape("adjust", effective(), adjust));
-    view.extensions.append(adjust);
+    controls.commands.append(adjust);
     const draw = EntityGeometryDraft.create({
       map,
       L,
@@ -218,12 +225,17 @@
       if (["adjust", "point"].includes(active?.kind)) changed();
     }
     map.on("editable:editing dragend", editingChanged);
-    if (!field.required)
-      view.extensions.append(
-        button("Effacer la géométrie propre", () => {
-          if (mayStart() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
-        }),
-      );
+    if (!field.required) {
+      erase = button("Effacer la géométrie propre", () => {
+        if (effective() && mayErase() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
+      });
+      controls.commands.append(erase);
+      if (key === "desordres") {
+        originNotice = document.createElement("p");
+        originNotice.className = "entity-form__help";
+        controls.block.append(originNotice);
+      }
+    }
     const messages = {
       PERMISSION_DENIED: "Accès à la position refusé. Autorisez-le puis réessayez.",
       POSITION_UNAVAILABLE: "Position indisponible. Réessayez lorsque le signal revient.",

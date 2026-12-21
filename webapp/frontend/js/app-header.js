@@ -122,6 +122,9 @@
         <div class="app-modal-header"><h2 id="settings-title">Paramètres de ${interfaceType === "map" ? "Carte" : "Base"}</h2>
           <button type="button" class="app-modal-close" aria-label="Fermer les paramètres" autofocus>×</button>
         </div>
+          <label for="interface-theme">Thème
+            <select id="interface-theme"><option value="light">Clair</option><option value="dark">Sombre</option></select>
+          </label>
         <div class="interface-preferences">
           <label data-capability="inter-interface-preferences">
             <input id="sync-heritage-selection" type="checkbox">
@@ -294,6 +297,24 @@
       ${settings(interfaceType)}
       <p id="status" role="status"></p>`;
     mountNotifications(header);
+    const theme = header.querySelector?.("#interface-theme");
+    if (theme) {
+      const storageKey = "gemapi:interface-theme";
+      const documentTarget = header.ownerDocument;
+      const win = documentTarget.defaultView;
+      const applyTheme = value => {
+        theme.value = value === "dark" ? "dark" : "light";
+        documentTarget.documentElement.dataset.theme = theme.value;
+      };
+      try { applyTheme(win.localStorage.getItem(storageKey)); } catch { applyTheme("light"); }
+      theme.addEventListener("change", () => {
+        applyTheme(theme.value);
+        try { win.localStorage.setItem(storageKey, theme.value); } catch { /* Stockage indisponible. */ }
+      });
+      win.addEventListener("storage", event => {
+        if (event.key === storageKey) applyTheme(event.newValue);
+      });
+    }
     return header;
   }
 

@@ -37,7 +37,7 @@ async function openBase(page,user) {
   await page.getByRole("button",{name:"Se connecter"}).click();
   await page.waitForURL(url => url.pathname === "/base");
   expect((await summary).status()).toBe(200);
-  await expect(page.locator("#family-statistics section")).toHaveCount(5,{timeout:15000});
+  await expect(page.locator("#family-statistics section")).toHaveCount(6,{timeout:15000});
 }
 async function capture(page,name) {
   if (process.env.GEMAPI_BASE_CAPTURES) await page.screenshot({path:path.join(process.env.GEMAPI_BASE_CAPTURES,name+".png"),animations:"disabled"});
@@ -196,7 +196,7 @@ async function expectChildForm(pane,child,parent) {
   await expect(pane.locator(".base-detail__grid")).toBeHidden();
   await expect(pane.locator(".base-detail__actions")).toBeHidden();
   await expect(pane.locator(".base-detail__subtitle")).toContainText(parent);
-  await expect(pane.locator(".base-detail__scroll button:visible")).toHaveText(["Annuler","Enregistrer"]);
+  await expect(editor.locator(".entity-form__actions button:visible")).toHaveText(["Annuler","Enregistrer"]);
   const {form,viewport} = await editor.evaluate(element => ({form:element.clientWidth,viewport:element.parentElement.parentElement.clientWidth}));
   expect(form).toBeGreaterThan(viewport * .9);
 }
@@ -255,7 +255,7 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
   });
   expect(summaries).toBe(0);
   await page.getByRole("button",{name:"Statistiques",exact:true}).click();
-  await expect(page.locator("#family-statistics section")).toHaveCount(5,{timeout:30000});
+  await expect(page.locator("#family-statistics section")).toHaveCount(6,{timeout:30000});
   expect(summaries).toBe(1);
 });
 
@@ -571,7 +571,7 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await expect(pane.locator("[data-field=valid]")).toHaveCount(1);
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
   await editor.locator('[name="desordre_id"]').focus();
-  await expect(editor.locator('.base-editor-field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
+  await expect(editor.locator('.entity-form__field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
   await editor.locator('[name="commentaire"]').fill("Évolution modifiée dans Base");
   await editor.getByRole("button",{name:"Enregistrer"}).click();
   await expect(pane.locator('[data-field="commentaire"]')).toHaveText("Évolution modifiée dans Base");
@@ -710,4 +710,75 @@ test.describe("Fenêtre étroite",()=>{
     await form.getByRole("button",{name:"Annuler"}).click();
     await expect(page.locator("#data-entity-detail-read")).toBeVisible();
   });
+});
+
+test("UI-01B fiche commune, thème, panneau compact et réutilisation de Base", async ({page,context}) => {
+  await openBase(page,"gestion");
+  const pick = family => page.evaluate(async family => {
+    const rows = await GemapiEditing.send("/api/consultation/recherche?famille="+family);
+    return rows.items[0].id;
+  },family);
+  await directFiche(page,"desordres",await pick("desordres"));
+  await page.setViewportSize({width:1366,height:942});
+  const pane = page.locator("#data-entity-detail");
+  await expect(pane.locator(".base-detail__map-preview")).toBeVisible();
+  await capture(page,"ui01b-base-consultation");
+  await pane.getByRole("button",{name:"Modifier",exact:true}).click();
+  const baseForm = pane.locator(".entity-form[data-presentation=extended]");
+  const date = await baseForm.locator('input[name="date_debut"]').inputValue();
+  await expect(baseForm.getByRole("tablist")).toHaveCount(0);
+  await capture(page,"ui01b-base-modification");
+  await baseForm.getByRole("button",{name:"Annuler"}).click();
+  await page.locator("#open-interface-settings").click();
+  await page.locator("#interface-theme").selectOption("dark");
+  await page.locator("#open-interface-in-new-tab").check();
+  await page.locator("#interface-settings .app-modal-close").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+  await capture(page,"ui01b-base-sombre");
+  const popup = context.waitForEvent("page");
+  await pane.getByRole("button",{name:"Voir sur Carte"}).click();
+  const map = await popup;
+  await map.setViewportSize({width:1366,height:942});
+  const sheet = map.locator("#map-read-detail");
+  await expect(sheet).toBeVisible({timeout:30000});
+  await expect(map.locator("html")).toHaveAttribute("data-theme","dark");
+  await expect(sheet.getByRole("tablist")).toHaveCount(0);
+  await expect(map.locator("#editor-panel")).toBeVisible();
+  await expect(sheet.locator(".base-detail__map-preview")).toHaveCount(0);
+  expect(await map.locator("#map").evaluate(el=>el.clientWidth)).toBeGreaterThan(400);
+  await capture(map,"ui01b-carte-sombre");
+  await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
+  const edit = map.locator("#business-editor-content .entity-form");
+  await expect(edit.locator('input[name="date_debut"]')).toHaveValue(date);
+  await map.setViewportSize({width:390,height:844});
+  await expect(edit).toBeVisible();
+  expect(await edit.evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+  await expect(map.locator("#editor-panel")).toHaveCSS("background-color","rgb(24, 38, 35)");
+  await capture(map,"ui01b-compact-modification-sombre");
+  await map.locator("#open-interface-settings").click();
+  await map.locator("#interface-theme").selectOption("light");
+  await map.locator("#interface-settings .app-modal-close").click();
+  await expect(map.locator("html")).toHaveAttribute("data-theme","light");
+  await capture(map,"ui01b-compact-modification-clair");
+  await edit.getByRole("button",{name:"Annuler"}).click();
+  await map.setViewportSize({width:1366,height:942});
+  await expect(sheet).toBeVisible();
+  await pane.getByRole("button",{name:"Modifier",exact:true}).click();
+  const comment = baseForm.locator('[name="commentaire"]');
+  await comment.fill("Brouillon UI-01B à préserver");
+  await sheet.getByRole("button",{name:"Voir dans Base"}).click();
+  await expect(page.locator("#status")).toContainText("Terminez la modification");
+  await expect(comment).toHaveValue("Brouillon UI-01B à préserver");
+  expect(context.pages().length).toBe(2);
+  page.once("dialog",dialog=>dialog.accept());
+  await baseForm.getByRole("button",{name:"Annuler"}).click();
+  await map.close();
+  for (const family of ["systemes","ouvrages_hydrauliques","prestations"]) {
+    await directFiche(page,family,await pick(family));
+    await capture(page,"ui01b-"+family+"-consultation");
+    await pane.getByRole("button",{name:"Modifier",exact:true}).click();
+    await expect(baseForm.locator('[name="designation"]')).toBeVisible();
+    await expect(baseForm.getByRole("tablist")).toHaveCount(0);
+    await baseForm.getByRole("button",{name:"Annuler"}).click();
+  }
 });

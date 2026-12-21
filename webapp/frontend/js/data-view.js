@@ -31,10 +31,18 @@
     fetchJson:json, preference:prefs, onDatasetChange:data => exports.forEach(e => e.setDataset(data)),
     onOpenEntity:(key,id,_entities,row) => { focusedRow = row || id; void detail.open(key,id); },
   });
+  EntityNavigation.registerInterface("data", (target, context) => {
+    if (!account || account.context !== context || !definitions[target.entityClass]) return;
+    if (detail.getState().editing) {
+      status.textContent = "Terminez la modification en cours avant de changer de fiche.";
+      return;
+    }
+    void detail.open(target.entityClass,target.id);
+  },window);
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
   function locate(key,id) {
     const url = objectUrl(key,id);
-    if ($("#open-interface-in-new-tab").checked) window.open(url,"gemapi-carte")?.focus();
+    if ($("#open-interface-in-new-tab").checked) EntityNavigation.openInterface(url,account?.context);
     else {
       history.replaceState({...history.state,baseReturn:{
         context:account.context, detail:detail.historySnapshot(), row:focusedRow,
@@ -72,6 +80,12 @@
       target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
+    if (item.payload.geometry) view.preview?.(item.payload.geometry,isCurrent);
+    else if (item.payload.localisable && ["systemes","ah"].includes(key))
+      void json("/api/consultation/"+key+"/"+id+"/descendants").then(result => {
+        if (isCurrent()) view.preview?.({type:"FeatureCollection",features:result.features},isCurrent);
+      }).catch(() => {});
+
     if (key === "desordres") {
       const current = item.payload.derniere_observation;
       const summary = view.slot("disorder-current", "État et dernière observation", {parent:view.primary});
@@ -87,14 +101,22 @@
     }
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
+    const relationGroups = new Map();
     function append(page) {
       for (const row of page.items) {
         if ((item.definition.observationParent && row.famille === "observations" && row.liens.includes("Enfant direct")) ||
             (["observations","prestations"].includes(key) && row.famille === "photos")) continue;
         const child = row.liens.includes("Enfant direct");
         const block = view.slot(row.liens.join("-"),row.liens.join(" · "),{parent:child ? view.children : view.extensions});
+        const groupKey = row.liens.join("-")+"-"+row.famille;
+        if (!relationGroups.has(groupKey)) {
+          const group = view.node("div","entity-relation-group");
+          group.append(view.node("h4",null,definitions[row.famille].label));
+          block.append(group);
+          relationGroups.set(groupKey,group);
+        }
         const entry = view.node("div","base-relation");
-        entry.append(view.button(definitions[row.famille].label+" · "+row.libelle,() => navigate(row.famille,row.id)));
+        entry.append(view.button(row.libelle,() => navigate(row.famille,row.id)));
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
             if (!detail.getState().editing) locate(row.famille,row.id);
@@ -102,7 +124,7 @@
           focus.classList.add("base-relation__locate");
           entry.append(focus);
         }
-        block.append(entry);
+        relationGroups.get(groupKey).append(entry);
       }
       if (page.suite != null) {
         const button = view.button("Afficher la suite",async () => {
@@ -279,7 +301,7 @@
   $(".view-switcher").onclick = e => {
     if (!account || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (selected && selectionSync.checked) { e.preventDefault(); locate(selected.key,selected.id); }
-    else if (newTab.checked) { e.preventDefault(); window.open("/carte","gemapi-carte")?.focus(); }
+    else if (newTab.checked) { e.preventDefault(); EntityNavigation.openInterface("/carte",account?.context); }
   };
   const communeInput = $("#view-filters [name=commune]"), communeList = $("#view-communes");
   let communeTimer;

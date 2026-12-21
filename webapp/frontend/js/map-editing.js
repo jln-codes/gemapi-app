@@ -40,23 +40,8 @@
       const geom = columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
       const inputs = columns.filter(f => !f.types && !(state && f.parent_unique && HeritageTransfer.available(api,key)));
-      const fields = { identification: [], characteristics: [], attachments: [] };
-      const initial = new Map(),
-        files = {};
-      const parent = api.parentSelector(inputs, key, api.capabilities.get(key), !!state);
-      for (const field of inputs) {
-        const section = field.reference
-          ? "attachments"
-          : ["designation", "nom", "libelle"].includes(field.name)
-            ? "identification"
-            : "characteristics";
-        const definition = api.descriptor(field, state?.champs[field.name]);
-        if (field.parent_unique) {
-          if (!fields[section].includes(parent.field)) fields[section].push(parent.field);
-          definition.label = key === "photos" ? "Fiche de rattachement" : "Objet patrimonial";
-        }
-        fields[section].push(definition);
-      }
+      const { fields, parent } = EntityFormView.editingFields(api, inputs, key, state);
+      const files = {};
       for (const slot of key === "photos" ? ["original"] : []) {
         fields.characteristics.push({
           name: slot,
@@ -118,18 +103,9 @@
       host.replaceChildren(view.element);
       map.invalidateSize();
       view.sync({ mode: id ? "edit" : "create", objectId: id });
-      const today = !state && !held ? api.localCivilDate() : undefined;
-      for (const field of inputs) {
-        const input = view.controls.get(field.name);
-        const v = api.initialFieldValue(key,field,state,today);
-        input.value = v ?? "";
-        initial.set(field.name, input.value);
-        if (field.reference) {
-          api.attachOptions(input, "/api/edition/" + key + "/options/" + field.name, live, (msg) =>
-            view.setStatus(msg, true),
-          );
-        }
-      }
+      const initial = EntityFormView.bindEditingFields(api, inputs, key, state, held, view, live,
+        msg => view.setStatus(msg, true));
+      view.setSubject({objectName: state?.libelle || state?.champs.designation});
       if (id && !api.local) view.extensions.append(api.compareLink(key, id));
       view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
@@ -210,6 +186,7 @@
           button: api.button,
           original: () => key==="prestations" && state?.mode_geometrique!=="PROPRE" ? null : state?.champs[geom.name] || null,
           available: () => live() && !editor.pending && !editor.uncertain && observationOwnAllowed(),
+          canErase: () => live() && !editor.pending && !editor.uncertain,
           changed,
         });
       editor.hold = () => {
@@ -276,24 +253,18 @@
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
       if (key === "observations" && geometryEditor) {
-        const removeGeometry = api.button("Retirer la géométrie propre", () => {
-          if (confirm("Retirer la géométrie propre de cette observation ?")) {
-            geometryEditor.clear();
-            updateObservationGeometry();
-          }
-        });
         const notice = document.createElement("p");
         notice.className = "help";
         updateObservationGeometry = () => {
           const allowed = observationOwnAllowed();
-          view.geometry.block.hidden = !allowed;
-          removeGeometry.hidden = !geometryEditor.hasGeometry();
+          view.geometry.block.hidden = !allowed && !geometryEditor.hasGeometry();
+
           notice.textContent = allowed
             ? (geometryEditor.hasGeometry() ? "Localisation propre." : "Sans géométrie propre, la localisation est héritée du patrimoine.")
             : (geometryEditor.hasGeometry() ? "Retirez explicitement la géométrie propre avant de choisir un désordre." : "Localisation héritée du désordre.");
           geometryEditor.refresh();
         };
-        view.extensions.append(notice, removeGeometry);
+        view.geometry.block.after(notice);
         view.form.addEventListener("change", updateObservationGeometry);
         view.form.addEventListener("input", updateObservationGeometry);
         updateObservationGeometry();

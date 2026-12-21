@@ -79,7 +79,7 @@
     scroll.append(grid);
     panel.replaceChildren(header, status, error, scroll);
     const slots = new Map(), properties = new Map();
-    let contextualSubtitle = "Consultation", childEditor = false;
+    let contextualSubtitle = "Consultation", childEditor = false, releasePreview = null;
     function section(key, titleText, parent = extensions, collapsed = false) {
       const element = node(collapsed ? "details" : "section", "base-detail__section");
       element.dataset.section = key;
@@ -94,9 +94,23 @@
     function updateProperties(detail) {
       for (const { output, spec } of properties.values()) renderValue(output, detail, spec);
       title.textContent = `${detail.definition.label} — ${detail.title}`;
-      contextualSubtitle = detail.subtitle; subtitle.textContent = contextualSubtitle;
+      const validation = Object.hasOwn(detail.values,"valid")
+        ? detail.values.valid === true ? "Validé" : detail.values.valid === false ? "À vérifier" : "Validation non renseignée" : "";
+      contextualSubtitle = [detail.subtitle,validation].filter(Boolean).join(" · ");
+      subtitle.textContent = contextualSubtitle;
+    }
+    function clearPreview() {
+      releasePreview?.();
+      releasePreview = null;
+    }
+    function preview(geometry, isCurrent) {
+      if (!geometry || !globalThis.BusinessEditing || !globalThis.L || !isCurrent()) return;
+      clearPreview();
+      const block = slot("geometry", "Géométrie et repérage");
+      releasePreview = globalThis.BusinessEditing.previewShape(block,geometry,{basemap:true,isCurrent});
     }
     function render(detail) {
+      clearPreview();
       primary.replaceChildren(); context.replaceChildren(); extensions.replaceChildren();
       context.hidden = detail.resource !== "photos" && !(detail.definition.hasChildren ??
         (detail.definition.observationParent || detail.resource === "observations" ||
@@ -141,7 +155,7 @@
       map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
       primary.hidden = editing; editorHost.hidden = !editing;
     }
-    return { node, button, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, editorHost, slots, slot, render, updateProperties, sync };
+    return { node, button, preview, clearPreview, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, editorHost, slots, slot, render, updateProperties, sync };
   }
   return { create, format, fieldSize, fieldLabel };
 });

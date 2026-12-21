@@ -31,6 +31,16 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
 
 [Guide de consultation](frontend/consultation.md) · [Contrat des mutations](../docs/GEMAPI-MUTATIONS.md)
 
+Les éditeurs de Base, Carte et PWA utilisent `EntityFormView` pour la
+composition des champs, leur initialisation et leurs sélecteurs. Les hôtes
+gardent leur responsabilité sur les sessions, les brouillons, les permissions
+et les mutations. Base utilise le mode étendu et Carte/PWA le panneau compact.
+Les identifiants techniques restent consultables dans la rubrique dédiée.
+Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
+agit sur les composants d’interface. Les fonds et les symboles cartographiques
+conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
+emploient le fond local PLAN.IGN lorsque le service répond.
+
 ### Vues relationnelles
 
 `GET /api/data/view-catalog` expose les familles, les relations, les champs et

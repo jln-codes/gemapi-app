@@ -69,22 +69,39 @@
       [row.debut_m,row.fin_m].map(x => Number(x).toLocaleString("fr-FR")).join(" – ")+" m · "+
       Number(row.longueur_m).toLocaleString("fr-FR")+" m"));
   }
-  function capture(host, state, title) {
-    const shape = state.geometry_effective ?? state.champs.geom;
-    host.append(node("div",[title,modeLabels[state.mode_geometrique],state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
+  function previewShape(host, shape, {basemap = false, isCurrent = () => true} = {}) {
     if (!shape) return;
     const canvas = node("div");
     canvas.className = "business-preview";
+    if (basemap) canvas.classList.add("base-detail__map-preview");
+    canvas.setAttribute("aria-label", "Aperçu de la géométrie");
     host.append(canvas);
-    const map = L.map(canvas,{attributionControl:false,zoomControl:false,dragging:false,
+    const map = L.map(canvas,{attributionControl:basemap,zoomControl:false,dragging:false,
       scrollWheelZoom:false,keyboard:false,doubleClickZoom:false,maxZoom:18});
     const layer = L.geoJSON(shape,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
       style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})}).addTo(map);
-    requestAnimationFrame(() => {
-      if (canvas.isConnected && layer.getBounds().isValid())
+    let disposed = false;
+    const fit = () => {
+      if (!disposed && canvas.isConnected && canvas.clientWidth && layer.getBounds().isValid())
         map.invalidateSize().fitBounds(layer.getBounds(),{padding:[10,10]});
-    });
-    return () => map.remove();
+    };
+    requestAnimationFrame(fit);
+    const resize = basemap ? new ResizeObserver(fit) : null;
+    resize?.observe(canvas);
+    if (basemap) {
+      const unavailable = () => {
+        if (!disposed && isCurrent()) canvas.setAttribute("aria-label","Aperçu de la géométrie — fond indisponible");
+      };
+      window.Basemap?.loadStrict("/basemap/plan-ign.json").then(tile => {
+        if (!disposed && isCurrent()) L.tileLayer(tile.url,tile.options).on("tileerror",unavailable).addTo(map);
+      }).catch(unavailable);
+    }
+    return () => { disposed = true; resize?.disconnect(); map.remove(); };
+  }
+  function capture(host, state, title) {
+    const shape = state.geometry_effective ?? state.champs.geom;
+    host.append(node("div",[title,modeLabels[state.mode_geometrique],state.origine_mesures,measures(state.mesures)].filter(Boolean).join(" · ")));
+    return previewShape(host,shape);
   }
   async function planned(api,key,state,champs,extras,title) {
     if (api.local || state?.revision.startsWith("local:")) throw problem("Cette opération nécessite une fiche synchronisée et une connexion.");
@@ -602,5 +619,5 @@
       }
     } catch(e) { if (block.isConnected) block.textContent = e.message; }
   }
-  window.BusinessEditing = {bind,relations,planned,contextFor};
+  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape};
 })();

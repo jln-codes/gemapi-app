@@ -68,7 +68,9 @@ class MapUiContractTest(unittest.TestCase):
         self.assertIn('EntityFormView.create', (FRONTEND / "js" / "map-editing.js").read_text())
         base_editor = (FRONTEND / "js" / "base-editing.js").read_text()
         self.assertIn('base-editor-fields', base_editor)
-        self.assertIn('BaseDetailView.fieldSize', base_editor)
+        self.assertIn('EntityFormView.create', base_editor)
+        self.assertIn('EntityFormView.bindEditingFields', base_editor)
+        self.assertNotIn('function addField', base_editor)
         self.assertNotIn('base-editor-fields', (FRONTEND / "js" / "map-editing.js").read_text())
         base_styles, _responsive_styles = self.styles.split(
             "/* Responsive et container queries", 1

@@ -146,7 +146,7 @@
           ]
         : []);
     const options = field.default === undefined ? [["", "—"], ...choices] : [[field.default, field.default_label], ...choices];
-    if (field.reference && value != null && value !== field.default) options.push([value, value]);
+    if (field.reference && value != null && value !== "" && value !== field.default) options.push([value, "Chargement du libellé…"]);
     return {
       name: field.name,
       label: field.label,
@@ -183,20 +183,20 @@
       function updateUrgency() {
         if (!urgency) return;
         const direct = family.value && family.value !== "desordre_id";
-        urgency.closest("label, .base-editor-field").hidden = Boolean(direct && urgency.value === "RefUrgence:99");
+        urgency.closest(".entity-form__field, label").hidden = Boolean(direct && urgency.value === "RefUrgence:99");
       }
       function select() {
         updateUrgency();
         if (bank) {
           const enabled = family.value === "cours_eau_id";
-          bank.closest("label, .base-editor-field").hidden = !enabled;
+          bank.closest(".entity-form__field, label").hidden = !enabled;
           bank.disabled = !enabled;
           if (!enabled) bank.value = "RefRive:99";
         }
         for (const f of parents) {
           const object = controls.get(f.name);
           const active = f.name === family.value;
-          object.closest("label, .base-editor-field").hidden = !active;
+          object.closest(".entity-form__field, label").hidden = !active;
           object.disabled = !active;
           object.required = active;
           if (!active) object.value = "";
@@ -212,6 +212,7 @@
   function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, label} = {}) {
     const search = document.createElement("input");
     search.type = "search";
+    search.className = "entity-form__control";
     search.placeholder = "Filtrer les choix";
     search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-label") || input.getAttribute("aria-labelledby") || "les choix"));
     search.hidden = compact;
@@ -255,12 +256,20 @@
       timer = setTimeout(() => load(0), 180);
     };
     if (input.value)
-      read(url + "?" + new URLSearchParams({ id: input.value }))
-        .then((r) => {
-          if (isCurrent() && r.items[0]?.id === input.value)
-            input.selectedOptions[0].textContent = r.items[0].label;
-        })
-        .catch(() => {});
+      {
+        const requested = input.value;
+        const unresolved = () => {
+          if (isCurrent() && input.value === requested && input.selectedOptions[0]?.textContent === "Chargement du libellé…")
+            input.selectedOptions[0].textContent = "Référence non résolue";
+        };
+        read(url + "?" + new URLSearchParams({ id: requested }))
+          .then(r => {
+            if (isCurrent() && input.value === requested && r.items[0]?.id === requested)
+              input.selectedOptions[0].textContent = r.items[0].label;
+            else unresolved();
+          })
+          .catch(unresolved);
+      }
   }
   async function loadForm(key, id) {
     return send("/api/edition/" + key + "/formulaire" + (id ? "?id=" + id : ""));

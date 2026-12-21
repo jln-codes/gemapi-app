@@ -176,7 +176,7 @@
     const source = {
       associée: "Emprise des objets associés",
       propre: "Géométrie propre",
-      rattachement: detail.famille === "prestations" ? "Géométrie capturée du rattachement" : "Géométrie du rattachement",
+      rattachement: detail.famille === "prestations" ? "Géométrie héritée du rattachement" : "Géométrie du rattachement",
       calculée: "Géométrie calculée sur le tracé de la digue",
       aucune: "Sans géométrie",
     };

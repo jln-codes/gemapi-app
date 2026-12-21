@@ -51,6 +51,7 @@ function page(search="", {hasCatalogue=true}={}) {
     history:{state:{},replaceState(state,_title,url){this.state=state;bindings.location=new URL(url,bindings.location);}},
     CustomEvent,ResizeObserver:class {observe(){}},innerHeight:900,
     addEventListener:(...args)=>events.addEventListener(...args),
+    removeEventListener:(...args)=>events.removeEventListener(...args),
     dispatchEvent:event=>events.dispatchEvent(event),
     CSS:{escape:String},
     AppHeader:{bindPreferences:()=>({refresh(){},newTab:new Port()})},

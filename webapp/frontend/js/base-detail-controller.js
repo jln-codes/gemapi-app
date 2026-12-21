@@ -121,6 +121,7 @@
     function close({ force = false } = {}) {
       if (!force && !allowLeave()) return false;
       if (force) editor.close(true);
+      view.clearPreview?.();
       generation++; stack.length = 0;
       current = target = editContext = null; openingEditor = loading = editing = stale = false; panel.hidden = true;
       onClose({ source });

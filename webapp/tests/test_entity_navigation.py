@@ -80,7 +80,7 @@ process.stdout.write(JSON.stringify({{classes:Navigation.ENTITY_CLASSES, urls, p
         result = json.loads(subprocess.check_output([node, "-e", program], text=True))
         active = set("communes cours_eau systemes digues parties_physiques structures_constitutives troncons_virtuels ah ah_ouvrage ah_stockage ah_sections "
                      "milieux_naturels vegetation cheminements ouvrages_hydrauliques ouvrages_particuliers "
-                     "equipements_mesure prestations desordres observations photos".split())
+                     "equipements_mesure reseaux_equipements prestations desordres observations photos".split())
         self.assertCountEqual(result["classes"], active)
         self.assertEqual(result["parsed"], {
             "entityClass": "vegetation",

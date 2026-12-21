@@ -34,7 +34,7 @@
             (name === "derniere_observation_id" && def.observationParent) ||
             (name.endsWith("_id") && links.items.some(link => link.id === value)) ||
             (name.endsWith("_id") && values[name.slice(0,-3)] != null)) continue;
-        const section = validation || ["version","cree_le","cree_par","modifie_par","date_modification","id"].includes(name) ? "technical"
+        const section = validation || name.endsWith("_id") || ["version","cree_le","cree_par","modifie_par","date_modification","id"].includes(name) ? "technical"
           : name === "localisation" ? "geometry" : ["designation","nom","libelle"].includes(name)
           ? "identification" : "characteristics";
         fields.push({key:name,section,measure:key === "ah" && name.startsWith("surface_"),label:validation || fieldLabel(name,captions[name] || def.labels?.[name]),

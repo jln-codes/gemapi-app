@@ -34,95 +34,42 @@
       const current = {dirty:false,pending:false,committed:Boolean(held?.committed)};
       state = current;
       const isCurrent = () => state === current;
-      const form = document.createElement("form");
-      form.className = "base-detail-editor";
-      const heading = document.createElement("h2");
-      heading.textContent = (id ? "Modifier · " : "Ajouter · ") + EntityFormView.familyLabel(key);
-      const grid = document.createElement("div");
-      grid.className = "base-editor-fields";
       const fields = spec.champs.filter(f => !f.types &&
         !(record && f.parent_unique && HeritageTransfer.available(api,key)) &&
         !Object.hasOwn(fixed,f.name) && !(parent && key === "photos" && f.parent_unique) && !(parent && key === "observations" && api.capabilities.has(f.reference)));
-      const controls = new Map(), initial = new Map();
-      const today = !record && !held ? api.localCivilDate() : undefined;
-      const status = document.createElement("p");
-      status.className = "base-detail__editor-status";
-      status.setAttribute("role", "status");
-      function addField(name, label, input, size) {
-        input.id = "base-edit-" + name;
-        input.name = name;
-        const group = document.createElement("div");
-        group.className = "base-editor-field base-field--" + size;
-        const caption = document.createElement("label");
-        caption.htmlFor = input.id;
-        caption.textContent = label;
-        group.append(caption,input);
-        grid.append(group);
-      }
-      const parentSelector = api.parentSelector(fields, key, api.capabilities.get(key), !!record);
-      for (const field of fields) {
-        if (field.parent_unique && !controls.has(parentSelector.field.name)) {
-          const family = document.createElement("select");
-          family.required = parentSelector.field.required;
-          for (const [value,text] of parentSelector.field.options) family.add(new Option(text,value));
-          controls.set(parentSelector.field.name,family);
-          addField(parentSelector.field.name,parentSelector.field.label,family,"wide");
-        }
-        const value = api.initialFieldValue(key,field,record,today);
-        const descriptor = api.descriptor(field,value);
-        const input = document.createElement(["select", "textarea"].includes(descriptor.kind) ? descriptor.kind : "input");
-        if (input.tagName === "INPUT") {
-          input.type = descriptor.kind;
-          if (descriptor.step) input.step = descriptor.step;
-        }
-        input.required = descriptor.required;
-        for (const [v,text] of descriptor.options || []) input.add(new Option(text,v));
-        input.value = value ?? "";
-        initial.set(field.name,input.value);
-        controls.set(field.name,input);
-        const label = field.parent_unique ? (key === "photos" ? "Fiche de rattachement" : "Objet patrimonial") : BaseDetailView.fieldLabel(field.name,field.label);
-        const kind = field.type === "bool" ? "boolean" : descriptor.kind;
-        addField(field.name,label,input,BaseDetailView.fieldSize(field.name,kind,field.reference || field.choices));
-        if (field.reference) api.attachOptions(input,`/api/edition/${key}/options/${field.name}`,
-          isCurrent,msg => { status.textContent = msg; },undefined,{compact:true,label});
-      }
-      let removeGeometry;
+      const { fields: sections, parent: parentSelector } = EntityFormView.editingFields(api, fields, key, record);
+      if (key === "observations" && record?.champs.geometry)
+        sections.geometry = [{name:"retirer_geometrie", label:"Retirer la géométrie propre", kind:"checkbox", value:Boolean(held?.removeGeometry)}];
+      if (key === "photos" && api.capabilities.get(key).edition)
+        sections.characteristics.push({name:"original", label:"Fichier photographique", kind:"file", accept:"image/jpeg,image/png,image/webp"});
+      const leave = () => {
+        if (close()) void onReturn({saved:current.committed});
+      };
+      const view = EntityFormView.create({descriptor:{family:key,fields:sections}, id:"base-edit",
+        presentation:"extended", onClose:leave, onCancel:leave});
+      const { form, controls, save, cancel, status } = view;
+      const grid = view.fieldset;
+      view.element.classList.add("base-detail-editor");
+      grid.classList.add("base-editor-fields");
+      view.sync({mode:id ? "edit" : "create",objectId:id});
+      view.setSubject({objectName:record?.libelle || record?.champs.designation});
+      view.close.hidden = true;
+      if (id) view.element.querySelector(".entity-form__header").hidden = true;
+      if (!id) view.element.querySelector(".entity-form__title").textContent = "Ajouter · " + EntityFormView.familyLabel(key);
+      const initial = EntityFormView.bindEditingFields(api, fields, key, record, held, view, isCurrent,
+        msg => view.setStatus(msg, true), {compact:true});
+      const removeGeometry = controls.get("retirer_geometrie");
+      const fileInput = controls.get("original");
       if (key === "observations") {
         const notice = document.createElement("p");
-        notice.className = "help";
+        notice.className = "entity-form__help";
         notice.textContent = record?.champs.geometry ? "Localisation propre. Modifier le dessin dans Carte." :
           "Localisation héritée du rattachement. Pour ajouter une géométrie propre, utiliser Carte.";
         grid.append(notice);
-        if (record?.champs.geometry) {
-          removeGeometry = document.createElement("input");
-          removeGeometry.type = "checkbox";
-          removeGeometry.checked = Boolean(held?.removeGeometry);
-          addField("retirer_geometrie", "Retirer la géométrie propre", removeGeometry, "wide");
-        }
       }
-      let fileInput;
-      if (key === "photos" && api.capabilities.get(key).edition) {
-        fileInput = document.createElement("input");
-        fileInput.type = "file";
-        fileInput.name = "original";
-        fileInput.accept = "image/jpeg,image/png,image/webp";
-        addField("original","Fichier photographique",fileInput,"wide");
-      }
-      const actions = document.createElement("div");
-      actions.className = "base-editor-actions";
-      const save = document.createElement("button");
-      save.type = "submit";
-      save.textContent = "Enregistrer";
-      const cancel = api.button("Annuler", () => {
-        if (close()) void onReturn({saved:current.committed});
-      });
-      for (const button of [save,cancel]) button.className = "base-detail__button";
-      if (id) actions.append(api.compareLink(key, id));
-      actions.append(cancel,save);
-      form.prepend(heading,grid);
-      const gallery = PhotoCollection.create(api, form, key, record, held, () => {current.dirty = true;});
-      form.append(status,actions);
-      host.replaceChildren(form);
+      if (id) view.setContextActions([api.compareLink(key, id)]);
+      const gallery = PhotoCollection.create(api, view.extensions, key, record, held, () => {current.dirty = true;});
+      host.replaceChildren(view.element);
       current.hold = () => {
         const uploads = {};
         if (current.dirty || current.pending) api.preserve(owner,"base",{
@@ -130,7 +77,7 @@
           key,id,creationId,parent,contextLabel,fixed,original:record,committed:current.committed,
           uncertain:current.pending || current.uncertain, file:fileInput?.files[0],
           removeGeometry:removeGeometry?.checked,
-          values:[...controls].map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
+          values:[...controls].filter(([name]) => name !== "original" && name !== "retirer_geometrie").map(([name,input]) => [name,input.value,input.selectedOptions?.[0]?.textContent]),
         });
       };
       if (held) {
@@ -182,7 +129,7 @@
             if (!isCurrent()) return;
             current.committed = true;
             business.committed();
-            for (const [name,input] of controls) initial.set(name,input.value);
+            for (const field of fields) initial.set(field.name,controls.get(field.name).value);
           }
           if (file) {
             record = await api.upload(key,record,"original",file,extra.contexte);

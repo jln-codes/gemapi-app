@@ -94,5 +94,36 @@
     return `${url.pathname}${url.search}${url.hash}`;
   }
 
-  return { ENTITY_CLASSES, automaticUrl, fromSearch, mapSearch, mapUrl, positionFromSearch, target };
+  // Named windows are also registered on direct entry. A live target receives
+  // a selection without a document reload (which would disturb its draft).
+  let registeredListener;
+  function registerInterface(view, onSelection, win = globalThis) {
+    const expected = view === "data" ? "/base" : "/carte";
+    win.name = view === "data" ? "gemapi-base" : "gemapi-carte";
+    if (registeredListener) win.removeEventListener("message", registeredListener);
+    registeredListener = event => {
+      if (event.origin !== win.location.origin || event.data?.type !== "gemapi:open-interface") return;
+      const url = new URL(event.data.url, win.location.origin);
+      if (url.origin !== win.location.origin || url.pathname !== expected) return;
+      let selected;
+      try { selected = fromSearch(url.search); } catch { return; }
+      if (selected) onSelection(selected, event.data.context);
+    };
+    win.addEventListener("message", registeredListener);
+  }
+
+  function openInterface(href, context, win = globalThis) {
+    const url = new URL(href, win.location.origin);
+    if (url.origin !== win.location.origin || !["/base","/carte"].includes(url.pathname)) throw new Error("Interface inconnue.");
+    const destination = win.open("", url.pathname === "/base" ? "gemapi-base" : "gemapi-carte");
+    if (!destination) return false;
+    try {
+      if (destination.location.pathname === url.pathname && destination.location.origin === url.origin) {
+        destination.postMessage({type:"gemapi:open-interface", url:url.href, context}, url.origin);
+      } else destination.location.assign(url.href);
+    } catch { destination.location = url.href; }
+    destination.focus();
+    return true;
+  }
+  return { ENTITY_CLASSES, registerInterface, openInterface, automaticUrl, fromSearch, mapSearch, mapUrl, positionFromSearch, target };
 });

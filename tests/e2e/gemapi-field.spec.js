@@ -57,7 +57,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await openRecord(page, "observations", parent);
   const consultation = page.locator("#map-read-detail");
   await expect(consultation.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await expect(consultation.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
+  await expect(consultation.locator("output[name=valid]").filter({hasText:"Oui"})).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await prepare(page,roots,1);
   await context.setOffline(true);
@@ -68,7 +68,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await expect(field.locator("#toggle-create-menu")).toBeEnabled();
   const storedSheet = field.locator("#map-read-detail");
   await expect(storedSheet.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await expect(storedSheet.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
+  await expect(storedSheet.locator("output[name=valid]").filter({hasText:"Oui"})).toBeVisible();
   await field.clock.setFixedTime("2026-12-20T07:59:59Z");
   await createFromMap(field,"observations");
   const form = field.locator("#terrain-edition");

@@ -27,7 +27,10 @@
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
   const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
     equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
-  const labels = {source:"Origine de la donnée",nombre_points:"Nombre de points",nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
+  const labels = {date_debut:"Date de début",date_fin:"Date de fin",date_observation:"Date d’observation",
+    date_photo:"Date de prise de vue",urgence_recente:"Urgence actuelle",type_desordre:"Type de désordre",
+    categorie_desordre:"Catégorie",cote:"Côté",type_prestation:"Type de prestation",capture_le:"Acquisition du dessin",
+    source:"Origine de la donnée",nombre_points:"Nombre de points",nom:"Nom", libelle:"Libellé", designation:"Désignation", insee:"Code INSEE",
     etat_reference:"État de la référence", mode_geometrique:"Mode géométrique",origine_mesures:"Provenance du dessin",
     surface_m2:"Surface mesurée (m²)", longueur_m:"Longueur mesurée (m)", quantite:"Quantité déclarée",
     dernier_niveau_urgence_id:"Urgence de la dernière observation", derniere_observation_id:"Dernière observation",
@@ -650,13 +653,23 @@
       event.preventDefault();
       openBase(preferences.sync.checked ? selectedObject : null);
     });
+    EntityNavigation.registerInterface("map", (target, context) => {
+      if (!ready || context !== identity.context || !catalogue.has(target.entityClass)) return;
+      if (formEditor.isOpen()) {
+        if (status) status.textContent = "Terminez la modification en cours avant de changer de fiche.";
+        return;
+      }
+      perform((async () => {
+        if (await inspect(target.entityClass,target.id)) await zoom(target.entityClass,target.id);
+      })());
+    });
     function openBase(selection) {
       const target = new URL("/base",location.origin);
       if (selection) {
         target.searchParams.set("entity",selection.resource);
         target.searchParams.set("id",selection.item.id);
       }
-      if (preferences.newTab.checked) window.open(target.href,"gemapi-base")?.focus();
+      if (preferences.newTab.checked) EntityNavigation.openInterface(target.href,identity.context);
       else {
         const {lat,lng} = map.getCenter();
         history.replaceState({...history.state,mapReturn:{context:identity.context,
@@ -792,6 +805,11 @@
       }
     }
     syncLegend();
+    const previewUrls = new Set();
+    function clearPhotoPreviews() {
+      for (const url of previewUrls) URL.revokeObjectURL(url);
+      previewUrls.clear();
+    }
     function closePhoto() {
       cancel("photo"); $("#photo-lightbox").hidden = true;
       $("#lightbox-image").removeAttribute("src");
@@ -831,7 +849,7 @@
       }});
     function closeDetail(force=false) {
       if (!formEditor.discard(force===true)) return false;
-      closePhoto(); gallery = []; active = null; selectionGeometry = null; descendants = [];
+      closePhoto(); clearPhotoPreviews(); gallery = []; active = null; selectionGeometry = null; descendants = [];
       cancel("detail"); cancel("zoom"); highlight.clearLayers(); host.replaceChildren(); host.hidden = editor.hidden = true;
       main.classList.remove("editor-open"); map.invalidateSize(); syncUrl(); return true;
     }
@@ -849,7 +867,7 @@
       if (updating) {
         if (formEditor.isOpen()) return false;
         closePhoto();
-        gallery = [];
+        clearPhotoPreviews(); gallery = [];
       }
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
       active = data; selectedObject = {resource:key,item:{id,libelle:data.libelle}}; syncUrl();
@@ -859,28 +877,43 @@
         associée:"Emprise des objets associés",calculée:"Tracé calculé sur la digue",rattachement:key==="prestations" ? "Géométrie héritée du rattachement" : "Géométrie du rattachement",référence:"Géométrie de référence"})[data.origine]};
       const fields = {};
       for (const name of Object.keys(values)) {
-        if ((name.endsWith("_id") && name.slice(0,-3) in values)) continue;
+        if ((name.endsWith("_id") && name.slice(0,-3) in values) ||
+            (["designation","nom","libelle"].includes(name) && values[name] === data.libelle)) continue;
         const validation = EntityFormView.validationLabel(name,key);
-        const section = validation ? "technical" : name === "geometry" ? "geometry" : ["identite","nom","designation","libelle"].includes(name)
+        const technical = name === "identite" || name === "id" || name.endsWith("_id") ||
+          ["cree_le","cree_par","modifie_par","date_modification","version","storage_key"].includes(name);
+        const section = technical ? "technical" : name === "geometry" ? "geometry" : ["nom","designation","libelle"].includes(name)
           ? "identification" : name.endsWith("_id") ? "classification" : "characteristics";
         (fields[section] ||= []).push({name,kind:"output",label:validation || fieldLabel(name)});
       }
       const view = EntityFormView.create({descriptor:{family:key,fields},id:"map-read-detail",submitAction:false,
         onClose:closeDetail,onCancel:closeDetail});
       view.sync({mode:"read",objectId:id}); view.setSubject({objectName:data.libelle});
+      if (Object.hasOwn(data.champs,"valid")) {
+        const validation = data.champs.valid === true ? "Validé" : data.champs.valid === false ? "À vérifier" : "Validation non renseignée";
+        view.element.querySelector(".entity-form__subtitle").textContent += " · " + validation;
+      }
+
       for (const [name,control] of view.controls) {
         const value = values[name];
         control.textContent = typeof value === "boolean" ? (value ? "Oui" : "Non")
-          : (DisplayDate.isField(name) ? DisplayDate.format(value) : value) ?? "Non renseigné";
+          : (DisplayDate.isField(name) ? DisplayDate.format(value) : Array.isArray(value) ? value.join(" · ")
+            : value && typeof value === "object" ? Object.entries(value).filter(([k]) => k !== "id")
+              .map(([k,v]) => DisplayDate.isField(k) ? DisplayDate.format(v) : v).filter(v => v != null).join(" · ")
+            : value) ?? "Non renseigné";
       }
       EntityGeometryDraft.mountReadDetail(view.extensions, data, () => active === data && view.element.isConnected);
       host.replaceChildren(view.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
       if (focusDetail) view.element.querySelector("[data-role=close]")?.focus({preventScroll:true});
       map.invalidateSize(); paintSelection(); if (announce) publishSelection();
       if (data.localisable)
-        view.extensions.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
+        view.context.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
       if (editing.canEdit(key, data.champs))
-        view.extensions.prepend(button("Modifier",()=>perform(formEditor.open(key,id))));
+        {
+          const modify = button("Modifier",()=>perform(formEditor.open(key,id)));
+          modify.classList.add("entity-form__button", "entity-form__primary-action");
+          view.context.prepend(modify);
+        }
       let transfer;
       if (HeritageTransfer.available(editing,key))
         transfer = button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
@@ -900,7 +933,7 @@
       if (key === "photos") {
         gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
       }
-      view.extensions.append(button("Voir dans Base", () => openBase({resource:key,item:{id}})));
+      view.context.append(button("Voir dans Base", () => openBase({resource:key,item:{id}})));
       const objectLink = row => button(catalogue.get(row.famille).titre+" · "+row.libelle,
         () => perform(inspect(row.famille,row.id)));
       if (data.parent) {
@@ -912,10 +945,11 @@
       const heading = document.createElement("h3");
       heading.textContent = data.parent ? "Autres objets liés" : "Objets liés";
       view.extensions.append(heading);
+      const relationGroups = new Map();
       async function relations(offset) {
         const page = await read("/api/consultation/"+key+"/"+id+"/relations?offset="+offset,signal);
         if (!offset && page.chemin?.length)
-          view.extensions.prepend(HeritagePanel.breadcrumb(page.chemin,data.libelle,
+          view.general.prepend(HeritagePanel.breadcrumb(page.chemin,data.libelle,
             family => catalogue.get(family).titre, (family,id) => perform(inspect(family,id))));
         const items = page.items.filter(row => row.famille !== data.parent?.famille || row.id !== data.parent?.id);
         if (!items.length && !offset && page.suite === null)
@@ -924,13 +958,40 @@
           const line = document.createElement("div"); line.className = "map-read-relation";
           const role = document.createElement("small");
           role.textContent = row.liens.join(" · ");
-          line.append(role,objectLink(row));
+          line.append(role,button(row.libelle, () => perform(inspect(row.famille,row.id))));
+          const groupKey = row.famille;
+          if (!relationGroups.has(groupKey)) {
+            const group = document.createElement("section");
+            group.className = "entity-relation-group";
+            const title = document.createElement("h4");
+            title.textContent = catalogue.get(row.famille).titre;
+            group.append(title); view.extensions.append(group); relationGroups.set(groupKey,group);
+          }
           if (!data.geometry && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite")))
             line.append(button("Localiser le rattachement",() => perform(zoom(row.famille,row.id))));
           if (row.famille === "photos") {
-            const index = gallery.push(row)-1; line.append(button("Voir la photographie",() => void showPhoto(index)));
+            const index = gallery.push(row)-1;
+            const photo = button("Voir la photographie",() => void showPhoto(index));
+            photo.classList.add("entity-photo-preview");
+            line.append(photo);
+            const observer = new IntersectionObserver(entries => {
+              if (!entries.some(entry => entry.isIntersecting)) return;
+              observer.disconnect();
+              if (signal.aborted || active !== data || !photo.isConnected) return;
+              // Offline reading resolves the original from the existing projection.
+              void read("/api/photos/"+row.id+"/content?variant=preview",signal,{binary:true}).then(blob => {
+                if (signal.aborted || active !== data || !photo.isConnected) return;
+                const src = URL.createObjectURL(blob);
+                previewUrls.add(src);
+                const image = document.createElement("img");
+                image.alt = row.libelle; image.src = src;
+                photo.prepend(image);
+              }).catch(() => {});
+            });
+            observer.observe(photo);
+            signal.addEventListener("abort",()=>observer.disconnect(),{once:true});
           }
-          view.extensions.append(line);
+          relationGroups.get(groupKey).append(line);
         }
         paintSelection();
         if (page.suite !== null) {
@@ -939,6 +1000,8 @@
         }
       }
       await relations(0);
+      const technical = view.sections.get("technical");
+      if (technical) view.extensions.append(technical);
       if (["systemes","digues","ah"].includes(key)) {
         descendants = (await read("/api/consultation/"+key+"/"+id+"/descendants",signal)).features;
         paintSelection();

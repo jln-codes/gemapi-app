@@ -138,3 +138,18 @@ body[data-offline-write="false"] [data-requires="offline.write"] { display: none
 .business-controls details > div:last-child { max-height: 16rem; overflow-y:auto; }
 .business-actions:not(:empty) { display:flex; flex-wrap:wrap; }
 [data-mode="edit"] .business-actions:not(:empty) { display:none; }
+
+:root[data-theme="dark"] .business-dialog {
+  background:var(--app-white); color:var(--app-text); border-color:var(--app-border);
+}
+:root[data-theme="dark"] .business-controls .business-controls {
+  background:var(--app-grey-light); border-color:var(--app-border-dark);
+}
+:root[data-theme="dark"] .business-controls :is(input:not([type=checkbox]),select,button),
+:root[data-theme="dark"] .business-dialog footer button {
+  background:var(--app-white); color:var(--app-text); border-color:var(--app-border-dark);
+}
+:root[data-theme="dark"] .business-dialog footer button:last-child {
+  background:#356e5e; color:white;
+}
+:root[data-theme="dark"] .business-dialog [role=status] { color:#ffcbc5; }

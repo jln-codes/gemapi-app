@@ -4088,7 +4088,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .data-page .base-detail__grid, .data-page .base-detail__column { gap: .55rem; }
 .data-page .base-detail__section { padding: .5rem .65rem; }
 .data-page .base-detail__section-title { margin-bottom: .35rem; }
-.data-page .base-detail__properties, .base-editor-fields {
+.data-page .base-detail__properties {
   display: flex;
   flex-wrap: wrap;
   gap: .45rem .8rem;
@@ -4100,7 +4100,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
   min-width: 0;
   padding: .15rem 0;
 }
-.data-page .base-detail__properties dt, .base-editor-field label { font-size: .8rem; line-height: 1.3; }
+.data-page .base-detail__properties dt { font-size: .8rem; line-height: 1.3; }
 .data-page .base-detail__properties dd { margin-top: .08rem; }
 .base-detail .base-field--short { flex: 1 1 7rem; }
 .base-detail .base-field--text { flex: 1 1 13rem; }
@@ -4137,26 +4137,6 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
   padding: .14rem .4rem;
   text-align: start;
 }
-.base-detail-editor > h2 { margin: 0 0 .5rem; font-size: 1rem; color: var(--app-green-dark); }
-.base-editor-fields { gap: .55rem .7rem; }
-.base-editor-field { min-width: 0; display: grid; gap: .18rem; }
-.base-editor-field[hidden] { display: none; }
-.base-editor-field label { font-weight: 600; }
-.base-editor-field :is(input,select,textarea) {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--app-border-dark);
-  border-radius: .25rem;
-  padding: .32rem .45rem;
-  background: var(--app-white);
-  color: var(--app-text);
-  font: inherit;
-  font-size: .88rem;
-}
-.base-editor-field textarea { min-height: 4rem; resize: vertical; }
-.base-editor-actions { display: flex; justify-content: end; gap: .5rem; margin-top: .55rem; }
-.base-editor-actions [type="submit"] { color: var(--app-white); background: var(--app-green-dark); }
-.base-detail__editor-status:empty { display: none; }
 .base-followup__timeline { display: grid; gap: .25rem; margin-top: .3rem; }
 .base-followup__status { margin: .35rem 0; font-size: .83rem; color: var(--app-text-muted); }
 .base-followup__observation { border-bottom: 1px solid var(--app-border); }
@@ -4879,3 +4859,71 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .heritage-path button::after { content:" ›"; }
 .heritage-path [aria-current] { font-weight:600; }
 .map-read-relation small { flex-basis:100%; }
+
+/* Fiches étendues : hiérarchie et rythme de lecture en continuité avec Carte. */
+.data-page .base-detail__header { padding:1rem 1.25rem; }
+.data-page .base-detail__header h1 { font-size:1.35rem; letter-spacing:-.025em; }
+.data-page .base-detail__scroll { padding:1rem 1.25rem; }
+.data-page .base-detail__section-title { color:var(--app-green-dark); }
+.data-page .base-detail__section { padding-block:.8rem; }
+.data-page .base-detail__properties dt { font-weight:500; color:var(--app-text-muted); }
+.data-page .base-detail__properties dd { font-weight:550; }
+#data-entity-detail-edit { background:#3f685e; color:white; border-color:#3f685e; }
+.base-relation { border-bottom:1px solid var(--app-separator); padding:.25rem 0; }
+.base-detail .base-relation .base-detail__button {
+  background:transparent; border:0; padding:.25rem 0; color:var(--app-green-dark); text-align:left;
+}
+.base-detail .base-relation .base-detail__button:hover { text-decoration:underline; }
+
+/* Thème de l'interface. Les tuiles, styles et couches de la carte gardent leur rendu. */
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --app-white:#182623;
+  --app-grey-light:#22332e;
+  --app-grey:#374c45;
+  --app-text:#e7efec;
+  --app-text-muted:#b2c1bc;
+  --app-text-secondary:#d3e2dc;
+  --app-green-pale:#273f38;
+  --app-green-strong:#548d7d;
+  --app-green-dark:#a8dbca;
+  --app-border:#40574f;
+  --app-border-dark:#648076;
+  --app-border-soft:#40574f;
+  --app-separator:#374d47;
+  color:var(--app-text);
+}
+:root[data-theme="dark"] .app-header {
+  background:linear-gradient(to bottom,#4b7267,#25463e);
+  color:#fff;
+  border-color:#23443d;
+}
+:root[data-theme="dark"] :is(body,.editor-panel,.navigation-panel,.base-detail,.app-modal-dialog,.entity-form-dialog) {
+  color:var(--app-text); background-color:var(--app-white);
+}
+:root[data-theme="dark"] :is(.entity-form,.base-detail,.navigation-panel,.interface-settings) :is(input,textarea,select,button) {
+  color:var(--app-text); background-color:var(--app-white); border-color:var(--app-border-dark);
+}
+:root[data-theme="dark"] :is(.entity-form__button[data-role="save"],.entity-form__primary-action,#data-entity-detail-edit) {
+  background:#356e5e; color:#fff; border-color:#548d7d;
+}
+:root[data-theme="dark"] :is(.base-detail,.entity-form,.interface-settings) :is(h1,h2,h3,h4,summary,a,output,dd) { color:var(--app-text); }
+:root[data-theme="dark"] :is(.base-detail,.entity-form) :is(small,dt,.entity-form__label,.entity-form__help,.entity-form__subtitle) { color:var(--app-text-muted); }
+:root[data-theme="dark"] :is(.entity-form__message.error,.base-detail__error) {
+  background:#472c2b; color:#ffcbc5;
+}
+:root[data-theme="dark"] .entity-form__warning { color:#ffc283; }
+:root[data-theme="dark"] .entity-form__tabs [aria-selected="true"] { border-color:#a8dbca; }
+:root[data-theme="dark"] :is(.header-action,.menu-button,.app-brand,.heritage-tab) { color:#fff; }
+:root[data-theme="dark"] .app-header :is(.menu-button,.header-action):hover { background:#23443d; color:#fff; }
+:root[data-theme="dark"] .heritage-tab-shape { fill:#23443d; }
+:root[data-theme="dark"] :is(.entity-form,.base-detail,.interface-settings) :is(button,input,select,textarea):disabled { opacity:.65; }
+:root[data-theme="dark"] .entity-form__button[data-role="close"] { background:transparent; color:var(--app-text); }
+:root[data-theme="dark"] :is(.base-detail__properties > div,.base-followup__observation,.map-read-relation) { border-color:var(--app-separator); }
+/* Le panneau mobile possède une couleur de fond explicite dans son layout. */
+:root[data-theme="dark"] .map-page main.editor-open #editor-panel {
+  background:var(--app-white); color:var(--app-text);
+}
+:root[data-theme="dark"] #map-read-detail .entity-form__extensions > button {
+  background:var(--app-white); color:var(--app-text); border-color:var(--app-border-dark);
+}

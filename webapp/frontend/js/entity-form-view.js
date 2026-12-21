@@ -148,8 +148,36 @@
     return validate({ family: profile.classId, fields, geometry, children,
       ...(observations ? { observations: { resource: observations, read: true, create: true } } : {}) });
   }
+  function editingFields(api, inputs, family, record) {
+    const fields = { identification: [], classification: [], characteristics: [], attachments: [] };
+    const parent = api.parentSelector(inputs, family, api.capabilities.get(family), !!record);
+    for (const field of inputs) {
+      const section = field.parent_unique ? "attachments"
+        : ["designation", "nom", "libelle"].includes(field.name) ? "identification"
+        : field.reference || field.choices ? "classification" : "characteristics";
+      const definition = api.descriptor(field, record?.champs[field.name]);
+      if (field.parent_unique) {
+        if (!fields.attachments.includes(parent.field)) fields.attachments.push(parent.field);
+        definition.label = family === "photos" ? "Fiche de rattachement" : "Objet patrimonial";
+      }
+      fields[section].push(definition);
+    }
+    return { fields, parent };
+  }
+  function bindEditingFields(api, inputs, family, record, held, view, live, report, options) {
+    const initial = new Map();
+    const today = !record && !held ? api.localCivilDate() : undefined;
+    for (const field of inputs) {
+      const input = view.controls.get(field.name);
+      input.value = api.initialFieldValue(family, field, record, today) ?? "";
+      initial.set(field.name, input.value);
+      if (field.reference) api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
+        live, report, undefined, {...options, label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
+    }
+    return initial;
+  }
   function create({ root = globalThis, document = root.document, descriptor, id, titleId = `${id}-title`,
-    contextActions = [], submitAction = true,
+    contextActions = [], submitAction = true, presentation = "compact",
     onSubmit = () => {}, onCancel = () => {}, onClose = onCancel,
     canOpenRelation = (resource, identifier) => root.MapEntityNavigation?.canOpen(resource, identifier),
     onOpenRelation = (resource, identifier) => root.MapEntityNavigation.open(resource, identifier),
@@ -168,23 +196,24 @@
       if (handler) result.addEventListener("click", handler);
       return result;
     };
-    const element = node("div"); element.className = "entity-form"; element.id = id;
+    const element = node("div"); element.className = "entity-form"; element.id = id; element.dataset.presentation = presentation;
     const header = node("header", "header");
     const identity = node("div", "identity");
-    const title = node("strong", "title"); title.id = titleId;
+    const title = node("h2", "title"); title.id = titleId;
+    const kind = node("span", "kind");
     const subtitle = node("span", "subtitle");
-    identity.append(title, subtitle);
+    identity.append(kind, title, subtitle);
     const close = button("close", "×", onClose); close.setAttribute("aria-label", "Fermer");
     header.append(identity, close); element.append(header);
     element.setAttribute("aria-labelledby", title.id);
     const tabs = node("nav", "tabs"); tabs.setAttribute("role", "tablist");
-    const generalTab = button("general-tab", "Général", () => show("general"));
+    const generalTab = button("general-tab", "Fiche", () => show("general"));
     const observationsTab = descriptor.observations?.read
       ? button("observations-tab", "Observations", () => show("observations")) : null;
     const general = node("section", "body"); general.dataset.role = "general-section";
     const observations = observationsTab ? node("section", "body") : null;
     for (const [name, tab, panel] of [["general", generalTab, general], ["observations", observationsTab, observations]]) {
-      if (!tab) continue;
+      if (!tab || !observationsTab) continue;
       tab.id = `${id}-${name}-tab`; panel.id = `${id}-${name}`;
       tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", panel.id);
       panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", tab.id);
@@ -203,8 +232,9 @@
     const fieldset = node("fieldset", "fields");
     const controls = new Map(); const sections = new Map(); const groups = new Map();
     function section(key) {
-      const block = node("section", "section"); block.dataset.section = key;
-      const heading = node("h2", "section-title", LABELS[key]); heading.id = `${id}-${key}-title`;
+      const folded = key === "technical" && descriptor.fields.technical?.every(field => field.kind === "output");
+      const block = node(folded ? "details" : "section", "section"); block.dataset.section = key;
+      const heading = node(folded ? "summary" : "h2", "section-title", LABELS[key]); heading.id = `${id}-${key}-title`;
       block.setAttribute("aria-labelledby", heading.id); block.append(heading);
       sections.set(key, block); return block;
     }
@@ -622,9 +652,10 @@
       const content = node("div"); content.dataset.role = name; block.append(content);
       extensions.append(block); children.set(name, content);
     }
-    general.append(actions);
-    element.append(tabs, context, messages, general);
+    if (observationsTab) element.append(tabs);
+    element.append(context, messages, general);
     if (observations) element.append(observations);
+    element.append(actions);
     let state = { mode: "read", objectId: null, pending: false, loading: false };
     let selected = "general";
     const can = permission => !root.BusinessRuntime || root.BusinessRuntime.can(permission);
@@ -634,7 +665,7 @@
       const changed = selected !== name;
       if(changed && notify && !canSelectTab(name))return false;
       selected = name;
-      general.hidden = name !== "general"; if (observations) observations.hidden = name !== "observations";
+      general.hidden = name !== "general"; actions.hidden = name !== "general"; if (observations) observations.hidden = name !== "observations";
       for (const [tab, active] of [[generalTab, name === "general"], [observationsTab, name === "observations"]]) {
         if (!tab) continue;
         tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
@@ -660,8 +691,10 @@
       if (Object.hasOwn(next, "objectName")) objectName = String(next.objectName || "").trim();
       const [label, article] = FAMILIES[family];
       const subject = CONTEXTS[descriptor.context] || label;
+      kind.textContent = objectName && objectName !== label ? subject : "";
+      kind.hidden = !kind.textContent;
       title.textContent = state.mode === "create" ? `${article} ${label.toLocaleLowerCase("fr")}`
-        : objectName && objectName !== label ? `${subject} — ${objectName}` : subject;
+        : objectName || subject;
       tabs.setAttribute("aria-label", `Rubriques ${subject}`);
     }
     function sync(next = {}) {
@@ -679,6 +712,7 @@
         : state.uncertain ? "uncertain" : state.forbidden ? "forbidden" : state.conflict ? "conflict"
         : state.error ? "error" : !writable ? "readonly" : state.dirty ? "dirty" : "ready";
       element.dataset.state = phase;
+      element.dataset.mode = state.mode;
       element.setAttribute("aria-busy", String(busy)); fieldset.disabled = busy || state.uncertain || !writable;
       save.hidden = !writable || !submitAction;
       saveBlocked = save.hidden || busy || blocked;
@@ -755,5 +789,5 @@
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { create, validate, fromFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
+  return { create, validate, fromFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });
