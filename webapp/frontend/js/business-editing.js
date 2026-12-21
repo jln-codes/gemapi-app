@@ -317,11 +317,14 @@
     }
     return result;
   }
-  async function firstObservation({api, view, key, held, changed, live, creationId, geometryFactory}) {
+  async function firstObservationSpec(api,key,id) {
+    if (id) return null;
     const child = children(api,key).find(item => item.family === "observations");
-    if (!child) return null;
-    const spec = await api.loadForm("observations");
-    if (!live()) return null;
+    return child ? {child,spec:await api.loadForm("observations")} : null;
+  }
+  function firstObservation({api, view, key, held, changed, live, creationId, geometryFactory, observationSpec}) {
+    if (!observationSpec || !live()) return null;
+    const {child,spec} = observationSpec;
     const block = section(view.fieldset,"Première observation");
     block.classList.add("first-observation");
     const box = check(block,"Ajouter une première observation",Boolean(held?.firstObservation));
@@ -724,5 +727,5 @@
       }
     } catch(e) { if (block.isConnected) block.textContent = e.message; }
   }
-  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservation};
+  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservationSpec,firstObservation};
 })();

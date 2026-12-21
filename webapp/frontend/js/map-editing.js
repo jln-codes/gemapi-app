@@ -27,8 +27,11 @@
       if (!discard()) return;
       const seq = generation;
       opening = key;
-      let spec;
-      try { spec = await api.loadForm(key, id); }
+      let spec, observationSpec;
+      try {
+        spec = await api.loadForm(key, id);
+        observationSpec = await BusinessEditing.firstObservationSpec(api,key,id);
+      }
       finally { if (seq === generation) opening = null; }
       if (seq !== generation || MapGeometryEditor.busy(map)) return;
       const owner = api.owner();
@@ -198,15 +201,12 @@
           canErase: () => live() && !editor.pending && !editor.uncertain,
           changed,
         });
-      view.save.disabled = true;
-      follow = id ? null : await BusinessEditing.firstObservation({api,view,key,held,creationId,changed,live,
+      follow = BusinessEditing.firstObservation({api,view,key,held,creationId,changed,live,observationSpec,
         geometryFactory:(child,field,srid,enabled) => MapGeometryEditor.create({
           map,panel,view:{...child,setStatus:view.setStatus},field,srid,request:api.send,types:[...new Set(field.types.map(t=>t.replace("Multi","")))],
           key:"observations",button:api.button,original:()=>null,
           available:()=>live() && enabled() && !editor.pending && !editor.uncertain,changed,
         })});
-      if (!live()) {follow?.dispose(); return;}
-      view.save.disabled = false;
       editor.hold = () => {
         if (!editor.dirty && !editor.pending && !geometryEditor?.active()) return;
         const values = {},

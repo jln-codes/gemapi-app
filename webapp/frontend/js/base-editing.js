@@ -22,6 +22,7 @@
       if (!api.capabilities.get(key)?.[id ? "edition" : "creation"]) return false;
       const token = ++seq;
       const spec = await api.loadForm(key,id);
+      const observationSpec = await BusinessEditing.firstObservationSpec(api,key,id);
       if (token !== seq) return false;
       const owner = api.owner();
       const held = api.recover(owner,"base",key,id,draft => {
@@ -69,7 +70,7 @@
       }
       if (id) view.setContextActions([api.compareLink(key, id)]);
       const gallery = PhotoCollection.create(api, view.extensions, key, record, held, () => {current.dirty = true;});
-      const follow = id ? null : await BusinessEditing.firstObservation({api,view,key,held,creationId,
+      const follow = BusinessEditing.firstObservation({api,view,key,held,creationId,observationSpec,
         changed:()=>{current.dirty=true;},live:isCurrent});
       if (!isCurrent()) return false;
       host.replaceChildren(view.element);

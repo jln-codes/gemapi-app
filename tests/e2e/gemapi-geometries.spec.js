@@ -155,6 +155,12 @@ async function sample(page, method, index, lng, accuracy = 5) {
 test("Candidat Point : visibilité par type, précision, réessai, annulation et retour tardif", async ({
   page,
 }) => {
+  // Une lecture distante de la première observation ne doit pas exposer un
+  // formulaire parent dont les sélecteurs ne sont pas encore raccordés.
+  await page.route("**/api/edition/observations/formulaire", async route => {
+    await new Promise(resolve=>setTimeout(resolve,300));
+    await route.continue();
+  });
   const { type, point, save } = await start(page, true);
   for (const kind of ["LineString", "Polygon", "Point", "Polygon", "Point"]) {
     await type.selectOption(kind);
