@@ -127,8 +127,11 @@
     });
     position.classList.add("geometry-method-button");
     controls.methods.append(position);
+    const ownGeometryActions = document.createElement("div");
+    ownGeometryActions.className = "entity-form__geometry-actions";
+    controls.block.append(ownGeometryActions);
     const adjust = button("Ajuster les sommets existants", () => editShape("adjust", effective(), adjust));
-    controls.commands.append(adjust);
+    ownGeometryActions.append(adjust);
     const draw = EntityGeometryDraft.create({
       map,
       L,
@@ -229,7 +232,7 @@
       erase = button("Effacer la géométrie propre", () => {
         if (effective() && mayErase() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
       });
-      controls.commands.append(erase);
+      ownGeometryActions.append(erase);
       if (key === "desordres") {
         originNotice = document.createElement("p");
         originNotice.className = "entity-form__help";
@@ -341,7 +344,8 @@
         applyGeometry:commit,
       });
       entry.sync({writable:true,busy:false});
-      view.form.addEventListener("change", () => entry.refresh());
+      view.form.addEventListener("change", refresh);
+      view.form.addEventListener("input", refresh);
     }
     draw.renderOriginal();
     refresh();

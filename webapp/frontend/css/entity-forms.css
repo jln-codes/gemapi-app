@@ -302,3 +302,12 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
 @media (max-width:699px) {
   .entity-form__context-actions > a { min-height:2.75rem; }
 }
+.entity-form__geometry > .entity-form__geometry-actions button {
+  max-width:100%; overflow-wrap:anywhere; font:inherit; font-weight:600;
+  color:var(--app-green-dark); background:var(--app-white);
+  border:1px solid var(--app-border-dark); border-radius:.3rem; padding:.45rem .65rem;
+}
+@media (max-width:699px) {
+  .entity-form__geometry > .entity-form__geometry-actions button { min-height:2.75rem; }
+}
+.entity-form__geometry > .entity-form__geometry-actions:not(:has(> :not([hidden]))) { display:none; }
