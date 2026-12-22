@@ -549,3 +549,140 @@ test("UI-01C · Galeries relationnelles et fiche compacte", async ({page}) => {
   await shot(page,"pwa-edition-sombre");
   await action(form,"Annuler").click();
 });
+
+// La commande cartographique renseigne le même début métrique que Base.
+async function boundaryFixture(page) {
+  await expect.poll(()=>page.evaluate(()=>GemapiEditing.capabilities.get("digues")?.creation)).toBe(true);
+  return page.evaluate(async () => {
+    const source = (await GemapiEditing.loadForm('digues','00000000-0000-4000-8000-000000000910')).objet;
+    const xy = proj4('EPSG:4326',EntityGeometryDraft.projectedCRS[2154],source.champs.geom.coordinates[0]);
+    const points = [[0,0],[150,0],[150,180],[240,180]].map(([x,y])=>
+      proj4(EntityGeometryDraft.projectedCRS[2154],'EPSG:4326',[xy[0]+x,xy[1]+y]));
+    const axis = await GemapiEditing.mutation('digues',null,{date_debut:'2024-01-01',designation:'Digue bornage cartographique',
+      systeme_endiguement_id:source.champs.systeme_endiguement_id,geom:{type:'LineString',coordinates:points}},
+      {creation_id:crypto.randomUUID()});
+    const first = await GemapiEditing.mutation('troncons_virtuels',null,{digue_id:axis.id,debut_m:0,designation:'Origine'},
+      {creation_id:crypto.randomUUID(),revision_trace:axis.revision,revision_troncons:axis.decoupage.revision});
+    return first.digue;
+  });
+}
+async function openBoundaryForm(page,axisId) {
+  await page.goto('/carte?entity=digues&id='+axisId);
+  const detail = page.locator('#map-read-detail');
+  await detail.getByText('Ajouter à cette fiche',{exact:true}).click();
+  await detail.getByRole('button',{name:'Créer · Tronçons',exact:true}).click();
+  const form = page.locator('#terrain-edition');
+  await expect(form.locator('[name=debut_m]')).toBeVisible();
+  return form;
+}
+async function axisPoint(page,fraction) {
+  const path = page.locator('.leaflet-map-candidate-pane path[stroke="#153e52"]').first();
+  await expect(path).toBeVisible();
+  return path.evaluate((element,f)=>{
+    const point=element.getPointAtLength(element.getTotalLength()*f).matrixTransform(element.getScreenCTM());
+    return {x:point.x,y:point.y};
+  },fraction);
+}
+test('Borne cartographique, prévisualisation, annulation et précision conservée',async ({page},info)=>{
+  await page.setViewportSize({width:1280,height:850});
+  await login(page);
+  const axis = await boundaryFixture(page);
+  const form = await openBoundaryForm(page,axis.id);
+  await form.locator('[name=designation]').fill('Tronçon cartographique');
+  const start = form.locator('[name=debut_m]');
+  await start.fill('25.123456789');
+  const choose = form.getByRole('button',{name:'Choisir la borne sur la carte'});
+  const finish = page.locator('#finish-editor-map-interaction');
+  await choose.click();
+  await expect(page.locator('#map')).toHaveClass(/geometry-drawing-surface/);
+  expect(await page.locator('#map').evaluate(el=>getComputedStyle(el).cursor)).toContain('16 16');
+  let point = await axisPoint(page,1);
+  await page.mouse.click(point.x,point.y);
+  await expect(finish).toBeDisabled();
+  await expect(page.locator('#editor-map-interaction-status')).toContainText('fin du tracé');
+  point = await axisPoint(page,.58);
+  await page.mouse.move(point.x+3,point.y);
+  await page.mouse.click(point.x+3,point.y);
+  await expect(finish).toBeEnabled();
+  await expect(page.locator('#editor-map-interaction-status')).toContainText('Borne accrochée');
+  await page.screenshot({path:info.outputPath('borne-previsualisation.png')});
+  await page.locator('#cancel-editor-map-interaction').click();
+  await expect(start).toHaveValue('25.123456789');
+  await expect(page.locator('#map')).not.toHaveClass(/geometry-drawing-surface/);
+  const before = await page.evaluate(async id=>(await GemapiEditing.loadForm('digues',id)).objet,axis.id);
+  expect(before.decoupage).toEqual(axis.decoupage);
+  await choose.click();
+  point = await axisPoint(page,.58);
+  await page.mouse.click(point.x,point.y);
+  await finish.click();
+  const metres = Number(await start.inputValue());
+  expect(metres).toBeGreaterThan(150);
+  expect(metres).toBeLessThan(330);
+  expect(metres).not.toBe(Math.round(metres));
+  await page.screenshot({path:info.outputPath('borne-formulaire.png')});
+  await form.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await page.locator('.business-dialog').getByRole('button',{name:'Confirmer',exact:true}).click();
+  await expect(form).toHaveCount(0);
+  const after = await page.evaluate(async id=>(await GemapiEditing.loadForm('digues',id)).objet,axis.id);
+  expect(after.decoupage.troncons.map(row=>row.debut_m)).toEqual([0,metres]);
+  expect(after.decoupage.troncons[0].fin_m).toBe(metres);
+  const segment = after.decoupage.troncons[1];
+  await page.goto('/carte?entity=troncons_virtuels&id='+segment.id);
+  await page.locator('#map-read-detail').getByRole('button',{name:'Modifier',exact:true}).click();
+  await expect(form.locator('[name=debut_m]')).toHaveValue(String(metres));
+  await form.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await expect(form).toHaveCount(0);
+  expect((await page.evaluate(async id=>(await GemapiEditing.loadForm('digues',id)).objet,axis.id)).decoupage).toEqual(after.decoupage);
+  // Une modification du découpage entre report et confirmation ne doit pas
+  // être masquée par une relecture silencieuse des révisions au moment du POST.
+  await openBoundaryForm(page,axis.id);
+  await choose.click();
+  point = await axisPoint(page,.39);
+  await page.mouse.click(point.x,point.y);
+  await finish.click();
+  const held = await start.inputValue();
+  await page.evaluate(async parent=>GemapiEditing.mutation('troncons_virtuels',null,{digue_id:parent.id,debut_m:10.1234},
+    {creation_id:crypto.randomUUID(),revision_trace:parent.revision,revision_troncons:parent.decoupage.revision}),after);
+  await form.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await expect(form).toContainText('Le tracé ou ses subdivisions ont changé.');
+  await expect(start).toHaveValue(held);
+  expect((await page.evaluate(async id=>(await GemapiEditing.loadForm('digues',id)).objet,axis.id)).decoupage.troncons.length).toBe(3);
+});
+
+test.describe('Bornage tactile du dossier terrain',()=>{
+  test.use({hasTouch:true,viewport:{width:390,height:844}});
+  test('Borne cartographique hors connexion et réintégration de la saisie',async ({page,context},info)=>{
+    test.setTimeout(180000);
+    await login(page);
+    const axis = await boundaryFixture(page);
+    await page.addInitScript(()=>{
+      const media=window.matchMedia.bind(window);
+      window.matchMedia=q=>q==='(display-mode: standalone)'?
+        {matches:true,addEventListener(){},removeEventListener(){}}:media(q);
+    });
+    await page.goto('/carte?entity=digues&id='+axis.id);
+    await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+    const {prepare}=require('./fixtures/prepare-field');
+    await prepare(page,['digues'],0,axis.id);
+    await context.setOffline(true);
+    try {
+      const form = await openBoundaryForm(page,axis.id);
+      await form.locator('[name=designation]').fill('Tronçon tactile');
+      await form.getByRole('button',{name:'Choisir la borne sur la carte'}).tap();
+      await expect(page.locator('#editor-panel')).toBeHidden();
+      const point = await axisPoint(page,.72);
+      await page.touchscreen.tap(point.x,point.y);
+      await expect(page.locator('#editor-map-interaction-status')).toContainText('Borne accrochée');
+      await page.screenshot({path:info.outputPath('borne-tactile.png')});
+      await page.locator('#finish-editor-map-interaction').tap();
+      const metres=Number(await form.locator('[name=debut_m]').inputValue());
+      expect(metres).toBeGreaterThan(150);
+      await form.getByRole('button',{name:'Enregistrer',exact:true}).tap();
+      await expect(page.locator('[data-count=pending]')).toHaveText('1');
+      await context.setOffline(false);
+      await expect(page.locator('[data-count=synced]')).toHaveText('1',{timeout:60000});
+      const saved=await page.evaluate(async id=>(await GemapiEditing.loadForm('digues',id)).objet,axis.id);
+      expect(saved.decoupage.troncons.map(row=>row.debut_m)).toEqual([0,metres]);
+    } finally { await context.setOffline(false); }
+  });
+});

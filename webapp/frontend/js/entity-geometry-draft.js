@@ -184,7 +184,7 @@
     for (const [i, measure] of (detail.reperage_metrique || []).entries()) {
       const row = doc.createElement("p");
       const label = detail.reperage_metrique.length === 1 ? "Position" : (i ? "Fin" : "Début");
-      const metres = value => Math.round(value).toLocaleString("fr-FR") + "\u00a0m";
+      const metres = value => EntityFormView.readMeasure("longueur_m",value);
       row.textContent = measure.depuis_debut_m == null
         ? label + " · projection sur l’axe non univoque."
         : label + " projetée sur le tracé de la digue · " +
@@ -302,7 +302,7 @@
         referenceOptions = options;
         for (const controls of bornage.endpoints) controls.borne.replaceChildren(
           ...choices.map(borne => new Option(borne.libelle, borne.id)));
-        bornage.notice.textContent = "Longueur de l’axe · " + options.longueur + " m";
+        bornage.notice.textContent = "Longueur de l’axe · " + EntityFormView.readMeasure("longueur_m",options.longueur);
         if (heldMetric) restoreMetric();
         render();
       }, error => {

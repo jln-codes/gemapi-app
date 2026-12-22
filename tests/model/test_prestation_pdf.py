@@ -47,6 +47,12 @@ def text_pages(content):
 
 
 class PrestationPdfTest(TestCase):
+    def test_arrondi_metrique_sans_conversion_des_quantites(self):
+        from gemapi.reports.prestation_pdf import _mesures, _quantity, _sector_line
+        self.assertIn("Longueur cartographiée : 61 m", _mesures({"longueur_m":60.5}))
+        self.assertIn("1 235 m", _sector_line({"label":"A", "longueur_m":1234.56789}))
+        self.assertEqual(_quantity("60.500001", "m"), "60,500001 m")
+
     def test_detail_echappe_textes_et_preserve_intersections_et_photos(self):
         image = BytesIO()
         Image.new("RGB", (192, 192), "green").save(image, format="JPEG")
@@ -56,7 +62,7 @@ class PrestationPdfTest(TestCase):
         ))
         text = " ".join(" ".join(pages).split())
         for label in ("Prestation témoin", "Crête témoin (partie physique)", "Digue témoin", "320,00000000001 m",
-                      "Intervention indépendante & vérifiée <notice>", "50,0 m", "250,0 m", "Original carré",
+                      "Intervention indépendante & vérifiée <notice>", "50 m", "250 m", "Original carré",
                       "Photographie indisponible", "Témoin indisponible"):
             with self.subTest(label=label):
                 self.assertIn(label, text)
@@ -80,9 +86,9 @@ class PrestationPdfTest(TestCase):
             self.assertIn("Territoire / mesures", page)
             self.assertIn(f"Page {index} / {len(pages)}", page)
         text = " ".join(" ".join(pages).split())
-        self.assertIn("Longueur cartographiée : 300,0 m", text)
-        self.assertIn("Intersection avec Tronçon A : 50,0 m", text)
-        self.assertIn("Intersection avec Tronçon B : 250,0 m", text)
+        self.assertIn("Longueur cartographiée : 300 m", text)
+        self.assertIn("Intersection avec Tronçon A : 50 m", text)
+        self.assertIn("Intersection avec Tronçon B : 250 m", text)
         self.assertIn("Quantité déclarée : 320,00000000001 m", text)
 
     def test_pagination_d_une_description_longue_et_annulation(self):

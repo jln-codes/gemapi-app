@@ -200,6 +200,7 @@ for (const kind of ["Point", "LineString", "Polygon"])
     await draw.click();
     await expect(form).toBeVisible();
     await expect(page.locator("#editor-panel")).toHaveJSProperty("inert", true);
+    expect(await page.locator("#map").evaluate(el=>getComputedStyle(el).cursor)).toContain("16 16");
     const clicks = [
       [150, 180],
       [240, 185],
@@ -208,6 +209,7 @@ for (const kind of ["Point", "LineString", "Polygon"])
     for (const [x, y] of clicks) await page.locator("#map").click({ position: { x, y } });
     await finish(page).click();
     await expect(draw).toBeFocused();
+    expect(await page.locator("#map").evaluate(el=>getComputedStyle(el).cursor)).toBe("grab");
     const g = await save();
     expect(g.type).toBe(kind);
     if (kind === "LineString") expect(g.coordinates).toHaveLength(2);
@@ -266,6 +268,7 @@ test("Ajustement conservé quand un redessin est annulé", async ({ page }) => {
   const { form, draw, save } = await start(page, false, { type: "Point", coordinates: [2.6, 48.2] });
   await form.getByText("Déplacer", { exact: true }).click();
   const marker = page.locator(".leaflet-marker-draggable").last();
+  expect(await marker.evaluate(el=>getComputedStyle(el).cursor)).toBe("move");
   const rect = await marker.boundingBox();
   expect(rect).toBeTruthy();
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);

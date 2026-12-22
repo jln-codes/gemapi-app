@@ -17,6 +17,33 @@
       distances.push(distances[i-1] + Math.hypot(points[i][0]-x, points[i][1]-y));
     }
     const length = distances.at(-1);
+    // La projection se fait dans le même SCR métrique que la segmentation.
+    function nearest(coordinates) {
+      if (!Number.isFinite(length) || length <= 0) throw absent();
+      let position;
+      try { position = proj4("EPSG:4326", definition, coordinates); }
+      catch { return null; }
+      if (!position.every(Number.isFinite)) return null;
+      let best = null, ambiguous = false;
+      for (let i=1; i<points.length; i++) {
+        const a = points[i-1], b = points[i];
+        const dx = b[0]-a[0], dy = b[1]-a[1];
+        const squared = dx*dx + dy*dy;
+        if (!squared) continue;
+        const ratio = Math.max(0, Math.min(1, ((position[0]-a[0])*dx + (position[1]-a[1])*dy)/squared));
+        const foot = [a[0]+ratio*dx, a[1]+ratio*dy];
+        const distance = Math.hypot(position[0]-foot[0], position[1]-foot[1]);
+        const metres = distances[i-1]+ratio*Math.sqrt(squared);
+        if (!best || distance < best.distance-1e-8) {
+          best = {distance, metres};
+          ambiguous = false;
+        } else if (Math.abs(distance-best.distance) <= 1e-8 && Math.abs(metres-best.metres) > 1e-6) {
+          ambiguous = true;
+        }
+      }
+      if (!best || ambiguous) return null;
+      return {...best, coordinates:at(best.metres)};
+    }
     function at(m) {
       if (!(length > 0 && m >= 0 && m <= length + 1e-6)) throw new Error("Distance hors de l’axe préparé.");
       if (m >= length) return source.coordinates.at(-1);
@@ -25,7 +52,7 @@
       return proj4(definition,"EPSG:4326",points[i-1].map((x,j) => x + ratio*(points[i][j]-x)));
     }
     return {
-      longueur: length,
+      longueur: length, nearest,
       section(start,end) {
         return {type:"LineString",coordinates:[at(start),...source.coordinates.filter((_,i) =>
           distances[i] > start && distances[i] < end),at(end)]};
@@ -42,6 +69,21 @@
         return {longueur:length, signature, digue_id:record.state.id, points:positions,source_geometry:source};
       },
     };
+  }
+  // Projection de consultation seulement : PostgreSQL valide la segmentation à l’écriture.
+  function proposedDivision(rows, length, identifier, start) {
+    const index = rows.findIndex(row => row.id === identifier);
+    if (!Number.isFinite(length) || !Number.isFinite(start) || start < 0 || start >= length)
+      throw new Error("La borne de début doit précéder la fin du tracé.");
+    if ((!rows.length || index === 0) && start !== 0)
+      throw new Error("Le premier tronçon commence à l’origine de la digue (0 m).");
+    if (rows.some(row => row.id !== identifier && Math.abs(row.debut_m-start) <= 1e-6))
+      throw new Error("Une borne existe déjà à cet emplacement.");
+    if (index > 0 && (start <= rows[index-1].debut_m || (rows[index+1] && start >= rows[index+1].debut_m)))
+      throw new Error("La nouvelle borne doit rester entre les bornes voisines.");
+    const proposed = [...rows.filter(row => row.id !== identifier), {id:identifier, debut_m:start}]
+      .sort((a,b) => a.debut_m-b.debut_m);
+    return proposed.map((row,i) => ({...row, fin_m:proposed[i+1]?.debut_m ?? length}));
   }
   function create(data, store) {
     const rows = Object.values(data.records).filter(row => !row.removed && !row.detached);
@@ -188,5 +230,5 @@
     }
     return {read, hierarchy};
   }
-  window.FieldMap = {create, axis};
+  window.FieldMap = {create, axis, proposedDivision};
 })();

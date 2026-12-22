@@ -488,7 +488,15 @@ class Operations(DisposableDemo, unittest.TestCase):
                     json={**division(one["digue"]),"champs":{obsolete:None}}),422)
                 self.assertIn("Champ inconnu",rejected["detail"])
             insert(state, 20, 409)
-            two = insert(one["digue"], 20)
+            precise = 20.1234567890123
+            preview = self.check(c.post("/api/edition/troncons_virtuels/previsualisation", json={
+                **division(one["digue"]), "creation_id":uid(),
+                "champs":{"digue_id":state["id"],"debut_m":precise}}))
+            self.assertEqual(preview["digue"]["decoupage"]["troncons"][0]["fin_m"],precise)
+            self.assertEqual(self.form(c,"digues",state["id"])["decoupage"],one["digue"]["decoupage"])
+            two = insert(one["digue"], precise)
+            self.assertEqual(two["champs"]["debut_m"],precise)
+            self.assertEqual(two["digue"]["decoupage"]["troncons"][0]["fin_m"],precise)
             three = insert(two["digue"], 50)
             moved = self.check(c.put(url+"/"+two["id"], headers={**terrain,**match(two),"Operation-Id":uid()},
                 json={**division(three["digue"]), "champs":{"debut_m":30}}))

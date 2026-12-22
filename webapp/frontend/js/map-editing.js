@@ -37,7 +37,8 @@
       const owner = api.owner();
       const {fixed = {}, parent: returnTo, contextLabel} = context;
       let state = held?.state || spec.objet,
-        geometryEditor = null, follow = null,
+        geometryEditor = null, boundary = null, follow = null,
+        boundaryProof = held?.boundaryProof,
         restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
       const draftId = held?.draftId || crypto.randomUUID();
@@ -99,6 +100,7 @@
         dispose() {
           follow?.dispose();
           geometryEditor?.dispose();
+          boundary?.dispose();
           view.element.remove();
           removeEventListener("beforeunload", warn);
         },
@@ -230,7 +232,7 @@
           gallery: gallery?.snapshot(uploads),
           uploads,
           initial: new Map(initial),
-          business:business.snapshot(),
+          business:business.snapshot(), boundaryProof,
           ...geometryEditor?.capture(),
           uncertain: editor.pending || editor.uncertain,
         });
@@ -290,6 +292,41 @@
         view.form.addEventListener("input", updateObservationGeometry);
         updateObservationGeometry();
       }
+      if (key === "troncons_virtuels") {
+        const start = view.controls.get("debut_m");
+        const target = () => fixed.digue_id || state?.champs.digue_id || view.controls.get("digue_id")?.value;
+        let loading = false;
+        const choose = api.button("Choisir la borne sur la carte", async () => {
+          if (!live() || editor.pending || editor.uncertain || loading || MapGeometryEditor.busy(map)) return;
+          const parentId = target();
+          if (!parentId) { view.setStatus("Choisissez la digue de rattachement.",true); return; }
+          loading = true;
+          choose.disabled = true;
+          try {
+            const {objet:axis} = await api.loadForm("digues",parentId);
+            if (!live() || editor.pending || editor.uncertain || target() !== parentId) return;
+            if (!axis?.decoupage) throw new Error("Préparez le découpage complet de la digue.");
+            const proof = {revision_trace:axis.revision,revision_troncons:axis.decoupage.revision};
+            if (state?.division && (state.division.revision_trace !== proof.revision_trace ||
+                state.division.revision_troncons !== proof.revision_troncons))
+              throw new Error("Le tracé ou le découpage a changé. Rouvrez la fiche avant de choisir la borne.");
+            boundary = MapGeometryEditor.selectBoundary({map,panel,trigger:choose,axis,srid:spec.srid,
+              identifier:state?.id || creationId,
+              onAccept:metres => {
+                boundaryProof = {parentId,...proof};
+                start.value = String(metres);
+                start.dispatchEvent(new Event("input",{bubbles:true}));
+                view.setStatus("Borne reportée dans la saisie. Vérifiez le découpage puis enregistrez.");
+              },onClose:() => {boundary = null;}});
+          } catch(error) { if (live()) view.setStatus(error.message,true); }
+          finally { loading = false; if (live()) choose.disabled = false; }
+        });
+        choose.classList.add("entity-form__button");
+        start.after(choose);
+        view.controls.get("digue_id")?.addEventListener("change",() => {
+          if (boundaryProof?.parentId !== target()) boundaryProof = undefined;
+        });
+      }
       const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,fixed,
         changed,report:msg=>view.setStatus(msg,true),geometry:view.geometry?.block});
       if (geometryEditor && state && ["desordres","observations","prestations"].includes(key) &&
@@ -320,7 +357,13 @@
               Object.assign(changes, geometryEditor.changes(multi));
               if (changes[geom.name] && geometryEditor.sourceProof()) extras.source_geometrique = geometryEditor.sourceProof();
             }
-            if (key === "troncons_virtuels") Object.assign(extras, await api.division(api,state,changes));
+            if (key === "troncons_virtuels") {
+              const parentId = state?.champs.digue_id || changes.digue_id;
+              if (boundaryProof?.parentId === parentId) {
+                const {revision_trace,revision_troncons} = boundaryProof;
+                Object.assign(extras,{revision_trace,revision_troncons});
+              } else Object.assign(extras, await api.division(api,state,changes));
+            }
             if (key === "digues" && changes.geom && state?.decoupage?.troncons.length) {
               if ((api.local || spec.terrain) && !confirm("Conserver les bornes métriques existantes et demander leur revalidation à la synchronisation ?")) return;
               extras.revalider_decoupage = state.decoupage.revision;

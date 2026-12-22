@@ -7,6 +7,7 @@ aucune connexion métier et ne reçoit aucun identifiant de session.
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal, ROUND_HALF_UP
 from time import perf_counter
 
 from reportlab.lib import colors
@@ -47,7 +48,11 @@ def _quantity(value, unit):
 
 
 def _number(value, digits=1):
-    return "—" if value is None else f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
+    if value is None:
+        return "—"
+    if digits == 0:
+        value = Decimal(str(value)).to_integral_value(rounding=ROUND_HALF_UP)
+    return f"{value:,.{digits}f}".replace(",", " ").replace(".", ",")
 
 
 def _date_range(row):
@@ -91,7 +96,7 @@ def _mesures(row):
                              ("surface_m2", "Surface cartographiée", " m²")):
         val = row.get(key)
         if val is not None:
-            number = str(val) if key == "nombre_points" else _number(val)
+            number = str(val) if key == "nombre_points" else _number(val, 0 if key == "longueur_m" else 1)
             fields.append(f"{label} : {number}{unit}")
     mode = {"PROPRE": "Prestation", "PARENT": "Patrimoine de rattachement", "ASSOCIATIONS": "Objets associés"}.get(row.get("mode_geometrique"))
     fields.append(f"Emprise : {_text(mode or row.get('origine_mesures'))}")
@@ -101,14 +106,14 @@ def _mesures(row):
 
 
 def _sector_line(sector):
-    return (f"Intersection avec {sector['label']} : {_number(sector.get('longueur_m'))} m"
+    return (f"Intersection avec {sector['label']} : {_number(sector.get('longueur_m'), 0)} m"
             f" · {sector.get('points') or 0} contact(s) ponctuel(s)")
 
 
 def _totals_lines(totals):
     measures = []
     if totals.get("longueur_m") is not None:
-        measures.append(f"Somme des longueurs cartographiées : {_number(totals['longueur_m'])} m")
+        measures.append(f"Somme des longueurs cartographiées : {_number(totals['longueur_m'], 0)} m")
     if totals.get("surface_m2") is not None:
         measures.append(f"Somme des surfaces cartographiées : {_number(totals['surface_m2'])} m²")
     metrics = "  |  ".join(measures) or "Aucune mesure linéaire ou surfacique"

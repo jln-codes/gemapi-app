@@ -191,6 +191,37 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(db.execute("SELECT * FROM vue_resultats").fetchone()[2:],
                                      ("prestations","group",*lines[1]))
 
+    def test_export_borne_metrique_precise(self):
+        precise = 20.1234567890123
+        first, second = [row[0] for row in self.admin.execute("""
+            INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,0),(%s,%s) RETURNING id
+            """, (self.digues[0],self.digues[0],precise))]
+        for identifier in (first,second):
+            self.addCleanup(self.admin.execute,"DELETE FROM troncons_virtuels WHERE id=%s",(identifier,))
+        query = payload("troncons_virtuels", ("troncons_virtuels","debut_m"),
+                        ("troncons_virtuels","fin_m"), selected_ids=[str(second)])
+        with self.login("lecture") as client:
+            view = client.post("/api/data/view-query",json=query)
+            self.assertEqual(view.status_code,200,view.text)
+            values = view.json()["rows"][0]["values"]
+            self.assertEqual(values[0],precise)
+            exported = client.post("/api/data/export-csv",json=query)
+            self.assertEqual(exported.status_code,200,exported.text)
+            lines = list(csv.reader(io.StringIO(exported.content.decode("utf-8-sig")),delimiter=";"))
+            self.assertEqual(list(map(float,lines[1][1:])),values)
+            exported = client.post("/api/data/export-gpkg",json=query)
+            self.assertEqual(exported.status_code,200)
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)/"borne.gpkg"
+                path.write_bytes(exported.content)
+                with sqlite3.connect(path) as db:
+                    self.assertEqual(list(map(float,db.execute("SELECT * FROM vue_resultats").fetchone()[5:7])),values)
+                from osgeo import ogr
+                dataset = ogr.Open(str(path))
+                geometry = next(layer.GetNextFeature() for layer in dataset if layer.GetName() != "vue_resultats")
+                expected = self.admin.execute("SELECT ST_AsBinary(geom,'NDR') FROM troncons_virtuels_carte WHERE id=%s",(second,)).fetchone()[0]
+                self.assertEqual(bytes(geometry.GetGeometryRef().ExportToWkb(ogr.wkbNDR)),expected)
+
     def test_suivi(self):
         direct = self.admin.execute("""INSERT INTO observations(digue_id,date_observation)
                                       VALUES (%s,CURRENT_DATE) RETURNING id""",(self.digues[0],)).fetchone()[0]

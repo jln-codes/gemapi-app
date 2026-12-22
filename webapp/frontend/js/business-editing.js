@@ -62,12 +62,12 @@
   function measures(m) {
     return [["nombre_points","points"],["longueur_m","m"],["surface_m2","m²"]]
       .filter(([k]) => m?.[k] != null)
-      .map(([k,u]) => Number(m[k]).toLocaleString("fr-FR")+" "+(u==="points" && m[k]===1?"point":u)).join(" · ");
+      .map(([k,u]) => k === "longueur_m" ? EntityFormView.readMeasure(k,m[k]) : Number(m[k]).toLocaleString("fr-FR")+" "+(u==="points" && m[k]===1?"point":u)).join(" · ");
   }
-  function intervals(host, rows, reading = false) {
-    for (const row of rows) host.append(node("div",row.designation+" · "+
-      [row.debut_m,row.fin_m].map(x => Number(x).toLocaleString("fr-FR")).join(" – ")+" m · "+
-      (reading ? EntityFormView.readMeasure("longueur_m",row.longueur_m) : Number(row.longueur_m).toLocaleString("fr-FR")+" m")));
+  function intervals(host, rows) {
+    for (const row of rows) host.append(node("div",(row.designation ? row.designation+" · " : "")+
+      [row.debut_m,row.fin_m].map(x => EntityFormView.readMeasure("debut_m",x)).join(" – ")+" · "+
+      EntityFormView.readMeasure("longueur_m",row.longueur_m ?? row.fin_m-row.debut_m)));
   }
   function previewShape(host, shape, {basemap = false, isCurrent = () => true} = {}) {
     if (!shape) return;
@@ -452,7 +452,7 @@
       if (!associatedOffline) localParent = check(group,"Hériter du patrimoine de rattachement",saved?.localParent || false);
       group.append(node("small","La modification des associations nécessite une connexion et une fiche synchronisée."));
     }
-    if (key===segments && state) group.append(node("small","Fin calculée · "+state.champs.fin_m+" m"));
+    if (key===segments && state) group.append(node("small","Fin calculée · "+EntityFormView.readMeasure("fin_m",state.champs.fin_m)));
     function prepare(changes,extras) {
       extras.contexte = context;
       if (context==="terrain") delete changes.valid;
@@ -709,7 +709,7 @@
         const rights = api.capabilities.get(segments);
         if (rights?.creation || rights?.edition || rights?.suppression)
           block.append(api.button("Découpage de la digue",()=>divide(api,axis,done)));
-        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}],true);
+        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}]);
       }
       if (key==="prestations") {
         for (const disorders of [false,true]) {

@@ -172,11 +172,11 @@
           const quantities = Object.entries(balance.quantites).map(([unit, val]) => val + " " + unit);
           block.append(view.node("p", "", [
             balance.count + " fiches", balance.parties + " parties", balance.points + " points",
-            number(balance.longueur) + " m", number(balance.surface) + " m²", ...quantities,
+            EntityFormView.readMeasure("longueur_m",balance.longueur), number(balance.surface) + " m²", ...quantities,
           ].join(" · ")));
           for (const section of balance.secteurs) {
-            block.append(view.node("p", "", number(section.debut) + " – " + number(section.fin) +
-              " m · " + section.count + " fiches · " + number(section.longueur) + " m d’intersection · " +
+            block.append(view.node("p", "", EntityFormView.readMeasure("debut_m",section.debut) + " – " + EntityFormView.readMeasure("fin_m",section.fin) +
+              " · " + section.count + " fiches · " + EntityFormView.readMeasure("longueur_m",section.longueur) + " d’intersection · " +
               section.points + " points"));
           }
           load.remove();
@@ -468,7 +468,7 @@
       block.append(metrics);
       const dimensions = [];
       for (const [key,label,unit] of [["digues_km","Digues","km"],["sections_m","Sections","m"]]) {
-        if (mesures[key] != null) dimensions.push(label + " · " + statisticNumber.format(mesures[key]) + " " + unit);
+        if (mesures[key] != null) dimensions.push(label + " · " + (unit === "m" ? EntityFormView.readMeasure("longueur_m",mesures[key]) : statisticNumber.format(mesures[key]) + " " + unit));
       }
       if (dimensions.length) block.append(view.node("p","heritage-measures",dimensions.join("   /   ")));
       block.append(view.button("Statistiques de ce patrimoine", () => {
@@ -556,7 +556,7 @@
       if (families.includes("digues") && measurements.digues_km != null)
         metric("digues_km","Linéaire des digues",statisticNumber.format(measurements.digues_km) + " km");
       if (families.includes("ah_sections") && measurements.sections_m != null)
-        metric("sections_m","Longueur des cours d’eau AH",statisticNumber.format(measurements.sections_m) + " m");
+        metric("sections_m","Longueur des cours d’eau AH",EntityFormView.readMeasure("longueur_m",measurements.sections_m));
       if (families.includes("ah_stockage") && measurements.stockages_ha != null)
         metric("stockages_ha","Surface totale des zones de stockage AH",statisticNumber.format(measurements.stockages_ha) + " ha",
           [`${statisticNumber.format(measurements.stockages_m2)} m²`,
@@ -565,7 +565,7 @@
         for (const [key,label,unit] of [["prestations_points","Points des prestations",""],
           ["prestations_longueur_m","Longueurs historiques des prestations"," m"],
           ["prestations_surface_m2","Surfaces historiques des prestations"," m²"]]) {
-          if (measurements[key] != null) metric(key,label,statisticNumber.format(measurements[key])+unit);
+          if (measurements[key] != null) metric(key,label,(unit === " m" ? EntityFormView.readMeasure("longueur_m",measurements[key]) : statisticNumber.format(measurements[key])+unit));
         }
         const quantities = measurements.quantites_declarees || [];
         if (quantities.length) {

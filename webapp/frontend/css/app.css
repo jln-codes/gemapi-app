@@ -4627,7 +4627,15 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .territoire-dialog .territoire-choices input { width: auto; }
 #offline-consultation-modal.map-acquisition-owner,
 .map-page main.editor-map-mode :is(.navigation-panel, .navigation-tabs) { display: none; }
+/* Leaflet handles the navigation grab/grabbing states. All drawing tools use
+   the same dual-contrast cursor, with its hotspot at the centre of the cross. */
+.leaflet-container:is(.geometry-drawing-surface, .leaflet-crosshair) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 3V29M3 16H29' stroke='white' stroke-width='3'/%3E%3Cpath d='M16 3V29M3 16H29' stroke='%23182024' stroke-width='1'/%3E%3C/svg%3E") 16 16, crosshair;
+}
 .leaflet-container.geometry-drawing-surface .leaflet-pane .leaflet-interactive { pointer-events: none; }
+.leaflet-container :is(.leaflet-marker-draggable,.leaflet-editing-icon) { cursor: move; }
+.leaflet-dragging .leaflet-container, .leaflet-dragging .leaflet-container .leaflet-marker-draggable { cursor: grabbing; }
+.map-page main.editor-map-mode .map-crosshair { visibility: hidden; }
 @media (max-width: 699px) {
   .map-page main.editor-map-mode #editor-panel { display: none; }
   .map-page main.editor-open #editor-panel {
