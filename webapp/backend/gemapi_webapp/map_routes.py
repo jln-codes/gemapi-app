@@ -174,6 +174,14 @@ def register_map_routes(app, auth):
             fail(404, "Famille inconnue.")
         return db.relations(famille, id, offset, limite)
 
+    @app.get("/api/consultation/cartographie/{famille}")
+    def carte_print_roots(famille: str, db=read):
+        return db.print_roots(famille)
+
+    @app.get("/api/consultation/cartographie/{famille}/{id}")
+    def carte_print_scope(famille: str, id: UUID, db=read):
+        return geojson_response(db.print_scope(famille, id))
+
     @app.get("/api/consultation/{famille}/{id}/descendants")
     def carte_descendants(famille: str, id: UUID, db=read):
         return db.descendants(famille, id)

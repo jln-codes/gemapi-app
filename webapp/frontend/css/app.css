@@ -2570,183 +2570,169 @@ body.pwa-standalone #desordre-create-bornage {
 }
 
 .map-print-dialog {
-  width: 28rem;
+  width: 30rem;
 }
 
-.map-print-choice,
-.map-print-options {
-  border: 1px solid #cdd6dc;
-  border-radius: 0.25rem;
+.map-print-choice {
+  border: 1px solid var(--app-border, #cdd6dc);
+  border-radius: .25rem;
   display: flex;
   gap: 1rem;
   margin: 0;
-  padding: 0.65rem 0.75rem 0.75rem;
+  padding: .65rem .75rem .75rem;
 }
 
-.map-print-choice legend,
-.map-print-options legend {
-  color: #3b4852;
-  font-size: 0.82rem;
+.map-print-choice legend {
+  font-size: .82rem;
   font-weight: 650;
-  padding: 0 0.25rem;
+  padding: 0 .25rem;
 }
 
-.territoire-dialog .map-print-choice label,
-.territoire-dialog .map-print-options label {
+.territoire-dialog .map-print-choice label {
   align-items: center;
   display: flex;
   font-weight: 500;
-  gap: 0.35rem;
+  gap: .35rem;
 }
 
-.territoire-dialog .map-print-choice input,
-.territoire-dialog .map-print-options input {
+.territoire-dialog .map-print-choice input {
   box-shadow: none;
   margin: 0;
   padding: 0;
   width: auto;
 }
 
+.map-print-dialog select {
+  max-width: 100%;
+}
+
 .map-print-composition {
-  background: var(--app-white);
+  background: #fff;
+  color: #263831;
+  color-scheme: light;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 35px;
   left: -100000px;
   overflow: hidden;
   position: fixed;
   top: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.map-print-composition header {
+  flex: none;
+  border-bottom: 2px solid #345e50;
+  padding-bottom: 11px;
+}
+
+.map-print-family {
+  font-size: 19px;
+  font-weight: 600;
+  color: #476055;
+}
+
+.map-print-composition h1 {
+  font-size: 32px;
+  line-height: 1.16;
+  margin: 4px 0 0;
+  color: #28483f;
+  overflow-wrap: anywhere;
 }
 
 .leaflet-control-attribution {
   display: none;
 }
 
-.map-print-composition .leaflet-control-attribution {
-  display: block;
-  font-size: 14px;
-}
-
 .map-print-map {
-  height: 100%;
+  box-sizing: border-box;
+  border: 1px solid #87978d;
+  background: white !important;
+  flex: 1;
+  min-height: 160px;
   width: 100%;
 }
 
-.map-print-legend,
-.map-print-north,
-.map-print-scale {
-  background: rgb(255 255 255 / 94%);
-  color: #263744;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  position: absolute;
-  z-index: 1000;
+.map-print-composition footer {
+  flex: none;
+  color: #263831;
 }
 
 .map-print-legend {
-  border: 1px solid rgb(38 55 68 / 24%);
-  border-radius: 4px;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
   display: grid;
-  font-size: 18px;
-  gap: 7px;
-  padding: 14px;
-  right: 24px;
-  top: 24px;
-}
-
-.map-print-legend > strong:not(:first-child) {
-  border-top: 1px solid #cbd4da;
-  margin-top: 5px;
-  padding-top: 9px;
-}
-
-.map-print-weather-date {
-  color: #52636f;
-  font-size: 15px;
+  grid-template-columns: repeat(auto-fit,minmax(280px,1fr));
+  gap: 8px 18px;
+  font-size: 19px;
+  line-height: 1.18;
+  padding: 0 0 12px;
 }
 
 .map-print-legend-row {
   align-items: center;
   display: flex;
-  gap: 9px;
+  gap: 7px;
+  min-width: 0;
 }
 
-.map-print-symbol,
-.map-print-weather-swatch {
-  display: inline-block;
+.map-print-symbol-group {
+  display: flex;
+  gap: 4px;
+  align-items: center;
   flex: 0 0 auto;
 }
 
-.map-print-symbol.troncon,
-.map-print-symbol.desordre-line,
-.map-print-symbol.territory {
-  border-top: 5px solid;
-  width: 30px;
-}
-
-.map-print-symbol.troncon {
-  border-color: var(--legend-category-color);
-}
-
-.map-print-symbol.desordre-line {
-  border-color: #e4772f;
-}
-
-.map-print-symbol.territory {
-  border-color: #385f80;
-  border-top-width: 3px;
-}
-
-.map-print-symbol.point {
-  background: #c92f3c;
-  border: 2px solid var(--app-white);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px #8b1721;
+.map-print-symbol {
+  display: inline-block;
+  box-sizing: border-box;
   height: 15px;
-  margin: 0 8px;
+  width: 21px;
+  border: 2px solid;
+}
+
+.map-print-symbol.Point {
+  border-radius: 50%;
   width: 15px;
 }
 
-.map-print-symbol.desordre-polygon {
-  background: rgb(228 119 47 / 30%);
-  border: 3px solid #e4772f;
-  height: 18px;
-  width: 28px;
+.map-print-symbol.LineString {
+  height: 4px;
+  border: 0;
 }
 
-.map-print-symbol.weather,
-.map-print-weather-swatch {
-  background: #4b9fd8;
-  border: 1px solid #2f6f9d;
-  height: 17px;
-  width: 28px;
+.map-print-info {
+  border-top: 1px solid #aebcb1;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  box-sizing: border-box;
+  height: 48px;
+  padding-top: 8px;
+  color: #476055;
+  font-size: 18px;
+}
+
+.map-print-info strong {
+  margin-left: auto;
+  color: #345e50;
+  font-size: 22px;
 }
 
 .map-print-north {
-  align-items: center;
-  background: transparent;
-  display: flex;
-  flex-direction: column;
-  font-size: 28px;
-  left: 28px;
-  line-height: 1;
-  text-shadow: 0 1px 2px var(--app-white), 0 -1px 2px var(--app-white);
-  top: 24px;
-}
-
-.map-print-north span {
-  font-size: 50px;
-  line-height: 0.8;
+  font-size: 29px;
+  color: #263831;
+  font-weight: 700;
 }
 
 .map-print-scale {
-  border-bottom: 5px solid #263744;
-  border-left: 3px solid #263744;
-  border-right: 3px solid #263744;
-  bottom: 28px;
+  box-sizing: border-box;
+  border-bottom: 4px solid #263831;
+  border-left: 2px solid #263831;
+  border-right: 2px solid #263831;
   font-size: 18px;
   font-weight: 650;
-  left: 28px;
-  padding: 2px 5px 5px;
   text-align: center;
-  text-shadow: 0 1px 1px var(--app-white);
 }
 
 .optional-label {
@@ -4385,8 +4371,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
     padding: 0.75rem;
   }
 
-  .map-print-choice,
-  .map-print-options {
+  .map-print-choice {
     flex-wrap: wrap;
   }
 }

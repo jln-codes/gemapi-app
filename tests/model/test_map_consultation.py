@@ -252,6 +252,91 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     409,
                 )
 
+    def test_cartographie_patrimoniale_complete(self):
+        from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+        from gemapi_webapp.heritage import MANAGEMENT_PARENTS
+        from gemapi_webapp.map_reads import LAYERS, FAMILIES
+
+        signature, readable = self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()
+        self.assertEqual(signature, MODEL_SIGNATURE)
+        self.assertEqual(signature, "4906ad468f52de01d45688fc1c51a5b1")
+        self.assertTrue(readable)
+        # Reconstituer la filiation indépendamment des CTE de l'API.
+        def expected(root, identifier):
+            ids = {root:{identifier}}
+            expected = set()
+            excluded = {"troncons_virtuels","prestations","observations","photos"}
+            for family, parents in MANAGEMENT_PARENTS.items():
+                if family == root or family in excluded:
+                    continue
+                members = set()
+                for fk, parent in parents.items():
+                    if ids.get(parent):
+                        members.update(row[0] for row in self.admin.execute(
+                            sql.SQL("SELECT id FROM {} WHERE {}=ANY(%s)").format(
+                                sql.Identifier(family),sql.Identifier(fk)), (list(ids[parent]),)))
+                if not members:
+                    continue
+                ids[family] = members
+                if family in LAYERS:
+                    source = "desordres_effectifs" if family == "desordres" else family
+                    rows = self.admin.execute(sql.SQL("SELECT id FROM {} WHERE id=ANY(%s) AND date_fin IS NULL "
+                        "AND {} IS NOT NULL AND NOT ST_IsEmpty({})").format(sql.Identifier(source),
+                        sql.Identifier(FAMILIES[family].geom),sql.Identifier(FAMILIES[family].geom)), (list(members),))
+                    expected.update((family,str(row[0])) for row in rows)
+            return expected
+
+        root, digue = self.admin.execute("SELECT systeme_endiguement_id,id FROM digues ORDER BY id LIMIT 1").fetchone()
+        inherited = self.admin.execute("""INSERT INTO desordres(digue_id,date_debut,designation)
+            VALUES (%s,'2025-01-01','Témoin héritage cartographique') RETURNING id""",(digue,)).fetchone()[0]
+        archived = self.admin.execute("""INSERT INTO desordres(digue_id,date_debut,date_fin,designation)
+            VALUES (%s,'2024-01-01','2024-12-31','Témoin archive cartographique') RETURNING id""",(digue,)).fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=ANY(%s)",([inherited,archived],))
+        archived_component = self.admin.execute("""INSERT INTO cheminements(digue_id,date_debut,date_fin,
+            designation,geometry,type_cheminement_id)
+            SELECT id,'2024-01-01','2024-12-31','Composant archivé',geom,
+                (SELECT id FROM types_cheminement ORDER BY id LIMIT 1) FROM digues WHERE id=%s RETURNING id""",
+            (digue,)).fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM cheminements WHERE id=%s",(archived_component,))
+        empty = self.admin.execute("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','SE sans carte') RETURNING id").fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM systemes WHERE id=%s",(empty,))
+        url = "/api/consultation/cartographie"
+        with self.login("lecture") as client:
+            for family, identifier in (("systemes",root),("ah",self.admin.execute(
+                    "SELECT ah_id FROM ah_ouvrage ORDER BY id LIMIT 1").fetchone()[0])):
+                with self.subTest(family=family):
+                    response = client.get(f"{url}/{family}/{identifier}")
+                    self.assertEqual(response.status_code,200,response.text[:500])
+                    self.assertEqual(response.headers["cache-control"],"private, no-store")
+                    features = response.json()["features"]
+                    actual = {(feature["properties"]["famille"],feature["id"]) for feature in features}
+                    self.assertEqual(len(actual),len(features))
+                    self.assertEqual(actual,expected(family,identifier))
+                    self.assertNotIn(("desordres",str(archived)),actual)
+                    self.assertNotIn(("cheminements",str(archived_component)),actual)
+                    if family == "systemes":
+                        witness = next(f for f in features if f["id"] == str(inherited))
+                        self.assertEqual(witness["properties"]["origine"],"rattachement")
+                        original = self.admin.execute("SELECT ST_AsGeoJSON(ST_Transform(geometry,4326))::json "
+                            "FROM desordres_effectifs WHERE id=%s",(inherited,)).fetchone()[0]
+                        self.assertEqual(witness["geometry"],original)
+            self.assertEqual(client.get(f"{url}/systemes/{empty}").status_code,422)
+            self.admin.execute("UPDATE systemes SET date_fin='2025-01-01' WHERE id=%s",(empty,))
+            self.assertEqual(client.get(f"{url}/systemes/{empty}").status_code,404)
+            self.assertEqual(client.get(f"{url}/digues/{digue}").status_code,404)
+            self.assertEqual(client.get(f"{url}/systemes/{root}",headers={"X-Gemapi-Context":"invalide"}).status_code,409)
+        # Refus explicite d'une sélection trop volumineuse.
+        with self.login("lecture") as client, patch("gemapi_webapp.map_reads.MAX_PRINT_FEATURES",1):
+            self.assertEqual(client.get(f"{url}/systemes/{root}").status_code,413)
+        with self.login("lecture") as client:
+            self.admin.execute("REVOKE SELECT ON vegetation FROM milieux_consultation")
+            try:
+                self.assertEqual(client.get(f"{url}/systemes/{root}").status_code,403)
+            finally:
+                self.admin.execute("GRANT SELECT ON vegetation TO milieux_consultation")
+        with TestClient(create_app(),base_url=ORIGIN) as client:
+            self.assertEqual(client.get(f"{url}/systemes/{root}").status_code,401)
+
     def test_closed_inventory(self):
         self.assertEqual(len(PROTECTED_ROUTES), 90)
         self.assertFalse(OPEN_HISTORICAL & OPEN_BASE)

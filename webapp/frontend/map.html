@@ -431,35 +431,25 @@
         <form id="map-print-form" class="territoire-dialog map-print-dialog">
           <div class="editor-title">
             <div>
-              <strong id="map-print-modal-title">Imprimer la carte</strong>
+              <strong id="map-print-modal-title">Éditer une carte</strong>
             </div>
             <button id="close-map-print-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
           </div>
+          <label>Famille patrimoniale
+            <select name="family"><option value="systemes">Systèmes d’endiguement</option><option value="ah">Aménagements hydrauliques</option></select>
+          </label>
+          <label>Patrimoine <select name="patrimony" required></select></label>
+          <label>Fond cartographique <select name="basemap"></select></label>
           <fieldset class="map-print-choice">
-            <legend>Format</legend>
+            <legend>Format (orientation automatique)</legend>
             <label><input type="radio" name="print-format" value="A4" checked>A4</label>
             <label><input type="radio" name="print-format" value="A3">A3</label>
-          </fieldset>
-          <fieldset class="map-print-choice">
-            <legend>Orientation</legend>
-            <label><input type="radio" name="print-orientation" value="portrait" checked>Portrait</label>
-            <label><input type="radio" name="print-orientation" value="landscape">Paysage</label>
-          </fieldset>
-          <fieldset class="map-print-choice">
-            <legend>Sortie</legend>
-            <label><input type="radio" name="print-output" value="pdf" checked>PDF</label>
-            <label><input type="radio" name="print-output" value="png">PNG</label>
-          </fieldset>
-          <fieldset class="map-print-options">
-            <legend>Composition</legend>
-            <label><input type="checkbox" name="print-legend" checked>Légende</label>
-            <label><input type="checkbox" name="print-scale" checked>Échelle</label>
-            <label><input type="checkbox" name="print-north" checked>Flèche du Nord</label>
           </fieldset>
           <p id="map-print-message" class="editor-message" role="alert"></p>
           <div class="editor-actions">
             <button id="cancel-map-print-modal" type="button" class="secondary">Annuler</button>
-            <button id="submit-map-print" type="submit">Exporter</button>
+            <button id="submit-map-print-png" type="submit" value="png" class="secondary">Exporter PNG</button>
+            <button id="submit-map-print" type="submit" value="pdf">Exporter PDF</button>
           </div>
         </form>
       </div>
@@ -585,6 +575,7 @@
     <script src="/static/js/pwa-map-position.js"></script>
     <script src="/static/js/pwa-position-candidate.js"></script>
     <script src="/static/js/map-layer-controls.js"></script>
+    <script src="/static/js/map-print.js"></script>
     <script src="/static/js/pwa.js"></script>
     <script src="/static/js/login.js"></script>
     <script src="/static/js/change-feed.js"></script>

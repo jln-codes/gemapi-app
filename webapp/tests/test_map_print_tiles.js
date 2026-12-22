@@ -217,3 +217,37 @@ test('offline package print uses only its synthetic local route and refuses a mi
   assert(requests.every((url) => url.includes('/__offline-basemaps/')));
   layer.stopPrintTiles();
 });
+
+test('automatic orientation, degenerate geometry and projected aspect ratio', () => {
+  const {orientationForBounds,expandProjectedBounds,adaptLeafletBounds,niceScaleDistance} =
+    require('../frontend/js/map-print.js');
+  assert.equal(orientationForBounds({minX:0,maxX:100,minY:0,maxY:300}),'portrait');
+  assert.equal(orientationForBounds({minX:0,maxX:300,minY:0,maxY:100}),'landscape');
+  const raw = {minX:0,maxX:300,minY:0,maxY:100};
+  const fitted = expandProjectedBounds(raw,0.75);
+  assert.equal((fitted.maxX-fitted.minX)/(fitted.maxY-fitted.minY),.75);
+  assert(fitted.minY < raw.minY && fitted.maxY > raw.maxY);
+  const L = {CRS:{EPSG3857:{project:x=>x,unproject:x=>x}},point:(x,y)=>({x,y}),latLngBounds:(sw,ne)=>({sw,ne})};
+  const point = {x:1000,y:500};
+  const result = adaptLeafletBounds(L,{isValid:()=>true,getSouthWest:()=>point,getNorthEast:()=>point},2);
+  assert(result.sw.x < point.x && result.ne.y > point.y);
+  assert.equal((result.ne.x-result.sw.x)/(result.ne.y-result.sw.y),2);
+  assert.equal(niceScaleDistance(840),500);
+});
+
+test('legend lists actual family, dimensions and current disorder urgencies only',()=>{
+  require('../frontend/js/disorder-urgency-style.js');
+  require('../frontend/js/map-layer-controls.js');
+  const {legendItems}=require('../frontend/js/map-print.js');
+  const f=(famille,type,urgence)=>({properties:{famille,dernier_niveau_urgence_id:urgence},
+    geometry:{type,coordinates:[]}});
+  const entries=legendItems([f('digues','MultiLineString'),f('desordres','Point','RefUrgence:4'),
+    f('desordres','MultiPolygon','RefUrgence:4'),f('desordres','Point','RefUrgence:1')],{digues:'Digues'},
+    ['digues','desordres']);
+  assert.equal(entries.length,3);
+  assert.deepEqual([...entries[0].dimensions],['LineString']);
+  const urgent=entries.find(x=>x.urgency?.id==='RefUrgence:4');
+  assert.deepEqual([...urgent.dimensions],['Point','Polygon']);
+  assert.match(urgent.label,/Élevée/);
+  assert.equal(urgent.urgency.color,globalThis.DisorderUrgencyStyle.resolve('RefUrgence:4').color);
+});

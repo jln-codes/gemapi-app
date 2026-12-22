@@ -25,8 +25,6 @@
   const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
     key === "equipements_mesure" ? ["Point"] :
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
-  const category = key => ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
-    equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
   const labels = {date_debut:"Date de début",date_fin:"Date de fin",date_observation:"Date d’observation",
     date_photo:"Date de prise de vue",urgence_recente:"Urgence actuelle",type_desordre:"Type de désordre",
     categorie_desordre:"Catégorie",cote:"Côté",type_prestation:"Type de prestation",capture_le:"Acquisition du dessin",
@@ -84,7 +82,7 @@
     addEventListener("resize", measureTabs);
   }
 
-  function attach(map, incomingPosition, onFrameReady = () => {}) {
+  function attach(map, incomingPosition, onFrameReady = () => {}, getBasemap = () => null) {
     const field = FieldTerrain, editing = field.editor;
     let incomingTarget;
     try { incomingTarget = EntityNavigation.fromSearch(location.search); } catch { /* Lien incomplet. */ }
@@ -113,16 +111,19 @@
     let queue = Promise.resolve();
     // Une session possède une seule connexion SQL. Annuler avant d'entrer dans la file
     // évite de saturer le verrou en envoyant simultanément toutes les couches visibles.
-    function read(url, signal, {binary = false, body} = {}) {
+    function read(url, signal, {binary = false, body, onlineOnly = false} = {}) {
       const run = queue.then(async () => {
         for (const delay of [0,250,700]) {
           if (signal?.aborted) throw cancelled();
           if (delay) await new Promise(done => setTimeout(done,delay));
-          if (field.local || field.pending(url)) return field.localRead(url,body);
+          if (field.local || (!onlineOnly && field.pending(url))) {
+            if (onlineOnly) throw new Error("La génération de cartes nécessite une session connectée.");
+            return field.localRead(url,body);
+          }
           try { return await fetchPrivate(url,signal,binary,body); }
           catch (err) {
             if (signal?.aborted) throw cancelled();
-            if ((err instanceof TypeError || err.unavailable) && field.prepared) {
+            if (!onlineOnly && (err instanceof TypeError || err.unavailable) && field.prepared) {
               dispatchEvent(new Event("gemapi:network-failure"));
               return field.localRead(url,body);
             }
@@ -169,40 +170,15 @@
         prefs[key] = value; localStorage.setItem(name, JSON.stringify(prefs));
       } catch { /* Stockage facultatif. */ }
     }
-    function style(key, feature) {
-      if (key === "desordres") return DisorderUrgencyStyle.pathStyle(feature);
-      const palette = MapLayerControls.categoryStyle(category(key));
-      if (key === "troncons_virtuels") return {color:"#7d3993", weight:4, dashArray:"8 5"};
-      return {...palette.path, fillColor:palette.fillColor, fillOpacity:key === "communes" ? 0.035 : 0.35,
-        weight:key === "communes" ? 1 : 3};
-    }
     function draw(key, feature, selected = false) {
-      if (feature.geometry.type === "GeometryCollection") {
-        return L.featureGroup(feature.geometry.geometries.map(geometry => draw(key, {...feature, geometry}, selected)));
-      }
-      const type = feature.geometry.type.replace("Multi", "");
-      const pane = key === "communes" ? LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
-        selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
-        type === "Polygon" ? "gemapi-surfaces" : "overlayPane";
-      const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3} : style(key,feature);
-      return L.geoJSON(feature, {pane, interactive:!selected, style:options,
-        pointToLayer:(f, position) => {
-          if (key === "desordres" && !selected) {
-            const mark = document.createElement("span");
-            for (const [name,value] of Object.entries(DisorderUrgencyStyle.pointVariables(f))) mark.style.setProperty(name,value);
-            return L.marker(position,{pane,icon:L.divIcon({className:"desordre-point-marker", html:mark, iconSize:[18,18], iconAnchor:[9,9]})});
-          }
-          return L.circleMarker(position,{...options,pane,interactive:!selected,radius:selected ? 9 : 6,fillOpacity:0.85});
-        },
-        onEachFeature:(f, layer) => {
-          if (selected) return;
-          const title = document.createElement("span");
-          title.textContent = f.properties.libelle;
-          layer.bindTooltip(title);
-          layer.on("click", () => {
-            if (!MapGeometryEditor.busy(map)) perform(inspect(key,f.id));
-          });
-        }});
+      return MapLayerControls.businessLayer(L,key,feature,{selected,onEachFeature:(f,layer) => {
+        const title = document.createElement("span");
+        title.textContent = f.properties.libelle;
+        layer.bindTooltip(title);
+        layer.on("click", () => {
+          if (!MapGeometryEditor.busy(map)) perform(inspect(key,f.id));
+        });
+      }});
     }
     map.createPane("gemapi-surfaces").style.zIndex = "390";
     map.createPane("gemapi-selection").style.cssText = "z-index:610;pointer-events:none";
@@ -297,9 +273,18 @@
     const toolsMenu = $(".tools-menu");
     const toolsToggle = toolsMenu.querySelector("#toggle-tools-menu");
     const toolsList = toolsMenu.querySelector("#tools-menu-list");
+    const printDialog = MapPrint.createDialog({
+      L, getBasemap, order:Object.values(groups).flatMap(Object.keys),
+      getContext:() => !identity?.local && !field.local && !PwaGeolocation.isStandalone() ? identity?.context : null,
+      read:(url,signal) => read(url,signal,{onlineOnly:true}),
+      hydroUrl:() => catalogue.get("cours_eau")?.couche,
+    });
     for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
       if (action.dataset.toolAction === "import-sig") action.onclick = () => { openTools(false); perform(sigImport.open()); };
       else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show();};}
+      else if (action.dataset.toolAction === "print-map") action.onclick = () => {
+        openTools(false); printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
+      };
       else action.remove();
     }
 
@@ -729,7 +714,7 @@
             section.append(row); toggle = row.querySelector("input"); toggle.checked = false;
           } else {
             ({toggle} = MapLayerControls.createBusinessLayerToggle({map,layer:group,label,
-              geometryTypes:shapes(key),category:category(key),symbolClass:"",checked:false,container:section}));
+              geometryTypes:shapes(key),category:MapLayerControls.businessCategory(key),symbolClass:"",checked:false,container:section}));
           }
           toggle.dataset.mapLayer = key;
           toggle.onchange = () => {
@@ -1061,6 +1046,7 @@
       $("#heritage-loading").textContent = "Connectez-vous pour consulter le patrimoine.";
       setSearchOpen(false); searchButton.disabled = true;
       setPrivateTools(false);
+      printDialog.close();
       for (const item of layers.values()) { item.features = []; item.group.clearLayers(); map.removeLayer(item.group); }
       hideCommunes();
       resetTerritories();

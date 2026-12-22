@@ -62,3 +62,8 @@ Dans la légende de Carte, ouvrez **Statuts des prestations** pour choisir les i
 Dans **Suivi**, la case **Désordres** commande toute la couche. Dépliez les niveaux d’urgence pour filtrer la dernière observation du désordre. **Indéfini** est l’urgence initiale de chaque nouvelle observation. **Sans observation** indique un désordre encore sans suivi.
 
 Dans la loupe de Carte, ouvrez **Filtre communal** pour rechercher et sélectionner les communes. La sélection sert aux recherches. **Appliquer le filtre à la carte** l’applique aussi aux couches. **Afficher et localiser les communes** dessine et cadre la sélection. **Effacer le filtre** rétablit l’ensemble des communes. Dans la légende, les boutons **Localiser le contour** et **Localiser le bassin** affichent et cadrent leur périmètre. [Importation SIG](../../docs/GEMAPI-IMPORT-SIG.md)
+
+
+## Éditer une carte patrimoniale
+
+Dans **Carte → Outils → Éditer une carte**, choisissez un système d'endiguement ou un aménagement hydraulique actif, le fond et le format A4/A3. Le cadrage et l'orientation sont automatiques. Le document inclut les objets patrimoniaux et désordres actifs de ce patrimoine et le contexte hydrographique. Le contenu imprimé est indépendant du zoom et des cases de visibilité de la carte interactive. Exportez le PDF sur une page, ou l'image PNG. En cas de fond indisponible, choisissez explicitement « Sans fond » ou relancez l'export. La commande est disponible sur Carte Web avec une session connectée.

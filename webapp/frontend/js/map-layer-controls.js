@@ -58,6 +58,42 @@
     });
   }
 
+  function businessCategory(key) {
+    return ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
+      equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
+  }
+
+  function businessStyle(key, feature) {
+    if (key === "desordres") return defaultUrgencyStyle.pathStyle(feature);
+    const palette = categoryStyle(businessCategory(key));
+    if (key === "troncons_virtuels") return {color:"#7d3993", weight:4, dashArray:"8 5"};
+    return {...palette.path, fillColor:palette.fillColor, fillOpacity:key === "communes" ? 0.035 : 0.35,
+      weight:key === "communes" ? 1 : 3};
+  }
+
+  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature} = {}) {
+    if (feature.geometry.type === "GeometryCollection") {
+      return L.featureGroup(feature.geometry.geometries.map(geometry =>
+        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature})));
+    }
+    const type = feature.geometry.type.replace("Multi", "");
+    const pane = key === "communes" ? globalThis.LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
+      selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
+      type === "Polygon" ? "gemapi-surfaces" : "overlayPane";
+    const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3} : businessStyle(key,feature);
+    return L.geoJSON(feature, {pane, interactive:interactive && !selected, style:options,
+      pointToLayer:(f, position) => {
+        if (key === "desordres" && !selected) {
+          const mark = document.createElement("span");
+          for (const [name,value] of Object.entries(defaultUrgencyStyle.pointVariables(f))) mark.style.setProperty(name,value);
+          return L.marker(position,{pane,interactive,keyboard:interactive,
+            icon:L.divIcon({className:"desordre-point-marker",html:mark,iconSize:[18,18],iconAnchor:[9,9]})});
+        }
+        return L.circleMarker(position,{...options,pane,interactive:interactive && !selected,radius:selected ? 9 : 6,fillOpacity:0.85});
+      },
+      onEachFeature:selected ? undefined : onEachFeature});
+  }
+
   function applyCategoryLegendColor(element, category) {
     const style = categoryStyle(category);
     element.style?.setProperty?.("--legend-category-color", style.color);
@@ -206,6 +242,7 @@
   }
   return {
     CATEGORY_STYLES,
+    businessCategory, businessStyle, businessLayer,
     applyCategoryLegendColor,
     categoryStyle,
     createBusinessLayerToggle,

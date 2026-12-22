@@ -377,3 +377,24 @@ test("les boutons radio de la légende sélectionne uniquement les paquets dispo
   assert.match(panel.children[1].children[1], /couverture partielle/);
   assert.equal(h.requested.length + h.tilejson.length, 0);
 });
+
+test("print descriptors honor the catalogue without switching the interactive map", async () => {
+  const payload=catalogue(["ign-epure","ign-plan","ign-ortho"]);
+  payload.basemaps[0].tile_format="webp";
+  payload.basemaps[2].capabilities.browser_print=false;
+  const h=harness(payload);
+  await h.selector.start();
+  await h.selector.select("ign-ortho");
+  const active=h.selector.getActive(), center=h.map.getCenter(), zoom=h.map.getZoom();
+  assert.deepEqual(h.selector.getPrintChoices().map(item=>item.id),["ign-epure","ign-plan"]);
+  const descriptor=await h.selector.printDescriptor("ign-epure");
+  assert.equal(descriptor.tileFormat,"webp");
+  assert.equal(descriptor.attribution,"© PLAN.IGN Épuré");
+  assert.equal(h.selector.getActive(),active);
+  assert.deepEqual(h.map.getCenter(),center);
+  assert.equal(h.map.getZoom(),zoom);
+  await assert.rejects(h.selector.printDescriptor("ign-ortho"),/indisponible/);
+  h.fail("/basemap/ign-epure.json");
+  await assert.rejects(h.selector.printDescriptor("ign-epure"),/HTTP 503/);
+  assert.equal(h.selector.getActive(),active);
+});

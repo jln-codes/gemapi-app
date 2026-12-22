@@ -14,7 +14,7 @@ from .surveillance import latest_observation
 from . import axis_reference
 from .database import quote_identifier, read_business_crs
 from .heritage import LAND as LAND
-from .heritage import DESCRIPTIVE_PARENTS, MANAGEMENT_PARENTS, ancestor_ctes, descendant_ctes_for_selection
+from .heritage import DESCRIPTIVE_PARENTS, MANAGEMENT_PARENTS, ancestor_ctes, descendant_ctes_for_selection, descendant_ctes, descendant_families, HeritageTarget
 from .heritage import PARENTS, PATRIMONY_ELEMENTS, TREE_EQUIPMENT, direct_children
 from .prestation_quantity import readable_quantity
 from .territoire import CONTOURS
@@ -215,6 +215,8 @@ def display_name(family, alias):
 
 
 LAYERS = {key for key, spec in FAMILIES.items() if spec.geom}
+MAX_PRINT_FEATURES = 10000
+MAX_PRINT_VERTICES = 1_000_000
 INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "milieux_naturels")
 
 LINKS = [
@@ -745,6 +747,64 @@ class MapReader:
             f"FROM {self.source(key)} child WHERE child.{fk}={identifier_sql}"
             for key, fk in direct_children(family) if key in TREE_FAMILIES and FAMILIES[key].geom
         )
+
+    def print_roots(self, family):
+        """Les deux familles structurantes actives sont les seules cartes autonomes."""
+        if family not in ("systemes", "ah"):
+            fail(404, "Famille de carte non admissible.")
+        rows = self.rows(
+            f"SELECT id,{display_name(family, 't')} AS libelle FROM {self.source(family)} t "
+            "WHERE date_fin IS NULL ORDER BY libelle,id LIMIT %s", (MAX_PRINT_FEATURES+1,)
+        )
+        if len(rows) > MAX_PRINT_FEATURES:
+            fail(413, "Trop de patrimoines actifs pour le sélecteur cartographique.")
+        return rows
+
+    def print_scope(self, family, identifier):
+        if family not in ("systemes", "ah"):
+            fail(404, "Famille de carte non admissible.")
+        root = self.rows(
+            f"SELECT id,{display_name(family, 't')} AS libelle FROM {self.source(family)} t "
+            "WHERE id=%s AND date_fin IS NULL", (identifier,)
+        )
+        if not root:
+            fail(404, "Patrimoine actif introuvable.")
+        prohibited = {"troncons_virtuels", "prestations", "observations", "photos"}
+        families = [key for key in descendant_families(family)
+                    if key in LAYERS and key not in prohibited]
+        args = {}
+        ctes = descendant_ctes(self, HeritageTarget(famille=family, id=identifier), args, families)
+        selects = []
+        for key in families:
+            geom = FAMILIES[key].geom
+            joins = latest_observation(self.schema, "t") if key == "desordres" else ""
+            urgency = ("obs.id AS derniere_observation_id,obs.urgence_id AS dernier_niveau_urgence_id"
+                       if key == "desordres" else
+                       "NULL::uuid AS derniere_observation_id,NULL::text AS dernier_niveau_urgence_id")
+            selects.append(f"""SELECT '{key}' AS famille,t.id,{display_name(key, 't')} AS libelle,
+                t.{geom} AS geom,{self.location(key)} AS origine,{urgency}
+                FROM heritage_{key} h JOIN {self.source(key)} t USING(id) {joins}
+                WHERE t.date_fin IS NULL AND t.{geom} IS NOT NULL AND NOT ST_IsEmpty(t.{geom})""")
+        # Borner les ressources avant la sérialisation, sans restituer de carte partielle.
+        ctes.append("selected AS (" + " UNION ALL ".join(selects) + ")")
+        ctes.append("tally AS (SELECT count(*) AS effectif,coalesce(sum(ST_NPoints(geom)),0) AS sommets FROM selected)")
+        rows = self.rows(f"""WITH {', '.join(ctes)}
+            SELECT tally.effectif,tally.sommets,s.famille,s.id,s.libelle,s.origine,
+                s.derniere_observation_id,s.dernier_niveau_urgence_id,
+                ST_AsGeoJSON(ST_Transform(s.geom,4326))::json AS geometry
+            FROM tally LEFT JOIN selected s ON tally.effectif<={MAX_PRINT_FEATURES} AND tally.sommets<={MAX_PRINT_VERTICES}
+            ORDER BY s.famille,s.id""", args)
+        if rows[0]["effectif"] > MAX_PRINT_FEATURES or rows[0]["sommets"] > MAX_PRINT_VERTICES:
+            fail(413, "Le patrimoine dépasse les limites de la cartographie (10 000 objets ou 1 million de sommets).")
+        if not rows[0]["effectif"]:
+            fail(422, "Ce patrimoine actif ne possède aucune géométrie cartographiable.")
+        features = []
+        for row in rows:
+            features.append({"type": "Feature", "id": row["id"], "geometry": row["geometry"],
+                "properties": {name: row[name] for name in ("famille", "libelle", "origine",
+                                  "derniere_observation_id", "dernier_niveau_urgence_id")}})
+        return {"type": "FeatureCollection", "features": features, "patrimoine": root[0],
+                "familles": {key: FAMILIES[key].title for key in families}}
 
     def descendants(self, family, identifier):
         if family not in ("systemes", "digues", "ah"):

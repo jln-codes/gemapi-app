@@ -80,182 +80,106 @@
     };
   }
 
-  function adaptLeafletBounds(L, bounds, targetAspectRatio) {
-    if (!bounds?.isValid?.()) {
-      throw new Error("La carte ne possède pas d'emprise exportable.");
-    }
+  function projectedBounds(L, bounds) {
+    if (!bounds?.isValid?.()) throw new Error("Le patrimoine ne possède pas d’emprise exportable.");
     const crs = L.CRS.EPSG3857;
-    const northWest = crs.latLngToPoint(bounds.getNorthWest(), 0);
-    const southEast = crs.latLngToPoint(bounds.getSouthEast(), 0);
-    const expanded = expandProjectedBounds({
-      minX: northWest.x,
-      maxX: southEast.x,
-      minY: northWest.y,
-      maxY: southEast.y,
-    }, targetAspectRatio);
-    return L.latLngBounds(
-      crs.pointToLatLng(L.point(expanded.minX, expanded.maxY), 0),
-      crs.pointToLatLng(L.point(expanded.maxX, expanded.minY), 0),
-    );
+    const sw = crs.project(bounds.getSouthWest()), ne = crs.project(bounds.getNorthEast());
+    return {minX:sw.x,minY:sw.y,maxX:ne.x,maxY:ne.y};
   }
 
-  function legendItemsForState(state) {
-    const items = [];
-    if (state.territoryOutline?.length) {
-      items.push({ id: "territory", label: "Territoire administratif", symbol: "territory" });
-    }
-    if (state.troncons?.length) {
-      items.push({ id: "troncons", label: "Tronçons", symbol: "troncon", category: "troncons" });
-    }
-    const undisplayed = new Set((state.tronconsNonRepresentables || []).map(item => item.id));
-    if (undisplayed.size) {
-      items.push({ id: "troncons-non-representables",
-        label: `${undisplayed.size} tronçon(s) avec géométrie non représentable sur cette carte`, symbol: "troncon" });
-    }
-    if (state.disorderPoints?.length) {
-      items.push({ id: "disorder-points", label: "Désordres ponctuels", symbol: "point" });
-    }
-    if (state.disorderLines?.length) {
-      items.push({ id: "disorder-lines", label: "Désordres linéaires", symbol: "desordre-line" });
-    }
-    if (state.disorderPolygons?.length) {
-      items.push({ id: "disorder-polygons", label: "Désordres polygonaux", symbol: "desordre-polygon" });
-    }
-    if (state.weather?.length) {
-      items.push({ id: "weather", label: "Précipitations prévues", symbol: "weather" });
-    }
-    return items;
+  function orientationForBounds(bounds) {
+    return bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY ? "landscape" : "portrait";
   }
 
-  function serializeVisibleLayerGroup(map, group) {
-    if (!group || !map.hasLayer(group)) return [];
-    const serialized = [];
-    const styleProperties = [
-      "color", "dashArray", "dashOffset", "fill", "fillColor", "fillOpacity",
-      "lineCap", "lineJoin", "opacity", "stroke", "weight",
-    ];
-    const visit = (layer) => {
-      if (typeof layer.eachLayer === "function") {
-        layer.eachLayer(visit);
-        return;
-      }
-      if (typeof layer.toGeoJSON !== "function") return;
-      const style = {};
-      styleProperties.forEach((property) => {
-        if (layer.options?.[property] !== undefined) {
-          style[property] = layer.options[property];
-        }
-      });
-      serialized.push({ geojson: layer.toGeoJSON(false), style });
-    };
-    visit(group);
-    return serialized;
+  function adaptLeafletBounds(L, bounds, targetAspectRatio) {
+    const raw = projectedBounds(L,bounds);
+    const cx = (raw.minX + raw.maxX) / 2, cy = (raw.minY + raw.maxY) / 2;
+    // Réserver la marge des symboles, y compris pour un objet ponctuel.
+    const halfWidth = Math.max(60,(raw.maxX - raw.minX) * .56);
+    const halfHeight = Math.max(60,(raw.maxY - raw.minY) * .56);
+    const expanded = expandProjectedBounds({minX:cx-halfWidth,maxX:cx+halfWidth,
+      minY:cy-halfHeight,maxY:cy+halfHeight}, targetAspectRatio);
+    const crs = L.CRS.EPSG3857;
+    return L.latLngBounds(crs.unproject(L.point(expanded.minX,expanded.minY)),
+      crs.unproject(L.point(expanded.maxX,expanded.maxY)));
   }
 
-  function appendLegend(documentObject, container, state) {
-    const title = documentObject.createElement("strong");
-    title.textContent = "Légende";
-    container.append(title);
-    legendItemsForState(state).forEach((item) => {
-      const row = documentObject.createElement("div");
+  function geometryDimensions(geometry) {
+    if (!geometry) return [];
+    if (geometry.type === "GeometryCollection") return geometry.geometries.flatMap(geometryDimensions);
+    return [geometry.type.replace("Multi","")];
+  }
+
+  function legendItems(features, families, order, urgencyStyle = globalScope.DisorderUrgencyStyle) {
+    const items = new Map();
+    for (const feature of features) {
+      const key = feature.properties.famille;
+      const urgency = key === "desordres" ? urgencyStyle.resolveFeature(feature) : null;
+      const id = urgency ? key + ":" + (urgency.id ?? "sans-observation") : key;
+      if (!items.has(id)) items.set(id,{key,feature,urgency,dimensions:new Set()});
+      for (const type of geometryDimensions(feature.geometry)) items.get(id).dimensions.add(type);
+    }
+    const urgencyLabels = new Map(globalScope.MapLayerControls.disorderUrgencyLegendItems(urgencyStyle)
+      .map(item => [item.id,item.label]));
+    return [...items.values()].sort((a,b) => order.indexOf(a.key)-order.indexOf(b.key) ||
+      String(a.urgency?.id).localeCompare(String(b.urgency?.id))).map(item => ({
+      ...item, label:item.urgency ? "Désordres · " + (urgencyLabels.get(item.urgency.id) || item.urgency.label)
+        : families[item.key] || item.key
+    }));
+  }
+
+  function appendLegend(doc, container, features, families, order) {
+    for (const item of legendItems(features,families,order)) {
+      const row = doc.createElement("div");
       row.className = "map-print-legend-row";
-      const symbol = documentObject.createElement("i");
-      symbol.className = `map-print-symbol ${item.symbol}`;
-      if (item.category) {
-        globalScope.MapLayerControls?.applyCategoryLegendColor(symbol, item.category);
+      const symbols = doc.createElement("span");
+      symbols.className = "map-print-symbol-group";
+      const style = globalScope.MapLayerControls.businessStyle(item.key,item.feature);
+      for (const dimension of ["Point","LineString","Polygon"]) {
+        if (!item.dimensions.has(dimension)) continue;
+        const symbol = doc.createElement("i");
+        symbol.className = "map-print-symbol " + dimension;
+        symbol.style.borderColor = dimension === "Point" && item.urgency ? item.urgency.borderColor : style.color;
+        if (dimension === "LineString") symbol.style.backgroundColor = style.color;
+        else if (dimension === "Polygon") {
+          symbol.style.backgroundColor = style.fillColor + Math.round(255*style.fillOpacity).toString(16).padStart(2,"0");
+        } else symbol.style.backgroundColor = style.fillColor;
+        symbols.append(symbol);
       }
-      const label = documentObject.createElement("span");
+      const label = doc.createElement("span");
       label.textContent = item.label;
-      row.append(symbol, label);
+      row.append(symbols,label);
       container.append(row);
-    });
-    if (!state.weather?.length) return;
-    const weatherTitle = documentObject.createElement("strong");
-    weatherTitle.textContent = "Cumul sur 24 h";
-    container.append(weatherTitle);
-    if (state.weatherValidTimeLabel) {
-      const validTime = documentObject.createElement("span");
-      validTime.className = "map-print-weather-date";
-      validTime.textContent = state.weatherValidTimeLabel;
-      container.append(validTime);
     }
-    (state.weatherLegend || []).forEach((item) => {
-      const row = documentObject.createElement("div");
-      row.className = "map-print-legend-row";
-      const symbol = documentObject.createElement("i");
-      symbol.className = "map-print-weather-swatch";
-      symbol.style.background = item.color;
-      const label = documentObject.createElement("span");
-      label.textContent = item.label;
-      row.append(symbol, label);
-      container.append(row);
-    });
   }
 
-  function createNorthArrow(documentObject) {
-    const north = documentObject.createElement("div");
+  function createNorthArrow(doc) {
+    const north = doc.createElement("div");
     north.className = "map-print-north";
-    north.setAttribute("aria-label", "Nord");
-    const label = documentObject.createElement("strong");
-    label.textContent = "N";
-    const arrow = documentObject.createElement("span");
-    arrow.textContent = "↑";
-    north.append(label, arrow);
+    north.setAttribute("aria-label","Nord");
+    north.textContent = "↑ N";
     return north;
   }
 
   function niceScaleDistance(maxDistance) {
     const magnitude = 10 ** Math.floor(Math.log10(maxDistance));
-    return [5, 2, 1]
-      .map((factor) => factor * magnitude)
-      .find((distance) => distance <= maxDistance) || magnitude / 10;
+    return [5,2,1].map(factor => factor * magnitude)
+      .find(distance => distance <= maxDistance) || magnitude / 10;
   }
 
-  function createScaleBar(documentObject, printMap, widthPx) {
-    const maximumWidth = Math.min(260, Math.round(widthPx * 0.22));
-    const y = printMap.getSize().y - 30;
-    const left = printMap.containerPointToLatLng([30, y]);
-    const right = printMap.containerPointToLatLng([30 + maximumWidth, y]);
-    const maximumDistance = printMap.distance(left, right);
+  function createScaleBar(doc, printMap, widthPx) {
+    const maximumWidth = Math.min(260, Math.round(widthPx * .22));
+    const {x,y} = printMap.getSize();
+    const left = printMap.containerPointToLatLng([x/2-maximumWidth/2,y/2]);
+    const right = printMap.containerPointToLatLng([x/2+maximumWidth/2,y/2]);
+    const maximumDistance = printMap.distance(left,right);
     const distance = niceScaleDistance(maximumDistance);
-    const scale = documentObject.createElement("div");
+    const scale = doc.createElement("div");
     scale.className = "map-print-scale";
-    scale.style.width = `${Math.max(1, Math.round(maximumWidth * distance / maximumDistance))}px`;
-    scale.textContent = distance >= 1000
-      ? `${Number((distance / 1000).toPrecision(3))} km`
-      : `${Math.round(distance)} m`;
+    scale.style.width = `${Math.max(1,maximumWidth * distance / maximumDistance)}px`;
+    scale.textContent = distance >= 1000 ? `${(distance/1000).toLocaleString("fr-FR")} km`
+      : `${distance.toLocaleString("fr-FR")} m`;
     return scale;
-  }
-
-  function addSerializedLayers(L, printMap, pane, layers, pointMarkerFactory = null) {
-    (layers || []).forEach(({ geojson, style }) => {
-      L.geoJSON(geojson, {
-        pane,
-        interactive: false,
-        style: () => ({ ...style, pane }),
-        pointToLayer(_feature, latlng) {
-          if (pointMarkerFactory) {
-            return pointMarkerFactory(latlng, pane);
-          }
-          return L.circleMarker(latlng, { pane, interactive: false, ...style });
-        },
-      }).addTo(printMap);
-    });
-  }
-
-  function createPrintDesordrePointMarker(L, latlng, pane) {
-    return L.circleMarker(latlng, {
-      className: "map-print-desordre-point",
-      color: "#ffffff",
-      fillColor: "#c92f3c",
-      fillOpacity: 1,
-      interactive: false,
-      opacity: 1,
-      pane,
-      radius: 8,
-      stroke: true,
-      weight: 2,
-    });
   }
 
   function waitForTiles(tileLayer, signal = null, timeoutMs = TILE_LOAD_TIMEOUT_MS) {
@@ -389,133 +313,137 @@
     return new Date().toISOString().replace(/[-:]/g, "").replace(/T/, "-").slice(0, 15);
   }
 
-  async function exportMap({
-    L,
-    sourceBounds,
-    state,
-    options,
-    tileUrl,
-    tileOptions,
-    attribution,
-    tileFormat,
-    signal,
-  }) {
-    if (typeof globalScope.html2canvas !== "function") {
-      throw new Error("Le moteur d'export PNG est indisponible.");
-    }
-    const dimensions = paperDimensions(options.format, options.orientation);
-    const exportBounds = adaptLeafletBounds(L, sourceBounds, dimensions.aspectRatio);
-    const documentObject = globalScope.document;
-    const composition = documentObject.createElement("div");
+  function waitForPaint(signal) {
+    return new Promise((resolve,reject) => {
+      let frame;
+      const finish = error => {
+        globalScope.cancelAnimationFrame(frame);
+        globalScope.clearTimeout(timeout);
+        signal?.removeEventListener("abort",abort);
+        if (error) reject(error); else resolve();
+      };
+      const abort = () => finish(new Error("Export cartographique interrompu."));
+      const timeout = globalScope.setTimeout(()=>finish(new Error("Le dessin cartographique n’a pas pu être finalisé.")),5000);
+      signal?.addEventListener("abort",abort,{once:true});
+      if (signal?.aborted) abort();
+      else frame = globalScope.requestAnimationFrame(()=>{
+        // Leaflet Canvas dessine les couches au prochain cycle de rendu.
+        frame = globalScope.requestAnimationFrame(()=>finish());
+      });
+    });
+  }
+
+  async function exportMap({L,snapshot,options,basemap,loadContext,order,signal,onProgress=()=>{},isCurrent=()=>true}) {
+    const assertActive = () => {
+      if (signal?.aborted || !isCurrent()) throw new Error("Export cartographique interrompu.");
+    };
+    assertActive();
+    if (typeof globalScope.html2canvas !== "function") throw new Error("Le moteur d’export est indisponible.");
+    const sourceBounds = L.geoJSON(snapshot).getBounds();
+    const orientation = orientationForBounds(projectedBounds(L,sourceBounds));
+    const dimensions = paperDimensions(options.format,orientation);
+    const doc = globalScope.document;
+    const composition = doc.createElement("div");
     composition.className = "map-print-composition";
     composition.style.width = `${dimensions.widthPx}px`;
     composition.style.height = `${dimensions.heightPx}px`;
-    const mapContainer = documentObject.createElement("div");
+    const heading = doc.createElement("header");
+    const family = doc.createElement("div");
+    family.className = "map-print-family";
+    family.textContent = options.family === "systemes" ? "Système d’endiguement" : "Aménagement hydraulique";
+    const title = doc.createElement("h1");
+    title.textContent = snapshot.patrimoine.libelle;
+    heading.append(family,title);
+    const mapContainer = doc.createElement("div");
     mapContainer.className = "map-print-map";
-    composition.append(mapContainer);
-    documentObject.body.append(composition);
-
-    let printMap = null;
-    let tileLayer = null;
+    const footer = doc.createElement("footer");
+    const legend = doc.createElement("div");
+    legend.className = "map-print-legend";
+    const info = doc.createElement("div");
+    info.className = "map-print-info";
+    const attribution = doc.createElement("span");
+    attribution.textContent = basemap?.attribution || "Sans fond cartographique";
+    const brand = doc.createElement("strong");
+    brand.textContent = "gemapi.app";
+    info.append(createNorthArrow(doc),attribution,brand);
+    footer.append(legend,info);
+    composition.append(heading,mapContainer,footer);
+    doc.body.append(composition);
+    let printMap, tileLayer;
     try {
-      printMap = L.map(mapContainer, {
-        attributionControl: true,
-        fadeAnimation: false,
-        markerZoomAnimation: false,
-        preferCanvas: false,
-        zoomAnimation: false,
-        zoomControl: false,
-      });
-      printMap.attributionControl.setPrefix(false);
-      [
-        ["print-weather", 340],
-        ["print-territory-mask", 350],
-        ["print-territory-outline", 360],
-        ["print-business", 400],
-      ].forEach(([name, zIndex]) => {
-        printMap.createPane(name);
-        printMap.getPane(name).style.zIndex = String(zIndex);
-        printMap.getPane(name).style.pointerEvents = "none";
-      });
-      if (Number.isInteger(tileOptions.minZoom) &&
-          printMap.getBoundsZoom(exportBounds, false, [0, 0]) < tileOptions.minZoom) {
-        throw new Error("Le fond actif ne couvre pas cette échelle d’impression.");
+      onProgress(`Cadrage automatique · ${options.format} ${orientation === "portrait" ? "portrait" : "paysage"}…`);
+      // La légende réserve sa place avant le calcul du ratio. Prévoir l’hydrographie,
+      // puis retirer son entrée si aucune géométrie n'est effectivement visible.
+      const riverLegend = {type:"Feature",geometry:{type:"MultiLineString",coordinates:[]},properties:{famille:"cours_eau"}};
+      const families = {...snapshot.familles,cours_eau:"Cours d’eau"};
+      appendLegend(doc,legend,[riverLegend,...snapshot.features],families,order);
+      if (doc.fonts?.ready) await doc.fonts.ready;
+      // Figer la surface physique avant le rendu et le chargement du contexte.
+      // Le moteur raster de Leaflet évite la conversion d'un SVG hors écran
+      // lors de la capture d'une page plus grande que la fenêtre.
+      const mapHeight = mapContainer.getBoundingClientRect().height;
+      mapContainer.style.height = `${mapHeight}px`;
+      mapContainer.style.flex = "none";
+      if (composition.scrollHeight > dimensions.heightPx + 1)
+        throw new Error("Le titre et la légende dépassent la place disponible sur ce format.");
+      printMap = L.map(mapContainer,{attributionControl:false,zoomControl:false,zoomAnimation:false,
+        preferCanvas:true,fadeAnimation:false,markerZoomAnimation:false,zoomSnap:0,minZoom:0,maxZoom:basemap?.options.maxZoom ?? 22});
+      printMap.createPane("gemapi-surfaces").style.zIndex = "390";
+      const exportBounds = adaptLeafletBounds(L,sourceBounds,mapContainer.clientWidth/mapContainer.clientHeight);
+      if (basemap && printMap.getBoundsZoom(exportBounds,false,[0,0]) < (basemap.options.minZoom ?? 0))
+        throw new Error("Le fond demandé ne couvre pas cette échelle d’impression.");
+      printMap.fitBounds(exportBounds,{animate:false,padding:[0,0]});
+      if (!printMap.getBounds().contains(sourceBounds)) throw new Error("L’emprise ne peut pas être cadrée intégralement.");
+      const rivers = await loadContext(printMap.getBounds());
+      assertActive();
+      // Conserver la surface cartographique calculée même en l'absence de cours d'eau.
+      if (!rivers.length) {
+        legend.replaceChildren();
+        appendLegend(doc,legend,snapshot.features,families,order);
       }
-      tileLayer = createPrintTileLayer(L, tileUrl, tileOptions, attribution, globalScope, tileFormat);
-      const tilesReady = waitForTiles(tileLayer, signal);
-      // Layer setup can fail before the await below; keep a rejected tile wait handled.
-      tilesReady.catch(() => {});
-      tileLayer.addTo(printMap);
-      addSerializedLayers(L, printMap, "print-weather", state.weather);
-      addSerializedLayers(L, printMap, "print-territory-mask", state.territoryMask);
-      addSerializedLayers(L, printMap, "print-territory-outline", state.territoryOutline);
-      addSerializedLayers(L, printMap, "print-business", state.troncons);
-      addSerializedLayers(L, printMap, "print-business", state.disorderLines);
-      addSerializedLayers(L, printMap, "print-business", state.disorderPolygons);
-      addSerializedLayers(
-        L,
-        printMap,
-        "print-business",
-        state.disorderPoints,
-        (latlng, pane) => createPrintDesordrePointMarker(L, latlng, pane),
-      );
-      if (Number.isInteger(tileOptions.maxZoom)) printMap.setMaxZoom(tileOptions.maxZoom);
-      printMap.fitBounds(exportBounds, { animate: false, padding: [0, 0] });
-      printMap.invalidateSize({ animate: false, pan: false });
-
-      if (options.legend) {
-        const legend = documentObject.createElement("div");
-        legend.className = "map-print-legend";
-        appendLegend(documentObject, legend, state);
-        composition.append(legend);
+      for (const feature of [...rivers,...snapshot.features].sort((a,b) =>
+        order.indexOf(a.properties.famille)-order.indexOf(b.properties.famille))) {
+        globalScope.MapLayerControls.businessLayer(L,feature.properties.famille,feature,{interactive:false}).addTo(printMap);
       }
-      if (options.north) {
-        composition.append(createNorthArrow(documentObject));
+      info.insertBefore(createScaleBar(doc,printMap,mapContainer.clientWidth), attribution);
+      if (basemap) {
+        onProgress("Chargement du fond cartographique…");
+        tileLayer = createPrintTileLayer(L,basemap.url,basemap.options,basemap.attribution,globalScope,basemap.tileFormat);
+        const tilesReady = waitForTiles(tileLayer,signal);
+        tilesReady.catch(()=>{});
+        tileLayer.addTo(printMap);
+        await tilesReady;
       }
-      if (options.scale) {
-        composition.append(createScaleBar(documentObject, printMap, dimensions.widthPx));
-      }
-
-      await tilesReady;
-      if (signal?.aborted) throw new Error("Le fond a changé pendant l’impression ; relancez l’export.");
-      if (documentObject.fonts?.ready) await documentObject.fonts.ready;
-      const canvas = await globalScope.html2canvas(composition, {
-        allowTaint: false,
-        backgroundColor: "#ffffff",
-        logging: false,
-        scale: 1,
-        useCORS: true,
-      });
-      if (signal?.aborted) throw new Error("Le fond a changé pendant l’impression ; relancez l’export.");
-      const filename = `carte-${timestamp()}`;
+      assertActive();
+      onProgress("Composition du document…");
+      if (doc.fonts?.ready) await doc.fonts.ready;
+      await waitForPaint(signal);
+      assertActive();
+      if (printMap.getSize().x !== mapContainer.clientWidth || printMap.getSize().y !== mapContainer.clientHeight)
+        throw new Error("La surface cartographique a changé pendant la composition.");
+      const canvas = await globalScope.html2canvas(composition,{allowTaint: false,backgroundColor:"#ffffff",
+        logging:false,scale:1,useCORS: true,
+        width:dimensions.widthPx,height:dimensions.heightPx,
+        windowWidth:dimensions.widthPx,windowHeight:dimensions.heightPx,scrollX:0,scrollY:0,
+        onclone:cloned=>{cloned.querySelector(".map-print-composition").style.left="0";}});
+      if (canvas.width !== dimensions.widthPx || canvas.height !== dimensions.heightPx)
+        throw new Error("Dimensions de la composition raster incompatibles avec le format choisi.");
+      assertActive();
+      const filename = `carte-${options.family === "systemes" ? "se" : "ah"}-${options.format.toLowerCase()}-${timestamp()}`;
       if (options.output === "png") {
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        const blob = await new Promise(resolve => canvas.toBlob(resolve,"image/png"));
         if (!blob) throw new Error("La génération du PNG a échoué.");
-        globalScope.BusinessRuntime?.assertActive();
-        downloadBlob(documentObject, blob, `${filename}.png`);
-      } else if (options.output === "pdf") {
-        const JsPdf = globalScope.jspdf?.jsPDF;
-        if (!JsPdf) throw new Error("Le moteur d'export PDF est indisponible.");
-        const pdf = new JsPdf({
-          compress: true,
-          format: options.format.toLowerCase(),
-          orientation: options.orientation,
-          unit: "mm",
-        });
-        pdf.addImage(
-          canvas.toDataURL("image/png"),
-          "PNG",
-          0,
-          0,
-          dimensions.widthMm,
-          dimensions.heightMm,
-        );
-        globalScope.BusinessRuntime?.assertActive();
-        pdf.save(`${filename}.pdf`);
+        assertActive();
+        downloadBlob(doc,blob,filename+".png");
       } else {
-        throw new Error("Type de sortie non pris en charge.");
+        const JsPdf = globalScope.jspdf?.jsPDF;
+        if (!JsPdf) throw new Error("Le moteur d’export PDF est indisponible.");
+        const pdf = new JsPdf({compress:true,format:options.format.toLowerCase(),orientation,unit:"mm"});
+        pdf.addImage(canvas.toDataURL("image/png"),"PNG",0,0,dimensions.widthMm,dimensions.heightMm);
+        assertActive();
+        pdf.save(filename+".pdf");
       }
-      return { dimensions, exportBounds };
+      return {dimensions,orientation,exportBounds};
     } finally {
       tileLayer?.stopPrintTiles();
       printMap?.remove();
@@ -523,22 +451,102 @@
     }
   }
 
+  function createDialog({L,getBasemap,getContext,read,hydroUrl,order}) {
+    const doc = globalScope.document;
+    const modal = doc.querySelector("#map-print-modal"), form = modal.querySelector("form");
+    const family = form.elements.family, patrimony = form.elements.patrimony, base = form.elements.basemap;
+    const message = doc.querySelector("#map-print-message");
+    const submit = [...form.querySelectorAll('button[type="submit"]')];
+    let operation = null, loading = null, context = null, trigger = null;
+    const current = () => context && getContext() === context && !modal.hidden;
+    function update(busy = false) {
+      family.disabled = base.disabled = busy;
+      patrimony.disabled = busy || Boolean(loading);
+      for (const input of form.querySelectorAll('input[type="radio"]')) input.disabled = busy;
+      for (const button of submit) button.disabled = busy || Boolean(loading) || !patrimony.value;
+    }
+    async function loadRoots(selected) {
+      loading?.abort();
+      const controller = loading = new AbortController();
+      patrimony.replaceChildren();
+      message.textContent = "Chargement des patrimoines actifs…";
+      update();
+      try {
+        const rows = await read("/api/consultation/cartographie/"+family.value, controller.signal);
+        if (!current() || controller.signal.aborted) return;
+        patrimony.replaceChildren(...rows.map(row => new Option(row.libelle,row.id)));
+        if (rows.some(row => row.id === selected)) patrimony.value = selected;
+        message.textContent = rows.length ? "" : "Aucun patrimoine actif.";
+      } catch (error) {
+        if (current() && !controller.signal.aborted) message.textContent = error.message;
+      } finally {
+        if (loading === controller) { loading = null; update(); }
+      }
+    }
+    function close() {
+      operation?.abort(); operation = null; loading?.abort(); loading = null;
+      context = null; modal.hidden = true;
+      trigger?.focus();
+    }
+    function open(selection, returnFocus = doc.activeElement) {
+      if (operation || !getContext()) return;
+      trigger = returnFocus;
+      context = getContext();
+      modal.hidden = false;
+      const choices = getBasemap()?.getPrintChoices() || [];
+      base.replaceChildren(...choices.map(entry => new Option(entry.name,entry.id)),new Option("Sans fond","sans"));
+      const activeId = getBasemap()?.getActive()?.id;
+      if (choices.some(entry => entry.id === activeId)) base.value = activeId;
+      family.value = selection?.famille === "ah" ? "ah" : "systemes";
+      family.focus();
+      void loadRoots(selection?.famille === family.value ? selection.id : null);
+    }
+    family.addEventListener("change",()=>void loadRoots(null));
+    for (const id of ["#close-map-print-modal","#cancel-map-print-modal"])
+      doc.querySelector(id).addEventListener("click",close);
+    doc.addEventListener("keydown",event => {
+      if (!modal.hidden && event.key === "Escape") {event.preventDefault(); close();}
+    });
+    form.addEventListener("submit",async event => {
+      event.preventDefault();
+      if (operation || !current() || !patrimony.value) return;
+      const controller = operation = new AbortController();
+      const options = {family:family.value,format:form.elements["print-format"].value,
+        output:event.submitter?.value || "pdf"};
+      const id = patrimony.value, basemapId = base.value;
+      const isCurrent = () => current() && operation === controller;
+      update(true);
+      message.textContent = "Lecture du périmètre patrimonial complet…";
+      try {
+        const snapshot = await read(`/api/consultation/cartographie/${options.family}/${id}`,controller.signal);
+        const basemap = basemapId === "sans" ? null : await getBasemap().printDescriptor(basemapId);
+        await exportMap({L,snapshot,options,basemap,order,signal:controller.signal,isCurrent,
+          onProgress:text=>{if(isCurrent()) message.textContent=text;},
+          loadContext:async bounds=>{
+            const url = hydroUrl();
+            if (!url) throw new Error("Couche hydrographique indisponible.");
+            const bbox = [Math.max(-180,bounds.getWest()),Math.max(-90,bounds.getSouth()),
+              Math.min(180,bounds.getEast()),Math.min(90,bounds.getNorth())].join(",");
+            const data = await read(url+"?bbox="+encodeURIComponent(bbox)+"&limite=2000",controller.signal);
+            if (data.suite) throw new Error("L’hydrographie dépasse la limite de 2 000 objets dans cette emprise.");
+            return data.features;
+          },
+        });
+        if (isCurrent()) message.textContent = "Document exporté.";
+      } catch (error) {
+        if (isCurrent()) message.textContent = error.message;
+      } finally {
+        if (operation === controller) {operation=null;update();}
+      }
+    });
+    return {open,close};
+  }
+
   const api = {
-    adaptLeafletBounds,
-    addSerializedLayers,
-    createPrintDesordrePointMarker,
-    createPrintTileLayer,
-    checkedPrintTile,
-    expandProjectedBounds,
-    exportMap,
-    legendItemsForState,
-    paperDimensions,
-    printTileFormat,
-    serializeVisibleLayerGroup,
-    waitForTiles,
+    adaptLeafletBounds, orientationForBounds, legendItems, niceScaleDistance,
+    createPrintTileLayer, checkedPrintTile, expandProjectedBounds, exportMap,
+    paperDimensions, printTileFormat, waitForTiles, createDialog,
   };
   globalScope.MapPrint = api;
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
-  }
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
 }(typeof window !== "undefined" ? window : globalThis));

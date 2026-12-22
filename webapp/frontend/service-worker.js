@@ -79,6 +79,7 @@ const SHELL_URLS = [
   "/static/js/lidar-canvas.js",
   "/static/js/lidar-prototype-core.js",
   "/static/js/map-layer-controls.js",
+  "/static/js/map-print.js",
   "/static/js/basemap.js",
   "/static/js/basemap-selector.js",
   "/static/js/offline-basemap-store.js",

@@ -88,7 +88,7 @@
           <button type="button" role="menuitem" data-tool-action="import-sig"
             disabled>Importer des données…</button>
           <button type="button" role="menuitem" data-tool-action="print-map"
-            data-capability="desktop-map-tools">Imprimer la carte…</button>
+            data-capability="desktop-map-tools">Éditer une carte…</button>
           <button type="button" role="menuitem" data-tool-action="offline-consultation"
             aria-haspopup="dialog">Préparer le hors ligne…</button>
           <button type="button" role="menuitem" data-tool-action="offline-basemaps"

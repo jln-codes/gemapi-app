@@ -59,6 +59,7 @@ jobs:
           PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf test_disorder_reports
           PYTHONPATH=tests/model python -m unittest \
             test_map_consultation.ConsultationTest.test_closed_inventory \
+            test_map_consultation.ConsultationTest.test_cartographie_patrimoniale_complete \
             test_map_consultation.ConsultationTest.test_only_rivers_with_actual_references_are_in_the_tree \
             test_base_consultation.BaseConsultationTest.test_invalid_view_filters_never_widen_queries_or_exports \
             test_base_consultation.BaseConsultationTest.test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial \
@@ -68,7 +69,7 @@ jobs:
             test_web_media_901.WebMedia904.test_network_photo_keeps_branch_after_reclassification \
             test_web_media_901.WebMedia904.test_milieux_naturels_conservent_les_chemins_enregistres \
             test_web_media_901.WebMedia904.test_visit_original_preview_pdf_concurrent_replace_and_detach
-          python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
+          python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js gemapi-cartographie.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
       - name: Interfaces transactionnelles du modèle 910

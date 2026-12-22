@@ -49,6 +49,14 @@ agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
 emploient le fond local PLAN.IGN lorsque le service répond.
 
+### Cartographie patrimoniale et impression
+
+Dans Carte sur ordinateur, **Outils → Éditer une carte** ouvre le choix d'un système d'endiguement ou d'un aménagement hydraulique actif, du fond et du papier A4/A3. La sélection du patrimoine consulté est proposée. Les autres familles ne sont pas des périmètres autonomes.
+
+`GET /api/consultation/cartographie/{famille}` liste les racines actives de ces deux familles. `GET /api/consultation/cartographie/{famille}/{id}` constitue leur instantané en lecture privée, par filiation de gestion (FK et UUID). Il livre les géométries entières des descendants cartographiables actifs, dont les désordres propres et hérités et leur urgence actuelle, avec déduplication par famille et UUID. Un patrimoine est actif si sa date de fin est absente. Tronçons, prestations, observations, photographies et objets archivés sont exclus. L'absence de géométrie ou le dépassement de 10 000 objets ou d'un million de sommets interrompt l'export. Le contexte hydrographique générique est lu dans l'emprise de la composition, indépendamment de la filiation, avec refus explicite au-delà de 2 000 cours d'eau.
+
+Le moteur d'impression Leaflet/html2canvas/jsPDF utilise une carte temporaire et un document blanc. L'orientation provient du rapport largeur/hauteur en EPSG:3857 ; une marge de 6 % de chaque côté (au moins 60 m projetés par demi-dimension) protège les géométries et les symboles. Le cadrage s'adapte à la surface disponible entre le titre et la légende. Les styles, dimensions et urgences réutilisent les fonctions de Carte. L'échelle utilise la distance au centre de la carte. La composition est raster à 150 DPI, sur une seule page aux dimensions physiques choisies. Les limites de chargement, les contrôles du format des tuiles et leurs reprises sont ceux du moteur d'impression existant. Seuls les fonds dont le catalogue autorise l'impression sont proposés, avec un choix explicite sans fond. Une indisponibilité interrompt le document. Le fond, les cases de visibilité, les sélections et l'emprise de Carte restent indépendants de l'export. La commande exige une session en ligne et concerne uniquement la Carte Web.
+
 ### Vues relationnelles
 
 `GET /api/data/view-catalog` expose les familles, les relations, les champs et
