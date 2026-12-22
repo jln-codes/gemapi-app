@@ -262,7 +262,7 @@
       const field = definition(item.table)?.fields.find(f => f.id === item.field);
       if (item.field === "id") return filterLabels.get(filterKey(item)) || "Objet sélectionné";
       return filterLabels.get(filterKey(item)) || (field?.type === "boolean" ? item.value === "true" ? "Oui" : "Non" :
-        field?.type === "number" ? (globalThis.EntityFormView?.readNumber(item.value) ?? item.value) :
+        ["debut_m","fin_m","longueur_m"].includes(item.field) ? (globalThis.EntityFormView?.readNumber(item.value) ?? item.value) :
         displayValue(item.value,{source_field:item.field}));
     }
     function refreshCriteria() {
