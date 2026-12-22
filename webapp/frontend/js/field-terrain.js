@@ -5,8 +5,13 @@
   const marker = "gemapi:projection-active";
   const modal = $("#offline-consultation-modal"), state = $("#field-state"), status = $("#offline-status");
   const selection = $("#field-selection"), limit = $("#field-limit"), estimate = $("#estimate-offline");
+  const all = $("#field-all"), specific = $("#field-select"), history = $("#field-history"), relief = $("#field-lidar");
   const download = $("#prepare-offline"), summary = $("#field-estimate"), retry = $("[data-synchronize-now]");
-  const bytes = n => n == null ? "inconnu" : new Intl.NumberFormat("fr-FR").format(n) + " octets";
+  const bytes = n => {
+    if (n == null) return "inconnu";
+    const [value,unit] = n >= 1e6 ? [n/1e6,"Mo"] : n >= 1000 ? [n/1000,"ko"] : [n,"octets"];
+    return new Intl.NumberFormat("fr-FR",{maximumFractionDigits:2}).format(value)+" "+unit;
+  };
   const notify = new BroadcastChannel("gemapi-projection");
   let session, current, repaint, selected, resume, plan, timer, incomplete = "", busy = false;
   let disconnected = false, queued = false, writing;
@@ -39,6 +44,7 @@
     s.map = FieldMap.create(data,s.store);
     s.editor = ops.adapter(s.store, () => data);
     render();
+    dispatchEvent(new Event("gemapi:field-relief"));
   }
   async function connect(account, catalogue) {
     const context = account.context;
@@ -56,6 +62,7 @@
         schedule();
       } else if (live(s)) remember(null);
       render();
+      dispatchEvent(new Event("gemapi:field-relief"));
       if (live(s) && !modal.hidden) await show(s);
     } catch (error) {
       if (valid()) status.textContent = error.message;
@@ -81,6 +88,7 @@
     if (!current) return false;
     if (!disconnected) {
       disconnected = true;
+      dispatchEvent(new Event("gemapi:field-relief"));
       repaint?.();
     }
     render();
@@ -89,6 +97,7 @@
   function restored() {
     if (!disconnected || !session?.context || api.context() !== session.context) return;
     disconnected = false;
+    dispatchEvent(new Event("gemapi:field-relief"));
     render();
     schedule();
     repaint?.();
@@ -107,7 +116,8 @@
     state.textContent = [mode,draft,busy && "Synchronisation en cours",pending && pending+" en attente",
       conflict && conflict+" conflit(s)",failed && failed+" refus",incomplete && "Actualisation incomplète"].filter(Boolean).join(" · ");
     $("#field-storage").textContent = current ? "Dernière actualisation le " +
-      new Date(current.pointer.date).toLocaleString("fr-FR")+" · "+current.pointer.manifest.estimation.fiches+" fiches" : "Aucun périmètre préparé.";
+      new Date(current.pointer.date).toLocaleString("fr-FR")+" · "+current.pointer.manifest.estimation.fiches+" fiches"+(current.pointer.lidarMission?.stale?" · relief LiDAR à actualiser":
+        current.pointer.lidarMission?` · LiDAR ${current.pointer.lidarMission.done ?? 0}/${current.pointer.lidarMission.total} blocs${current.pointer.lidarMission.verified?"":" à vérifier"}`:"") : "Aucun périmètre préparé.";
     $("[data-summary-message]").textContent = incomplete;
     const list = $("[data-intentions]");
     list.replaceChildren();
@@ -133,7 +143,8 @@
       })));
     retry.disabled = !current || !online(session) || busy;
     estimate.disabled = !online(session) || busy;
-    download.disabled = !plan || !online(session) || busy;
+    download.disabled = !plan || !online(session) || busy || plan.relief?.fits===false ||
+      (plan.available!=null && plan.required!=null && plan.available<plan.required);
   }
   function run(action) {
     return async () => {
@@ -198,10 +209,10 @@
         if (!online(s)) return;
         const previous = current.pointer;
         const read = request(s);
-        const info = await read({choix:previous.choix});
+        const info = await read({choix:previous.choix,...previous.scope});
         if (!online(s)) return;
         if (info.empreinte !== previous.manifest.empreinte || manual) {
-          const next = await s.store.estimate(previous.choix,previous.photoLimit,read,() => online(s));
+          const next = await s.store.estimate(previous.choix,previous.photoLimit,read,() => online(s),previous.scope);
           await s.store.prepare(next,read,workflow(s,true));
           await reload(s);
           if (!online(s)) return;
@@ -226,6 +237,7 @@
     }
   }
   function invalidate() {
+    selectionEpoch++;
     plan = null;
     download.disabled = true;
     summary.textContent = "";
@@ -245,59 +257,93 @@
     if (!live(s) || !online(s)) return;
     status.textContent = "Chargement du patrimoine…";
     const tree = await api.send("/api/systemes-endiguement");
-    // L’arbre en ligne se limite aux rivières déjà référencées.
-    tree.cours_eau = [];
-    let offset = 0;
-    while (online(s) && offset !== null) {
-      const page = await api.send("/api/consultation/recherche?famille=cours_eau&limite=100&offset="+offset);
-      tree.cours_eau.push(...page.items);
-      offset = page.suite;
-    }
     if (!online(s)) return;
     selection.replaceChildren();
-    const previous = current?.pointer.choix || [];
+    const previous = current?.pointer;
+    const choices = previous?.choix || [];
     const focus = selected?.();
-    limit.value = current?.pointer.photoLimit ?? 0;
+    all.checked = previous ? previous.scope?.tout === true : true;
+    specific.checked = !all.checked;
+    history.checked = previous?.scope?.historique !== false;
+    relief.checked = Boolean(previous?.lidarMission);
+    limit.value = previous?.photoLimit ?? 0;
+    function contains(item,id) {
+      return item.id === id || Object.values(item).some(value => Array.isArray(value) && value.some(child => child && typeof child==="object" && contains(child,id)));
+    }
     for (const [family,slot] of Object.entries({systemes:"systemes",ah:"amenagements_hydrauliques",
-      cours_eau:"cours_eau",milieux_naturels:"milieux_naturels",digues:"digues",ah_sections:"sections",
-      ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages"})) {
-      const items = tree[slot] || (family==="digues" ? tree.systemes : tree.amenagements_hydrauliques)
-        .flatMap(row => row[slot] || []);
+      milieux_naturels:"milieux_naturels",cours_eau:"cours_eau"})) {
+      const items=(tree[slot] || []).filter(item=>family!=="cours_eau" || item.prestations_directes);
       if (!items.length) continue;
       const group = document.createElement("details"), heading = document.createElement("summary");
-      heading.textContent = s.catalogue.find(item => item.famille===family).titre+" ("+items.length+")";
+      heading.textContent = (family==="cours_eau"?"Cours d’eau suivis":s.catalogue.find(item=>item.famille===family).titre)+" ("+items.length+")";
       group.append(heading);
+      if (family==="cours_eau") group.dataset.historyOnly="";
       for (const item of items) {
-        const label = document.createElement("label"), input = document.createElement("input");
-        input.type = "checkbox"; input.name = family; input.value = item.id;
-        input.checked = (previous.length ? previous : [focus]).some(x => x?.famille===family && x.id===item.id);
-        if (input.checked) group.open = true;
+        const label=document.createElement("label"),input=document.createElement("input");
+        input.type="checkbox"; input.name=family; input.value=item.id;
+        input.checked=(choices.length?choices:[focus]).some(x=>x?.id && contains(item,x.id));
+        if (input.checked) group.open=true;
         label.append(input,item.libelle || item.designation || item.nom || item.id.slice(0,8));
         group.append(label);
       }
       selection.append(group);
     }
+    reflectOptions();
     status.textContent = "";
   }
   state.onclick = run(show);
-  selection.onchange = limit.oninput = invalidate;
+  function reflectOptions() {
+    selection.hidden=all.checked;
+    $("#field-photo-history").hidden=!history.checked;
+    limit.disabled=!history.checked;
+    for (const group of selection.querySelectorAll("[data-history-only]")) {
+      group.hidden=!history.checked;
+      for (const input of group.querySelectorAll("input")) input.disabled=!history.checked;
+    }
+  }
+  selection.onchange = limit.oninput = relief.onchange = invalidate;
+  all.onchange = specific.onchange = history.onchange = () => {reflectOptions();invalidate();};
   $("#close-offline-consultation-modal").onclick = close;
   retry.onclick = () => synchronize(session,true);
   estimate.onclick = run(async s => {
     invalidate();
-    if (!limit.reportValidity()) return;
-    const choice = [...selection.querySelectorAll("input:checked")].map(el => ({famille:el.name,id:el.value}));
-    if (choice.length > 128) throw new Error("Sélectionnez au maximum 128 branches simultanées.");
-    if (!choice.length) throw new Error("Sélectionnez un ou plusieurs patrimoines.");
-    status.textContent = "Estimation…";
-    const token = selectionEpoch;
-    const next = await s.store.estimate(choice,limit.valueAsNumber,request(s),() => online(s));
-    if (token !== selectionEpoch || !online(s)) return;
-    plan = next;
-    const e = next.manifest.estimation;
-    summary.textContent = [e.fiches+" fiches · "+bytes(e.octets_donnees), e.photos+" photos · "+bytes(e.octets_photos),
-      "Total estimé · "+bytes(e.octets_total), "Déjà téléchargé · "+bytes(next.cached),
-      "Espace disponible · "+bytes(next.available)].join("\n");
+    if (history.checked && !limit.reportValidity()) return;
+    const scope={tout:all.checked,historique:history.checked};
+    const choice=scope.tout?[]:[...selection.querySelectorAll("input:checked:not(:disabled)")].map(el=>({famille:el.name,id:el.value}));
+    if (choice.length>128) throw new Error("Sélectionnez au maximum 128 branches simultanées.");
+    if (!scope.tout && (!choice.length || !scope.historique && choice.every(row=>row.famille==="cours_eau")))
+      throw new Error("Sélectionnez un ou plusieurs patrimoines.");
+    status.textContent="Estimation…";
+    const token=selectionEpoch;
+    const liveEstimate=()=>online(s) && token===selectionEpoch;
+    const assertCurrent=()=>{if(!liveEstimate()) throw new Error("Sélection ou session modifiée.");};
+    const next=await s.store.estimate(choice,history.checked?limit.valueAsNumber:0,request(s),liveEstimate,scope);
+    if (!liveEstimate()) return;
+    if (relief.checked) {
+      status.textContent="Planification du relief LiDAR à 50 cm…";
+      const [extents,policy]=await Promise.all([api.send("/api/lidar/emprises"),api.send("/api/lidar/policy")]);
+      assertCurrent();
+      next.relief=await LidarMap.estimateMission({runtime:lidarRuntime(s),ensembles:next.manifest.ensembles_lidar,
+        extents,policy,store:OfflineBasemapStore.createLidarStore(),core:LidarPrototypeCore,assertCurrent});
+      next.lidarKey={key:next.relief.mission,expected:next.relief.plans.length,total:next.relief.blocks.size,anomalies:next.relief.anomalies,verified:false};
+    }
+    if (!liveEstimate()) return;
+    plan=next;
+    const e=next.manifest.estimation, l=next.relief;
+    // La génération précédente reste présente jusqu’à activation. Ajouter une
+    // marge indicative pour les index, le journal et les métadonnées locales.
+    const remaining=e.octets_total-next.cached+(l?.remaining || 0)+(l?.metadata || 0);
+    next.required=Math.ceil((e.octets_total+(l?.remaining || 0)+(l?.metadata || 0))*1.2);
+    summary.textContent=[e.fiches+" fiches · "+bytes(e.octets_donnees), e.photos+" photos · "+bytes(e.octets_photos),
+      l?`LiDAR 50 cm · ${l.blocks.size} blocs · ${bytes(l.bytes)} de valeurs Float32`:"LiDAR non demandé",
+      l?`${l.available} blocs déjà locaux · ${l.noCoverage} sans couverture · ${l.empty} ensembles sans masque · ${l.anomalies} anomalies`:null,
+      "Total estimé · "+bytes(e.octets_total+(l?.cached || 0)+(l?.remaining || 0)+(l?.metadata || 0)),
+      "Fiches déjà présentes · "+Object.entries(next.manifest.effectifs).reduce((sum,[family,count])=>
+        sum+(current?.pointer.manifest.marques?.[family]===next.manifest.marques?.[family]?count:0),0)+" (révisions à contrôler)",
+      "Photos et blocs déjà téléchargés · "+bytes(next.cached+(l?.cached || 0)),"Reste estimé maximal · "+bytes(remaining),
+      "Besoin de stockage estimé (génération et marge 20 %) · "+bytes(next.required),"Espace disponible · "+bytes(next.available),
+      l && !l.fits?"Périmètre LiDAR volumineux : budget du cache insuffisant. Réduisez la sélection.":null,
+      next.available!=null && next.available<next.required?"Espace disponible insuffisant.":null].filter(Boolean).join("\n");
     status.textContent = "";
     render();
   });
@@ -306,19 +352,44 @@
   download.onclick = run(async s => {
     if (!online(s) || busy || !plan) return;
     const next = plan;
+    let progress;
     busy = true;
     invalidate();
     render();
     try {
-      if (next.available != null && next.available < next.manifest.estimation.octets_total-next.cached)
+      if (next.available != null && next.available < next.required)
         throw new Error("Espace disponible insuffisant.");
-      await s.store.prepare(next,request(s),workflow(s,false));
-      await reload(s);
-      if (!online(s)) return;
-      remember(s);
-      notify.postMessage(s.identity.proprietaire);
-      status.textContent = "Préparation terminée.";
-      incomplete = "";
+      if (next.relief?.fits===false) throw new Error("Budget local LiDAR insuffisant.");
+      await navigator.locks.request("gemapi-projection:"+s.identity.proprietaire,async()=>{
+        await s.store.prepare(next,request(s),workflow(s,false));
+        await reload(s);
+        if (!online(s)) return;
+        remember(s);
+        notify.postMessage(s.identity.proprietaire);
+        incomplete = "";
+        if (next.relief) {
+          status.textContent="Patrimoine préparé. Téléchargement LiDAR…";
+          const localRelief=OfflineBasemapStore.createLidarStore();
+          const counts=await LidarMap.downloadMission({runtime:lidarRuntime(s),mission:next.relief,
+            store:localRelief,core:LidarPrototypeCore,
+            assertCurrent:()=>{if(!online(s)) throw new Error("Connexion interrompue. Blocs précédents conservés.");},
+            onProgress:row=>{progress=row;if(live(s)) status.textContent=`LiDAR · ${row.done}/${row.total} blocs · ${row.noCoverage} sans couverture · ${row.failed} échecs`;}});
+          if (!live(s)) return;
+          await s.store.updateLidarMission(next.lidarKey.key,{...counts,verified:true});
+          if (!counts.failed && !next.relief.anomalies) await localRelief.finishMission(s.identity.proprietaire,next.lidarKey.key);
+          await reload(s);
+          status.textContent=counts.failed || next.relief.anomalies
+            ? `Patrimoine préparé. LiDAR incomplet : ${counts.failed} bloc(s) en échec, ${next.relief.anomalies} ensemble(s) en anomalie. Refaire le bilan pour reprendre.`
+            : `Préparation terminée. LiDAR : ${counts.done-counts.noCoverage-counts.noData} blocs de données, ${counts.noCoverage} sans couverture, ${counts.noData} sans altitude, ${next.relief.empty} ensembles sans masque.`;
+          dispatchEvent(new Event("gemapi:field-relief"));
+        } else status.textContent="Préparation terminée.";
+      });
+    } catch (error) {
+      if (live(s) && next.relief) {
+        await s.store.updateLidarMission(next.lidarKey.key,{...progress,...(error.stale && {stale:true}),verified:false});
+        await reload(s);
+      }
+      throw error;
     } finally {
       if (live(s)) {
         busy = false;
@@ -328,6 +399,18 @@
     }
   });
 
+  function lidarRuntime(s=session) {
+    if (!s) return null;
+    return {context:{key:s.identity.proprietaire}, isActive:()=>live(s),can:action=>action==="business.read",
+      async fetch(url,options={}) {
+        if (!online(s)) throw new DOMException("Session LiDAR indisponible","AbortError");
+        const response=await fetch(url,{...options,cache:"no-store",credentials:"same-origin",
+          headers:{...options.headers,"X-Gemapi-Context":s.context,"X-Gemapi-CSRF":"1"}});
+        if (!online(s) || options.signal?.aborted) throw new DOMException("Session LiDAR terminée","AbortError");
+        if (response.status===401) dispatchEvent(new Event("gemapi:access-lost"));
+        return response;
+      }};
+  }
   function localRead(url,body) {
     if (!session?.map) throw new Error("Donnée non préparée pour le hors ligne.");
     return session.map.read(url,body);
@@ -512,7 +595,8 @@
   document.addEventListener("visibilitychange",() => { if (!document.hidden) schedule(); });
   window.FieldTerrain = {
     mount(map,selection,refresh,open) { selected=selection; repaint=refresh; resume=open; },
-    show:run(show), editor, offline, restored, connect, localRead,
+    show:run(show), editor, offline, restored, connect, localRead, lidarRuntime,
+    get lidarMission() { return current?.pointer.lidarMission; },
     get scopeOwner() { return session?.identity?.proprietaire; },
     get local() { return disconnected && !!current; },
     get prepared() { return !!current; },

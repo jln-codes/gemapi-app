@@ -12,17 +12,21 @@ from . import composition, editing, field_scope
 from .heritage import HeritageTarget, MANAGEMENT_PARENTS
 from .map_reads import FAMILIES, fail
 from .map_routes import photo_original_metadata
+from .territorial_routes import read_territory, TABLES
 
 SELECTABLE = frozenset(MANAGEMENT_PARENTS) - {
     "troncons_virtuels", "prestations", "desordres", "observations", "photos",
 }
+HISTORY = {"desordres", "observations", "prestations", "photos"}
 PAGE_ROWS = 64
 PAGE_BYTES = 8 * 1024 * 1024
 
 
 class PerimeterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    choix: list[HeritageTarget] = Field(min_length=1, max_length=128)
+    choix: list[HeritageTarget] = Field(default_factory=list, max_length=128)
+    tout: bool = False
+    historique: bool = True
     empreinte: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     famille: str | None = None
     apres: UUID | None = None
@@ -33,7 +37,7 @@ class PerimeterRequest(BaseModel):
     photos_par_album: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
 
-def scope_ctes(db, choice):
+def scope_ctes(db, choice, *, whole=False, history=True):
     """Descendre de la sélection, puis remonter les seuls parents nécessaires.
 
     Les ancêtres ajoutés en remontant n'élargissent jamais le périmètre à leurs
@@ -45,19 +49,22 @@ def scope_ctes(db, choice):
     for family, parents in MANAGEMENT_PARENTS.items():
         ids = sorted({target.id for target in choice if target.famille == family})
         args[family] = ids
-        statements.append(
-            f"selected_{family} AS (SELECT id FROM {db.schema}.{family} "
-            f"WHERE id=ANY(%({family})s::uuid[]))"
-        )
+        selection = "true" if whole else f"id=ANY(%({family})s::uuid[])"
+        statements.append(f"selected_{family} AS (SELECT id FROM {db.schema}.{family} WHERE {selection})")
         branches = [f"SELECT id FROM selected_{family}"]
-        branches.extend(
-            f"SELECT child.id FROM down_{parent} link JOIN {db.schema}.{family} child ON child.{key}=link.id"
-            for key, parent in parents.items()
-        )
+        if not whole:
+            branches.extend(
+                f"SELECT child.id FROM down_{parent} link JOIN {db.schema}.{family} child ON child.{key}=link.id"
+                for key, parent in parents.items()
+            )
+        if not history and family in HISTORY:
+            branches = [f"SELECT id FROM selected_{family} WHERE false"]
         statements.append(f"down_{family} AS ({' UNION '.join(branches)})")
 
     for family in reversed(families):
-        branches = [f"SELECT id FROM down_{family}"]
+        # L’hydrographie est un contexte indépendant. Seuls les cours d’eau
+        # explicitement sélectionnés apportent leurs historiques directs.
+        branches = [f"SELECT id FROM {db.schema}.cours_eau" if family == "cours_eau" else f"SELECT id FROM down_{family}"]
         branches.extend(
             f"SELECT child.{key} FROM scope_{child} link JOIN {db.schema}.{child} child USING (id) "
             f"WHERE child.{key} IS NOT NULL"
@@ -69,6 +76,10 @@ def scope_ctes(db, choice):
 
 
 def load(db, body):
+    if body.tout == bool(body.choix):
+        fail(422, "Choisissez tout le patrimoine ou une sélection patrimoniale.")
+    if not body.tout and not body.historique and all(target.famille == "cours_eau" for target in body.choix):
+        fail(422, "Choisissez un patrimoine pour une nouvelle campagne de suivi.")
     if any(target.famille not in SELECTABLE for target in body.choix):
         fail(422, "Sélectionnez une branche patrimoniale.")
     if body.famille is not None and body.photos_par_album is not None:
@@ -84,7 +95,7 @@ def load(db, body):
     revisions = db.rows(f"SELECT famille, revision::text FROM {db.schema}.web_revisions ORDER BY famille")
     rights = editing.capabilities(db)
     choice = sorted({(t.famille, str(t.id)) for t in body.choix})
-    ctes, args = scope_ctes(db, body.choix)
+    ctes, args = scope_ctes(db, body.choix, whole=body.tout, history=body.historique)
     # Une écriture hors périmètre ne doit pas invalider une visite en préparation.
     # Les UUID couvrent les entrées/sorties, xmin change même à contenu identique.
     signatures = " UNION ALL ".join(
@@ -108,7 +119,7 @@ def load(db, body):
         FROM {db.schema}.troncons_virtuels t JOIN scope_digues s ON s.id=t.digue_id
         ORDER BY famille""", args)
     catalogues = [r for r in revisions if r["famille"] not in MANAGEMENT_PARENTS and r["famille"] != "prestations_objets"]
-    version = hashlib.sha256(json.dumps([context, scoped, catalogues, rights, choice], sort_keys=True).encode()).hexdigest()
+    version = hashlib.sha256(json.dumps([context, scoped, catalogues, rights, choice, body.tout, body.historique], sort_keys=True).encode()).hexdigest()
     if body.empreinte and body.empreinte != version:
         fail(409, "Le périmètre a changé pendant la préparation. Recommencez le téléchargement.")
 
@@ -125,7 +136,7 @@ def load(db, body):
             for name in MANAGEMENT_PARENTS
         )
         counts = db.rows(f"{ctes} {totals}", args)
-        if sum(row["selection"] for row in counts) != len(choice):
+        if not body.tout and sum(row["selection"] for row in counts) != len(choice):
             fail(404, "Une branche du périmètre n’est plus disponible.")
         result = {"identite": context, "empreinte": version, "revisions": revisions,
                 "effectifs": {row["famille"]: row["effectif"] for row in counts},
@@ -137,7 +148,14 @@ def load(db, body):
                     for name in MANAGEMENT_PARENTS
                 }}
         if body.photos_par_album is not None:
-            result["estimation"] = estimate(db, ctes, args, counts, body.photos_par_album)
+            result["territoires"] = {key: read_territory(db, key, True) for key in TABLES}
+            result["ensembles_lidar"] = db.rows(f"""{ctes}
+                SELECT 'SE' AS type,id::text FROM scope_systemes UNION ALL
+                SELECT 'AH',id::text FROM scope_ah ORDER BY type,id""", args)
+            result["estimation"] = estimate(db, ctes, args, counts, body.photos_par_album if body.historique else 0)
+            extra_bytes = len(json.dumps(jsonable_encoder(result["territoires"]), ensure_ascii=False).encode())
+            result["estimation"]["octets_donnees"] += extra_bytes
+            result["estimation"]["octets_total"] += extra_bytes
         return result
 
     family = body.famille

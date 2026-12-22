@@ -25,7 +25,7 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
             manifest = self.perimeter(client, selection)
             self.assertEqual(manifest["effectifs"]["digues"], 1)
             self.assertEqual(manifest["effectifs"]["systemes"], 1)
-            self.assertEqual(manifest["effectifs"]["cours_eau"], 0)
+            self.assertEqual(manifest["effectifs"]["cours_eau"], self.admin.execute("SELECT count(*) FROM cours_eau").fetchone()[0])
 
             combined = selection + [{"famille": "systemes", "id": str(systeme)}] + selection
             roots = self.perimeter(client, combined)
@@ -126,3 +126,33 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
             self.assertTrue(all(len(item["revision"])==64 for item in row["decoupage"]["troncons"]))
             self.admin.execute("UPDATE troncons_virtuels SET debut_m=30 WHERE digue_id=%s AND debut_m=20",(digue,))
             self.perimeter(client,selection,status=409,famille="digues",empreinte=manifest["empreinte"])
+
+    def test_preparation_complete_et_campagne_sans_historique(self):
+        selected = self.admin.execute("SELECT id FROM systemes ORDER BY id LIMIT 2").fetchall()
+        selected += self.admin.execute("SELECT id FROM ah ORDER BY id LIMIT 1").fetchall()
+        selected += self.admin.execute("SELECT id FROM milieux_naturels ORDER BY id LIMIT 1").fetchall()
+        choice = [{"famille":family,"id":str(row[0])} for family,row in zip(
+            ["systemes","systemes","ah","milieux_naturels"],selected)]
+        with self.login("patrimoine") as client:
+            complete = self.perimeter(client, [], tout=True)
+            for family,count in complete["effectifs"].items():
+                self.assertEqual(count,self.admin.execute(f"SELECT count(*) FROM {family}").fetchone()[0])
+            historic = self.perimeter(client, choice, photos_par_album=1)
+            campaign = self.perimeter(client, choice, historique=False, photos_par_album=1)
+            for family in ("desordres","observations","prestations","photos"):
+                self.assertEqual(campaign["effectifs"][family],0)
+                self.assertTrue(campaign["formulaires"][family]["droits"]["creation"])
+            self.assertEqual(campaign["estimation"]["originaux"],[])
+            self.assertEqual(campaign["ensembles_lidar"],historic["ensembles_lidar"])
+            self.assertEqual({row["id"] for row in campaign["ensembles_lidar"]},
+                             {entry["id"] for entry in choice if entry["famille"]!="milieux_naturels"})
+            for family in field_perimeter.MANAGEMENT_PARENTS.keys()-field_perimeter.HISTORY:
+                self.assertEqual(campaign["effectifs"][family],historic["effectifs"][family])
+            self.assertGreater(historic["effectifs"]["observations"],0)
+            self.assertEqual(set(campaign["territoires"]),{"administratif","bassin","communes"})
+            self.perimeter(client,choice,historique=False,famille="digues",empreinte=historic["empreinte"],status=409)
+            self.perimeter(client,choice,historique=False,famille="digues",empreinte=campaign["empreinte"])
+            self.admin.execute("UPDATE observations SET designation=designation")
+            self.assertEqual(self.perimeter(client,choice,historique=False)["empreinte"],campaign["empreinte"])
+            self.assertNotEqual(self.perimeter(client,choice)["empreinte"],historic["empreinte"])
+            self.perimeter(client,choice,tout=True,status=422)

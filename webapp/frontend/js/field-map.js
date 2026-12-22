@@ -186,6 +186,8 @@
     async function read(url, body) {
       const {pathname:path,searchParams:q} = new URL(url,location.origin);
       const parts = path.split("/");
+      if (parts[2] === "territoires" && data.pointer.manifest.territoires?.[parts[3]])
+        return {...data.pointer.manifest.territoires[parts[3]],modifiable:false};
       if (path === "/api/consultation/catalogue-carte") return catalogue;
       if (path === "/api/systemes-endiguement") return hierarchy();
       if (q.has("commune")) throw new Error("Le filtre communal nécessite une connexion.");

@@ -472,11 +472,21 @@
           <section class="offline-consultation-section" aria-labelledby="offline-scope-title">
             <h2 id="offline-scope-title">Périmètre local</h2>
             <p id="field-storage"></p>
-            <div id="field-selection" class="territoire-choices"></div>
-            <label>Photos récentes par album
-              <input id="field-limit" type="number" value="0" min="0" max="2147483647" step="1" required>
-            </label>
-            <small>Zéro conserve toutes les fiches sans télécharger les originaux historiques. Les nouvelles prises de vue sont toujours conservées.</small>
+            <fieldset class="field-scope-choice">
+              <legend>Patrimoine à embarquer</legend>
+              <label class="field-option"><input id="field-all" type="radio" name="field-scope" value="all" checked> Tout le patrimoine accessible</label>
+              <label class="field-option"><input id="field-select" type="radio" name="field-scope" value="selection"> Sélection patrimoniale</label>
+            </fieldset>
+            <div id="field-selection" class="territoire-choices" hidden></div>
+            <label class="field-option"><input id="field-history" type="checkbox" checked> Inclure les historiques de suivi</label>
+            <div id="field-photo-history">
+              <label>Photos récentes par album
+                <input id="field-limit" type="number" value="0" min="0" max="2147483647" step="1" required>
+              </label>
+              <small>Zéro conserve les fiches sans télécharger les originaux historiques.</small>
+            </div>
+            <label class="field-option"><input id="field-lidar" type="checkbox"> Inclure le relief LiDAR</label>
+            <small>Relief numérique à 50 cm des systèmes d’endiguement et aménagements hydrauliques sélectionnés.</small>
             <p id="field-estimate"></p>
             <div class="editor-actions offline-consultation-actions">
               <button id="estimate-offline" type="button">Estimer</button>
@@ -555,6 +565,7 @@
     <script src="/static/js/lidar-prototype-core.js"></script>
     <script src="/static/js/leaflet-layer-order.js"></script>
     <script src="/static/js/lidar-canvas.js"></script>
+    <script src="/static/js/offline-basemap-store.js"></script>
     <script src="/static/js/lidar-map.js"></script>
     <script src="/static/js/basemap-selector.js"></script>
     <script src="/static/js/entity-form-session.js"></script>

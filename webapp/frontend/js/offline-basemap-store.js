@@ -130,6 +130,20 @@
       const connection = await db();
       return requestResult(connection.transaction(storeName, "readonly").objectStore(storeName).getAll());
     }
+    async function scan(storeName, project) {
+      const connection = await db();
+      return new Promise((resolve,reject) => {
+        const output=[], request=connection.transaction(storeName,"readonly").objectStore(storeName).openCursor();
+        request.onerror=()=>reject(request.error);
+        request.onsuccess=()=>{
+          const cursor=request.result;
+          if (!cursor) {resolve(output);return;}
+          const value=project(cursor.value);
+          if (value) output.push(value);
+          cursor.continue();
+        };
+      });
+    }
     async function write(storeName, value) {
       const connection = await db();
       return new Promise((resolve, reject) => {
@@ -183,7 +197,7 @@
         tx.onabort = () => reject(tx.error || new Error("Transaction annulée."));
       });
     }
-    return { one, all, write, remove, removePackage, mutate };
+    return { one, all, scan, write, remove, removePackage, mutate };
   }
 
   function pointerKey(manifest) {
@@ -398,15 +412,15 @@
       return [...new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes))]
         .map(value => value.toString(16).padStart(2, "0")).join("");
     }
-    async function putPlan(contextKey, selection, bbox, plan) {
+    async function putPlan(contextKey, selection, bbox, plan, mission = null) {
       if (!validContext(contextKey) || !validBbox(bbox) || !Number.isSafeInteger(plan?.policy_version) || plan.policy_version < 1 ||
           !Number.isSafeInteger(plan.buffer_m) || plan.buffer_m < 5 || plan.buffer_m > 100 || plan?.grid_id !== GRID ||
           plan.crs !== "EPSG:2154" || !Array.isArray(plan.blocks) || !plan.blocks.every(validBlock)) {
         throw new TypeError("Plan LiDAR local invalide.");
       }
       core.validatePlan(plan);
-      const key = `${contextKey}:${selectionKey(selection)}:${plan.policy_version}:${plan.level || 0}:${bbox.join(",")}`;
-      const value = { key, contextKey, selection: selectionKey(selection), bbox: [...bbox],
+      const key = `${contextKey}:${mission || "vue"}:${selectionKey(selection)}:${plan.policy_version}:${plan.level || 0}:${bbox.join(",")}`;
+      const value = { key, contextKey, mission, generation:plan.generation, selection: selectionKey(selection), bbox: [...bbox],
         blocks: plan.blocks.map(block => ({ ...block, bbox: [...block.bbox] })),
         ensembles: plan.ensembles?.map(({ type, id, status }) => ({ type, id, status })) || [],
         version: plan.version, policy_version: plan.policy_version, buffer_m: plan.buffer_m, crs: plan.crs, level: plan.level || 0, mask: plan.mask,
@@ -417,7 +431,7 @@
       // A late response from another tab must never remove a newer policy.
       const current = plans.filter(row => row.policy_version === latest).sort((a, b) =>
         b.updatedAt - a.updatedAt || Number(b.key === key) - Number(a.key === key) || a.key.localeCompare(b.key));
-      for (const old of [...plans.filter(row => row.policy_version !== latest), ...current.slice(40)])
+      for (const old of [...plans.filter(row => !row.mission && row.policy_version !== latest), ...current.filter(row=>!row.mission).slice(40)])
         await records.remove("lidarPlans", old.key);
       return value;
     }
@@ -428,7 +442,7 @@
       const key = selection === null ? null : selectionKey(selection);
       const plans = await records.all("lidarPlans");
       const latest = Math.max(0, ...plans.filter(row => row.contextKey === contextKey).map(row => row.policy_version || 0));
-      const candidates = plans.filter(row => row.contextKey === contextKey && row.policy_version === latest &&
+      const candidates = plans.filter(row => !row.mission && row.contextKey === contextKey && row.policy_version === latest &&
         (key === null ? validSelection(row.ensembles) && row.selection === selectionKey(row.ensembles) : row.selection === key) &&
         Number.isSafeInteger(row.policy_version) && row.policy_version > 0 &&
         row.version === "LIDAR_DISTRIBUTION_V2" && row.grid_id === GRID && validBbox(row.bbox) && row.bbox[0] < bbox[2] &&
@@ -440,29 +454,38 @@
       if (chosen) core.validatePlan(chosen);
       return chosen ? { ...chosen, partialView: !contained.length } : null;
     }
-    async function putBlock(contextKey, block, bytes, status = "DATA") {
+    async function blockMetadata(contextKey) {
+      const project=row=>row.contextKey===contextKey && {key:row.key,id:row.id,size:row.size,usedAt:row.usedAt,prepared:row.prepared};
+      return records.scan ? records.scan("lidarBlocks",project) : (await records.all("lidarBlocks")).map(project).filter(Boolean);
+    }
+    function putBlock(contextKey,block,bytes,status="DATA",preserve=false) {
+      const write=()=>writeBlock(contextKey,block,bytes,status,preserve);
+      return globalThis.navigator?.locks ? navigator.locks.request("gemapi-lidar:"+contextKey,write) : write();
+    }
+    async function writeBlock(contextKey, block, bytes, status, preserve) {
       if (!validContext(contextKey) || !validBlock(block) ||
           !["DATA", "NO_DATA", "NO_COVERAGE"].includes(status) ||
           (status === "NO_COVERAGE" ? bytes !== null :
             !(bytes instanceof ArrayBuffer) || bytes.byteLength < 8 || bytes.byteLength > MAX_BLOCK_BYTES)) {
         throw new TypeError("Bloc LiDAR local invalide.");
       }
-      const rows = (await records.all("lidarBlocks")).filter(row => row.contextKey === contextKey);
+      const rows = await blockMetadata(contextKey);
       const existing = rows.find(row => row.id === block.id);
-      const used = rows.reduce((sum, row) => sum + (row.size || 0), 0) - (existing?.size || 0);
+      let used = rows.reduce((sum, row) => sum + (row.size || 0), 0) - (existing?.size || 0);
       const incoming = bytes?.byteLength || 0;
+      if (used + incoming > maxBytes && preserve) throw new Error("Budget local LiDAR insuffisant. Blocs précédents conservés.");
       if (used + incoming > maxBytes) {
-        for (const row of rows.filter(row => row.id !== block.id).sort((a, b) => a.usedAt - b.usedAt)) {
+        for (const row of rows.filter(row => row.id !== block.id && !row.prepared).sort((a, b) => a.usedAt - b.usedAt)) {
           await records.remove("lidarBlocks", row.key);
-          if ((await records.all("lidarBlocks")).filter(item => item.contextKey === contextKey)
-            .reduce((sum, item) => sum + (item.size || 0), 0) + incoming <= maxBytes) break;
+          used -= row.size || 0;
+          if (used+incoming<=maxBytes) break;
         }
       }
-      if (incoming > maxBytes) throw new Error("Quota local LiDAR dépassé.");
+      if (used+incoming>maxBytes) throw new Error("Quota local LiDAR dépassé.");
       const key = blockKey(contextKey, block.id);
       await records.write("lidarBlocks", { key, contextKey, id: block.id, ix: block.ix,
         iy: block.iy, bbox: [...block.bbox], status, bytes, size: incoming,
-        sha256: bytes ? await digest(bytes) : null, usedAt: now() });
+        sha256: bytes ? await digest(bytes) : null, usedAt: now(), prepared:preserve || Boolean(existing?.prepared) });
     }
     async function getBlock(contextKey, block) {
       if (!validContext(contextKey) || !validBlock(block)) return null;
@@ -478,6 +501,34 @@
       }
       return { status: row.status, bytes: row.bytes };
     }
+    async function finishMission(contextKey, mission) {
+      // Only a completed replacement releases the previous mission's cache pins.
+      // Files remain reusable and return to the existing LRU policy.
+      const finish = async () => {
+        const plans = (await records.all("lidarPlans")).filter(row=>row.contextKey===contextKey && row.mission);
+        const wanted = new Set(plans.filter(row=>row.mission===mission).flatMap(row=>row.blocks.map(block=>block.id)));
+        for (const row of await blockMetadata(contextKey)) {
+          if (!row.prepared || wanted.has(row.id)) continue;
+          const value = await records.one("lidarBlocks",row.key);
+          if (value) await records.write("lidarBlocks",{...value,prepared:false});
+        }
+        for (const plan of plans) if (plan.mission!==mission) await records.remove("lidarPlans",plan.key);
+      };
+      return globalThis.navigator?.locks ? navigator.locks.request("gemapi-lidar:"+contextKey,finish) : finish();
+    }
+    async function preparedPlans(contextKey, mission, bbox) {
+      if (!validContext(contextKey) || !mission?.key || !validBbox(bbox)) return {plans:[],complete:false};
+      const plans = (await records.all("lidarPlans")).filter(row=>row.contextKey===contextKey);
+      const latest = Math.max(0,...plans.map(row=>row.policy_version));
+      const generation=plans.filter(row=>row.policy_version===latest && row.generation).sort((a,b)=>b.updatedAt-a.updatedAt)[0]?.generation;
+      const available=plans.filter(row=>row.mission===mission.key && row.level===0 && row.policy_version===latest && row.generation===generation);
+      const found=available.filter(row=>row.bbox[0]<bbox[2] && row.bbox[1]<bbox[3] && row.bbox[2]>bbox[0] && row.bbox[3]>bbox[1]);
+      for (const plan of found) core.validatePlan(plan);
+      return {plans:found,complete:available.length===mission.expected};
+    }
+    async function usage(contextKey) {
+      return (await blockMetadata(contextKey)).reduce((sum,row)=>sum+(row.size||0),0);
+    }
     async function dropBlock(contextKey, block) {
       if (!validContext(contextKey) || !validBlock(block)) return;
       await records.remove("lidarBlocks", blockKey(contextKey, block.id));
@@ -487,7 +538,7 @@
       for (const block of plan.blocks) if (await getBlock(contextKey, block)) present++;
       return { expected: plan.blocks.length, present, ready: present === plan.blocks.length };
     }
-    return { putPlan, findPlan, putBlock, getBlock, dropBlock, inspectPlan, selectionKey, GRID, maxBytes };
+    return { putPlan, findPlan, preparedPlans, finishMission, putBlock, getBlock, dropBlock, inspectPlan, usage, selectionKey, GRID, maxBytes };
   }
 
   return { DB_NAME, CACHE_PREFIX, LOCAL_PREFIX, MIME, MAX_TILES, MAX_TILE_BYTES, cacheName, parseTileKey,

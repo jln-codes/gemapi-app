@@ -50,6 +50,38 @@
       Object.values(value.effectifs).every(count => Number.isSafeInteger(count) && count >= 0);
   }
 
+  // Conserver les fiches sources des saisies locales lorsque la prochaine
+  // génération réduit le périmètre. Ces fiches ne constituent pas une page serveur.
+  function retainDependencies(records, drafts, operations) {
+    const byId = new Map(), pending = [], retained = {};
+    for (const [key,row] of Object.entries(records)) {
+      const id = row.state.id;
+      if (!byId.has(id)) byId.set(id,[]);
+      byId.get(id).push(key);
+    }
+    function inspect(value) {
+      if (typeof value === "string") {
+        if (byId.has(value)) pending.push(...byId.get(value));
+        if (records[value]) pending.push(value);
+      } else if (value && typeof value === "object" && !(value instanceof Blob)) {
+        for (const [key,child] of Object.entries(value)) {
+          if (records[key]) pending.push(key);
+          inspect(child);
+        }
+      }
+    }
+    for (const draft of drafts) inspect(draft);
+    for (const op of operations) inspect(op);
+    while (pending.length) {
+      const key = pending.pop();
+      if (retained[key]) continue;
+      retained[key] = records[key];
+      inspect(records[key].state.champs);
+      inspect(records[key].state.associations?.sources);
+    }
+    return retained;
+  }
+
   async function open(identity) {
     if (!REVISION.test(identity?.proprietaire) || !UUID.test(identity.instance) ||
         !UUID.test(identity.generation) || !/^[a-f0-9]{32}$/.test(identity.modele) ||
@@ -133,7 +165,7 @@
         data.identite = identity;
         data.operations = journal?.operations || [];
         data.drafts = Object.fromEntries(held.map(item => [item.draftId,item]));
-        Object.assign(data.records, journal?.records);
+        data.records = {...journal?.retained, ...data.records, ...journal?.records};
         if (!change) return data;
         const value = change(data);
         if (draftId) drafts.delete([owner,draftId]);
@@ -146,7 +178,7 @@
         }
         for (const [id,item] of Object.entries(data.drafts))
           if (!held.includes(item)) drafts.put(item,[owner,id]);
-        tx.objectStore("journal").put({records, operations:data.operations}, owner);
+        tx.objectStore("journal").put({records, operations:data.operations, retained:journal?.retained}, owner);
         for (const {id, blob} of assets) tx.objectStore("captures").put(blob, [owner,id]);
         await done;
         return value;
@@ -175,9 +207,9 @@
         throw new Error("Le périmètre ne correspond plus à la session.");
     }
 
-    async function estimate(choice, photoLimit, request, isCurrent) {
+    async function estimate(choice, photoLimit, request, isCurrent, scope = {}) {
       if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
-      const manifest = await request({choix: choice, photos_par_album: photoLimit});
+      const manifest = await request({choix: choice, ...scope, photos_par_album: photoLimit});
       verifyManifest(manifest, isCurrent);
       const { estimation } = manifest;
       if (!Array.isArray(estimation?.originaux))
@@ -191,20 +223,21 @@
         if (stored?.version === plan.version && stored.blob.size === plan.octets) cached += plan.octets;
       }
       verifyManifest(manifest, isCurrent);
-      return {choice, photoLimit, manifest, available, cached};
+      return {choice, scope, photoLimit, manifest, available, cached};
     }
 
     async function prepare(plan, request, { isCurrent, readOriginal, onProgress = () => {}, catalogue, incremental = false }) {
-      const {choice, manifest} = plan;
+      const {choice, manifest, scope = {}} = plan;
+      const selection = {choix:choice,...scope};
       verifyManifest(manifest, isCurrent);
       const previous = await readActive();
-      const confirmation = incremental ? manifest : await request({choix: choice, photos_par_album: plan.photoLimit});
+      const confirmation = incremental ? manifest : await request({...selection, photos_par_album: plan.photoLimit});
       verifyManifest(confirmation, isCurrent);
       if (confirmation.empreinte !== manifest.empreinte ||
           JSON.stringify(confirmation.estimation) !== JSON.stringify(manifest.estimation))
         throw new Error("Le périmètre a changé depuis l’estimation. Actualisez le bilan.");
       const generation = crypto.randomUUID();
-      const reuse = incremental && previous;
+      const reuse = previous;
       const before = await result(db.transaction("journal").objectStore("journal").get(owner));
       const settled = new Set((before?.operations || []).filter(op => ["confirmee","remplacee"].includes(op.status)).map(op => op.op));
       let saved = 0;
@@ -243,7 +276,7 @@
           }
           while (count < expected) {
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
-            const page = await request({choix: choice, famille: family, empreinte: manifest.empreinte, apres: after,
+            const page = await request({...selection, famille: family, empreinte: manifest.empreinte, apres: after,
               ...(previousRows.size && {revisions_seules:true})});
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
             if (!Array.isArray(page?.items) || !page.items.length || page.empreinte !== manifest.empreinte ||
@@ -263,7 +296,7 @@
               const changed = page.items.filter(row => previousRows.get(row.id)?.revision !== row.revision);
               let cursor;
               while (changed.length) {
-                const details = await request({choix:choice, famille:family, empreinte:manifest.empreinte,
+                const details = await request({...selection, famille:family, empreinte:manifest.empreinte,
                   objets:changed.map(row => row.id), apres:cursor});
                 if (details.empreinte !== manifest.empreinte || !details.items?.length)
                   throw new Error("Actualisation des fiches incomplète.");
@@ -303,7 +336,7 @@
           let offset = 0;
           while (offset !== null) {
             if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
-            const page = cachedRows ? {items:cachedRows, suite:null, empreinte:manifest.empreinte} : await request({choix:choice, ...field, empreinte:manifest.empreinte, offset});
+            const page = cachedRows ? {items:cachedRows, suite:null, empreinte:manifest.empreinte} : await request({...selection, ...field, empreinte:manifest.empreinte, offset});
             if (!isCurrent() || page?.empreinte !== manifest.empreinte || !Array.isArray(page.items) ||
                 (page.suite !== null && (!Number.isSafeInteger(page.suite) || page.suite <= offset || !page.items.length)))
               throw new Error("Référentiel du périmètre incomplet.");
@@ -330,36 +363,44 @@
         }
 
         // Revalider après la dernière page, y compris les familles initialement vides.
-        const current = await request({choix: choice});
+        const current = await request(selection);
         if (!isCurrent() || !matches(identity, current?.identite) || current.empreinte !== manifest.empreinte)
           throw new Error("Le périmètre a changé avant son activation.");
 
-        const tx = db.transaction(["active", "journal", ...STORES], "readwrite");
+        const tx = db.transaction(["active", "journal", "brouillons", ...STORES], "readwrite");
         const done = completed(tx);
         const active = tx.objectStore("active");
-        const getPrevious = active.get(owner);
         let accepted = false;
-        getPrevious.onsuccess = () => {
-          if (!isCurrent() || getPrevious.result?.generation !== previous?.generation) return;
-          active.put({ generation, manifest, choix: choice, date: Date.now(), photoLimit:plan.photoLimit,
-            catalogue:catalogue || previous?.catalogue }, owner);
-          const journal = tx.objectStore("journal");
-          const pending = journal.get(owner);
-          pending.onsuccess = () => {
-            const local = pending.result;
-            if (!local) return;
-            for (const key of Object.keys(local.records)) {
-              if (!local.operations.some(op => (op.entity === key || op.membres?.includes(key)) && !settled.has(op.op)))
-                delete local.records[key];
+        try {
+          const pointer = await result(active.get(owner));
+          if (isCurrent() && pointer?.generation === previous?.generation) {
+            const journal = tx.objectStore("journal");
+            const local = await result(journal.get(owner));
+            const drafts = await result(tx.objectStore("brouillons").getAll(IDBKeyRange.bound([owner],[owner,[]],false,true)));
+            if (previous && (local || drafts.length)) {
+              const pending = (local?.operations || []).filter(op => !settled.has(op.op));
+              const older = drafts.length || pending.length ? (await snapshot(tx,previous)).records : {};
+              const retained = retainDependencies({...local?.retained,...older,...local?.records}, drafts, pending);
+              const records = {...local?.records};
+              for (const key of Object.keys(records))
+                if (!pending.some(op => op.entity === key || op.membres?.includes(key))) delete records[key];
+              journal.put({operations:local?.operations || [],records,retained},owner);
             }
-            journal.put(local, owner);
-          };
-          if (previous) {
-            for (const name of STORES)
-              tx.objectStore(name).delete(range(owner, previous.generation));
+            let lidarMission=incremental ? previous?.lidarMission : plan.lidarKey || null;
+            if (incremental && lidarMission && ["systemes","digues","parties_physiques","ah","ah_sections","ah_ouvrage","ah_stockage"]
+                .some(family=>previous.manifest.marques?.[family]!==manifest.marques?.[family]))
+              lidarMission={...lidarMission,stale:true};
+            if (!isCurrent()) throw new Error("La session a changé avant l’activation.");
+            active.put({ generation, manifest, choix: choice, scope, date: Date.now(), photoLimit:plan.photoLimit,
+              catalogue:catalogue || previous?.catalogue, lidarMission }, owner);
+            if (previous) for (const name of STORES) tx.objectStore(name).delete(range(owner, previous.generation));
+            accepted = true;
           }
-          accepted = true;
-        };
+        } catch (error) {
+          try { tx.abort(); } catch {}
+          await done.catch(() => {});
+          throw error;
+        }
         await done;
         if (!accepted) throw new Error("Le périmètre a déjà été actualisé dans un autre onglet.");
         activated = true;
@@ -369,7 +410,15 @@
       }
     }
 
-    return {draft, read:() => access(), update:access, file, readActive, get, original, references, estimate, prepare, close: () => db.close()};
+    async function updateLidarMission(key, changes) {
+      const tx=db.transaction("active","readwrite");
+      const done=completed(tx), active=tx.objectStore("active");
+      const pointer=await result(active.get(owner));
+      if (matches(identity,pointer?.manifest?.identite) && pointer.lidarMission?.key===key)
+        active.put({...pointer,lidarMission:{...pointer.lidarMission,...changes}},owner);
+      await done;
+    }
+    return {draft, updateLidarMission, read:() => access(), update:access, file, readActive, get, original, references, estimate, prepare, close: () => db.close()};
   }
 
   window.FieldProjection = {open};

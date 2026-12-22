@@ -81,23 +81,27 @@ def replace(db, ensemble, records, revision, srid):
     }
 
 
+def read_territory(db, ensemble, geometrie=False):
+    relation = target(db, ensemble)
+    result = state(db, relation, ensemble == "communes")
+    if geometrie:
+        props = (
+            "jsonb_build_object('insee',insee,'nom',nom)"
+            if ensemble == "communes"
+            else "'{}'::jsonb"
+        )
+        result["features"] = db.rows(
+            f"""SELECT 'Feature' AS type,id,{props} AS properties,
+            ST_AsGeoJSON(ST_Transform(geom,4326))::json AS geometry FROM {relation} ORDER BY id"""
+        )
+    return result
+
+
 def register_territorial_routes(app, access, origin):
     @app.get("/api/territoires/{ensemble}")
     def carte_territoriale(ensemble: str, request: Request, geometrie: bool = False):
         with access(request, True) as db:
-            relation = target(db, ensemble)
-            result = state(db, relation, ensemble == "communes")
-            if geometrie:
-                props = (
-                    "jsonb_build_object('insee',insee,'nom',nom)"
-                    if ensemble == "communes"
-                    else "'{}'::jsonb"
-                )
-                result["features"] = db.rows(
-                    f"""SELECT 'Feature' AS type,id,{props} AS properties,
-                    ST_AsGeoJSON(ST_Transform(geom,4326))::json AS geometry FROM {relation} ORDER BY id"""
-                )
-            return result
+            return read_territory(db, ensemble, geometrie)
 
     @app.post("/api/territoires/{ensemble}")
     async def edition_territoriale(

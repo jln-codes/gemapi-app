@@ -447,42 +447,29 @@
     }
     hydroToggle.addEventListener("change", loadHydro);
 
-    let relief;
-    const libraryLoads = new Map();
-    function loadLibrary(url) {
-      if (!libraryLoads.has(url)) {
-        const script = document.createElement("script");
-        script.src = url;
-        libraryLoads.set(url, new Promise((resolve, reject) => {
-          script.onload = resolve;
-          script.onerror = () => {
-            libraryLoads.delete(url);
-            script.remove();
-            reject(new Error("Chargement des bibliothèques LiDAR indisponible."));
-          };
-        }));
-        document.head.append(script);
-      }
-      return libraryLoads.get(url);
-    }
-    async function loadLidarLibraries() {
-      if (!window.GeoTIFF) await loadLibrary("/static/vendor/geotiff/geotiff.js");
-      return {proj4:window.proj4, geotiff:window.GeoTIFF};
-    }
-    function startLidar(owner) {
-      const runtime = {
-        context: {key:owner}, isActive: () => context === owner, can: action => action === "business.read",
-        async fetch(url, options = {}) {
-          if (context !== owner) throw new DOMException("Session terminée", "AbortError");
-          const response = await fetch(url, {...options, cache:"no-store", credentials:"same-origin",
+    let relief, reliefOwner;
+    function startLidar() {
+      const field = FieldTerrain.lidarRuntime();
+      const owner = context;
+      const runtime = field || (owner && {
+        context:{key:owner},isActive:()=>context===owner,can:action=>action==="business.read",
+        async fetch(url,options={}) {
+          if (context!==owner) throw new DOMException("Session terminée","AbortError");
+          const response=await fetch(url,{...options,cache:"no-store",credentials:"same-origin",
             headers:{...options.headers,"X-Gemapi-Context":owner,"X-Gemapi-CSRF":"1"}});
-          if (context !== owner || options.signal?.aborted) throw new DOMException("Session terminée", "AbortError");
-          if (response.status === 401) dispatchEvent(new Event("gemapi:access-lost"));
+          if (context!==owner || options.signal?.aborted) throw new DOMException("Session terminée","AbortError");
+          if (response.status===401) dispatchEvent(new Event("gemapi:access-lost"));
           return response;
         },
-      };
-      return LidarMap.create({map, L, loadLibraries:loadLidarLibraries, core:LidarPrototypeCore,
-        canvas:LidarCanvas, runtime, storage:null, getPatrimoine: ({signal}) => read("/api/lidar/emprises",signal)});
+      });
+      const key=runtime?.context.key;
+      if (key===reliefOwner && relief) { relief.schedule(); return; }
+      relief?.dispose(); relief=null; reliefOwner=key;
+      if (runtime) relief=LidarMap.create({map,L,loadLibraries:LidarMap.loadLibraries,core:LidarPrototypeCore,
+        canvas:LidarCanvas,runtime,storage:field?OfflineBasemapStore:null,
+        offline:{isOffline:()=>FieldTerrain.local},getMission:()=>FieldTerrain.lidarMission,
+        getPatrimoine:({signal})=>read("/api/lidar/emprises",signal)});
+      $("#lidar-toggle").disabled=!relief;
     }
     const gauges = RainMap.attach(map, read);
     function reset() {
@@ -497,11 +484,11 @@
     }
     reset();
     addEventListener("gemapi:session", event => {
-      relief?.dispose();
       context = event.detail?.context;
-      relief = context ? startLidar(context) : null;
+      startLidar();
       reset();
     });
+    addEventListener("gemapi:field-relief",startLidar);
     addEventListener("gemapi:territoire-service", () => {
       gauges.invalidate();
       clearWeather();

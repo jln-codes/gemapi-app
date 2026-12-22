@@ -112,3 +112,84 @@ test('buffer revision invalidates older plans even when an old response arrives 
  assert.equal((await store.getBlock(contextA,block)).bytes.byteLength,8);
  assert.equal(await store.findPlan(contextB,null,bbox),null);
 });
+
+test('la mission native partitionne les plans trop volumineux, déduplique et réutilise le cache', async () => {
+  const {createLidarDistribution}=await import('../services/plan-ign-raster/lidar-distribution.mjs');
+  const {loadCacheProducts}=await import('../services/plan-ign-raster/cache-products.mjs');
+  const {pathToFileURL}=require('node:url');
+  const catalogue=await loadCacheProducts(pathToFileURL(require('node:path').resolve('webapp/backend/gemapi_webapp/cartographic_caches.json')));
+  const planner=createLidarDistribution({getBlock(){throw new Error('Aucun téléchargement pendant l’estimation');}},catalogue.products.get('ign-lidar-hd-mnt'));
+  const {estimateMission,downloadMission}=require('../webapp/frontend/js/lidar-map.js');
+  const store=createLidarStore({core,persistence:persistence(),cryptoImpl:webcrypto});
+  const ah={type:'AH',id:'77777777-7777-4777-8777-777777777777'};
+  const bbox=[700000,6600000,701500,6601500];
+  const [x,y,X,Y]=bbox;
+  const mask={status:'READY',geometry:{type:'MultiPolygon',coordinates:[[[[x,y],[X,y],[X,Y],[x,Y],[x,y]]]]}};
+  const calls=[];
+  const runtime={context:{key:contextA},fetch:async(url,options)=>{
+    const request=JSON.parse(options.body); calls.push(request);
+    const plan=planner.plan({masks:{version:'LIDAR_MASK_V1',crs:'EPSG:2154',masks:[mask]},view:request.vue});
+    return new Response(JSON.stringify({...plan,policy_version:1,buffer_m:25,ensembles:request.ensembles.map(row=>({...row,status:'READY'}))}));
+  }};
+  const input={runtime,ensembles:[se,ah],extents:[{...se,bbox},{...ah,bbox}],policy:{contract_version:1,policy_version:1,buffer_m:25},store,core};
+  const mission=await estimateMission(input);
+  assert.ok(calls.length>1);
+  assert.ok(mission.plans.every(({plan})=>plan.level===0 && plan.resolution_m===.5 && core.validatePlan(plan)<=core.MAX_VIEW_BYTES));
+  assert.ok(mission.blocks.size>1 && mission.fits);
+  assert.equal(mission.blocks.size,new Set(mission.plans.flatMap(({plan})=>plan.blocks.map(b=>b.id))).size);
+  const witness=[...mission.blocks.values()][0].block;
+  await store.putBlock(contextA,witness,null,'NO_COVERAGE',true);
+  const again=await estimateMission(input);
+  assert.equal(again.available,1);
+  assert.equal(again.noCoverage,1);
+  assert.equal(again.mission,mission.mission);
+  assert.ok(again.remaining<mission.remaining);
+  const tight=createLidarStore({core,persistence:persistence(),cryptoImpl:webcrypto,maxBytes:1024});
+  await assert.rejects(estimateMission({...input,store:tight}),/volumineux/);
+  const reads=new Map(),fetchPlan=runtime.fetch;
+  runtime.fetch=async (url,options)=>{
+    if (!url.endsWith('/read')) return fetchPlan(url,options);
+    const id=JSON.parse(options.body).bloc.id;
+    reads.set(id,(reads.get(id)||0)+1);
+    return new Response(null,{status:204,headers:{'X-Lidar-Status':'NO_COVERAGE'}});
+  };
+  let interrupted=false;
+  globalThis.GeoTIFF={};
+  try {
+    await assert.rejects(downloadMission({runtime,mission,store,core,
+      assertCurrent:()=>{if (interrupted) throw new Error('Connexion interrompue');},
+      onProgress:row=>{if (row.done===2) interrupted=true;}}),/interrompue/);
+    const partial=await estimateMission(input);
+    assert.equal(partial.available,2);
+    const result=await downloadMission({runtime,mission:partial,store,core});
+    assert.equal(result.done,mission.blocks.size);
+    assert.equal(result.noCoverage,result.done);
+    assert.equal(result.failed,0);
+    assert.equal(reads.size,mission.blocks.size-1);
+    assert.ok([...reads.values()].every(count=>count===1));
+  } finally {delete globalThis.GeoTIFF;}
+
+});
+
+test('les plans préparés restent disponibles au-delà de quarante fenêtres et les acquisitions échouées ne les évinceraient pas',async()=>{
+  const records=persistence(),store=createLidarStore({core,persistence:records,cryptoImpl:webcrypto,maxBytes:12});
+  const plan={policy_version:1,buffer_m:25,version:'LIDAR_DISTRIBUTION_V2',grid_id:store.GRID,crs:'EPSG:2154',
+    generation:'g1',level:0,blocks:[block],mask:{type:'MultiPolygon',coordinates:[]},ensembles:[{...se,status:'READY'}]};
+  const mission={key:'a'.repeat(64),expected:42};
+  for(let i=0;i<42;i++) await store.putPlan(contextA,selection,[256+i,512,512+i,768],plan,mission.key);
+  const found=await store.preparedPlans(contextA,mission,[0,0,1000,1000]);
+  assert.equal(found.plans.length,42);assert.equal(found.complete,true);
+  assert.equal((await store.preparedPlans(contextB,mission,[0,0,1000,1000])).plans.length,0);
+  await store.putBlock(contextA,block,new Uint8Array(8).buffer,'DATA',true);
+  const other={...block,id:'b'.repeat(64)};
+  await assert.rejects(store.putBlock(contextA,other,new Uint8Array(8).buffer,'DATA',true),/insuffisant/);
+  assert.equal((await store.getBlock(contextA,block)).bytes.byteLength,8);
+  const replacement={key:'c'.repeat(64),expected:1};
+  await store.putPlan(contextA,selection,[256,512,512,768],{...plan,blocks:[]},replacement.key);
+  await store.finishMission(contextA,replacement.key);
+  assert.equal((await store.getBlock(contextA,block)).bytes.byteLength,8);
+  assert.equal((await store.preparedPlans(contextA,mission,[0,0,1000,1000])).complete,false);
+  await store.putBlock(contextA,other,new Uint8Array(8).buffer,'DATA');
+  assert.equal(await store.getBlock(contextA,block),null);
+  assert.equal((await store.getBlock(contextA,other)).bytes.byteLength,8);
+});
