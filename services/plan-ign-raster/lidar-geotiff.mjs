@@ -1,4 +1,3 @@
-import sharp from 'sharp';
 import { blockGeometry, lidarGrid } from './lidar-grid.mjs';
 
 export const MAX_GEOTIFF_BYTES = 8 * 1024 * 1024;
@@ -108,6 +107,7 @@ export async function validateLidarGeoTiff(bytes, block, grid = lidarGrid(block?
   }
   const nodata = Number(nodataText);
   if (!Number.isFinite(nodata) && !Number.isNaN(nodata)) throw new Error('Invalid GeoTIFF NoData');
+  const { default: sharp } = await import('sharp');
   const image = sharp(bytes, { failOn: 'error', limitInputPixels: grid.pixels ** 2 });
   const meta = await image.metadata();
   if (meta.format !== 'tiff' || meta.width !== width || meta.height !== height ||
