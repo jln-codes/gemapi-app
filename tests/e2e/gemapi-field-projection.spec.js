@@ -221,9 +221,22 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
       return {historic:(await read('observations',before.observation.id)).revision,
         created:await Promise.all(['desordres','observations','prestations'].map((f,i)=>read(f,result.ids[i])))};
     },{before,result});
-    expect(checked.historic).toBe(before.observation.revision);
-    expect(checked.created.map(s=>s.id)).toEqual(result.ids);
-    expect(checked.created[1].champs.desordre_id).toBe(result.ids[0]);
+    try {
+      expect(checked.historic).toBe(before.observation.revision);
+      expect(checked.created.map(s=>s.id)).toEqual(result.ids);
+      expect(checked.created[1].champs.desordre_id).toBe(result.ids[0]);
+    } finally {
+      // Le banc Chromium partage sa base jetable entre les fichiers de tests.
+      // Retirer seulement les trois témoins créés par ce scénario.
+      await page.evaluate(async ids=>{
+        for (const [family,id] of [['observations',ids[1]],['desordres',ids[0]],['prestations',ids[2]]]) {
+          const {objet}=await GemapiEditing.loadForm(family,id);
+          const removed=await GemapiEditing.sendWithReceipt("/api/edition/"+family+"/"+id,{
+            method:"DELETE",headers:{"If-Match":'"'+objet.revision+'"'}});
+          if (!removed.supprime) throw new Error("Témoin non supprimé : "+family);
+        }
+      },result.ids);
+    }
   });
 
   test('Relief préparé à 50 cm, reprise des blocs et consultation hors connexion',async({page,context,baseURL},info)=>{
