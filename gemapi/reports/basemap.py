@@ -486,7 +486,7 @@ class RasterXyzBasemap:
         raise BasemapUnavailable(f"Tuile {self._label} {zoom}/{x}/{y} {last_error}")
 
     def image_for_extent(
-        self, xmin: float, xmax: float, ymin: float, ymax: float, *, deadline=None
+        self, xmin: float, xmax: float, ymin: float, ymax: float, *, deadline=None, target_width_px=None
     ) -> bytes | None:
         """PNG du fond sélectionné croppé sur l'emprise, ou lève ``BasemapUnavailable``.
 
@@ -498,7 +498,7 @@ class RasterXyzBasemap:
             document = self.tilejson(deadline=deadline)
             zoom = select_zoom(
                 xmin, xmax, max_zoom=document.maxzoom,
-                target_width_px=self._target_width_px, detail_bias=self._detail_bias,
+                target_width_px=target_width_px or self._target_width_px, detail_bias=self._detail_bias,
                 tile_size_px=self._tile_size_px,
             )
             if zoom < document.minzoom:
@@ -520,6 +520,15 @@ class RasterXyzBasemap:
             bounds = mosaic_mercator_bounds(span)
             cropped = mosaic.crop(crop_box(xmin, xmax, ymin, ymax, span, bounds,
                 tile_size_px=self._tile_size_px, label=self._label))
+            if target_width_px is not None:
+                # L'enveloppe tournée est image en coordonnées projetées.
+                # Le rééchantillonnage fractionnaire préserve ses bornes exactes.
+                from PIL import Image
+                west, south, east, north = bounds
+                ppm = mosaic.width / (east-west)
+                box = ((xmin-west)*ppm, (north-ymax)*ppm, (xmax-west)*ppm, (north-ymin)*ppm)
+                size = (max(1, round(box[2]-box[0])), max(1, round(box[3]-box[1])))
+                cropped = mosaic.transform(size, Image.Transform.EXTENT, box, Image.Resampling.BICUBIC)
             buffer = BytesIO()
             cropped.save(buffer, format="PNG")
             return buffer.getvalue()

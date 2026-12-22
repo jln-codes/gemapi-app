@@ -51,6 +51,9 @@
     const photoQuantity = control("photo-quantity");
     const filterHelp = control("filter-help");
     const background = control("background");
+    const mapOption = control("map-option");
+    const map = control("map");
+    const photoWarning = control("photo-warning");
     const grouping = control("groups");
     const levels = [...dialog.querySelectorAll("[data-report-group]")];
     const countLabel = control("count");
@@ -85,7 +88,10 @@
       const active = isActive(run.job);
       family.disabled = run.starting || active;
       photoOption.hidden = type.value !== "fiches";
-      photoQuantity.hidden = run.family !== "desordres" || photos.value !== "recent";
+      photoQuantity.hidden = photos.value !== "custom";
+      photoWarning.hidden = photoOption.hidden || !(photos.value === "all" || photos.value === "custom" && photoCount.valueAsNumber > 2);
+      mapOption.hidden = type.value !== "synthese";
+      background.disabled = !mapOption.hidden && map.value === "sans";
       settings.disabled = !run.options || run.starting || active;
       generate.disabled = !run.count?.effectif || run.starting || active || run.downloading ||
         (!photoOption.hidden && !photoQuantity.hidden && !photoCount.validity.valid);
@@ -375,9 +381,8 @@
       try {
         const job = await json(run.api + "/taches", post({
           ...payload(run), type:type.value, fond:background.value, revision:run.count.revision,
-          ...(run.family === "desordres"
-            ? {photo_mode:photos.value, photo_count:photos.value === "recent" && type.value === "fiches" ? photoCount.valueAsNumber : 2}
-            : {photo_count:Number(photos.value)}),
+          include_maps:type.value === "fiches" || map.value === "avec",
+          photo_count:type.value !== "fiches" || photos.value === "2" ? 2 : photos.value === "all" ? null : photoCount.valueAsNumber,
         }));
         if (!current(run)) {
           if (isActive(job)) abandon(run,job.id);
@@ -465,13 +470,10 @@
       editor = {context, family:familyKey, api:endpoint(familyKey), target, trigger, abort:new AbortController(),
         count:null, options:null, criteria:[], ancestry:{}, selected:new Map(), pickers:new Map()};
       family.value = familyKey;
-      const modes = familyKey === "desordres"
-        ? [["none","Aucune photographie"],["recent","N dernières photographies"],
-           ["ends","Première et dernière photographie"],["all","Toutes les photographies"]]
-        : [["0","Aucune photographie"],["1","Dernière photographie"],["2","Deux dernières photographies"]];
+      const modes = [["2","Deux photographies"],["custom","Nombre personnalisé"],["all","Toutes les photographies"]];
       photos.replaceChildren(...modes.map(([value,label]) => new Option(label,value)));
-      photos.value = modes.at(-1)[0];
-      photoCount.value = "2";
+      photos.value = "2";
+      photoCount.value = "4";
       grouping.hidden = type.value !== "synthese";
       filterHelp.textContent = familyKey === "desordres"
         ? "Les choix d’un même critère s’ajoutent. Les critères différents se croisent. Sans état coché, tous les désordres sont retenus."
@@ -487,6 +489,7 @@
       closeMenu();
       type.value = "fiches";
       background.value = "epure";
+      map.value = "avec";
       dialog.showModal();
       init(familyKey, context, target, trigger);
     }
@@ -505,6 +508,7 @@
       update(editor);
     }
     photos.addEventListener("change", photoSettingsChanged);
+    map.addEventListener("change", photoSettingsChanged);
     photoCount.addEventListener("input", photoSettingsChanged);
     control("close").addEventListener("click", () => dismiss(true));
     dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(true); });

@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from io import BytesIO
-from math import atan, cos, exp, floor, isfinite, log10, pi
+from math import atan, cos, exp, floor, isclose, isfinite, log10, pi, radians, sin
+from dataclasses import dataclass
 import os
 from time import monotonic, perf_counter
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 import requests
 from reportlab.lib import colors
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.platypus import Flowable
 
 from .basemap import BasemapUnavailable, RasterXyzBasemap
@@ -25,7 +26,6 @@ BASEMAP_LABELS = {
 PINK = colors.HexColor("#BE0054")
 CONTEXT = colors.HexColor("#6B889E")
 CAPTION = colors.HexColor("#415669")
-PHOTO_BACKGROUND = colors.HexColor("#F3F7FA")
 
 
 def _parts(geometry):
@@ -57,24 +57,90 @@ def _ground_scale(y):
     return cos(2 * atan(exp(y / 6378137)) - pi / 2)
 
 
-def _extent(main, context, aspect, width_pt):
-    xmin = ymin = float("inf")
-    xmax = ymax = -float("inf")
-    for x, y, *_ in _vertices(main or context):
-        if not (isfinite(x) and isfinite(y)):
-            continue
-        xmin, xmax = min(x, xmin), max(x, xmax)
-        ymin, ymax = min(y, ymin), max(y, ymax)
-    if xmin > xmax or ymin > ymax:
+@dataclass(frozen=True)
+class MapFit:
+    angle: int
+    center: tuple[float, float]
+    projected_per_pt: float
+    width: float
+    height: float
+
+    def project(self, x, y):
+        dx, dy = x - self.center[0], y - self.center[1]
+        a = radians(self.angle)
+        return cos(a)*dx + sin(a)*dy, -sin(a)*dx + cos(a)*dy
+
+    def raster_extent(self):
+        a = radians(self.angle)
+        half_w = (abs(cos(a))*self.width + abs(sin(a))*self.height)/2
+        half_h = (abs(sin(a))*self.width + abs(cos(a))*self.height)/2
+        x, y = self.center
+        return x-half_w, x+half_w, y-half_h, y+half_h
+
+
+def _convex_outline(vertices):
+    points = sorted(set((x, y) for x, y, *_ in vertices))
+    if not points or any(not (isfinite(x) and isfinite(y)) for x, y in points):
+        return []
+    if len(points) < 3:
+        return points
+
+    def chain(ordered):
+        boundary = []
+        for point in ordered:
+            while len(boundary) >= 2:
+                a, b = boundary[-2:]
+                cross = (b[0]-a[0])*(point[1]-a[1]) - (b[1]-a[1])*(point[0]-a[0])
+                if cross > 0:
+                    break
+                boundary.pop()
+            boundary.append(point)
+        return boundary[:-1]
+
+    return chain(points) + chain(reversed(points))
+
+
+def map_fit(geometry, width, height):
+    """Recherche angulaire commune dans le repère projeté du cadre imprimé."""
+    outline = _convex_outline(_vertices(geometry))
+    if not outline:
         return None
-    xmid, ymid = (xmin + xmax) / 2, (ymin + ymax) / 2
-    # L'échelle nominale 1:7 500 évite d'agrandir exagérément un repère
-    # isolé. Le cadrage s'élargit pour les emprises plus étendues.
-    ground_min = width_pt * 0.0254 / 72 * 7500
-    width = max((xmax - xmin) * 1.28, ground_min / _ground_scale(ymid))
-    height = max((ymax - ymin) * 1.28, width / aspect)
-    width = max(width, height * aspect)
-    return xmid - width / 2, xmid + width / 2, ymid - height / 2, ymid + height / 2
+    xs, ys = zip(*outline)
+    ox, oy = (min(xs)+max(xs))/2, (min(ys)+max(ys))/2
+    local = [(x-ox, y-oy) for x, y in outline]
+    ground = _ground_scale(oy)
+    margin = max(75/ground, .02*max(max(xs)-min(xs), max(ys)-min(ys)))
+    safety = 3*72/25.4
+    minimum = 7500*.0254/72/ground
+
+    def fit(angle):
+        angle = (angle+90)%180-90
+        c, s = cos(radians(angle)), sin(radians(angle))
+        u, v = zip(*((c*x+s*y, -s*x+c*y) for x, y in local))
+        uc, vc = (min(u)+max(u))/2, (min(v)+max(v))/2
+        scale = max(minimum, (max(u)-min(u)+2*margin)/(width-2*safety),
+                    (max(v)-min(v)+2*margin)/(height-2*safety))
+        return MapFit(angle, (ox+c*uc-s*vc, oy+s*uc+c*vc), scale, width*scale, height*scale)
+
+    def choose(angles):
+        candidates = [fit(angle) for angle in angles]
+        best_scale = min(candidate.projected_per_pt for candidate in candidates)
+        return min((f for f in candidates if isclose(f.projected_per_pt, best_scale, rel_tol=1e-10)),
+                   key=lambda f: (abs(f.angle), f.angle))
+
+    north = fit(0)
+    coarse = choose(range(0, 180, 10))
+    best = choose(range(coarse.angle-10, coarse.angle+11))
+    return best if north.projected_per_pt/best.projected_per_pt >= 1.10-1e-12 else north
+
+
+def _map_parts(parts, fit):
+    def coordinates(value):
+        if value and isinstance(value[0], (float, int)):
+            return fit.project(*value[:2])
+        return [coordinates(child) for child in value]
+
+    return [(kind, coordinates(coords), *symbol) for kind, coords, *symbol in parts]
 
 
 class ReportBasemap:
@@ -103,7 +169,7 @@ class ReportBasemap:
         if self.session is not None:
             self.session.close()
 
-    def image_for_extent(self, extent):
+    def image_for_extent(self, extent, *, target_width_px=None):
         label = BASEMAP_LABELS[self.selection]
         if self.selection == "sans":
             return None, label
@@ -112,7 +178,8 @@ class ReportBasemap:
                 and key not in self.failed_extents):
             started = monotonic()
             try:
-                payload = self.provider.image_for_extent(*key, deadline=started + self.network_budget)
+                payload = self.provider.image_for_extent(*key, deadline=started + self.network_budget,
+                                                         **({"target_width_px": target_width_px} if target_width_px else {}))
                 if payload:
                     with Image.open(BytesIO(payload)) as raster:
                         rgb = raster.convert("RGB")
@@ -181,37 +248,36 @@ def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False)
         canvas.drawPath(path, fill=int(kind == "Polygon" and not context), stroke=1, fillMode=0)
 
 
-def _decorations(canvas, width, height, extent):
-    """Échelle locale approchée au centre Web Mercator et nord de la carte."""
-    xmin, xmax, ymin, ymax = extent
-    ground_factor = _ground_scale((ymin + ymax) / 2)
-    ground_width = (xmax - xmin) * ground_factor
+def _decorations(canvas, width, fit):
+    """Nord géographique (méridien vertical en EPSG:3857) et échelle locale."""
+    ground_width = fit.width * _ground_scale(fit.center[1])
     target = ground_width / 6
     factor = 10 ** floor(log10(target))
     distance = max(k * factor for k in (1, 2, 5) if k * factor <= target)
     bar = distance * width / ground_width
-    x, y = 10, 10
-    canvas.setStrokeColor(colors.white)
-    canvas.setLineWidth(3.2)
-    canvas.line(x, y, x + bar, y)
-    canvas.setStrokeColor(colors.HexColor("#334A5D"))
-    canvas.setFillColor(colors.HexColor("#334A5D"))
+    canvas.setStrokeColor(CAPTION)
+    canvas.setFillColor(CAPTION)
     canvas.setLineWidth(1)
+    x, y = 2, 22
     canvas.line(x, y, x + bar, y)
-    canvas.line(x, y - 2, x, y + 2)
-    canvas.line(x + bar, y - 2, x + bar, y + 2)
-    canvas.setFont("Helvetica", 7)
+    for end in (x, x+bar):
+        canvas.line(end, y-2, end, y+2)
+    canvas.setFont("Helvetica", 8)
     label = f"{distance / 1000:g} km" if distance >= 1000 else f"{distance:g} m"
     canvas.drawCentredString(x + bar / 2, y + 5, label)
-    canvas.setFont("Helvetica-Bold", 8)
-    north_x, north_y = width - 14, height - 19
-    canvas.drawCentredString(north_x, north_y + 7, "N")
+    canvas.saveState()
+    canvas.translate(width-17, 26)
+    canvas.rotate(-fit.angle)
     arrow = canvas.beginPath()
-    arrow.moveTo(north_x, north_y + 3)
-    arrow.lineTo(north_x - 2.8, north_y - 6)
-    arrow.lineTo(north_x + 2.8, north_y - 6)
+    arrow.moveTo(0, 8)
+    arrow.lineTo(-3, -5)
+    arrow.lineTo(3, -5)
     arrow.close()
     canvas.drawPath(arrow, stroke=0, fill=1)
+    canvas.restoreState()
+    canvas.setFont("Helvetica-Bold", 8)
+    a = radians(fit.angle)
+    canvas.drawCentredString(width-17+12*sin(a), 23+12*cos(a), "N")
 
 
 class PrestationMap(Flowable):
@@ -221,7 +287,7 @@ class PrestationMap(Flowable):
                  prefix="", body_font="Helvetica"):
         super().__init__()
         self.width = width
-        self.height = map_height + 13
+        self.height = map_height + 46
         self.map_height = map_height
         self.geometry = geometry
         self.context = context
@@ -235,49 +301,55 @@ class PrestationMap(Flowable):
         self.on_render()
         start = perf_counter()
         canvas = self.canv
-        extent = _extent(self.geometry, self.context, self.width / self.map_height, self.width)
+        fit = map_fit(self.geometry, self.width, self.map_height)
         caption = "Localisation indisponible"
         canvas.setStrokeColor(colors.HexColor("#646464"))
         canvas.setLineWidth(0.6)
-        if extent:
-            image, caption = self.basemap.image_for_extent(extent)
+        offset = 46
+        if fit:
+            extent = fit.raster_extent()
+            raster_width = max(1, round(1100*(extent[1]-extent[0])/fit.width))
+            image, caption = self.basemap.image_for_extent(extent, target_width_px=raster_width)
             canvas.saveState()
-            canvas.translate(0, 13)
+            canvas.translate(0, offset)
             crop = canvas.beginPath()
             crop.rect(0, 0, self.width, self.map_height)
             canvas.clipPath(crop, stroke=0)
+            scale = 1/fit.projected_per_pt
             if image:
-                canvas.drawImage(image, 0, 0, self.width, self.map_height)
-            xmin, xmax, ymin, ymax = extent
-            sx, sy = self.width / (xmax - xmin), self.map_height / (ymax - ymin)
-            _stroke_mercator(canvas, self.context, sx, sy, xmin, ymin, context=True)
-            _stroke_mercator(canvas, self.geometry, sx, sy, xmin, ymin)
-            _decorations(canvas, self.width, self.map_height, extent)
+                xmin, xmax, ymin, ymax = extent
+                canvas.saveState()
+                canvas.translate(self.width/2, self.map_height/2)
+                canvas.rotate(-fit.angle)
+                canvas.drawImage(image, (xmin-fit.center[0])*scale, (ymin-fit.center[1])*scale,
+                                 (xmax-xmin)*scale, (ymax-ymin)*scale)
+                canvas.restoreState()
+            _stroke_mercator(canvas, _map_parts(self.context, fit), scale, scale,
+                             -fit.width/2, -fit.height/2, context=True)
+            _stroke_mercator(canvas, _map_parts(self.geometry, fit), scale, scale,
+                             -fit.width/2, -fit.height/2)
             canvas.restoreState()
+            _decorations(canvas, self.width, fit)
         else:
             canvas.setFont(self.body_font, 9)
             canvas.setFillColor(CAPTION)
-            canvas.drawCentredString(self.width / 2, 13 + self.map_height / 2, caption)
-        canvas.rect(0, 13, self.width, self.map_height)
-        canvas.setFont(self.body_font, 7)
+            canvas.drawCentredString(self.width / 2, offset + self.map_height / 2, caption)
+        canvas.rect(0, offset, self.width, self.map_height)
+        canvas.setFont(self.body_font, 8)
         canvas.setFillColor(CAPTION)
-        canvas.drawString(0, 3.5, self.prefix + caption)
+        for index, line in enumerate(reversed(simpleSplit(self.prefix + caption, self.body_font, 8, self.width))):
+            canvas.drawString(0, 3 + index*10, line)
         self.on_drawn(perf_counter() - start)
 
 
 class ReportPhoto(Flowable):
     """Conserve le ratio et dégrade un média absent sans exposer son chemin."""
 
-    def __init__(self, width, height, storage_key, loader, on_render, *, bold_font="Helvetica-Bold",
-                 absent_label="Aucune photographie associée"):
+    def __init__(self, storage_key, loader, on_render):
         super().__init__()
-        self.width = width
-        self.height = height
         self.storage_key = storage_key
         self.loader = loader
         self.on_render = on_render
-        self.bold_font = bold_font
-        self.absent_label = absent_label
 
     def _image(self):
         if not self.storage_key or not self.loader:
@@ -301,16 +373,18 @@ class ReportPhoto(Flowable):
         except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
             return None
 
-    def draw(self):
+    def prepare(self):
         self.on_render()
-        canvas = self.canv
-        image = self._image()
-        if image:
-            canvas.drawImage(image, 0, 0, self.width, self.height, preserveAspectRatio=True, anchor="c")
-            return
-        canvas.setFillColor(PHOTO_BACKGROUND)
-        canvas.rect(0, 0, self.width, self.height, stroke=0, fill=1)
-        canvas.setFillColor(CAPTION)
-        canvas.setFont(self.bold_font, 8)
-        text = "Photographie indisponible" if self.storage_key else self.absent_label
-        canvas.drawCentredString(self.width / 2, self.height / 2, text)
+        self.image = self._image()
+        return self.image is not None
+
+    def fit(self, width, height):
+        pixels_x, pixels_y = self.image.getSize()
+        ratio = min(width/pixels_x, height/pixels_y, 72/150)
+        self.width, self.height = pixels_x*ratio, pixels_y*ratio
+        self.hAlign = "CENTER"
+        return self
+
+    def draw(self):
+        if self.image:
+            self.canv.drawImage(self.image, 0, 0, self.width, self.height)

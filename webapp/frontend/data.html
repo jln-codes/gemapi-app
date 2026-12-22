@@ -198,6 +198,9 @@
               <option value="synthese">Rapport synthétique</option>
             </select>
           </label>
+          <label data-report-map-option hidden>Cartographie
+            <select data-report-map><option value="avec">Avec carte</option><option value="sans">Sans carte</option></select>
+          </label>
           <label>Fond cartographique
             <select data-report-background>
               <option value="epure">IGN Plan Épuré</option>
@@ -208,9 +211,10 @@
         </div>
         <div class="prestation-report-configuration" data-report-photos hidden>
           <label>Photographies <select data-report-photo-mode></select></label>
-          <label data-report-photo-quantity hidden>Nombre par désordre
-            <input data-report-photo-count type="number" min="1" max="600" step="1" value="2" required>
+          <label data-report-photo-quantity hidden>Nombre par fiche
+            <input data-report-photo-count type="number" min="2" max="600" step="2" value="4" required>
           </label>
+          <p data-report-photo-warning hidden>Plus de deux photographies peuvent produire une fiche sur plusieurs pages.</p>
         </div>
         <fieldset class="prestation-report-groups" data-report-groups hidden>
           <legend>Regroupements</legend>

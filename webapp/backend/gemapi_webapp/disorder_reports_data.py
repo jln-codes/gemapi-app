@@ -199,7 +199,8 @@ def _records(db, ids):
           CASE WHEN d.date_fin IS NULL THEN 'Actif' ELSE 'Archivé' END AS etat,
           coalesce(obs.urgence_id,'{NEVER_OBSERVED}') AS urgence_id,
           CASE WHEN obs.id IS NULL THEN 'Jamais observé' ELSE coalesce(u.libelle,'Non renseignée') END AS urgence,
-          obs.date_observation, a.parents,
+          obs.date_observation, obs.designation AS derniere_designation,
+          obs.commentaire AS dernier_commentaire, suite.libelle AS derniere_suite, a.parents,
           ST_AsGeoJSON(ST_Transform(d.geometry,3857))::jsonb AS geom,
           ST_AsGeoJSON(ST_Transform(a.geom,3857))::jsonb AS support_geom,
           ST_AsGeoJSON(ST_Transform(ST_PointOnSurface(d.geometry),4326))::jsonb->'coordinates' AS coordonnees,
@@ -210,7 +211,8 @@ def _records(db, ids):
         LEFT JOIN {schema}.categories_desordre c ON c.id=d.categorie_desordre_id
         LEFT JOIN {schema}.cotes cote ON cote.id=d.cote_id
         LEFT JOIN {schema}.positions pos ON pos.id=d.position_id
-        {latest_observation(schema, 'd')}
+        {latest_observation(schema, 'd', details=True)}
+        LEFT JOIN {schema}.suites_apporter suite ON suite.id=obs.suite_apporter_id
         LEFT JOIN LATERAL (
           SELECT jsonb_agg(jsonb_build_object('id',c.id,'label',c.nom) ORDER BY c.nom,c.id) AS communes
           FROM {schema}.communes c WHERE ST_Intersects(c.geom,d.geometry)
@@ -218,7 +220,7 @@ def _records(db, ids):
         ORDER BY a.labels, a.identities, designation,d.id""", {"ids": ids})
 
 
-def _history(db, rows, photo_mode, photo_count):
+def _history(db, rows, photo_count):
     schema = db.schema
     ids = [row["id"] for row in rows]
     observations = db.rows(f"""SELECT o.id::text,o.desordre_id::text,o.designation,
@@ -236,23 +238,36 @@ def _history(db, rows, photo_mode, photo_count):
     for observation in observations:
         observation["photos"] = []
         by_id[observation["desordre_id"]]["observations"].append(observation)
-    if photo_mode == "none" or not observations:
+    if not observations:
         return
     by_observation = {o["id"]: o for o in observations}
-    # Le rang porte sur toutes les observations du désordre.
-    images = db.rows(f"""WITH ranked AS (
-        SELECT f.id,f.observation_id::text, f.designation,f.storage_key,f.commentaire,f.date_photo,
-            row_number() OVER (PARTITION BY o.desordre_id
-                ORDER BY coalesce(f.date_photo,o.date_observation) DESC,f.id) AS rang,
-            count(*) OVER (PARTITION BY o.desordre_id) AS effectif
-        FROM {schema}.photos f JOIN {schema}.observations o ON o.id=f.observation_id
-        WHERE o.id=ANY(%(ids)s::uuid[])
+    # Les visites illustrées sont ordonnées indépendamment de la date des
+    # photographies. Répartir le plafond entre visites avant le classement
+    # des sujets dans chacune et les tours supplémentaires.
+    images = db.rows(f"""WITH visits AS (
+        SELECT o.id, o.desordre_id, o.date_observation,
+            row_number() OVER (PARTITION BY o.desordre_id ORDER BY o.date_observation,o.id) - 1 AS visit,
+            count(*) OVER (PARTITION BY o.desordre_id) AS visits
+        FROM {schema}.observations o
+        WHERE o.id=ANY(%(ids)s::uuid[]) AND EXISTS (
+            SELECT FROM {schema}.photos f WHERE f.observation_id=o.id)
+    ), eligible AS (
+        SELECT * FROM visits v WHERE %(n)s::integer IS NULL OR v.visits<=%(n)s OR EXISTS (
+            SELECT FROM generate_series(0,%(n)s::integer-1) i
+            WHERE v.visit=round(i::numeric*(v.visits-1)/nullif(%(n)s::integer-1,0)))
+    ), subjects AS (
+        SELECT f.id,f.observation_id::text,f.designation,f.storage_key,f.commentaire,f.date_photo,
+            v.desordre_id,v.visit,v.visits,
+            row_number() OVER (PARTITION BY v.id ORDER BY coalesce(f.date_photo,v.date_observation) DESC,f.id) AS rang
+        FROM eligible v JOIN {schema}.photos f ON f.observation_id=v.id
+    ), ranked AS (
+        SELECT *,row_number() OVER (PARTITION BY desordre_id ORDER BY rang,visit DESC) AS position
+        FROM subjects
     )
     SELECT id,observation_id,designation,storage_key,commentaire,date_photo FROM ranked
-    WHERE %(mode)s='all' OR (%(mode)s='recent' AND rang<=%(n)s)
-        OR (%(mode)s='ends' AND rang IN (1,effectif))
-    ORDER BY observation_id,rang LIMIT {MAX_PHOTOS+1}""",
-        {"ids": list(by_observation), "mode": photo_mode, "n": photo_count})
+    WHERE %(n)s::integer IS NULL OR position<=%(n)s ORDER BY observation_id,rang LIMIT {MAX_PHOTOS+1}""",
+        {"ids": list(by_observation), "n": photo_count})
+
     if len(images) > MAX_PHOTOS:
         fail(413, "Le rapport contient trop de photos. Réduisez le périmètre ou limitez les photographies.")
     for image in images:
@@ -276,7 +291,7 @@ def _totals(rows):
     return {"count": len(rows), "urgences": dict(Counter(row["urgence"] for row in rows))}
 
 
-def prepare(db, query, *, detail=False, kind="fiches", photo_mode="all", photo_count=2):
+def prepare(db, query, *, detail=False, kind="fiches", photo_count=2):
     verify_access(db, REPORT_TABLES)
     selection, revision = _select(db, query)
     count = selection["effectif"]
@@ -300,7 +315,7 @@ def prepare(db, query, *, detail=False, kind="fiches", photo_mode="all", photo_c
                 direct = any(p["direct"] and p["famille"] == family and p["id"] == str(identifier)
                              for p in row["parents"])
                 row["lien_perimetre"] = scope_link(direct)
-        _history(db, rows, photo_mode, photo_count)
+        _history(db, rows, photo_count)
     totals = _totals(rows)
     return {**result, "rows": rows, "totals": totals, "axes": AXES,
             "groups": group_records(rows, query.regroupements, _values, _totals),
@@ -308,6 +323,6 @@ def prepare(db, query, *, detail=False, kind="fiches", photo_mode="all", photo_c
                                          structural=STRUCTURAL, states=STATES, state_key="etat",
                                          family="Tous les désordres"),
             "grouping_label": " → ".join(AXES[axis] for axis in query.regroupements) or "Sans regroupement",
-            "photo_mode": photo_mode, "photo_count": photo_count,
+            "photo_count": photo_count,
             "warnings": ["Un désordre peut appartenir à plusieurs communes. Le total compte chaque UUID une fois."]
                         if "commune" in query.regroupements else []}

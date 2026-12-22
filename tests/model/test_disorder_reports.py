@@ -180,19 +180,36 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
         self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE observation_id=%s", (old,))
         query = {"filtres":{"objet":[self.ids[1]]}}
         with self.login("lecture") as client:
-            for mode, count, expected in (
-                ("none", 2, (False,False,False)), ("recent", 2, (True,False,True)),
-                ("ends", 2, (True,True,False)), ("all", 2, (True,True,True)),
+            for count, expected in (
+                (2, (True,False,True)), (4, (True,True,True)), (None, (True,True,True)),
             ):
-                with self.subTest(mode=mode):
-                    job = self.generate(client,query,"fiches",photo_mode=mode,photo_count=count)
+                with self.subTest(count=count):
+                    job = self.generate(client,query,"fiches",photo_count=count)
                     text = " ".join(page.extract_text() for page in self.document(client,job).pages)
                     self.assertIn("Témoin urgence historique",text)
                     self.assertIn("FIN-TEMOIN-CHRONOLOGIE",text)
                     self.assertEqual(tuple(label in text for label in
                         ("PRISE-PLUS-RECENTE","PRISE-PLUS-ANCIENNE","Photo sans fichier")), expected)
-            self.generate(client,query,"fiches",422,photo_count=0)
+            for invalid in (0,1,3,601,2.5):
+                self.generate(client,query,"fiches",422,photo_count=invalid)
             self.generate(client,query,"fiches",422,photo_mode="inconnu")
+
+    def test_plafond_reparti_sur_les_visites_extremes_et_intermediaires(self):
+        created = self.admin.execute("""INSERT INTO observations(desordre_id,date_observation,designation)
+            SELECT %s, date '2024-01-02'+i, 'Visite '||i FROM generate_series(1,7) i RETURNING id""",
+            (self.ids[0],)).fetchall()
+        visit_ids = [r[0] for r in created]
+        self.addCleanup(self.admin.execute,"DELETE FROM observations WHERE id=ANY(%s)",(visit_ids,))
+        self.admin.execute("""INSERT INTO photos(observation_id,designation)
+            SELECT id,'Image témoin de visite '|| (date_observation-date '2024-01-02')
+            FROM observations WHERE id=ANY(%s)""",(visit_ids,))
+        self.addCleanup(self.admin.execute,"DELETE FROM photos WHERE observation_id=ANY(%s)",(visit_ids,))
+        with self.login("lecture") as client:
+            selection = {"filtres":{"objet":self.ids[:1]}}
+            for count, expected in ((2,[1,7]),(4,[1,3,5,7]),(None,list(range(1,8)))):
+                job = self.generate(client,selection,"fiches",photo_count=count)
+                text = " ".join(" ".join(page.extract_text() for page in self.document(client,job).pages).split())
+                self.assertEqual([i for i in range(1,8) if f"Image témoin de visite {i}" in text],expected)
 
     def test_pagination_longue_et_texte_litteral(self):
         ids = self.admin.execute("""
@@ -213,7 +230,7 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
     def test_fiches_et_registres(self):
         query = {"filtres":{"objet":self.ids}}
         with self.login("lecture") as client:
-            job = self.generate(client,query,"fiches")
+            job = self.generate(client,query,"fiches",photo_count=None)
             wrong_path = "/api/base/rapports-prestations/taches/" + job["id"]
             self.assertEqual(client.get(wrong_path).status_code,404)
             pdf = self.document(client,job,"catalogue")
@@ -223,12 +240,13 @@ class DisorderReportsTest(DisorderReportClient, DisposableDemo, unittest.TestCas
             for value in ("FIN-TEMOIN-CHRONOLOGIE","Jamais observé","Indéfini","Témoin urgence historique",
                           "Commentaire sans fichier","Photographie indisponible","Référence manquante","Légende 5 de l’album"):
                 self.assertIn(value,text)
-            pdf = self.document(client,self.generate(client,query,"fiches",photo_mode="none"),"catalogue-sans-photos")
-            self.assertNotIn("Référence manquante"," ".join(page.extract_text() for page in pdf.pages))
+            pdf = self.document(client,self.generate(client,query,"fiches"),"catalogue-deux-photos")
+            self.assertNotIn("Légende 5 de l’album"," ".join(page.extract_text() for page in pdf.pages))
             for axes in ([],["digues"],["digues","type"],["systemes","digues","urgence"]):
                 job = self.generate(client,query | {"regroupements":axes},"synthese")
                 pdf = self.document(client,job,f"registre-{len(axes)}-axes")
                 text = " ".join(page.extract_text() for page in pdf.pages)
                 for value in ("Total général","Témoin homonyme","Jamais observé","Indéfini"):
                     self.assertIn(value,text)
-                self.assertNotIn("FIN-TEMOIN-CHRONOLOGIE",text)
+                self.assertIn("FIN-TEMOIN-CHRONOLOGIE",text)
+                self.assertNotIn("Témoin urgence historique",text)

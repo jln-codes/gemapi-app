@@ -11,13 +11,15 @@ from decimal import Decimal, ROUND_HALF_UP
 from time import perf_counter
 
 from reportlab.lib import colors
+from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Spacer
 
 from .prestation_assets import PINK, ReportBasemap
 from .report_layout import (
     SECTION, SMALL, WIDTH, _TimedMaps, _leaves, _paragraph, _text,
     association_paragraphs, date_label, detail_metadata, detail_subject, map_legend, photo_blocks,
-    registry_table, report_document, synthetic_story,
+    prepare_photos, detail_map_height,
+    registry_table, registry_cell, report_document, synthetic_story,
 )
 
 AXES = {
@@ -89,19 +91,20 @@ def _context(row):
     return " · ".join(descriptions)
 
 
-def _mesures(row):
-    fields = [f"Parties géométriques : {row.get('geometry_parts') or 0}"]
+def _mesures(row, *, compact=False):
+    fields = []
     for key, label, unit in (("nombre_points", "Points cartographiés", ""),
                              ("longueur_m", "Longueur cartographiée", " m"),
                              ("surface_m2", "Surface cartographiée", " m²")):
         val = row.get(key)
         if val is not None:
             number = str(val) if key == "nombre_points" else _number(val, 0 if key == "longueur_m" else 1)
-            fields.append(f"{label} : {number}{unit}")
+            fields.append(f"{number}{unit or ' pt'}" if compact else f"{label} : {number}{unit}")
     mode = {"PROPRE": "Prestation", "PARENT": "Patrimoine de rattachement", "ASSOCIATIONS": "Objets associés"}.get(row.get("mode_geometrique"))
-    fields.append(f"Emprise : {_text(mode or row.get('origine_mesures'))}")
-    if row.get("capture_le"):
-        fields.extend((f"Provenance : {_text(row.get('origine_mesures'))}", f"Capture : {_text(row.get('capture_le'))}"))
+    if not fields:
+        fields.append("Mesures non renseignées")
+    if mode and not compact:
+        fields.append(f"Emprise : {mode}")
     return fields
 
 
@@ -118,8 +121,6 @@ def _totals_lines(totals):
         measures.append(f"Somme des surfaces cartographiées : {_number(totals['surface_m2'])} m²")
     metrics = "  |  ".join(measures) or "Aucune mesure linéaire ou surfacique"
     secondary = f"Points cartographiés : {_text(totals.get('nombre_points'))}"
-    if totals.get("geometry_parts") is not None:
-        secondary += f"  |  Parties géométriques : {totals['geometry_parts']}"
     if totals.get("quantites"):
         quantities = " · ".join(_quantity(number, unit) for unit, number in totals["quantites"].items())
         secondary += "  |  Quantités déclarées : " + quantities
@@ -129,40 +130,26 @@ def _totals_lines(totals):
 
 
 def _detail_card(row):
-    yield _paragraph("FICHE DE PRESTATION", SECTION)
     yield detail_subject(row.get("designation"))
-    yield Spacer(1, 4)
     yield detail_metadata([
-        ("Type", _classification(row)), ("Statut", row.get("statut")),
+        ("Type", row.get("type")), ("Statut", row.get("statut")),
         ("Prestataire", row.get("prestataire")), ("Technicien", row.get("technicien")),
-        ("Dates", _date_range(row)), ("Quantité déclarée", _quantity(row.get("quantite"), row.get("unite"))),
-        ("Patrimoine de rattachement", _rattachement(row)),
-        ("Communes", _communes(row)), ("Mesures", " · ".join(_mesures(row))),
+        ("Début", date_label(row.get("date_debut"))), ("Fin", date_label(row.get("date_fin"))),
+        ("Quantité déclarée", _quantity(row.get("quantite"), row.get("unite"))),
+        ("Communes", _communes(row)),
+    ], wide=[
+        ("Patrimoine", " › ".join(filter(None,(_context(row), _rattachement(row))))),
+        ("Position", " · ".join(f"{label} : {row[key]}" for key, label in
+                     (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key) and row[key] != "Indéfini")),
+        ("Mesures", " · ".join(_mesures(row))),
     ])
-    if context := _context(row):
-        yield _paragraph("Contexte patrimonial : " + context, SMALL)
     for sector in row.get("secteurs", ()):
         yield _paragraph(_sector_line(sector), SMALL)
-    metadata = f"Auteur : {_text(row.get('modifie_par'))}"
-    if row.get("date_modification"):
-        metadata += " · Dernière modification : " + _text(row["date_modification"])
-    if row.get("cree_le"):
-        metadata += " · Création : " + _text(row["cree_le"])
-    yield _paragraph(metadata, SMALL)
-    yield Spacer(1, 6)
-    yield _paragraph("Description", SECTION)
-    yield _paragraph(row.get("description"))
-
-
-def _photos(row, loader, on_render, count):
-    yield _paragraph("PHOTOGRAPHIES", SECTION)
-    images = row.get("photos") or ()
-    if count == 0:
-        yield _paragraph("Photographies non demandées", SMALL)
-    elif not images:
-        yield _paragraph("Aucune photographie associée", SMALL)
-    else:
-        yield from photo_blocks(images[:count], loader, on_render)
+    yield Spacer(1, 10)
+    if row.get("description"):
+        yield _paragraph("Description", SECTION)
+        yield _paragraph(row["description"])
+        yield Spacer(1, 8)
 
 
 def _legend(rows, picture):
@@ -171,31 +158,30 @@ def _legend(rows, picture):
 
 def _synthetic_table(rows, path):
     grouped = {node["axis"] for node in path}
-    columns = ["Dates", "Prestation", "Intervenants", "Territoire / mesures"]
+    columns = ["Dates", "Prestation", "Intervenants", "Territoire et mesures"]
     values = []
     for row in rows:
-        names = "\n".join(f"{label} : {_text(row.get(key))}" for key, label in
-                          (("prestataire", "Prestataire"), ("technicien", "Technicien")) if key not in grouped)
+        names = [_text(row.get(key)) for key in ("prestataire", "technicien") if key not in grouped]
         territory = [
             *([] if "commune" in grouped and len(row.get("communes", ())) == 1 else
-              [f"Commune(s) : {_communes(row)}"]),
-            f"Rattachement : {_rattachement(row)}",
+              [_communes(row)]),
+            *([] if any(p["direct"] and any(node["axis"] == p["famille"] and str(node["id"]) == str(p["id"])
+                 for node in path) for p in row.get("parents", ())) else [_rattachement(row)]),
             " · ".join(f"{label} : {row[key]}" for key, label in
-                       (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key)),
-            " · ".join(_mesures(row)), f"Quantité déclarée : {_quantity(row.get('quantite'), row.get('unite'))}",
+                       (("cote", "Côté"), ("position", "Position"), ("rive", "Rive")) if row.get(key) and row[key] != "Indéfini"),
+            f"Déclaré : {_quantity(row.get('quantite'), row.get('unite'))}", "Carte : " + " · ".join(_mesures(row, compact=True)),
         ]
         territory.extend(_sector_line(sector) for sector in row.get("secteurs", ()))
         designation = [_text(row.get("designation"))]
-        designation.extend(f"{label} : {_text(row.get(key))}" for key, label in
-                           (("type", "Type"), ("statut", "Statut")) if key not in grouped)
-        values.append([_paragraph(f"{date_label(row.get('date_debut'))}\n{date_label(row.get('date_fin'))}"),
-                       _paragraph("\n".join(designation)), _paragraph(names), _paragraph("\n".join(territory))])
-    return registry_table(columns, values, (68, 127, 115, WIDTH - 310), path)
+        designation.extend(_text(row.get(key)) for key in ("type", "statut") if key not in grouped)
+        values.append([registry_cell([date_label(row.get("date_debut")),date_label(row.get("date_fin"))]),
+                       registry_cell(designation), registry_cell(names), registry_cell(territory)])
+    return registry_table(columns, values, (28*mm, 52*mm, 48*mm, WIDTH-128*mm), path)
 
 
 def _group_map(maps, selected, path):
     sector_id = next((node["id"] for node in path if node["axis"] == "troncons_virtuels"), None)
-    return maps.flowable(selected, 220, sector_id=sector_id, prefix="Emprises effectives · ")
+    return maps.flowable(selected, 79.375*mm, sector_id=sector_id, prefix="Emprises effectives · ")
 
 
 def _totals(totals):
@@ -203,7 +189,7 @@ def _totals(totals):
 
 
 def render_report(data, *, kind, basemap="sans", photo_loader: PhotoLoader | None = None,
-                  progress: Progress | None = None, logo: bytes | None = None, metrics: dict | None = None):
+                  progress: Progress | None = None, logo: bytes | None = None, metrics: dict | None = None, include_maps=True):
     """Construit le PDF complet en mémoire ou laisse remonter l'annulation."""
     if kind not in {"fiches", "synthese"}:
         raise ValueError("Type de rapport inconnu.")
@@ -214,42 +200,44 @@ def render_report(data, *, kind, basemap="sans", photo_loader: PhotoLoader | Non
         def progress(done, total, stage):
             return None
     detail = kind == "fiches"
-    title = "Rapport de prestations — gemapi.app" if detail else "Registre cartographique des prestations"
-    footer = "Rapport détaillé de prestations" if detail else "gemapi.app — registre synthétique"
+    title = "Fiches de prestations" if detail else "Registre des prestations"
+    footer = "Montagny / Données de démonstration" if data.get("demo") else "gemapi.app · Prestations"
     rows = {str(row["id"]): row for row in data["rows"]}
     terminal_groups = list(_leaves(data.get("groups", ()))) if not detail else []
     if not detail and not terminal_groups:
         terminal_groups = [((), list(rows))]
     count = len(rows) if detail else len(terminal_groups)
-    provider = ReportBasemap(basemap)
+    provider = ReportBasemap(basemap if detail or include_maps else "sans")
     maps = _TimedMaps(provider, count, progress)
-    progress(0, count + 1, "Préparation du rapport")
-
-    story = []
-    if detail:
-        for i, row in enumerate(rows.values()):
-            if i % 25 == 0:
-                maps.checkpoint("Préparation des fiches")
-            if i:
-                story.append(PageBreak())
-            picture = maps.flowable([row], 150)
-            locality = KeepTogether([_paragraph("LOCALISATION", SECTION), picture, *_legend([row], picture)])
-            story.extend((*_detail_card(row), Spacer(1, 6)))
-            story.extend(association_paragraphs(row))
-            story.extend((locality, Spacer(1, 7)))
-            story.extend(_photos(row, photo_loader, lambda: maps.checkpoint("Préparation des photographies"),
-                                 data.get("photo_count", 2)))
-    else:
-        story.extend(synthetic_story(data, rows, terminal_groups, maps, axes=AXES, totals=_totals,
-                     total_title="Total général : " + _prestation_count(data["totals"]["count"]),
-                     group_map=lambda selected, path: _group_map(maps, selected, path),
-                     legend=_legend, table=_synthetic_table, general_totals=lambda total: "\n".join(_totals_lines(total))))
-    story_ms = (perf_counter() - report_start) * 1000
-
-    build_start = perf_counter()
     try:
+        progress(0, count + 1, "Préparation du rapport")
+
+        story = []
+        if detail:
+            for i, row in enumerate(rows.values()):
+                if i % 25 == 0:
+                    maps.checkpoint("Préparation des fiches")
+                if i:
+                    story.append(PageBreak())
+                entries = prepare_photos(row.get("photos", ()), photo_loader,
+                                         lambda: maps.checkpoint("Préparation des photographies"))
+                before = [*_detail_card(row), *association_paragraphs(row)]
+                picture = maps.flowable([row], detail_map_height(before, entries))
+                locality = KeepTogether([_paragraph("LOCALISATION", SECTION), picture, *_legend([row], picture)])
+                story.extend((*before, locality, Spacer(1, 9)))
+                story.extend(photo_blocks(entries))
+
+        else:
+            story.extend(synthetic_story(data, rows, terminal_groups, maps, axes=AXES, totals=_totals,
+                         total_title="Total général : " + _prestation_count(data["totals"]["count"]),
+                         group_map=lambda selected, path: _group_map(maps, selected, path),
+                         legend=_legend, table=_synthetic_table, general_totals=lambda total: "\n".join(_totals_lines(total)),
+                         include_maps=include_maps))
+        story_ms = (perf_counter() - report_start) * 1000
+
+        build_start = perf_counter()
         content, pages = report_document(story, title=title, author=data.get("author"), footer=footer,
-                                         logo=logo, checkpoint=maps.checkpoint)
+                                             logo=logo, checkpoint=maps.checkpoint)
     finally:
         provider.close()
     progress(count + 1, count + 1, "PDF terminé")

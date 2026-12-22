@@ -351,7 +351,16 @@ def prepare(db, query, *, detail=False, kind="fiches", photo_count=2, metrics=No
         )
         if geometry["vertices"] > MAX_REPORT_VERTICES:
             fail(413, "La sélection comporte trop de sommets à cartographier. Précisez le périmètre.")
-    rows = _rows(db, ids, query, include_associations=kind == "fiches", photo_count=photo_count if kind == "fiches" else 0) if ids else []
+    # Limiter aussi l'album complet avant de matérialiser son instantané.
+    limit = (601 if photo_count is None else min(photo_count,601)) if kind == "fiches" else 0
+    if limit and ids:
+        albums, = db.rows(f"""SELECT coalesce(sum(least(n,%(limit)s)),0) AS total FROM (
+            SELECT count(*) AS n FROM {db.schema}.photos
+            WHERE prestation_id=ANY(%(ids)s::uuid[]) GROUP BY prestation_id
+        ) albums""", {"limit": limit, "ids": ids})
+        if albums["total"] > 600:
+            fail(413, "Le rapport contient trop de photos. Réduisez le périmètre ou limitez les photographies.")
+    rows = _rows(db, ids, query, include_associations=kind == "fiches", photo_count=limit) if ids else []
     loaded_at = perf_counter()
     groups = _groups(rows, query.regroupements)
     totals = report_totals(rows)

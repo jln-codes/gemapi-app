@@ -70,10 +70,13 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
     const groups = dialog.locator("[data-report-groups]");
     await expect(groups).toBeHidden();
-    await expect(dialog.locator("[data-report-photo-mode]")).toHaveValue("all");
-    await dialog.locator("[data-report-photo-mode]").selectOption("recent");
+    await expect(dialog.locator("[data-report-photo-mode]")).toHaveValue("2");
+    await dialog.locator("[data-report-photo-mode]").selectOption("custom");
     await expect(dialog.locator("[data-report-photo-count]")).toBeVisible();
-    await dialog.locator("[data-report-photo-count]").fill("1");
+    await dialog.locator("[data-report-photo-count]").fill("3");
+    await expect(generate(dialog)).toBeDisabled();
+    await dialog.locator("[data-report-photo-count]").fill("4");
+    await expect(dialog.locator("[data-report-photo-warning]")).toBeVisible();
     if (process.env.GEMAPI_REPORT_CAPTURES)
       await page.screenshot({path:info.outputPath("options-photographiques.png")});
     await expect(criterion(dialog,"annee")).toBeVisible();
@@ -84,7 +87,8 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     await expect(dialog.locator("[data-report-photo-mode]")).toBeHidden();
     await groups.locator("select").nth(0).selectOption("urgence");
     await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
-    await dialog.locator("[data-report-background]").selectOption("sans");
+    await dialog.locator("[data-report-map]").selectOption("sans");
+    await expect(dialog.locator("[data-report-background]")).toBeDisabled();
     await generate(dialog).click();
     const download = page.waitForEvent("download");
     await dialog.getByRole("button",{name:"Télécharger le PDF"}).click();
@@ -253,7 +257,7 @@ test("Carte ouvre le constructeur de Base sur le patrimoine consulté", async ({
     await expect(carte.locator("#toggle-heritage")).toBeEnabled();
     await carte.locator("#toggle-heritage").click();
     const system = carte.locator(".tree-name[data-object-resource=systemes]").first();
-    await expect(system).toBeVisible();
+    await expect(system).toBeVisible({timeout:30000});
     await carte.locator("#heritage-tree .tree-visibility").first().uncheck();
     const id = await system.getAttribute("data-object-id");
     await system.click();

@@ -159,7 +159,7 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
         self.assertTrue(all(ph["date_photo"] and ph["designation"] is None for ph in photo_list))
         with self.reader() as db:
             query = ReportQuery(filtres={"objet":[parent]})
-            for count in (0, 1, 2):
+            for count in (2, 4, None):
                 snapshot = prepare(db, query, detail=True, photo_count=count)
                 self.assertEqual([photo["id"] for photo in snapshot["rows"][0]["photos"]],
                                  [str(row[1]) for row in sorted(rows)[:count]])
