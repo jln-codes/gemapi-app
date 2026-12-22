@@ -346,7 +346,9 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                 task = REPORT + "/taches/" + job["id"]
                 self.assertEqual(c.get(task + "/pdf").status_code, 404)
                 pdf = self.document(other, job, filename="fiche-desordre.pdf")
-                self.assertIn("FICHE DE SUIVI", pdf.pages[0].extract_text())
+                text = pdf.pages[0].extract_text()
+                self.assertIn("Fiches de désordres", text)
+                self.assertIn("HISTORIQUE DES OBSERVATIONS", text)
             self.assertEqual(states, [("idle",)])
             for family in ("systemes", "digues", "ah", "parties_physiques"):
                 for (ident,) in self.admin.execute(sql.SQL("SELECT id FROM {}").format(sql.Identifier(family))):
