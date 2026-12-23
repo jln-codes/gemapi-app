@@ -106,7 +106,7 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
 
       const create = page.locator("#toggle-create-menu");
       await create.click();
-      const group = page.locator("#create-menu-list details").filter({hasText:"Hydrographie"});
+      const group = page.locator('#create-menu-list details:has([data-create-type="cours_eau"])');
       await group.locator("summary").click();
       await group.locator('[data-create-type="cours_eau"]').click();
       const editor = page.locator("#editor-panel");
