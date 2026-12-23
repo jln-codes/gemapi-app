@@ -239,7 +239,7 @@
     return { label: toggleLabel, toggle };
   }
 
-  if (typeof document !== "undefined") {
+  if (typeof document !== "undefined" && document.getElementById("map-legend")) {
     initializeCategoryLegend();
     createDisorderToggle();
     createDisorderUrgencyLegend();
