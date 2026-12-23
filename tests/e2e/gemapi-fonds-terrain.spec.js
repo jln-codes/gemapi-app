@@ -68,6 +68,7 @@ test('Fonds progressifs du dossier terrain : reprise, consultation locale et ret
   fail=false;
   await page.locator('#close-offline-consultation-modal').click();
   await panel(page);
+  await expect(page.locator('#offline-status')).toContainText('Préparation des fonds interrompue');
   await expect(page.locator('#field-fonds')).toBeChecked();
   await expect(page.locator('#field-fonds-choices input[value=ign-plan]')).toBeChecked();
   await page.locator('#estimate-offline').click();

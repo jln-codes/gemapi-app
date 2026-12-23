@@ -16,6 +16,7 @@
   const notify = new BroadcastChannel("gemapi-projection");
   let session, current, repaint, selected, resume, plan, timer, incomplete = "", busy = false;
   let disconnected = false, queued = false, writing, returnFocus, basemapNotice="";
+  let opening=0, loading=false, fondsAvailable=false;
   const unreachable = error => error instanceof TypeError ||
     ([502,503,504].includes(error.status) && !error.message.startsWith("Capacité"));
   const live = s => !!s && session === s;
@@ -47,6 +48,9 @@
     writing = null;
     close();
     selection.replaceChildren();
+    fonds.checked=false;fondsAvailable=false;
+    fondsChoices.querySelectorAll("label").forEach(el=>el.remove());
+    $("#field-fonds-local").textContent="";
     summary.textContent = status.textContent = "";
     render();
   }
@@ -165,8 +169,13 @@
         await resume(draft);
       })));
     retry.disabled = !current || !online(session) || busy;
-    estimate.disabled = !online(session) || busy;
-    download.disabled = !plan || !online(session) || busy || plan.relief?.fits===false ||
+    all.disabled=specific.disabled=history.disabled=relief.disabled=loading;
+    fonds.disabled=loading || !fondsAvailable;
+    limit.disabled=loading || !history.checked;
+    for (const input of fondsChoices.querySelectorAll("input")) input.disabled=loading;
+    for (const input of selection.querySelectorAll("input")) input.disabled=loading || !history.checked && Boolean(input.closest("[data-history-only]"));
+    estimate.disabled = loading || !online(session) || busy;
+    download.disabled = loading || !plan || !online(session) || busy || plan.relief?.fits===false ||
       (plan.available!=null && plan.required!=null && plan.available<plan.required);
   }
   addEventListener("gemapi:field-basemap-status",event=>{
@@ -273,6 +282,7 @@
     summary.textContent = "";
   }
   function close() {
+    ++opening;loading=false;
     const restore = !modal.hidden && modal.contains(document.activeElement);
     modal.hidden = true;
     $("#field-code").value = "";
@@ -329,68 +339,82 @@
     })));
   }
   async function show(s) {
+    const epoch=++opening;
+    const valid=()=>live(s) && epoch===opening && !modal.hidden;
+    loading=true;
     modal.hidden = false;
+    status.textContent="Chargement du dossier…";
     invalidate();
     render();
     showObsolete(s);
-    const localFunds=await window.FieldBasemaps?.getState().catch(()=>null);
-    if (!live(s)) return;
-    $("#field-fonds-local").textContent=localFunds?Object.entries(localFunds.packages).map(([id,p])=>
-      (localFunds.catalogue.basemaps.find(e=>e.id===id)?.name || id)+" · "+p.tiles.size+" tuiles locales").join(" / "):"";
-    $("#field-legacy").hidden = await SessionLogin.hasLocalFolder() === false;
-    if (!live(s) || !online(s)) return;
-    status.textContent = "Chargement du patrimoine…";
-    const tree = await api.send("/api/systemes-endiguement");
-    if (!online(s)) return;
-    selection.replaceChildren();
-    const pendingFonds=await window.FieldBasemaps?.pending().catch(()=>null);
-    if (!online(s)) return;
-    const previous = pendingFonds || current?.pointer;
-    const choices = previous?.choix || [];
-    const focus = selected?.();
-    all.checked = previous ? previous.scope?.tout === true : true;
-    specific.checked = !all.checked;
-    history.checked = previous?.scope?.historique !== false;
-    relief.checked = Boolean(previous?.lidarMission || pendingFonds?.relief);
-    limit.value = previous?.photoLimit ?? 0;
-    function contains(item,id) {
-      return item.id === id || Object.values(item).some(value => Array.isArray(value) && value.some(child => child && typeof child==="object" && contains(child,id)));
-    }
-    for (const [family,slot] of Object.entries({systemes:"systemes",ah:"amenagements_hydrauliques",
-      milieux_naturels:"milieux_naturels",cours_eau:"cours_eau"})) {
-      const items=(tree[slot] || []).filter(item=>family!=="cours_eau" || item.prestations_directes);
-      if (!items.length) continue;
-      const group = document.createElement("details"), heading = document.createElement("summary");
-      heading.textContent = (family==="cours_eau"?"Cours d’eau suivis":s.catalogue.find(item=>item.famille===family).titre)+" ("+items.length+")";
-      group.append(heading);
-      if (family==="cours_eau") group.dataset.historyOnly="";
-      for (const item of items) {
-        const label=document.createElement("label"),input=document.createElement("input");
-        input.type="checkbox"; input.name=family; input.value=item.id;
-        input.checked=(choices.length?choices:[focus]).some(x=>x?.id && contains(item,x.id));
-        if (input.checked) group.open=true;
-        label.append(input,item.libelle || item.designation || item.nom || item.id.slice(0,8));
-        group.append(label);
-      }
-      selection.append(group);
-    }
-    const previousFonds = pendingFonds?.ids || [...fondsChoices.querySelectorAll("input:checked")].map(el=>el.value);
-    const enabled = Boolean(pendingFonds) || fonds.checked;
-    fondsChoices.querySelectorAll("label").forEach(el=>el.remove());
     try {
-      const catalogue = await window.FieldBasemaps.catalogue();
-      if (!online(s)) return;
-      for (const entry of catalogue.basemaps.filter(OfflineBasemapUi.authorized)) {
-        const label=document.createElement("label"), input=document.createElement("input");
-        input.type="checkbox"; input.value=entry.id;
-        input.checked=previousFonds.length?previousFonds.includes(entry.id):entry.id===(window.activeFieldBasemap() || catalogue.default_basemap_id);
-        label.append(input,entry.name); fondsChoices.append(label);
+      const localFunds=await window.FieldBasemaps?.getState().catch(()=>null);
+      if (!valid()) return;
+      $("#field-fonds-local").textContent=localFunds?Object.entries(localFunds.packages).map(([id,p])=>
+        (localFunds.catalogue.basemaps.find(e=>e.id===id)?.name || id)+" · "+p.tiles.size+" tuiles locales").join(" / "):"";
+      $("#field-legacy").hidden = await SessionLogin.hasLocalFolder() === false;
+      if (!valid() || !online(s)) return;
+      status.textContent = "Chargement du patrimoine…";
+      const tree = await api.send("/api/systemes-endiguement");
+      if (!valid() || !online(s)) return;
+      selection.replaceChildren();
+      const pendingFonds=await window.FieldBasemaps?.pending().catch(()=>null);
+      if (!valid() || !online(s)) return;
+      const previous = pendingFonds || current?.pointer;
+      const choices = previous?.choix || [];
+      const focus = selected?.();
+      all.checked = previous ? previous.scope?.tout === true : true;
+      specific.checked = !all.checked;
+      history.checked = previous?.scope?.historique !== false;
+      relief.checked = Boolean(previous?.lidarMission || pendingFonds?.relief);
+      limit.value = previous?.photoLimit ?? 0;
+      function contains(item,id) {
+        return item.id === id || Object.values(item).some(value => Array.isArray(value) && value.some(child => child && typeof child==="object" && contains(child,id)));
       }
-      fonds.disabled=!fondsChoices.querySelector("input");
-      fonds.checked=enabled && !fonds.disabled;
-    } catch { fonds.disabled=true; fonds.checked=false; }
-    reflectOptions();
-    status.textContent = pendingFonds?"Préparation des fonds interrompue. Refaire le bilan pour reprendre.":"";
+      for (const [family,slot] of Object.entries({systemes:"systemes",ah:"amenagements_hydrauliques",
+        milieux_naturels:"milieux_naturels",cours_eau:"cours_eau"})) {
+        const items=(tree[slot] || []).filter(item=>family!=="cours_eau" || item.prestations_directes);
+        if (!items.length) continue;
+        const group = document.createElement("details"), heading = document.createElement("summary");
+        heading.textContent = (family==="cours_eau"?"Cours d’eau suivis":s.catalogue.find(item=>item.famille===family).titre)+" ("+items.length+")";
+        group.append(heading);
+        if (family==="cours_eau") group.dataset.historyOnly="";
+        for (const item of items) {
+          const label=document.createElement("label"),input=document.createElement("input");
+          input.type="checkbox"; input.name=family; input.value=item.id;
+          input.checked=(choices.length?choices:[focus]).some(x=>x?.id && contains(item,x.id));
+          if (input.checked) group.open=true;
+          label.append(input,item.libelle || item.designation || item.nom || item.id.slice(0,8));
+          group.append(label);
+        }
+        selection.append(group);
+      }
+      const previousFonds = pendingFonds?.ids || [...fondsChoices.querySelectorAll("input:checked")].map(el=>el.value);
+      const enabled = Boolean(pendingFonds) || fonds.checked;
+      fondsChoices.querySelectorAll("label").forEach(el=>el.remove());
+      try {
+        const catalogue = await window.FieldBasemaps.catalogue();
+        if (!valid() || !online(s)) return;
+        for (const entry of catalogue.basemaps.filter(OfflineBasemapUi.authorized)) {
+          const label=document.createElement("label"), input=document.createElement("input");
+          input.type="checkbox"; input.value=entry.id;
+          input.checked=previousFonds.length?previousFonds.includes(entry.id):entry.id===(window.activeFieldBasemap() || catalogue.default_basemap_id);
+          label.append(input,entry.name); fondsChoices.append(label);
+        }
+        fondsAvailable=Boolean(fondsChoices.querySelector("input"));
+        fonds.checked=enabled && fondsAvailable;
+      } catch {
+        if (!valid()) return;
+        fondsAvailable=false; fonds.checked=false;
+      }
+      reflectOptions();
+      status.textContent = pendingFonds?"Préparation des fonds interrompue. Refaire le bilan pour reprendre.":"";
+    } finally {
+      if(epoch===opening) {
+        loading=false;
+        if(live(s)) render();
+      }
+    }
   }
   function openField(trigger = document.activeElement) {
     if (modal.hidden) returnFocus = trigger;
