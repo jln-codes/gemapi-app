@@ -61,7 +61,7 @@ mapSync.close(); baseSync.close(); terrainSync.close();
 const assert = require("node:assert/strict");
 const HeritagePanel = require("./webapp/frontend/js/heritage-panel.js");
 assert.deepEqual(HeritagePanel.normalizeSelection({excluded:{systemes:["s1","s1"], ah:[], cours_eau:["r1"]}}),
-  {excluded:{systemes:["s1"], cours_eau:["r1"]}});
+  {excluded:{systemes:["s1"]}});
 assert.equal(HeritagePanel.normalizeSelection({tronconIds:["t1"]}), null);
 assert.equal(HeritagePanel.normalizeSelection({excluded:{cours_eau:[null]}}), null);
 assert.equal(HeritagePanel.normalizeSelection({excluded:{inconnu:["x"]}}), null);

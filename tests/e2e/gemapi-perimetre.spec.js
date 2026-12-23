@@ -56,7 +56,7 @@ async function checkColumns(page) {
         return box.height && box.top >= scroller.top && box.bottom <= scroller.bottom;
       });
       return {levels:aligned.map(row => row.getAttribute("aria-level")),
-        positions:aligned.map(row => [...row.querySelector(".tree-row-actions").children].map(b => b.getBoundingClientRect().x)),
+        positions:aligned.map(row => [...row.querySelector(".tree-row-actions").children].map(b => ({column:b.classList.contains("tree-zoom") ? 1 : 0, x:b.getBoundingClientRect().x}))),
         textClear:aligned.every(row => {
           const arrow = row.querySelector(".tree-toggle").getBoundingClientRect();
           return tabs.every(tab => tab.left >= scroller.right || arrow.top >= tab.bottom ||
@@ -64,7 +64,7 @@ async function checkColumns(page) {
         })};
     });
     expect(geometry.positions.length).toBeGreaterThan(3);
-    for (const pair of geometry.positions) expect(pair).toEqual(positions);
+    for (const row of geometry.positions) for (const action of row) expect(action.x).toBe(positions[action.column]);
     expect(geometry.textClear).toBe(true);
   }
 }
@@ -109,12 +109,10 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     for (const resource of resources) {
       let row = rowFor(page,resource);
       if (resource === "cours_eau") {
-        const linked = page.locator('.tree-row:has(.tree-name[data-object-resource="cours_eau"]):has(.tree-visibility:enabled)');
-        if (!await linked.count()) {
-          await expect(row.getByRole("checkbox")).toBeDisabled();
-          continue;
-        }
-        row = linked.first();
+        await expect(row.getByRole("checkbox")).toHaveCount(0);
+        await expect(rowFor(base,resource).getByRole("checkbox")).toHaveCount(0);
+        await expect(row.locator(".tree-zoom")).toBeEnabled();
+        continue;
       }
       const id = await row.locator(".tree-name").getAttribute("data-object-id");
       const local = row.getByRole("checkbox");
@@ -157,8 +155,10 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     const result = base.waitForResponse(r=>r.url().endsWith("/api/data/view-query") &&
       r.request().postDataJSON().root==="milieux_naturels");
     await base.locator("#data-view-root").selectOption("milieux_naturels");
-    expect((await (await result).json()).rows.map(row=>row.id)).toContain(id);
-    for (const kind of ["csv","gpkg"]) {
+    const dataset = await (await result).json();
+    expect(dataset.rows.map(row=>row.id)).toContain(id);
+    await expect(base.locator("#data-view-export-bar button:visible")).toHaveCount(1);
+    for (const kind of [dataset.export_format]) {
       const exported = base.waitForResponse(r=>r.url().endsWith("/export-"+kind));
       await base.locator("#data-view-export-"+kind).click();
       const response = await exported;

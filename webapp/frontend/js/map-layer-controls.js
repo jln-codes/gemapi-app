@@ -65,8 +65,8 @@
       equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
   }
 
-  function businessStyle(key, feature) {
-    if (key === "desordres") return defaultUrgencyStyle.pathStyle(feature);
+  function businessStyle(key, feature, {urgency = true} = {}) {
+    if (key === "desordres" && urgency) return defaultUrgencyStyle.pathStyle(feature);
     const palette = categoryStyle(businessCategory(key));
     if (["systemes","ah"].includes(key)) return {color:palette.color, fillColor:palette.fillColor, weight:3, fill:false, fillOpacity:0, dashArray:"10 5"};
     if (key === "troncons_virtuels") return {color:"#7d3993", weight:4, dashArray:"8 5"};
@@ -74,22 +74,25 @@
       weight:key === "communes" ? 1 : 3};
   }
 
-  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature} = {}) {
+  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = true} = {}) {
     if (feature.geometry.type === "GeometryCollection") {
       return L.featureGroup(feature.geometry.geometries.map(geometry =>
-        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature})));
+        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency})));
     }
     const type = feature.geometry.type.replace("Multi", "");
     const pane = key === "communes" ? globalThis.LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
       selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
       type === "Polygon" ? "gemapi-surfaces" : "overlayPane";
     const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3,
-      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature);
+      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature,{urgency});
     return L.geoJSON(feature, {pane, interactive:interactive && !selected, style:options,
       pointToLayer:(f, position) => {
         if (key === "desordres" && !selected) {
           const mark = document.createElement("span");
-          for (const [name,value] of Object.entries(defaultUrgencyStyle.pointVariables(f))) mark.style.setProperty(name,value);
+          const palette = categoryStyle("desordres");
+          const variables = urgency ? defaultUrgencyStyle.pointVariables(f) : {
+            "--disorder-urgency-color":palette.fillColor, "--disorder-urgency-border":palette.color};
+          for (const [name,value] of Object.entries(variables)) mark.style.setProperty(name,value);
           return L.marker(position,{pane,interactive,keyboard:interactive,
             icon:L.divIcon({className:"desordre-point-marker",html:mark,iconSize:[18,18],iconAnchor:[9,9]})});
         }
@@ -149,6 +152,13 @@
     if (!button || !panel) throw new Error("Légende d’urgence des désordres incomplète.");
     const items = disorderUrgencyLegendItems(urgencyStyle);
     panel.replaceChildren();
+    const mode = rootElement.createElement("label");
+    mode.className = "legend-disorder-urgency-row legend-disorder-mode";
+    const thematic = rootElement.createElement("input");
+    thematic.type = "checkbox";
+    thematic.id = "disorder-thematic-urgency";
+    mode.append(thematic, "Couleurs par niveau d’urgence");
+    panel.append(mode);
     items.forEach((item) => {
       const row = rootElement.createElement("label");
       row.className = "legend-disorder-urgency-row";

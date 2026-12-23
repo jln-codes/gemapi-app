@@ -131,7 +131,18 @@ test("Désordres dessinés selon la dernière urgence dans le périmètre patrim
   await master.check();
   await page.locator(".legend-disorders-toggle").click();
   const options=page.locator("#legend-disorder-urgencies");
-  await expect(options.getByRole("checkbox")).toHaveCount(6);
+  await expect(options.locator("[data-urgency]")).toHaveCount(6);
+  const thematic = options.getByLabel("Couleurs par niveau d’urgence");
+  await expect(thematic).not.toBeChecked();
+  const colors = () => page.locator(".desordre-point-marker span").evaluateAll(nodes =>
+    [...new Set(nodes.map(n=>n.style.getPropertyValue("--disorder-urgency-color")))].sort());
+  await expect.poll(colors,{timeout:30000}).toEqual(["#df6b75"]);
+  await thematic.check();
+  await expect.poll(async()=> (await colors()).length,{timeout:30000}).toBeGreaterThan(1);
+  expect(await page.evaluate(()=>DisorderUrgencyStyle.resolve("RefUrgence:3").color)).toBe("#f6c90e");
+  await page.locator(".legend-disorders-toggle").click();
+  await expect(thematic).toBeChecked();
+  await page.locator(".legend-disorders-toggle").click();
   await expect.poll(()=>features?.length || 0,{timeout:45000}).toBeGreaterThan(6);
   expect(new Set(features.map(f=>f.geometry.type.replace("Multi","")))).toEqual(new Set(["Point","LineString","Polygon"]));
   const enabled = new Set(levels);

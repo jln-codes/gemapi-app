@@ -669,8 +669,12 @@ def view(db, req, *, export=False, spatial=False):
     where.append(req.predicate(db, root, args))
     if req.sort is not None and req.sort >= len(columns):
         fail(422, "Colonne de tri inconnue.")
-    geometry = "NULL"
-    if spatial:
+    # La géométrie candidate suit exactement la source de l'export existant.
+    # Évaluer son admissibilité sur toutes les lignes filtrées avant pagination,
+    # sans produire les WKB quand la demande porte sur la consultation.
+    geometry = "NULL::geometry"
+    check_geometry = not grouped and (FAMILIES[root].geom is not None or root == "photos")
+    if spatial or check_geometry:
         column = FAMILIES[root].geom
         if root == "prestations":
             joins.append(f"JOIN {db.source(root)} g ON g.id=t.id")
@@ -682,6 +686,8 @@ def view(db, req, *, export=False, spatial=False):
             geometry = "t.geometry"
         elif column:
             geometry = f"t.{column}"
+    if check_geometry:
+        projections.append(f"coalesce(NOT ST_IsEmpty({geometry}) AND ST_IsValid({geometry}),false) AS has_geometry")
     if spatial:
         if root == "prestations":
             projections.append("t.mode_geometrique AS measure_source")
@@ -777,9 +783,10 @@ def view(db, req, *, export=False, spatial=False):
     # La compilation JIT d'une projection construite à la demande n'est pas réutilisée.
     db.db.execute("SET LOCAL jit = off")
     results = f"results AS MATERIALIZED (SELECT * FROM ({inner}) items WHERE {filtered})"
+    geometry_coverage = "coalesce(bool_and(has_geometry),false)" if check_geometry else "false"
     rows = db.rows(f"""WITH {', '.join([*ctes, results])},
         page AS MATERIALIZED (SELECT * FROM results ORDER BY {order}gid OFFSET %(offset)s LIMIT %(limit)s),
-        totals AS (SELECT count(*) AS total,
+        totals AS (SELECT count(*) AS total, {geometry_coverage} AS spatial_complete,
                    (SELECT sum(pg_column_size(p)) FROM page p) > 33554432 AS oversized FROM results)
         SELECT page.*, totals.* FROM totals
         LEFT JOIN page ON NOT coalesce(totals.oversized,false) ORDER BY {order}gid""", args)
@@ -813,4 +820,5 @@ def view(db, req, *, export=False, spatial=False):
                                  "attributes":{field:designation or relation_title(key)}})
         result.append({"id": row["id"], "entities": entities, "values": values})
     return {"root": root, "granularity": "group" if grouped else root, "columns": columns, "rows": result, "total": total,
-            "offset": args["offset"], "has_next": args["offset"] + len(result) < total}
+            "offset": args["offset"], "has_next": args["offset"] + len(result) < total,
+            "export_format": "gpkg" if rows[0]["spatial_complete"] else "csv"}

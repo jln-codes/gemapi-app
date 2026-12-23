@@ -168,7 +168,7 @@ test("le logo respecte les modifications de Carte non enregistrées",async ({pag
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
   await page.locator("#toggle-create-menu").click();
   await header(page);
-  const group=page.locator("#create-menu-list details").filter({hasText:"Hydrographie"});
+  const group=page.locator('details:has([data-create-type="cours_eau"])');
   await group.locator("summary").click();await group.locator("[data-create-type=cours_eau]").click();
   const field=page.locator('#editor-panel input[type="text"]:visible').first();
   await field.fill("Saisie à conserver");

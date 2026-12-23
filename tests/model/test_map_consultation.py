@@ -209,9 +209,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                                 prestataire_id,statut_id,date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le
                                 FROM prestations WHERE mode_geometrique='PROPRE' ORDER BY id LIMIT 1""",(prestation,river))
                 in_tree(rivers[0],*rivers[2:14])
-                followed = {r["id"]:r["prestations_directes"] for r in client.get("/api/systemes-endiguement").json()["cours_eau"]}
-                self.assertFalse(followed[str(rivers[0])])
-                self.assertTrue(all(followed[str(river)] for river in rivers[2:14]))
+                followed = client.get("/api/systemes-endiguement").json()["cours_eau"]
+                self.assertTrue(all("prestations_directes" not in row for row in followed))
                 scope = {"heritage_exclusions":{"cours_eau":list(map(str,rivers[2:14]))}}
                 filtered_prestations = client.post("/api/consultation/couches/prestations",json=scope).json()["features"]
                 self.assertFalse(set(map(str,prestations)).intersection(f["id"] for f in filtered_prestations))
@@ -229,7 +228,10 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 catalogue = c.get("/api/consultation/catalogue-carte").json()
                 self.assertEqual(len(catalogue), 22)
                 self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 21)
-                self.assertEqual(sum(f["initial"] for f in catalogue), 8)
+                self.assertEqual(
+                    {f["famille"] for f in catalogue if f["initial"]},
+                    {f["famille"] for f in catalogue if f["couche"]} - {"communes", "prestations"},
+                )
                 for family in catalogue:
                     key = family["famille"]
                     with self.subTest(key=key):

@@ -118,11 +118,9 @@
     function hierarchy() {
       const slots = {ah:"amenagements_hydrauliques",ah_stockage:"zones_stockage",ah_ouvrage:"ouvrages",ah_sections:"sections"};
       const tree = {systemes:[],amenagements_hydrauliques:[],cours_eau:[],milieux_naturels:[]};
-      const riverPrestations = new Set(rows.filter(row=>row.family === "prestations").map(row=>row.state.champs.cours_eau_id).filter(Boolean));
       const localisable = row => Boolean(row.state.champs.geometry || row.state.champs.geom || row.state.champs.geom_reference || row.detail?.geometry);
       function append(parent,row) {
         const node = {...link(row), digues:[], localisable:localisable(row)};
-        if (row.family === "cours_eau") node.prestations_directes = riverPrestations.has(row.state.id);
         if (row.family === "troncons_virtuels" && parents.has(row)) {
           const {champs} = details(row);
           Object.assign(node,{debut_m:champs.debut_m,fin_m:champs.fin_m});
@@ -223,7 +221,7 @@
       if (parts[5]==="relations") return {chemin:ancestry(row).map(link),suite:null,
         items:(children.get(row)||[]).map(child => ({...link(child),liens:["Rattachement direct"]}))};
       if (parts[5]==="descendants") return {features:features(descendants(row))};
-      if (parts[5]==="emprise") return bounds([row,...descendants(row)]);
+      if (parts[5]==="emprise") return bounds(row.family === "cours_eau" ? [row] : [row,...descendants(row)]);
       throw absent();
     }
     function bounds(list) {

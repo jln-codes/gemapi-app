@@ -273,3 +273,52 @@ test.describe("Intégrations", () => {
     expect(chats).toBe(2);
   });
 });
+
+test("Menu Outils commun, navigation contextuelle sans nouvel onglet et URL de position", async ({page,context,baseURL},info) => {
+  await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  await base(page,"gestion");
+  await page.locator("#toggle-heritage").click();
+  const system = familyRow(page,"systemes");
+  const id = await system.getAttribute("data-object-id");
+  await system.click();
+  const labels = ["Importer des données…","Éditer une carte…","Éditer un rapport…","Préparer un dossier terrain…"];
+  async function tools(tab) {
+    await tab.locator("#toggle-tools-menu").click();
+    await expect(tab.locator("#tools-menu-list [role=menuitem]:visible")).toHaveText(labels);
+  }
+  await tools(page);
+  await page.screenshot({path:info.outputPath("outils-base.png")});
+  const popup = context.waitForEvent("page");
+  await page.getByRole("menuitem",{name:labels[1]}).click();
+  const map = await popup;
+  const print = map.locator("#map-print-modal");
+  await expect(print).toBeVisible({timeout:45000});
+  await expect(print.locator('[name=patrimony]')).toHaveValue(id,{timeout:30000});
+  await print.getByRole("button",{name:"Annuler"}).click();
+  await map.locator("#toggle-create-menu").click();
+  await expect(map.locator("#create-menu-list > details > summary")).toHaveText([
+    "Suivi","Interventions","Patrimoines secondaires, ouvrages et équipements","Patrimoines structurants"
+  ]);
+  await map.screenshot({path:info.outputPath("creer-carte.png")});
+  await map.keyboard.press("Escape");
+  await expect.poll(()=>new URL(map.url()).searchParams.has("zoom")).toBe(true);
+  for (const key of ["lat","lon","zoom"]) expect(new URL(map.url()).searchParams.has(key)).toBe(true);
+  expect(new URL(map.url()).searchParams.has("entity")).toBe(false);
+  await tools(map);
+  await map.screenshot({path:info.outputPath("outils-carte.png")});
+  await map.getByRole("menuitem",{name:labels[2]}).click();
+  const report = page.locator("#prestation-report");
+  await expect(report).toBeVisible({timeout:30000});
+  await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
+  expect(context.pages().length).toBe(2);
+  await tools(page);
+  await page.getByRole("menuitem",{name:labels[3]}).click();
+  await expect(map.locator("#offline-consultation-modal")).toBeVisible({timeout:30000});
+  await map.locator("#close-offline-consultation-modal").click();
+  expect(context.pages().length).toBe(2);
+  await tools(page);
+  await page.getByRole("menuitem",{name:labels[0]}).click();
+  await expect(map.locator("#sig-import")).toBeVisible({timeout:30000});
+  expect(context.pages().length).toBe(2);
+  await map.close();
+});

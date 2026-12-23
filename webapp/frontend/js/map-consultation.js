@@ -12,12 +12,11 @@
     "Contexte": {communes:"Communes"},
   };
   const createGroups = {
-    "Systèmes d’endiguement":["systemes","digues","troncons_virtuels"],
-    "Aménagements hydrauliques":["ah","ah_ouvrage","ah_stockage","ah_sections"],
-    "Hydrographie":["cours_eau"], "Milieux naturels":["milieux_naturels"],
-    "Éléments patrimoniaux":["parties_physiques","structures_constitutives","vegetation","cheminements"],
-    "Ouvrages et équipements":["ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure","reseaux_equipements"],
-    "Interventions":["prestations"], "Suivi":["desordres","observations","photos"],
+    "Suivi":["desordres","observations","photos"],
+    "Interventions":["prestations"],
+    "Patrimoines secondaires, ouvrages et équipements":["parties_physiques","structures_constitutives","vegetation","cheminements",
+      "ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure","reseaux_equipements"],
+    "Patrimoines structurants":["systemes","digues","troncons_virtuels","ah","ah_ouvrage","ah_stockage","ah_sections","cours_eau","milieux_naturels"],
   };
   const createLabels = {digues:"Digue", ah_sections:"Cours d’eau AH", photos:"Photographie"};
   const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues", "troncons_virtuels", "cheminements"];
@@ -132,7 +131,7 @@
       } catch { /* Stockage facultatif. */ }
     }
     function draw(key, feature, selected = false) {
-      return MapLayerControls.businessLayer(L,key,feature,{selected,onEachFeature:(f,layer) => {
+      return MapLayerControls.businessLayer(L,key,feature,{selected,urgency:key !== "desordres" || Boolean($("#disorder-thematic-urgency")?.checked),onEachFeature:(f,layer) => {
         const title = document.createElement("span");
         title.textContent = f.properties.libelle;
         layer.bindTooltip(title);
@@ -243,14 +242,19 @@
       read:(url,signal) => read(url,signal,{onlineOnly:true}),
       hydroUrl:() => catalogue.get("cours_eau")?.couche,
     });
+    function openTool(command) {
+      openTools(false);
+      if (command === "import-sig") perform(sigImport.open());
+      else if (command === "offline-consultation") window.FieldTerrain?.show(toolsToggle);
+      else if (command === "print-map") printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
+      else if (command === "diagnostic") window.GemapiDiagnostic?.open();
+      else if (command === "prestation-report" && webNavigation()) {
+        const selection = active && {entityClass:active.famille,id:active.id};
+        EntityNavigation.openInterface(EntityNavigation.toolUrl(command,selection),identity.context);
+      }
+    }
     for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
-      if (action.dataset.toolAction === "import-sig") action.onclick = () => { openTools(false); perform(sigImport.open()); };
-      else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show(toolsToggle);};}
-      else if (action.dataset.toolAction === "print-map") action.onclick = () => {
-        openTools(false); printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
-      };
-      else if (action.dataset.toolAction === "diagnostic") action.onclick = () => {openTools(false); window.GemapiDiagnostic?.open();};
-      else action.remove();
+      action.onclick = () => openTool(action.dataset.toolAction);
     }
 
     const createMenu=$(".create-menu"), createList=createMenu.querySelector("[role=menu]");
@@ -263,9 +267,14 @@
 
     function setPrivateTools(enabled) {
       for (const action of toolsList.querySelectorAll("[data-tool-action]"))
-        action.disabled = !enabled && action.dataset.toolAction !== "offline-consultation";
+        action.disabled = (!enabled && action.dataset.toolAction !== "offline-consultation") ||
+          (action.dataset.toolAction === "prestation-report" && !AppHeaderController.capabilities().canAccessData);
     }
     setPrivateTools(false);
+    document.addEventListener("gemapi-dev:header-capabilities", () => {
+      const report = toolsList.querySelector('[data-tool-action="prestation-report"]');
+      report.disabled = !webNavigation() || !AppHeaderController.capabilities().canAccessData;
+    });
     function openTools(open) {
       toolsList.hidden = !open; toolsToggle.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus();
     }
@@ -559,7 +568,8 @@
     map.on("movestart", () => { viewportVersion++; for (const key of layers.keys()) cancel(key); });
     function syncUrl() {
       if (!ready || !identity || !initialFrameDone) return;
-      const url = EntityNavigation.automaticUrl(location.href,{view:"map",mode:"minimal"});
+      const center = map.getCenter();
+      const url = EntityNavigation.automaticUrl(location.href,{view:"map",mode:"position",position:{lat:center.lat,lon:center.lng,zoom:map.getZoom()}});
       history.replaceState(history.state,"",url);
     }
     $("#open-interface-settings").disabled = false;
@@ -572,17 +582,25 @@
       openBase(selectedObject);
     });
     EntityNavigation.registerInterface("map", (target, context) => {
-      if (!webNavigation() || !ready || context !== identity.context || !catalogue.has(target.entityClass)) return;
+      if (!webNavigation() || !ready || context !== identity.context || target.tool === "prestation-report" ||
+          (target.entityClass && !catalogue.has(target.entityClass))) return;
       if (formEditor.isOpen()) {
         if (status) status.textContent = "Terminez la modification en cours avant de changer de fiche.";
         return;
       }
       perform((async () => {
+        if (!target.entityClass) {
+          if (target.tool) openTool(target.tool);
+          return;
+        }
         const current = active?.famille === target.entityClass && active.id === target.id;
         if (current) { revealSelection = true; paintSelection(); }
         if (current || await inspect(target.entityClass,target.id,{reveal:true})) {
           if (target.create) await openRelated(target.create);
-          else await zoom(target.entityClass,target.id);
+          else {
+            await zoom(target.entityClass,target.id);
+            if (target.tool) openTool(target.tool);
+          }
         }
       })());
     });
@@ -681,6 +699,8 @@
           if (key === "desordres") {
             const item = layers.get(key);
             item.choices = new Map();
+            const thematic = $("#disorder-thematic-urgency");
+            thematic.onchange = () => { preference("desordres.thematique", thematic.checked); paint(key); };
             item.choiceKey = feature => DisorderUrgencyStyle.featureKey(feature) ?? "sans-observation";
             for (const choice of disorderBlock.querySelectorAll("input[data-urgency]")) {
               const level = choice.dataset.urgency;
@@ -720,6 +740,9 @@
           choice.checked = Boolean(item.spec && (preference(key+"."+type) ?? true));
         }
       }
+      const thematic = $("#disorder-thematic-urgency");
+      thematic.checked = preference("desordres.thematique") ?? false;
+      thematic.disabled = !catalogue.has("desordres");
       for (const entry of Object.values(territoryLayers)) {
         entry.checkbox.disabled = entry.range.disabled = !identity;
       }
@@ -1087,7 +1110,7 @@
       try {
         if (await formEditor.resume()) return;
         if (initialFrameDone || signal.aborted || cameraRevision) return;
-        if (incomingTarget) {
+        if (incomingTarget?.entityClass) {
           const family = incomingTarget.entityClass, id = incomingTarget.id;
           try {
             if (await inspect(family,id,{reveal:true})) {
@@ -1103,6 +1126,8 @@
         if (!signal.aborted) {
           initialFrameDone = true;
           refresh(); syncUrl();
+          if (incomingTarget?.tool && !formEditor.isOpen() && webNavigation()) openTool(incomingTarget.tool);
+          incomingTarget = null;
           for (const [key,entry] of Object.entries(territoryLayers))
             if (entry.checkbox.checked) perform(showTerritoryLayer(key));
         }

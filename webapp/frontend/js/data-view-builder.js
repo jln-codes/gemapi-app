@@ -465,10 +465,17 @@
     byId("view-scope").onchange = e => { criteria.filter_scope = e.target.value; refreshCriteria(); };
     addButton.onclick = () => showPicker("columns");
 
-    function reorderField(from,to) {
+    function reorderField(from,to,direction = null) {
       if (from === to || to < 0 || to >= selectedFields.length) return;
       const [moved] = selectedFields.splice(from,1); selectedFields.splice(to,0,moved);
-      sort = null; descending = false; renderSelectedFields(); void query();
+      sort = null; descending = false; renderSelectedFields();
+      if (direction) {
+        const chip = fieldList.children[to];
+        const control = chip?.querySelector(`[data-move-column="${direction}"]:not(:disabled)`) ||
+          chip?.querySelector("[data-move-column]:not(:disabled)");
+        control?.focus();
+      }
+      void query();
     }
     function renderSelectedFields() {
       fieldList.replaceChildren(); renderAxes(); renderFilters();
@@ -485,8 +492,12 @@
         chip.addEventListener("dragstart",e => {e.dataTransfer.setData("text/plain",String(index)); e.dataTransfer.effectAllowed="move";});
         chip.addEventListener("dragover",e => e.preventDefault());
         chip.addEventListener("drop",e => {e.preventDefault(); const source=e.dataTransfer.getData("text/plain"); const from=Number(source); if (source !== "" && Number.isInteger(from) && selectedFields[from]) reorderField(from,index);});
-        const left = action("‹",`Déplacer ${title} à gauche`,() => reorderField(index,index-1)); left.disabled = !index;
-        const right = action("›",`Déplacer ${title} à droite`,() => reorderField(index,index+1)); right.disabled = index === selectedFields.length-1;
+        chip.setAttribute("role","group");
+        chip.setAttribute("aria-label",`Colonne ${index + 1} : ${title}`);
+        const left = action("‹",`Déplacer la colonne « ${title} » d’un rang à gauche`,() => reorderField(index,index-1,"left"));
+        left.dataset.moveColumn = "left"; left.disabled = !index;
+        const right = action("›",`Déplacer la colonne « ${title} » d’un rang à droite`,() => reorderField(index,index+1,"right"));
+        right.dataset.moveColumn = "right"; right.disabled = index === selectedFields.length-1;
         chip.append(left,element("span",title),right,action("×",`Retirer ${title}`,() => {
           sort = null; descending = false; selectedFields = removeSelectedField(selectedFields,index); renderSelectedFields(); void query();
         }));
@@ -600,6 +611,7 @@
         fields: effectiveFields(),
         heritageExclusions,
         columns: result.columns || [],
+        exportFormat: result.export_format || null,
         entityClasses: [...entityClasses],
       });
     }

@@ -11,12 +11,12 @@
 
   const PALETTE = Object.freeze({
     "RefUrgence:4": entry("RefUrgence:4", "Désordre devant être traité de façon urgente", "#c62828", "#7f1d1d", "#b91c1c"),
-    "RefUrgence:3": entry("RefUrgence:3", "Désordre devant être traité à court ou moyen terme", "#ef6c00", "#8a3d00", "#c45100"),
+    "RefUrgence:3": entry("RefUrgence:3", "Désordre devant être traité à court ou moyen terme", "#f6c90e", "#5f4b00", "#8a6d00"),
     "RefUrgence:2": entry("RefUrgence:2", "Pas de grande urgence", "#f6c90e", "#5f4b00", "#8a6d00"),
     "RefUrgence:1": entry("RefUrgence:1", "Faible urgence", "#2e7d32", "#14532d", "#23712a"),
     "RefUrgence:99": entry("RefUrgence:99", "Indéfini", "#7a7f87", "#41464d", "#666b73"),
   });
-  const NO_URGENCY = entry(null, "Sans urgence", "#f8fafc", "#475569", "#475569");
+  const NO_URGENCY = entry(null, "Sans observation", "#f8fafc", "#475569", "#475569");
 
   const UNRECORDED = entry(null, "Urgence non renseignée", "#dce2e8", "#475569", "#64748b");
 

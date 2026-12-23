@@ -32,7 +32,7 @@
     onOpenEntity:(key,id,_entities,row) => { focusedRow = row || id; void detail.open(key,id); },
   });
   EntityNavigation.registerInterface("data", (target, context) => {
-    if (!account || account.context !== context || !definitions[target.entityClass]) return;
+    if (!account || account.context !== context || (target.entityClass && !definitions[target.entityClass])) return;
     if (detail.getState().editing) {
       status.textContent = "Terminez la modification en cours avant de changer de fiche.";
       return;
@@ -40,13 +40,12 @@
     void openDestination(target, context);
   },window);
   async function openDestination(target, context) {
-    if (selected?.key !== target.entityClass || selected.id !== target.id) {
+    if (target.entityClass && (selected?.key !== target.entityClass || selected.id !== target.id)) {
       if (!await detail.open(target.entityClass, target.id)) return;
     }
-    if (target.report && account?.context === context && !detail.getState().editing &&
-        selected?.key === target.entityClass && selected.id === target.id) {
-      const report = DisorderReports.reportContext(selected.key, selected.id, selected.title);
-      if (report) prestationReports.open(report.family, report.target);
+    if ((target.report || target.tool === "prestation-report") && account?.context === context && !detail.getState().editing) {
+      if (target.entityClass) openReport();
+      else prestationReports.open();
     }
   }
   function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
@@ -273,7 +272,22 @@
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
   const prestationReports = window.PrestationReports?.mount({dialog:$("#prestation-report"),
     button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
-    closeMenu:() => navigation.close("tools"),returnFocus:toolsButton});
+    closeMenu:() => navigation.close("tools"),returnFocus:toolsButton,onCommand:openReport});
+  function openReport() {
+    const context = selected || (statisticsScope && {key:statisticsScope.famille,id:statisticsScope.id,title:statisticsScopeLabel});
+    const report = context && DisorderReports.reportContext(context.key, context.id, context.title);
+    prestationReports.open(report?.family, report?.target);
+  }
+  for (const command of ["import-sig","print-map","offline-consultation"]) {
+    const button = $(`[data-tool-action="${command}"]`);
+    privateControls.push(button);
+    button.onclick = () => {
+      if (!account) return;
+      navigation.close("tools");
+      const context = selected || (statisticsScope && {key:statisticsScope.famille,id:statisticsScope.id});
+      EntityNavigation.openInterface(EntityNavigation.toolUrl(command,context && {entityClass:context.key,id:context.id}),account.context);
+    };
+  }
   $('[data-tool-action=diagnostic]').onclick = () => {navigation.close("tools"); window.GemapiDiagnostic?.open();};
   qgisDownload?.addEventListener("click", async () => {
     navigation.close("tools");
@@ -428,7 +442,7 @@
     } else if(draft && definitions[draft.key] && GemapiEditing.capabilities.get(draft.key)?.edition) {
       await detail.open(draft.key,draft.id);
       if(account===identity) await detail.startEditing();
-    } else if (link && definitions[link.entityClass]) await openDestination(link,identity.context);
+    } else if (link && (link.tool === "prestation-report" || definitions[link.entityClass])) await openDestination(link,identity.context);
     else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
     else bus?.publish("request-selection",null);
     if (identity !== account) return;

@@ -48,8 +48,12 @@ test("Patrimoine actualise Hydrographie entre Carte et Base, y compris à la ré
   }
   const first=await edit(page,"create",{reference:a});
   await expect(river(map,a)).toHaveCount(1,{timeout:20000});
+  await expect(river(map,a).locator("..").getByRole("checkbox")).toHaveCount(0);
+  await expect(river(map,a).locator("..").locator(".tree-zoom")).toBeEnabled();
   const second=await edit(map,"create",{reference:a});
   await expect(river(page,a)).toHaveCount(1,{timeout:20000});
+  await expect(river(page,a).locator("..").getByRole("checkbox")).toHaveCount(0);
+  await expect(river(page,a).locator("..").locator(".tree-zoom")).toHaveCount(0);
   await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute("aria-expanded","false");
   await edit(map,"move",{id:first,reference:b});

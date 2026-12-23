@@ -63,7 +63,10 @@ test("Vues · descendants filtrés, regroupements et exports",async ({page,conte
   await page.locator("#view-picker-apply").click();
   await expect(page.locator("#data-view-result-head")).toContainText("Prestations · Effectif");
   const chips=page.locator("#data-view-field-list");
-  await chips.locator('[data-field="prestations.effectif"]').getByRole("button",{name:/Déplacer.*à gauche/}).click();
+  const move=chips.locator('[data-field="prestations.effectif"]').getByRole("button",{name:/Déplacer.*à gauche/});
+  await move.focus();
+  await move.press("Enter");
+  await expect(move).toBeFocused();
   await expect(chips.locator(".data-view-field-chip").nth(2)).toHaveAttribute("data-field","prestations.effectif");
   await chips.locator('[data-field="prestations.quantite"]').getByRole("button",{name:/Retirer/}).click();
   await expect(chips.locator('[data-field="prestations.quantite"]')).toHaveCount(0);
@@ -100,13 +103,12 @@ test("Vues · descendants filtrés, regroupements et exports",async ({page,conte
   }
   await expect(rows.locator("button,input")).toHaveCount(0);
   await page.screenshot({path:info.outputPath("synthese.png")});
-  for (const kind of ["csv","gpkg"]) {
-    const request = page.waitForRequest(r=>r.url().endsWith("/api/data/export-"+kind));
-    const download = page.waitForEvent("download");
-    await page.locator("#data-view-export-"+kind).click();
-    expect((await request).postDataJSON().axes).toEqual(axes);
-    expect((await download).suggestedFilename()).toContain(kind);
-  }
+  await expect(page.locator("#data-view-export-gpkg")).toBeHidden();
+  const request = page.waitForRequest(r=>r.url().endsWith("/api/data/export-csv"));
+  const download = page.waitForEvent("download");
+  await page.locator("#data-view-export-csv").click();
+  expect((await request).postDataJSON().axes).toEqual(axes);
+  expect((await download).suggestedFilename()).toContain("csv");
   await page.getByRole("button",{name:"Liste détaillée",exact:true}).click();
   await expect(rows).toHaveCount(100);
   await expect(rows.first().getByRole("button",{name:"Fiche",exact:true})).toBeVisible();
@@ -130,9 +132,11 @@ test("Vues · descendants filtrés, regroupements et exports",async ({page,conte
   await expect(page.locator("#data-view-result-head")).toContainText("Objet de rattachement");
   await expect(rows).toHaveCount(100);
   const selected=rows.first().getByRole("checkbox"); await selected.check();
-  const selectedRequest=page.waitForRequest(r=>r.url().endsWith("/api/data/export-csv"));
+  const exportButton=page.locator("#data-view-export-bar button:visible");
+  await expect(exportButton).toHaveCount(1);
+  const selectedRequest=page.waitForRequest(r=>/\/api\/data\/export-(csv|gpkg)$/.test(r.url()));
   const selectedDownload=page.waitForEvent("download");
-  await page.locator("#data-view-export-csv").click();
+  await exportButton.click();
   expect((await selectedRequest).postDataJSON().selected_ids).toHaveLength(1);
   await selectedDownload; await selected.uncheck();
   const batches=[]; page.on("request",r=>{if(r.url().endsWith("/api/data/view-query")) batches.push(r.postDataJSON().offset);});

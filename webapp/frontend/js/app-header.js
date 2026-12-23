@@ -81,17 +81,24 @@
         <div id="create-menu-list" class="create-menu-list" role="menu" hidden>
         </div>
       </div>
+      ${toolsCommands()}`;
+  }
+
+  function toolsCommands(disabled = false) {
+    return `
       <div class="tools-menu">
         <button id="toggle-tools-menu" type="button" class="menu-button"
-          aria-controls="tools-menu-list" aria-expanded="false">Outils</button>
+          aria-controls="tools-menu-list" aria-expanded="false" ${disabled ? "disabled" : ""}>Outils</button>
         <div id="tools-menu-list" class="tools-menu-list" role="menu" hidden>
           <button type="button" role="menuitem" data-tool-action="import-sig" data-capability="desktop-map-tools"
             disabled>Importer des données…</button>
-          <button type="button" role="menuitem" data-tool-action="print-map"
-            data-capability="desktop-map-tools">Éditer une carte…</button>
+          <button type="button" role="menuitem" data-tool-action="print-map" data-capability="desktop-map-tools">Éditer une carte…</button>
+          <button type="button" role="menuitem" data-tool-action="prestation-report" data-capability="desktop-map-tools"
+            aria-haspopup="dialog">Éditer un rapport…</button>
           <button type="button" role="menuitem" data-tool-action="offline-consultation"
-            aria-haspopup="dialog">Préparer le hors ligne…</button>
+            aria-haspopup="dialog">Préparer un dossier terrain…</button>
           <button type="button" role="menuitem" data-tool-action="diagnostic" aria-haspopup="dialog" hidden>Diagnostic</button>
+          ${disabled && QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
         </div>
       </div>`;
   }
@@ -102,16 +109,7 @@
         aria-controls="data-statistics-view" aria-expanded="true">Statistiques</button>
       <button id="toggle-views" disabled class="menu-button" type="button"
         aria-controls="data-view-builder-workspace" aria-expanded="false">Vues</button>
-      <div class="tools-menu">
-        <button id="toggle-tools-menu" disabled type="button" class="menu-button"
-          aria-controls="tools-menu-list" aria-expanded="false">Outils</button>
-        <div id="tools-menu-list" class="tools-menu-list" role="menu" hidden>
-          ${QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
-          <button type="button" role="menuitem" data-tool-action="prestation-report"
-            aria-haspopup="dialog" aria-controls="prestation-report">Éditer un rapport</button>
-          <button type="button" role="menuitem" data-tool-action="diagnostic" aria-haspopup="dialog" hidden>Diagnostic</button>
-        </div>
-      </div>`;
+      ${toolsCommands(true)}`;
   }
 
   function settings(interfaceType) {
@@ -491,7 +489,7 @@
         if (restore) openSettings.focus();
       }
       if (interfaceType === "map") {
-        header.querySelector('[data-tool-action="offline-consultation"]').textContent = standalone ? "Dossier terrain" : "Préparer le hors ligne…";
+        header.querySelector('[data-tool-action="offline-consultation"]').textContent = standalone ? "Dossier terrain" : "Préparer un dossier terrain…";
         dialog.querySelector("#settings-title").textContent = standalone ? "Paramètres terrain" : "Paramètres de Carte";
       }
       // Le bouton de l'assistant reste le même élément et conserve ses écouteurs.
@@ -527,7 +525,7 @@
         brand.title = "gemapi.app";
       }
       if (interfaceType === "map") dialog.querySelector("#map-settings-host").hidden = !standalone;
-      desktopTools.forEach((item) => { item.hidden = !current.canUseDesktopMapTools; });
+      desktopTools.forEach((item) => { item.hidden = standalone; });
       documentTarget.querySelectorAll('[data-capability="external-map-layers"]').forEach((item) => {
         item.hidden = !current.canShowExternalMapLayers;
       });

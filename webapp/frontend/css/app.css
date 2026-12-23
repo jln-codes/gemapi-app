@@ -4706,6 +4706,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .view-builder-line :is(#data-view-field-list,#view-active):empty { display: none; }
 .data-view-field-chip { border-radius: .4rem; cursor: grab; padding: .2rem .25rem; }
 .data-view-field-chip button { min-width: 1.15rem; min-height: 1.35rem; }
+.data-view-field-chip button[data-move-column] { border: 1px solid var(--app-border-dark); border-radius: .25rem; font-size: 1rem; line-height: 1; }
 .data-view-field-chip button:hover { background: var(--app-white); }
 .data-view-field-chip button:disabled { opacity: .35; cursor: default; }
 .view-chip-inactive { background: var(--app-white); color: var(--app-text-muted); }

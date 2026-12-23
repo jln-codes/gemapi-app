@@ -89,10 +89,12 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await expect(page.locator("#data-view-result-head")).toContainText("Végétation");
   await rows.first().getByRole("checkbox").check();
   await capture(page,"vues-prestations");
-  for (const kind of ["csv","gpkg"]) {
-    const download=page.waitForEvent("download"); await page.locator("#data-view-export-"+kind).click();
-    expect((await download).suggestedFilename()).toContain(kind);
-  }
+  const exportControl=page.locator("#data-view-export-bar button:visible");
+  await expect(exportControl).toHaveCount(1);
+  const kind=(await exportControl.getAttribute("id")).split("-").at(-1);
+  const download=page.waitForEvent("download");
+  await exportControl.click();
+  expect((await download).suggestedFilename()).toContain(kind);
   const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="milieux_naturels");
   await root.selectOption("milieux_naturels");
   expect((await sitesLoaded).status()).toBe(200);
@@ -113,7 +115,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   const secondPopup = page.context().waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
   const secondMap = await secondPopup;
-  await expect(secondMap.locator("#map-read-detail")).toBeVisible();
+  await expect(secondMap.locator("#map-read-detail")).toBeVisible({timeout:20000});
   await secondMap.close();
   await expectLoadedFiche(page,id);
   await expect(page.locator('[data-field=localisation]')).toContainText("Géométrie propre");

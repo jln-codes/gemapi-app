@@ -39,7 +39,7 @@
         (!index || chain.indexOf(heritage[index - 1]) < chain.indexOf(group))));
   }
 
-  function mount({dialog, button, request, getContext, closeMenu, returnFocus}) {
+  function mount({dialog, button, request, getContext, closeMenu, returnFocus, onCommand}) {
     const control = key => dialog.querySelector(`[data-report-${key}]`);
     const settings = control("settings");
     const filters = control("filters");
@@ -541,7 +541,7 @@
     generate.addEventListener("click", () => void generateReport(editor));
     cancel.addEventListener("click", () => void cancelReport(editor));
     download.addEventListener("click", () => void downloadReport(editor));
-    button.addEventListener("click", () => open());
+    button.addEventListener("click", () => onCommand ? onCommand() : open());
     return {open, reset:dismiss};
   }
 

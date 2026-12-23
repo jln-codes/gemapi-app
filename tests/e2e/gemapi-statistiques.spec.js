@@ -106,7 +106,8 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await expect(page.locator("#view-active")).toContainText(archive === "actifs" ? "Actifs" : "Archivés");
     await expect(page.locator("#data-view-result-status")).toHaveText(new RegExp(`sur ${count}$`));
     await page.screenshot({path:info.outputPath("vues-desordres-perimetre.png")});
-    for (const kind of ["csv","gpkg"]) {
+    await expect(page.locator("#data-view-export-bar button:visible")).toHaveCount(1);
+    for (const kind of [view.export_format]) {
       const exported = page.waitForRequest(request => request.url().endsWith("/api/data/export-" + kind));
       const download = page.waitForEvent("download");
       await page.locator("#data-view-export-"+kind).click();
@@ -137,7 +138,7 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await page.screenshot({path:info.outputPath("statistiques-ah-ecran-etroit.png")});
     await returnGlobal(page);
     await page.getByRole("button",{name:"Outils",exact:true}).click();
-    await page.getByRole("menuitem",{name:"Éditer un rapport",exact:true}).click();
+    await page.getByRole("menuitem",{name:"Éditer un rapport…",exact:true}).click();
     const report = page.getByRole("dialog",{name:"Éditer un rapport"});
     await expect(report.locator("[data-report-family]")).toHaveValue("prestations");
     await report.getByRole("button",{name:"Fermer l’éditeur"}).click();

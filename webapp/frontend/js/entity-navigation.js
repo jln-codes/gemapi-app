@@ -19,6 +19,8 @@
     "ouvrages_hydrauliques", "desordres", "observations", "photos", "communes",
   ]);
   const classes = new Set(ENTITY_CLASSES);
+  const toolDestinations = Object.freeze({"import-sig":"/carte","print-map":"/carte",
+    "offline-consultation":"/carte","prestation-report":"/base"});
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   function target(entityClass, id) {
@@ -33,11 +35,14 @@
     const parameters = new URLSearchParams(search || "");
     const entityClass = parameters.get("entity");
     const id = parameters.get("id");
-    if (entityClass === null && id === null) return null;
+    const tool = parameters.get("tool");
+    const command = Object.hasOwn(toolDestinations,tool) ? {tool} : {};
+    if (entityClass === null && id === null) return command.tool ? command : null;
     if (entityClass === null || id === null) throw new Error("Lien Carte incomplet.");
     const selected = target(entityClass, id);
     const create = parameters.get("create");
     if (classes.has(create)) return {...selected, create};
+    if (command.tool) return {...selected,...command};
     return parameters.get("report") === "1" ? {...selected, report:true} : selected;
   }
 
@@ -56,8 +61,11 @@
     try {
       const entity = fromSearch(search);
       if (entity) {
-        result.set("entity", entity.entityClass);
-        result.set("id", entity.id);
+        if (entity.entityClass) {
+          result.set("entity", entity.entityClass);
+          result.set("id", entity.id);
+        }
+        if (entity.tool) result.set("tool",entity.tool);
         if (entity.create) result.set("create",entity.create);
         if (entity.report) result.set("report","1");
       }
@@ -76,11 +84,22 @@
     return `${url.pathname}${url.search}${url.hash}`;
   }
 
+  function toolUrl(tool, selection = null) {
+    if (!Object.hasOwn(toolDestinations,tool)) throw new Error("Commande inconnue.");
+    const params = new URLSearchParams({tool});
+    if (selection) {
+      const current = target(selection.entityClass,selection.id);
+      params.set("entity", current.entityClass);
+      params.set("id", current.id);
+    }
+    return toolDestinations[tool] + "?" + params;
+  }
+
   function automaticUrl(href, { mode = "position", view, position = null, selected = null,
     origin = globalThis.location?.origin || "http://localhost" } = {}) {
     const url = new URL(href, origin);
     if (view !== "map" && view !== "data") throw new Error("Interface de navigation inconnue.");
-    for (const parameter of ["lat", "lon", "zoom", "entity", "id", "create", "report"]) url.searchParams.delete(parameter);
+    for (const parameter of ["lat", "lon", "zoom", "entity", "id", "create", "report", "tool"]) url.searchParams.delete(parameter);
     const validPosition = view === "map" && mode !== "minimal"
       && Number.isFinite(position?.lat) && position.lat >= -90 && position.lat <= 90
       && Number.isFinite(position?.lon) && position.lon >= -180 && position.lon <= 180
@@ -186,5 +205,5 @@
     destination.focus();
     return true;
   }
-  return { ENTITY_CLASSES, registerInterface, bindInterfaceBus, openInterface, automaticUrl, fromSearch, mapSearch, mapUrl, positionFromSearch, target };
+  return { ENTITY_CLASSES, registerInterface, bindInterfaceBus, openInterface, toolUrl, automaticUrl, fromSearch, mapSearch, mapUrl, positionFromSearch, target };
 });

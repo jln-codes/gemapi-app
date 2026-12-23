@@ -16,7 +16,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from .map_reads import FAMILIES, INITIAL, LAYERS, HeritageScope, MapReader, bounds, fail
+from .map_reads import FAMILIES, LAYERS, HeritageScope, MapReader, bounds, fail
 
 
 PRIVATE = {"Cache-Control": "private, no-store"}
@@ -72,7 +72,7 @@ def register_map_routes(app, auth):
             {
                 "famille": key,
                 "titre": spec.title,
-                "initial": key in INITIAL,
+                "initial": key in LAYERS and key not in {"communes", "prestations"},
                 "couche": (
                     COLLECTIONS.get(key, "/api/consultation/couches/" + key) if key in LAYERS else None
                 ),

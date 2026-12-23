@@ -35,6 +35,13 @@ assert.equal(Navigation.mapSearch('entity=/admin&id=bad&next=https://example.tes
 const report = 'entity=digues&id=00000000-0000-4000-8000-000000000001&report=1';
 assert.equal(Navigation.fromSearch(report).report, true);
 assert.equal(Navigation.mapSearch(report), report);
+const tool = Navigation.toolUrl('print-map', {{entityClass:'systemes',id:'00000000-0000-4000-8000-000000000001'}});
+assert.ok(tool.startsWith('/carte?tool=print-map&'));
+assert.equal(Navigation.fromSearch(tool.split('?')[1]).tool,'print-map');
+assert.equal(Navigation.fromSearch('?tool=prestation-report').tool,'prestation-report');
+assert.equal(Navigation.fromSearch('?tool=unknown'),null);
+assert.equal(Navigation.mapSearch('?tool=offline-consultation'),'tool=offline-consultation');
+
 assert.equal(Navigation.automaticUrl('/base?'+report,{{view:'data',mode:'minimal'}}),'/base');
 """
         subprocess.run(["node", "-e", program], check=True, timeout=30, capture_output=True, text=True)

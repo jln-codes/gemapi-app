@@ -19,8 +19,7 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
   `GET /api/consultation/recherche` permet aussi d’ouvrir une fiche sans emprise.
 - Les fiches de Carte et Base lisent les relations par
   `GET /api/consultation/{famille}/{id}/relations`. Le parcours suit les clés
-  de filiation du modèle. La visibilité des couches relève de Carte. Base
-  conserve son propre objet consulté et ses périmètres d’analyse.
+  de filiation du modèle. La visibilité des couches relève de Carte. Base et Carte synchronisent la fiche consultée et le périmètre patrimonial ; la PWA conserve son dossier terrain distinct.
 - `POST /api/base/statistiques` calcule le bilan territorial ou celui d’un
   système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel.
   Les compteurs ouvrent Vues avec le périmètre et les critères du bilan.
@@ -49,9 +48,15 @@ agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
 emploient le fond local PLAN.IGN lorsque le service répond.
 
+### Navigation et commandes Web
+
+Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte, Éditer un rapport, Préparer un dossier terrain et Diagnostic selon les habilitations. Import, carte et terrain s'ouvrent dans Carte, rapports dans Base. Le canal interpages et les fenêtres nommées réutilisent l'onglet existant et conservent le contexte de la fiche consultée. Les formulaires en cours bloquent les changements de fiche reçus. La PWA conserve Dossier terrain et les commandes de collecte.
+
+Le constructeur d'adresse `EntityNavigation.automaticUrl` utilise le mode `position` dans Carte (latitude, longitude et zoom) et `minimal` dans Base. Le mode alternatif `object` reste disponible techniquement ; les liens explicites contenant un objet, une création, un rapport ou une commande restent interprétés par le même mécanisme. Les valeurs d'URL et la réutilisation des onglets sont des comportements par défaut sans préférence visible dans les paramètres.
+
 ### Cartographie patrimoniale et impression
 
-Dans Carte sur ordinateur, **Outils → Éditer une carte** ouvre le choix d'un système d'endiguement ou d'un aménagement hydraulique actif, du fond et du papier A4/A3. La sélection du patrimoine consulté est proposée. Les autres familles ne sont pas des périmètres autonomes.
+Dans Base et Carte Web, **Outils → Éditer une carte** ouvre le choix d'un système d'endiguement ou d'un aménagement hydraulique actif, du fond et du papier A4/A3. La sélection du patrimoine consulté est proposée. Les autres familles ne sont pas des périmètres autonomes.
 
 `GET /api/consultation/cartographie/{famille}` liste les racines actives de ces deux familles. `GET /api/consultation/cartographie/{famille}/{id}` constitue leur instantané en lecture privée, par filiation de gestion (FK et UUID). Il livre les géométries entières des descendants cartographiables actifs, dont les désordres propres et hérités et leur urgence actuelle, avec déduplication par famille et UUID. Un patrimoine est actif si sa date de fin est absente. Tronçons, prestations, observations, photographies et objets archivés sont exclus. L'absence de géométrie ou le dépassement de 10 000 objets ou d'un million de sommets interrompt l'export. Le contexte hydrographique générique est lu dans l'emprise de la composition, indépendamment de la filiation, avec refus explicite au-delà de 2 000 cours d'eau.
 
@@ -82,7 +87,7 @@ l’identité des valeurs liées et les quantités déclarées restent séparée
 Les observations et les photographies sont accessibles par leurs rattachements exclusifs. Les relations « association explicite » du pivot `prestations_objets` sont proposées séparément : depuis une prestation, les neuf familles cibles ; depuis un patrimoine ou un désordre, les prestations associées aux objets de sa filiation. Une prestation associée peut également être rattachée au même patrimoine. Les deux colonnes conservent leur sens respectif. Chaque synthèse réduit les liens à une ligne par UUID et par groupe avant les calculs, même si plusieurs objets mènent à la même prestation. Le rôle indique Informative, Contributive ou les deux lorsqu’un objet est atteint par des liens de rôles différents dans le groupe. Les filtres de relation réduisent cette branche selon le même contrat `filters`. Les mesures historiques par dimension et la quantité par unité proviennent de la prestation enregistrée.
 
 Les POST `/api/data/export-csv` et `/api/data/export-gpkg` appliquent les
-mêmes critères et regroupements, dans la limite de 10 000 lignes. Le GeoPackage
+mêmes critères et regroupements, dans la limite de 10 000 lignes. La consultation indique `export_format` selon toutes les lignes filtrées avant pagination. L’interface propose GeoPackage pour une liste détaillée dont chaque ligne dispose d’une géométrie valide et non vide ; les synthèses et les résultats contenant une ligne dépourvue de géométrie exploitable proposent CSV. Les deux endpoints conservent leur contrat. Le GeoPackage
 conserve le SCR de stockage des objets spatiaux et les captures mixtes. Pour une observation, seule la géométrie propre est exportée comme dessin. Toutes les lignes de la Vue, y compris les observations sans dessin propre, restent dans `vue_resultats`. `origine_localisation` indique le dessin propre ou le rattachement au patrimoine ou au désordre. Les groupes de synthèse sont exportés sous forme de table attributaire.
 
 Les statistiques utilisent la même filiation principale. Les répartitions des prestations par année de début, type et statut, des désordres par catégorie, type et urgence actuelle, et des observations par localisation concernent ce périmètre. Les quantités déclarées sont données séparément par unité, avec les valeurs absentes ou non finies signalées.

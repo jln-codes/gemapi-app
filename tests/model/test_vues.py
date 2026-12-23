@@ -191,6 +191,21 @@ class ViewsTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(db.execute("SELECT * FROM vue_resultats").fetchone()[2:],
                                      ("prestations","group",*lines[1]))
 
+    def test_format_export_couvre_toute_la_vue(self):
+        with self.login("lecture") as client:
+            q = payload("systemes", ("systemes","designation"), page_size=1)
+            for offset in range(4):
+                result = client.post("/api/data/view-query", json=q | {"offset":offset}).json()
+                self.assertEqual(result["export_format"], "csv")
+            spatial = [str(row[0]) for row in self.admin.execute("SELECT id FROM systemes WHERE geom IS NOT NULL")]
+            result = client.post("/api/data/view-query", json=q | {"selected_ids":spatial}).json()
+            self.assertEqual(result["export_format"], "gpkg")
+            result = client.post("/api/data/view-query", json=payload("desordres", axes=["type_desordre"])).json()
+            self.assertEqual(result["export_format"], "csv")
+            digues = payload("digues", ("digues","designation"), page_size=1)
+            result = client.post("/api/data/view-query", json=digues).json()
+            self.assertEqual(result["export_format"], "gpkg")
+
     def test_export_borne_metrique_precise(self):
         precise = 20.1234567890123
         first, second = [row[0] for row in self.admin.execute("""

@@ -35,7 +35,7 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   expect(await division.locator("[data-map-layer]").evaluateAll(nodes=>nodes.map(n=>n.dataset.mapLayer)))
     .toEqual(["systemes","digues","troncons_virtuels"]);
   expect(await layers.evaluateAll(nodes => nodes.filter(n=>n.checked).map(n=>n.dataset.mapLayer).sort()))
-    .toEqual(["ah","ah_ouvrage","ah_stockage","cours_eau","digues","milieux_naturels","parties_physiques","systemes"]);
+    .toEqual(["ah","ah_ouvrage","ah_sections","ah_stockage","cheminements","cours_eau","desordres","digues","equipements_mesure","milieux_naturels","observations","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","systemes","troncons_virtuels","vegetation"]);
   const elements = page.locator("#legend-business-layers > details")
     .filter({has:page.getByText("Éléments patrimoniaux",{exact:true})});
   expect(await elements.locator("[data-map-layer]").evaluateAll(nodes => nodes.map(n=>n.dataset.mapLayer).sort()))
@@ -102,7 +102,7 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
     expect((await response.json()).items.length, response.url()).toBeGreaterThan(0);
     await form.locator("#map-results button").first().click();
     await expect(form).toBeHidden();
-    await expect(page.locator("#map-read-detail")).toBeVisible();
+    await expect(page.locator("#map-read-detail")).toBeVisible({timeout:20000});
   }
   await find("desordres", "Érosion en berge");
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");

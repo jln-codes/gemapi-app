@@ -694,8 +694,6 @@ class MapReader:
                     *([f"t.{FAMILIES[key].geom} IS NOT NULL AS localisable"] if FAMILIES[key].geom else []),
                     *(f"t.{col}" for col in parents),
                     *(["t.debut_m", "t.fin_m"] if key == "troncons_virtuels" else []),
-                    *([f"EXISTS (SELECT FROM {self.schema}.prestations p WHERE p.cours_eau_id=t.id) AS prestations_directes"]
-                      if key == "cours_eau" else []),
                 ]
             )
             where = " WHERE " + " OR ".join(river_references) if key == "cours_eau" else ""

@@ -125,7 +125,7 @@ test("familles de création, outils de présentation et préparation hors ligne"
   }
   await credentials(page,"lecteur");
   await context.setOffline(true);await page.locator("#toggle-tools-menu").click();
-  await page.getByRole("menuitem",{name:"Préparer le hors ligne…"}).click();
+  await page.getByRole("menuitem",{name:"Préparer un dossier terrain…"}).click();
   await expect(page.locator("#field-limit")).toBeVisible();
   await expect(page.locator("#toggle-create-menu")).toBeDisabled();
 });
@@ -138,7 +138,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   const report=page.getByRole("dialog",{name:"Éditer un rapport"});
   const closeReport=()=>report.getByRole("button",{name:"Fermer l’éditeur"}).click();
   await tools.click();
-  await page.getByRole("menuitem",{name:"Éditer un rapport",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Éditer un rapport…",exact:true}).click();
   await expect(report.locator("[data-report-family]")).toHaveValue("prestations");
   await closeReport();
   await prefs.click();

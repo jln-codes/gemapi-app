@@ -1,6 +1,6 @@
 # Import SIG et initialisation du patrimoine
 
-Dans **Carte → Outils → Importer des données**, charger un GeoPackage, choisir une seule couche ou table et une famille cible, puis vérifier les correspondances. La prévalidation affiche l’effectif admissible, le total, les éventuels avertissements et les erreurs bloquantes. La section **Aperçu des données** s’ouvre à la demande. La confirmation enregistre l’ensemble du lot. La loupe gère la recherche, la localisation et le filtre communal. Le filtre communal modifie les couches de Carte après **Appliquer le filtre à la carte**. La légende pilote la visibilité, l’opacité et la localisation des contours.
+Dans **Outils → Importer des données…**, depuis Base ou Carte Web, charger un GeoPackage, choisir une seule couche ou table et une famille cible, puis vérifier les correspondances. La prévalidation affiche l’effectif admissible, le total, les éventuels avertissements et les erreurs bloquantes. La section **Aperçu des données** s’ouvre à la demande. La confirmation enregistre l’ensemble du lot. La loupe gère la recherche, la localisation et le filtre communal. Le filtre communal modifie les couches de Carte après **Appliquer le filtre à la carte**. La légende pilote la visibilité, l’opacité et la localisation des contours.
 
 | Étape | Familles ciblées |
 |---|---|

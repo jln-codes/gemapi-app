@@ -5,45 +5,6 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  function isPosition(value) {
-    return Array.isArray(value) && value.length >= 2
-      && Number.isFinite(value[0]) && Number.isFinite(value[1]);
-  }
-
-  function isLine(value, minimum = 2) {
-    return Array.isArray(value) && value.length >= minimum && value.every(isPosition);
-  }
-
-  function isUsableGeometry(geometry) {
-    const coordinates = geometry?.coordinates;
-    if (geometry?.type === "Point") return isPosition(coordinates);
-    if (geometry?.type === "MultiPoint") return isLine(coordinates, 1);
-    if (geometry?.type === "LineString") return isLine(coordinates);
-    if (geometry?.type === "MultiLineString") {
-      return Array.isArray(coordinates) && coordinates.length > 0
-        && coordinates.every((line) => isLine(line));
-    }
-    if (geometry?.type === "Polygon") {
-      return Array.isArray(coordinates) && coordinates.length > 0
-        && coordinates.every((ring) => isLine(ring, 4));
-    }
-    if (geometry?.type === "MultiPolygon") {
-      return Array.isArray(coordinates) && coordinates.length > 0
-        && coordinates.every((polygon) => (
-          Array.isArray(polygon) && polygon.length > 0
-          && polygon.every((ring) => isLine(ring, 4))
-        ));
-    }
-    return false;
-  }
-
-  function hasUsableGeometry(rows, entityClasses = []) {
-    const included = new Set(entityClasses || []);
-    return (rows || []).some((row) => (row.entities || []).some((entity) => (
-      included.has(entity?.class) && isUsableGeometry(entity?.geometry)
-    )));
-  }
-
   function hasColumns(dataset) {
     return Boolean(dataset.fields?.length || dataset.selection?.axes?.length);
   }
@@ -72,7 +33,6 @@
   function createController({
     button,
     status,
-    hideWhenUnavailable = false,
     fetchImpl = (...args) => fetch(...args),
     documentTarget = document,
     urlApi = URL,
@@ -81,9 +41,9 @@
 
     function setDataset(nextDataset) {
       dataset = nextDataset || { columns: [], rows: [] };
-      const available = hasColumns(dataset);
+      const available = hasColumns(dataset) && dataset.exportFormat === "gpkg";
       button.disabled = !available;
-      if (hideWhenUnavailable) button.hidden = !available;
+      button.hidden = !available;
       if (!available) status.textContent = "";
       return available;
     }
@@ -117,7 +77,7 @@
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        button.disabled = !(hasColumns(dataset));
+        button.disabled = !hasColumns(dataset) || dataset.exportFormat !== "gpkg";
       }
     }
 
@@ -137,7 +97,8 @@
 
     function setDataset(nextDataset) {
       dataset = nextDataset || { fields: [] };
-      button.disabled = !hasColumns(dataset);
+      button.disabled = !hasColumns(dataset) || dataset.exportFormat !== "csv";
+      button.hidden = button.disabled;
       return !button.disabled;
     }
 
@@ -170,7 +131,7 @@
       } catch (error) {
         status.textContent = error.message;
       } finally {
-        button.disabled = !hasColumns(dataset);
+        button.disabled = !hasColumns(dataset) || dataset.exportFormat !== "csv";
       }
     }
 
@@ -181,6 +142,6 @@
 
   return {
     buildCsvPayload, buildExportPayload, createController, createCsvController,
-    downloadName, hasUsableGeometry, isUsableGeometry,
+    downloadName,
   };
 });

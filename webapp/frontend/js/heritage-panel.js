@@ -54,7 +54,7 @@
       if (!families.has(family)) return null;
       const ids = normalizeIdArray(values);
       if (!ids || ids.length > 5000) return null;
-      if (ids.length) excluded[family] = ids;
+      if (ids.length && family !== "cours_eau") excluded[family] = ids;
     }
     return {excluded};
   }
@@ -216,17 +216,15 @@
       const actions = document.createElement("div");
       actions.className = "tree-row-actions";
       const key = resource + ":" + item.id;
-      objectKeys.add(key);
-      const keys = [...new Set([key, ...children.flatMap(child => branchKeys.get(child))])];
+      if (resource !== "cours_eau") objectKeys.add(key);
+      const keys = [...new Set([...(resource === "cours_eau" ? [] : [key]), ...children.flatMap(child => branchKeys.get(child))])];
       branchKeys.set(node, keys);
       let visibility;
-      {
+      if (resource !== "cours_eau") {
         visibility = document.createElement("input");
         visibility.type = "checkbox";
         visibility.className = "tree-visibility";
-        visibility.disabled = resource === "cours_eau" && !item.prestations_directes;
-        visibility.title = resource === "cours_eau" ? (visibility.disabled ? `Aucune prestation directement rattachée · ${label(item)}`
-          : `Inclure les prestations directement rattachées · ${label(item)}`) : `Inclure dans le périmètre · ${label(item)}`;
+        visibility.title = `Inclure dans le périmètre · ${label(item)}`;
         visibility.setAttribute("aria-label", visibility.title);
         visibility.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -325,12 +323,8 @@
       ]) {
         if (!data[key]) continue;
         const group=branch(title);
-        if (key === "cours_eau" && data[key].length) {
-          const note = document.createElement("p");
-          note.className = "field-help";
-          note.textContent = "Cases : prestations directes. Tracés indépendants.";
-          group.append(note);
-        }
+        if (key === "cours_eau") group.querySelector("h3").title =
+          "Cours d’eau portant un rattachement métier. Hydrographie indépendante de la sélection patrimoniale.";
         for (const row of data[key]) {
           const nodes = elementNodes(row, 2);
           group.append(createNode(kind,row,null,nodes,1,{showKindIcon:true,resource:key}));
