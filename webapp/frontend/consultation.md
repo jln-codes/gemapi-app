@@ -61,7 +61,7 @@ Dans la légende de Carte, ouvrez **Statuts des prestations** pour choisir les i
 
 Dans **Suivi**, la case **Désordres** commande toute la couche. Dépliez les niveaux d’urgence pour filtrer la dernière observation du désordre. **Indéfini** est l’urgence initiale de chaque nouvelle observation. **Sans observation** indique un désordre encore sans suivi.
 
-Dans la loupe de Carte, ouvrez **Filtre communal** pour rechercher et sélectionner les communes. La sélection sert aux recherches. **Appliquer le filtre à la carte** l’applique aussi aux couches. **Afficher et localiser les communes** dessine et cadre la sélection. **Effacer le filtre** rétablit l’ensemble des communes. Dans la légende, les boutons **Localiser le contour** et **Localiser le bassin** affichent et cadrent leur périmètre. [Importation SIG](../../docs/GEMAPI-IMPORT-SIG.md)
+Dans la loupe de Carte, ouvrez **Filtre communal** pour rechercher et sélectionner les communes. La sélection sert aux recherches. **Appliquer le filtre à la carte** l’applique aussi aux couches. **Afficher et localiser les communes** dessine et cadre la sélection. **Effacer le filtre** rétablit l’ensemble des communes. Dans Carte et la PWA, les onglets Patrimoine et Légende suivent le bord du panneau ouvert. Le groupe **Contexte** de la légende permet de choisir le fond, afficher ou masquer le masque extérieur, le bassin versant et le contour administratif, et régler leur opacité sur une ligne commune. Le LiDAR dispose du même contrôle. Les couches météo et hydrométriques restent accessibles dans Carte Web. [Importation SIG](../../docs/GEMAPI-IMPORT-SIG.md)
 
 
 ## Éditer une carte patrimoniale

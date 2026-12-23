@@ -100,9 +100,14 @@ class MapUiContractTest(unittest.TestCase):
         business = self.page.index('id="legend-business-layers"')
         external = self.page.index('class="legend-external-group"')
         self.assertLess(business, external)
+        self.assertIn("Pluviomètres Infoclimat", self.page[external:])
         self.assertIn("Stations Hub'Eau", self.page[external:])
         self.assertIn("Prévisions Météo-France", self.page[external:])
-        self.assertIn('data-capability="external-map-layers"', self.page[external:])
+        self.assertTrue(self.page[external:].startswith('class="legend-external-group" data-capability="external-map-layers"'))
+        context = self.page[self.page.index('id="legend-territories"'):business]
+        self.assertIn('id="lidar-legend-item"', context)
+        self.assertEqual(context.count('class="legend-opacity"'), 4)
+        self.assertNotIn("data-terr-locate", self.page)
         self.assertIn("border-top: 1px solid var(--app-separator)", self.styles)
 
     def test_category_colors_are_central_and_urgency_palette_remains_separate(self):

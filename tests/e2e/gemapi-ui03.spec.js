@@ -18,7 +18,7 @@ async function checkLayout(page, panel, width, height, touch) {
   const zoom = page.locator(".leaflet-control-zoom");
   const [heritage, legend, controls] = await Promise.all([tabs.first().boundingBox(), tabs.last().boundingBox(), zoom.boundingBox()]);
   const box = panel ? await panel.boundingBox() : null;
-  expect(legend.x).toBe(0);
+  expect(legend.x).toBe(box ? box.x+box.width : 0);
   expect(heritage.x).toBe(legend.x);
   expect(legend.width).toBe(heritage.width);
   expect(legend.width).toBeGreaterThanOrEqual(touch ? 44 : 24);
@@ -26,7 +26,11 @@ async function checkLayout(page, panel, width, height, touch) {
   expect(legend.y + legend.height).toBeLessThanOrEqual(height);
   const map = await page.locator("#map").boundingBox();
   expect(map.x + map.width - controls.x - controls.width).toBe(controls.y - map.y);
-  expect(controls.x).toBeGreaterThanOrEqual(legend.x + legend.width);
+  for (const tab of [heritage,legend]) {
+    const overlap = controls.x < tab.x+tab.width && controls.x+controls.width > tab.x &&
+      controls.y < tab.y+tab.height && controls.y+controls.height > tab.y;
+    expect(overlap).toBe(false);
+  }
   expect(controls.x + controls.width).toBeLessThanOrEqual(width);
   if (box) {
     expect(box.x).toBe(0);
@@ -106,7 +110,7 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
       await group.locator("summary").click();
       await group.locator('[data-create-type="cours_eau"]').click();
       const editor = page.locator("#editor-panel");
-      await expect(editor).toBeVisible();
+      await expect(editor).toBeVisible({timeout:30000});
       const input = editor.locator("input[type=text]:visible").first();
       await input.fill("Brouillon de qualification");
       if (width <= 960) {

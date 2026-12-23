@@ -60,26 +60,33 @@
               <div id="legend-territory-controls">
                 <div data-terr-layer="masque">
                   <label><input type="checkbox" data-terr-visible checked>Masque extérieur</label>
-                  <label class="legend-territory-opacity">Opacité du masque extérieur
-                    <input type="range" data-terr-opacity min="0" max="100" value="100">
+                  <label class="legend-opacity">Opacité
+                    <input type="range" aria-label="Opacité du masque extérieur" data-terr-opacity min="0" max="100" value="100">
                     <output>100 %</output>
                   </label>
                 </div>
                 <div data-terr-layer="bassin">
                   <label><input type="checkbox" data-terr-visible checked><i class="line territoire-bassin" aria-hidden="true"></i>Bassin versant</label>
-                  <button type="button" data-terr-locate="bassin">Localiser le bassin</button>
-                  <label class="legend-territory-opacity">Opacité de l’intérieur du bassin
-                    <input type="range" data-terr-opacity min="0" max="100" value="0">
+                  <label class="legend-opacity">Opacité
+                    <input type="range" aria-label="Opacité de l’intérieur du bassin" data-terr-opacity min="0" max="100" value="0">
                     <output>0 %</output>
                   </label>
                 </div>
                 <div data-terr-layer="administratif">
                   <label><input type="checkbox" data-terr-visible checked><i class="line territoire-administratif" aria-hidden="true"></i>Contour administratif</label>
-                  <button type="button" data-terr-locate="administratif">Localiser le contour</button>
-                  <label class="legend-territory-opacity">Opacité de l’intérieur administratif
-                    <input type="range" data-terr-opacity min="0" max="100" value="0">
+                  <label class="legend-opacity">Opacité
+                    <input type="range" aria-label="Opacité de l’intérieur administratif" data-terr-opacity min="0" max="100" value="0">
                     <output>0 %</output>
                   </label>
+                </div>
+              </div>
+              <div id="lidar-legend-item" class="legend-lidar-item">
+                <label title="MNT LiDAR HD de l’IGN. La date d’acquisition varie selon le secteur."><input id="lidar-toggle" type="checkbox" disabled><i class="lidar-relief" aria-hidden="true"></i>LiDAR HD 2026</label>
+                <div id="lidar-legend-controls" class="legend-lidar-controls" hidden>
+                  <label class="legend-opacity">Opacité <input id="lidar-opacity" aria-label="Opacité du LiDAR" type="range" min="0" max="100" value="68"><output id="lidar-opacity-label">68 %</output></label>
+                  <div class="legend-lidar-ramp" aria-hidden="true"></div>
+                  <output id="lidar-range">Aucune altitude</output>
+                  <p id="lidar-status" role="status" aria-live="polite">Relief des secteurs patrimoniaux visibles.</p>
                 </div>
               </div>
             </details>
@@ -108,7 +115,7 @@
                 <input type="checkbox" data-layer-toggle="LineString" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
                 <input type="checkbox" data-layer-toggle="Polygon" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
               </div>
-              <div class="legend-external-group">
+              <div class="legend-external-group" data-capability="external-map-layers">
                 <div class="legend-rain-item">
                   <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
                   <div id="rain-controls" hidden>
@@ -125,7 +132,7 @@
                   <div id="rain-scale" aria-live="polite"></div>
                   <p id="rain-status" class="environment-status" role="status"></p>
                 </div>
-                <div class="legend-live-external-group" data-capability="external-map-layers">
+                <div class="legend-live-external-group">
                   <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
                   <div class="legend-weather-item">
                     <div class="legend-weather-header">
@@ -144,15 +151,7 @@
                     <div id="weather-legend" class="weather-legend" aria-label="Légende météo" hidden></div>
                   </div>
                 </div>
-                <div id="lidar-legend-item" class="legend-lidar-item">
-                  <label title="MNT LiDAR HD de l’IGN. La date d’acquisition varie selon le secteur."><input id="lidar-toggle" type="checkbox" disabled><i class="lidar-relief" aria-hidden="true"></i>LiDAR HD 2026</label>
-                  <div id="lidar-legend-controls" class="legend-lidar-controls" hidden>
-                    <label>Opacité <input id="lidar-opacity" type="range" min="0" max="100" value="68"><output id="lidar-opacity-label">68 %</output></label>
-                    <div class="legend-lidar-ramp" aria-hidden="true"></div>
-                    <output id="lidar-range">Aucune altitude</output>
-                    <p id="lidar-status" role="status" aria-live="polite">Relief des secteurs patrimoniaux visibles.</p>
-                  </div>
-                </div>
+
               </div>
             </div>
           </div>

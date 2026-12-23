@@ -3,7 +3,7 @@ const path = require("node:path");
 const samples = process.env.GEMAPI_TEST_TERRITOIRES;
 test.skip(!samples || !process.env.GEMAPI_TEST_PASSWORD, "Lot territorial et base jetable requis.");
 
-test("Import SIG remplace les trois ensembles, localisables depuis la loupe et la légende", async ({page, context, baseURL}) => {
+test("Import SIG remplace les trois ensembles, consultables depuis la loupe et la légende", async ({page, context, baseURL}) => {
   test.setTimeout(180000);
   await context.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   await page.goto("/");
@@ -45,7 +45,7 @@ test("Import SIG remplace les trois ensembles, localisables depuis la loupe et l
       await page.getByRole("button",{name:"Afficher et localiser les communes"}).click();
     } else {
       await page.locator("#toggle-map-legend").click();
-      await page.locator(`[data-terr-locate="${key}"]`).click();
+      await page.locator(`[data-terr-layer="${key}"] [data-terr-visible]`).check();
     }
     const geojson = await geometryRead;
     expect(geojson.status(), "Lecture géographique de "+key).toBe(200);

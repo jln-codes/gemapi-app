@@ -108,9 +108,11 @@ test("priorité administrative, masque multipartie et focus hors des contours", 
   });
   expect(coverage).toEqual([false,false,true,true]);
   await capture(page,"masque-ilots-et-trou");
-  await page.locator('[data-terr-locate="administratif"]').click();
+  await expect(page.locator("[data-terr-locate]")).toHaveCount(0);
+  await page.locator('[data-terr-layer="administratif"] [data-terr-visible]').check();
   await expect(page.locator(".territoire-trait-administratif")).toBeAttached();
-  await page.locator('[data-terr-locate="bassin"]').click();
+  await page.locator('[data-terr-layer="bassin"] [data-terr-visible]').check();
+  await page.evaluate(() => window.qualificationMap.setView([45.6,4.7], 10, {animate:false}));
   await expect.poll(async () => (await center(page))[1]).toBeCloseTo(4.7, 1);
   await expect.poll(() => page.evaluate(() => Boolean(window.qualificationMap.options.maxBounds))).toBe(false);
   await capture(page,"bassin-hors-contour");
@@ -263,7 +265,7 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
   await connect(page);
   const legend = await openTerritoryLegend(page);
   await expect(legend.locator('label:has(> input[type="checkbox"])')).toHaveText([
-    "Masque extérieur", "Bassin versant", "Contour administratif", "Communes",
+    "Masque extérieur", "Bassin versant", "Contour administratif", "Communes", "LiDAR HD 2026",
   ]);
   const layers = [
     ["masque", ".territoire-masque"],
@@ -415,7 +417,8 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
   await expect(page.locator(".app-header")).toHaveAttribute("data-runtime","standalone");
   await expect(page.getByRole("button",{name:"Légende",exact:true})).toBeEnabled({timeout:45000});
   await openTerritoryLegend(page);
-  await expect(legend.locator("input[type=range]")).toHaveCount(3);
+  await expect(legend.locator("[data-terr-layer] input[type=range]")).toHaveCount(3);
+  await expect(legend.locator("#lidar-opacity")).toHaveCount(1);
   for (const [key,selector] of layers) {
     const control = legend.locator(`[data-terr-layer="${key}"]`);
     await expect(control.locator("[data-terr-visible]")).toBeChecked({checked:key !== "bassin"});

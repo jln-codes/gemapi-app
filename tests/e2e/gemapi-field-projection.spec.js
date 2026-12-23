@@ -343,7 +343,9 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
     await page.locator('#lidar-toggle').check();
     await expect(page.locator('#lidar-status')).toContainText('bloc(s) LiDAR locaux',{timeout:90000});
     console.log('Relief préparé :',await page.locator('#lidar-status').innerText(),await page.evaluate(()=>({bounds:LidarCanvas.projectedBounds(window.qualificationMap,proj4),zoom:window.qualificationMap.getZoom()})));
-    await expect(page.locator('#lidar-range')).toContainText('42.00');
+    await expect(page.locator('#legend-territories #lidar-range')).toContainText('42.00');
+    await page.getByRole('slider',{name:'Opacité du LiDAR'}).fill('54');
+    await expect(page.locator('#lidar-opacity-label')).toHaveText('54 %');
     await page.locator('#lidar-range').scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath('lidar-local-mobile.png')});
     await page.locator('#toggle-map-legend').click();

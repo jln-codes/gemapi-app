@@ -57,7 +57,7 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await page.locator("#toggle-heritage").click();
   expect((await heritageLoaded).status()).toBe(200);
   await expect(page.locator("#heritage-tree .heritage-branch")).toHaveCount(4);
-  const system = page.locator(".tree-name[data-object-resource=systemes]").first();
+  const system = page.locator(".tree-name[data-object-resource=systemes]").filter({hasText:"SE du Merdanson occidental"});
   const systemId = await system.getAttribute("data-object-id");
   const systemRead = page.waitForResponse(r => new URL(r.url()).pathname === "/api/systemes-endiguement/"+systemId);
   await system.click();

@@ -42,46 +42,6 @@
     return node;
   }
 
-  // Seules les lignes qui passent derrière les onglets demandent un retrait.
-  function fitRowsBesideTabs(panels) {
-    const tabs = $(".navigation-tabs");
-    const rows = [
-      ".navigation-panel-title", ".heritage-selection-summary", "#heritage-loading",
-      ".heritage-branch h3", ".tree-row", ".tree-consultation", "summary",
-      "label:not(.rain-selectors > label)", ".rain-selectors", "#rain-period", "#rain-scale > small",
-      "#rain-status", ".legend-disorder-urgencies", ".basemap-selector-status",
-      "#weather-status", "#hydro-status", ".weather-legend-row", "#lidar-status", "#lidar-range",
-    ].join(",");
-    let observer;
-    function observeRows() {
-      observer.disconnect();
-      for (const panel of panels) {
-        for (const row of panel.querySelectorAll(rows)) {
-          row.classList.add("navigation-panel-row");
-          observer.observe(row);
-        }
-      }
-    }
-    function measureTabs() {
-      const rect = tabs.getBoundingClientRect();
-      observer?.disconnect();
-      observer = new IntersectionObserver(entries => {
-        for (const entry of entries) {
-          entry.target.classList.toggle("beside-navigation-tabs", entry.isIntersecting &&
-            entry.boundingClientRect.left < rect.right && entry.boundingClientRect.height > 0);
-        }
-      }, {rootMargin: `-${rect.top}px 0px -${Math.max(0, innerHeight-rect.bottom)}px 0px`});
-      observeRows();
-    }
-    measureTabs();
-    const changes = new MutationObserver(observeRows);
-    for (const panel of panels) changes.observe(panel, {subtree:true, childList:true});
-    const size = new ResizeObserver(measureTabs);
-    size.observe(tabs);
-    size.observe($(".app-header"));
-    addEventListener("resize", measureTabs);
-  }
-
   function attach(map, incomingPosition, onFrameReady = () => {}, getBasemap = () => null) {
     const field = FieldTerrain, editing = field.editor;
     let incomingTarget;
@@ -90,6 +50,7 @@
     map.on("movestart dragstart zoomstart gemapi:focus", () => { cameraRevision++; });
     const main = $("main"), legend = $("#map-legend"), legendButton = $("#toggle-map-legend");
     const form = $("#map-search"), searchButton = $("#toggle-map-search");
+    const narrow = matchMedia("(max-width: 960px)");
     const results = $("#map-results"), editor = $("#editor-panel");
     const host = $("#business-editor-content"), status = $("#status");
     const layers = new Map(), catalogue = new Map(), requests = new Map();
@@ -213,7 +174,10 @@
     function setSearchOpen(open, restoreFocus = false) {
       form.hidden = !open;
       searchButton.setAttribute("aria-expanded", String(open));
-      if (open) form.elements.q.focus();
+      if (open) {
+        if (narrow.matches) setNavigationPanel(null);
+        form.elements.q.focus();
+      }
       else if (restoreFocus) searchButton.focus();
     }
     searchButton.addEventListener("click", () => setSearchOpen(form.hidden, true));
@@ -545,17 +509,6 @@
         $("#search-commune-hide").hidden = false;
       }
     })());
-    for (const control of document.querySelectorAll("[data-terr-locate]")) {
-      control.onclick = () => perform((async () => {
-        const key = control.dataset.terrLocate;
-        const camera = ++cameraRevision;
-        territoryLayers[key].checkbox.checked = true;
-        preference("territoire."+key,true);
-        const [shape] = await Promise.all([showTerritoryLayer(key),showTerritoryLayer("masque")]);
-        if (camera === cameraRevision && shape?.getBounds().isValid())
-          map.fitBounds(shape.getBounds(),{padding:[24,24],animate:false});
-      })());
-    }
     function filters(selection) {
       const params = new URLSearchParams();
       for (const code of selection.keys()) params.append("commune",code);
@@ -674,6 +627,7 @@
     });
     function setNavigationPanel(name) {
       const treeOpen = name === "heritage", legendOpen = name === "legend";
+      if (name && narrow.matches && !form.hidden) setSearchOpen(false);
       if (treeOpen !== main.classList.contains("heritage-open")) heritage.setOpen(treeOpen, {loadTree: Boolean(identity)});
       if (legendOpen) heritage.panel.hidden = true;
       main.classList.toggle("heritage-open",treeOpen);
@@ -689,10 +643,9 @@
       tab.addEventListener("click", () => setNavigationPanel(tab.getAttribute("aria-expanded") === "true" ? null : name));
       close.addEventListener("click", () => { setNavigationPanel(null); tab.focus(); });
     }
-    // Sur un espace étroit, l'éditeur a priorité et garde son brouillon.
-    const narrow = matchMedia("(max-width: 960px)");
+    // Sur un espace étroit, la recherche et l’éditeur disposent de leur espace propre.
     function leaveRoomForEditor() {
-      if (narrow.matches && !editor.hidden && (!legend.hidden || main.classList.contains("heritage-open")))
+      if (narrow.matches && (!editor.hidden || !form.hidden) && (!legend.hidden || main.classList.contains("heritage-open")))
         setNavigationPanel(null);
     }
     narrow.addEventListener("change", leaveRoomForEditor);
@@ -756,7 +709,6 @@
       }
     }
     buildLegend();
-    fitRowsBesideTabs([legend, heritage.panel]);
     function syncLegend() {
       for (const [key,item] of layers) {
         item.spec = catalogue.get(key);

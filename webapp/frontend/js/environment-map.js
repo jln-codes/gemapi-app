@@ -13,6 +13,7 @@
     const weatherTimelineProvenance = $("#weather-timeline-provenance");
     const weatherStatus = $("#weather-status");
     const WEATHER_PANE = LeafletLayerOrder.PANES.WEATHER.name;
+    let externalAllowed = AppHeaderController.capabilities().canShowExternalMapLayers;
     let context, precipitationLayer, weatherForecastSession, controller, displayedStep, selectedWeatherStepIndex = 0;
     const WEATHER_LEGEND_CLASSES = Object.freeze([
       ["0 mm", "transparent"],
@@ -180,7 +181,7 @@
     }
     async function loadWeather() {
       controller?.abort();
-      if (!rain.checked) return clearWeather();
+      if (!externalAllowed || !rain.checked) return clearWeather();
       const signal = (controller = new AbortController()).signal;
       let requested = weatherForecastSession?.forecast_steps?.[selectedWeatherStepIndex]?.valid_time;
       show(weatherStatus, "chargement");
@@ -427,7 +428,7 @@
     }
     async function loadHydro() {
       clearHydro();
-      if (!hydroToggle.checked || !context) return;
+      if (!externalAllowed || !hydroToggle.checked || !context) return;
       const signal = (hydroController = new AbortController()).signal;
       show(hydroStatus, "chargement");
       try {
@@ -472,17 +473,26 @@
       $("#lidar-toggle").disabled=!relief;
     }
     const gauges = RainMap.attach(map, read);
-    function reset() {
-      gauges.reset(Boolean(context));
+    function resetExternal() {
+      gauges.reset(Boolean(context) && externalAllowed);
       clearHydro();
       hydroToggle.checked = false;
       clearWeather();
       rain.checked = false;
-      hydroToggle.disabled = rain.disabled = !context;
+      hydroToggle.disabled = rain.disabled = !context || !externalAllowed;
+    }
+    function reset() {
+      resetExternal();
       $("#lidar-toggle").disabled = !relief;
       $("#lidar-legend-item").hidden = false;
     }
     reset();
+    document.addEventListener("gemapi-dev:header-capabilities", event => {
+      const allowed = event.detail.canShowExternalMapLayers;
+      if (allowed === externalAllowed) return;
+      externalAllowed = allowed;
+      resetExternal();
+    });
     addEventListener("gemapi:session", event => {
       context = event.detail?.context;
       startLidar();

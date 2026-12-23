@@ -55,6 +55,44 @@ async function findDisorder(page) {
   await expect(page.locator('#map-read-detail')).toBeVisible();
 }
 
+async function searchNaturalEnvironments(page, available) {
+  const search = page.locator('#map-search');
+  await page.locator('#toggle-map-search').tap();
+  await search.locator('[name=q]').fill('');
+  await search.locator('[name=family]').selectOption('milieux_naturels');
+  await search.getByRole('button',{name:'Rechercher',exact:true}).tap();
+  if (available) await expect(search.locator('#map-results button').first()).toBeVisible();
+  else await expect(search.locator('#map-results')).toHaveText('Aucun résultat.');
+  await page.locator('#toggle-map-search').tap();
+}
+
+async function checkPanelEdge(page, panel) {
+  await expect.poll(async () => page.evaluate(selector => {
+    const tabs = document.querySelector('.navigation-tabs').getBoundingClientRect();
+    const box = document.querySelector(selector).getBoundingClientRect();
+    return Math.abs(tabs.left-box.right);
+  },panel)).toBeLessThan(1);
+  const sizes = await page.evaluate(selector => {
+    const panel = document.querySelector(selector);
+    const box = panel.getBoundingClientRect();
+    const tabs = document.querySelector('.navigation-tabs').getBoundingClientRect();
+    const close = panel.querySelector('.navigation-panel-title button').getBoundingClientRect();
+    const overlap = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const commands = [...document.querySelectorAll('#locate-map,#open-directions,.leaflet-control-zoom')]
+      .filter(el => el.checkVisibility()).map(el => el.getBoundingClientRect());
+    return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+      panelWidth:box.width, tabsRight:tabs.right, closeRight:close.right, panelRight:box.right,
+      closeWidth:close.width,closeHeight:close.height, overlap:commands.some(rect=>overlap(rect,tabs)||overlap(rect,box))};
+  },panel);
+  expect(sizes.scrollWidth).toBe(sizes.width);
+  expect(sizes.tabsRight).toBeLessThanOrEqual(sizes.width);
+  expect(sizes.panelWidth).toBeGreaterThanOrEqual(Math.min(260,sizes.width-52));
+  expect(sizes.panelRight-sizes.closeRight).toBeLessThan(20);
+  expect(sizes.closeWidth).toBeGreaterThanOrEqual(44);
+  expect(sizes.closeHeight).toBeGreaterThanOrEqual(44);
+  expect(sizes.overlap).toBe(false);
+}
+
 test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,context},info) => {
   test.setTimeout(240000);
   await context.addInitScript(()=>{
@@ -133,12 +171,14 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await detail.locator('[data-role=close]').tap();
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   await prepare(page,['systemes']);
+  await searchNaturalEnvironments(page,true);
   await expect(page.locator('#field-state')).toBeVisible();
   await context.setOffline(true);
   await expect(page.locator('#network-status')).toHaveAttribute('data-network-status','offline');
   await expect(page.locator('#session-account')).toHaveAttribute('title','Se connecter');
   await expect(page.locator('#toggle-ai')).toBeDisabled();
   await expect(page.locator('#field-state')).toContainText('Hors connexion');
+  await searchNaturalEnvironments(page,false);
   await findDisorder(page);
   await expect(detail.getByRole('button',{name:/Fiche PDF|Catalogue des désordres|Éditer un rapport/})).toHaveCount(0);
   await detail.locator('[data-role=close]').tap();
@@ -163,6 +203,9 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await page.locator('#close-offline-consultation-modal').tap();
   await expect(tools).toBeFocused();
   await expect(detail).toBeVisible();
+  await detail.locator('[data-role=close]').tap();
+  await searchNaturalEnvironments(page,true);
+  await findDisorder(page);
   await page.unroute('**/api/ai/chat');
   await page.route('**/api/ai/chat',route=>route.fulfill({status:503,json:{detail:'L’assistant IA n’est pas configuré sur le serveur.'}}));
   await page.locator('#toggle-ai').tap();
@@ -204,3 +247,92 @@ test('Carte Web étroite et ordinateur conservent leurs commandes', async ({page
   await page.locator('#toggle-integrations').click();
   await expect(page.locator('#integrations-menu-list [role=menuitem]')).toHaveText(['QGIS','Mistral AI','Kraaft']);
 });
+
+for (const standalone of [true,false]) {
+  test(`Légende et panneaux ${standalone?'PWA':'Web'} : contexte, services et onglets`,async ({page,context},info)=>{
+    test.setTimeout(180000);
+    if (standalone) await context.addInitScript(()=>{
+      const match = window.matchMedia.bind(window);
+      window.matchMedia = q => q === '(display-mode: standalone)' ? {matches:true,addEventListener(){},removeEventListener(){}} : match(q);
+    });
+    let acquisitions = 0;
+    page.on('request',req=>{
+      if (/\/api\/(meteo|hydrometrie|environnement)(\/|\?)/.test(new URL(req.url()).pathname)) acquisitions++;
+    });
+    await page.setViewportSize({width:standalone?320:1280,height:standalone?640:800});
+    await page.goto('/carte'); await enterSession(page,'gestion');
+    await expect(page.locator('#toggle-map-search')).toBeEnabled({timeout:30000});
+    const legend = page.locator('#map-legend'), heritage=page.locator('#heritage-panel');
+    const external = legend.locator('.legend-external-group');
+    const tabs=page.locator('.navigation-tabs');
+    const mask = legend.getByRole('slider',{name:'Opacité du masque extérieur'});
+    for (const theme of ['light','dark']) {
+      if (standalone) await settings(page);
+      else await page.locator('#open-interface-settings').tap();
+      await page.locator('#interface-theme').selectOption(theme);
+      await page.locator('#interface-settings .app-modal-close').tap();
+      for (const [width,height] of standalone?[[320,640],[360,800],[390,844],[844,390]]:[[1280,800],[360,800],[844,390]]) {
+        await page.setViewportSize({width,height});
+        await expect.poll(async()=> (await tabs.boundingBox()).x).toBe(0);
+        await page.locator('#toggle-map-legend').tap();
+        await checkPanelEdge(page,'#map-legend');
+        await expect(legend.locator('#legend-territories #lidar-legend-item')).toBeVisible();
+        await expect(legend.locator('#legend-territories #basemap-selector')).toBeVisible();
+        await expect(legend.locator('[data-map-layer="cours_eau"]')).toBeVisible();
+        await expect(legend.locator('[data-map-layer="digues"]')).toBeVisible();
+        await expect(legend.locator('[data-terr-locate]')).toHaveCount(0);
+        if (standalone) {
+          await expect(external).toBeHidden();
+          for (const control of ['#rain-stations','[data-layer-toggle="vigicrues"]','[data-layer-toggle="precipitations"]'])
+            await expect(legend.locator(control)).toBeDisabled();
+        } else {
+          await expect(external).toBeVisible();
+          for (const control of ['#rain-stations','[data-layer-toggle="vigicrues"]','[data-layer-toggle="precipitations"]'])
+            await expect(legend.locator(control)).toBeEnabled();
+        }
+        const aligned = await legend.locator('[data-terr-layer] .legend-opacity').evaluateAll(rows=>rows.every(row=>{
+          const text = document.createRange(); text.selectNode(row.firstChild);
+          const [label,slider,value] = [text.getBoundingClientRect(),row.querySelector('input').getBoundingClientRect(),row.querySelector('output').getBoundingClientRect()];
+          return label.right <= slider.left && slider.right <= value.left &&
+            Math.abs(label.top+label.height/2-slider.top-slider.height/2)<3 &&
+            Math.abs(label.top+label.height/2-value.top-value.height/2)<3;
+        }));
+        expect(aligned).toBe(true);
+        await mask.fill('37');
+        await expect(mask.locator('..').locator('output')).toHaveText('37 %');
+        await page.screenshot({path:info.outputPath(`legende-${theme}-${width}.png`)});
+        await page.locator('#toggle-heritage').tap();
+        await expect(legend).toBeHidden();
+        await expect(heritage).toBeVisible();
+        await expect(heritage.locator('.tree-name').first()).toBeVisible();
+        await checkPanelEdge(page,'#heritage-panel');
+        if (width===320 || width===1280 || width===844)
+          await page.screenshot({path:info.outputPath(`patrimoine-${theme}-${width}.png`)});
+        await page.locator('#close-heritage').tap();
+        await expect(page.locator('#toggle-heritage')).toBeFocused();
+        await expect.poll(async()=> (await tabs.boundingBox()).x).toBe(0);
+        await page.locator('#toggle-map-legend').tap();
+        await expect(mask).toHaveValue('37');
+        await page.locator('#toggle-map-search').tap();
+        if (width<=960) await expect(legend).toBeHidden();
+        await expect(page.locator('#map-search [name=q]')).toBeFocused();
+        await page.locator('#toggle-map-search').tap();
+        if (await legend.isVisible()) await page.locator('#close-map-legend').tap();
+      }
+    }
+    await page.reload();
+    await expect(page.locator('#toggle-map-search')).toBeEnabled({timeout:30000});
+    await page.locator('#toggle-map-legend').tap();
+    await expect(mask).toHaveValue('37');
+    if (standalone) {
+      expect(acquisitions).toBe(0);
+      await page.locator('#close-map-legend').tap();
+      await page.locator('#toggle-heritage').tap();
+      await page.locator('#toggle-ai').tap();
+      await expect(page.locator('#ai-panel')).toBeVisible();
+      await page.locator('#close-ai').tap();
+      await expect(heritage).toBeVisible();
+      await page.locator('#close-heritage').tap();
+    }
+  });
+}

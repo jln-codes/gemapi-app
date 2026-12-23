@@ -307,9 +307,6 @@
     }, true);
 
     const desktopTools = [...header.querySelectorAll('[data-capability="desktop-map-tools"]')];
-    const externalMapLayers = [
-      ...documentTarget.querySelectorAll('[data-capability="external-map-layers"]'),
-    ];
     const fieldTools = [...header.querySelectorAll('[data-capability="field-map-tools"]')];
     const dialog = header.querySelector("#interface-settings");
     const openSettings = header.querySelector("#open-interface-settings");
@@ -532,7 +529,9 @@
       }
       if (interfaceType === "map") dialog.querySelector("#map-settings-host").hidden = !standalone;
       desktopTools.forEach((item) => { item.hidden = !current.canUseDesktopMapTools; });
-      externalMapLayers.forEach((item) => { item.hidden = !current.canShowExternalMapLayers; });
+      documentTarget.querySelectorAll('[data-capability="external-map-layers"]').forEach((item) => {
+        item.hidden = !current.canShowExternalMapLayers;
+      });
       fieldTools.forEach((item) => { item.hidden = !current.canUseFieldMapTools; });
       if (interfaceType === "data" && !current.canAccessData && !redirected) {
         redirected = true;
@@ -554,6 +553,7 @@
       if (moreList) positionMenu({button:moreButton, menu:moreList, header, windowTarget, documentTarget});
     }
     viewport.addEventListener("scroll", positionMenus, { passive: true });
+    documentTarget.addEventListener("DOMContentLoaded", applyCapabilities, {once:true});
     windowTarget.addEventListener("resize", applyCapabilities);
     windowTarget.addEventListener("resize", positionMenus);
     windowTarget.addEventListener("orientationchange", positionMenus);
