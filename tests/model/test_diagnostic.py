@@ -68,6 +68,7 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             self.assertNotIn(str(self.cache),res.text)
             self.assertEqual(reader.post('/api/diagnostic/lidar/estimate',json={}).status_code,403)
             self.assertEqual(reader.post('/api/diagnostic/lidar/stop',json={}).status_code,403)
+            self.assertEqual(reader.post('/api/diagnostic/lidar/policy',json={'buffer_m':0}).status_code,403)
             self.assertEqual(reader.post('/api/diagnostic/services',json={},headers={'X-Gemapi-CSRF':'0'}).status_code,403)
             with patch.object(diagnostic_external,'probe',return_value={'status':'ok','check':'Témoin simulé'}) as probe:
                 self.assertEqual(reader.post('/api/diagnostic/services',json={}).status_code,200)
@@ -79,7 +80,37 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             model=client.get('/api/diagnostic/lidar/coverage');self.assertEqual(model.status_code,200,model.text)
             self.assertEqual(model.json()['roots'],{'SE':{'admissible':3,'sans_emprise':1},'AH':{'admissible':4,'sans_emprise':1}})
             self.assertEqual(self.count(),0)
+            self.assertEqual(model.json()['buffer_m'],25)
             print('Montagny:',model.json())
+            default_policy=client.get('/api/lidar/policy').json()
+            self.assertEqual(default_policy['buffer_m'],25)
+            for invalid in (-1,101,'25',None,True):
+                self.assertEqual(client.post('/api/diagnostic/lidar/policy',json={'buffer_m':invalid}).status_code,422)
+            choices = [{"type": kind, "id": str(identifier)} for kind, identifier in
+                       self.admin.execute("SELECT 'SE',id FROM systemes UNION ALL SELECT 'AH',id FROM ah")]
+            original = self.admin.execute("SELECT md5(string_agg(coalesce(encode(ST_AsEWKB(geom),'hex'),'NULL'),',' ORDER BY id)) FROM systemes").fetchone()[0]
+            for radius in (25,100,0):
+                changed=client.post('/api/diagnostic/lidar/policy',json={'buffer_m':radius})
+                self.assertEqual(changed.status_code,200,changed.text)
+                self.assertEqual(changed.json()['buffer_m'],radius)
+                reply=client.post('/api/lidar/masks/v1',json={'ensembles':choices})
+                self.assertEqual(reply.status_code,200,reply.text)
+                self.assertEqual(reply.json()['radius_m'],radius)
+                for mask in reply.json()['masks']:
+                    table = 'systemes' if mask['type']=='SE' else 'ah'
+                    expected=self.admin.execute(
+                        f"SELECT ST_Area(CASE WHEN %s=0 THEN ST_Transform(geom,2154) ELSE ST_Buffer(ST_Transform(geom,2154),%s,'quad_segs=8') END) FROM {table} WHERE id=%s",
+                        (radius,radius,mask['id'])).fetchone()[0]
+                    if expected is None:
+                        self.assertEqual(mask['status'],'EMPTY')
+                        self.assertIsNone(mask['geometry'])
+                    else:
+                        self.assertEqual(mask['status'],'READY')
+                        self.assertAlmostEqual(mask['area_m2'], expected, places=5)
+                self.assertEqual(self.count(),0)
+            self.assertEqual(self.admin.execute("SELECT md5(string_agg(coalesce(encode(ST_AsEWKB(geom),'hex'),'NULL'),',' ORDER BY id)) FROM systemes").fetchone()[0],original)
+            self.assertGreater(client.get('/api/lidar/policy').json()['policy_version'],default_policy['policy_version'])
+            policy=client.get('/api/lidar/policy').json()
             # Réduire uniquement le jeu jetable pour exercer reprise, NoData et couverture commune.
             self.admin.execute('UPDATE systemes SET geom=NULL; UPDATE ah SET geom=NULL')
             se=self.admin.execute("UPDATE systemes SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,801600,6500010,2154)) WHERE id=(SELECT id FROM systemes LIMIT 1) RETURNING id").fetchone()[0]
@@ -103,7 +134,7 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             self.assertEqual(final['blocks'],final['data']+final['no_data']+final['no_coverage']);print('Bilan final:',final)
             self.assertNotEqual(final['surface_in_data_blocks_percent'],final['block_coverage_percent'])
             external_before=self.count()
-            body={'ensembles':[{'type':'SE','id':str(se)}],'vue':{'crs':'EPSG:2154','bbox':[800000,6500000,800100,6500020],'level':1},'policy_version':2}
+            body={'ensembles':[{'type':'SE','id':str(se)}],'vue':{'crs':'EPSG:2154','bbox':[800000,6500000,800100,6500020],'level':1},'policy_version':policy['policy_version']}
             # The normal interactive route can derive its window from the preloaded native tile.
             planned=client.post('/api/lidar/blocks/v1/plan',json=body);self.assertEqual(planned.status_code,200,planned.text)
             for block in planned.json()['blocks']:
@@ -111,6 +142,17 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
                 self.assertEqual(result.status_code,200,result.text[:100] if result.status_code!=200 else '')
                 self.assertIn(result.headers['X-Cache'],('HIT','DERIVED'))
             self.assertEqual(self.count(),external_before)
+            old_buffer_estimate=client.post('/api/diagnostic/lidar/estimate',json={})
+            self.assertEqual(old_buffer_estimate.status_code,200,old_buffer_estimate.text)
+            changed_buffer=client.post('/api/diagnostic/lidar/policy',json={'buffer_m':25})
+            self.assertEqual(changed_buffer.status_code,200,changed_buffer.text)
+            self.assertEqual(client.post('/api/diagnostic/lidar/start',json={'estimation':old_buffer_estimate.json()['estimation']}).status_code,409)
+            expanded=client.get('/api/diagnostic/lidar/coverage')
+            self.assertEqual(expanded.status_code,200,expanded.text)
+            self.assertGreater(expanded.json()['area_m2'],final['area_m2'])
+            self.assertGreaterEqual(expanded.json()['valid_cached'],final['valid_cached'])
+            self.assertEqual(self.count(),external_before)
+            self.assertEqual(client.post('/api/diagnostic/lidar/policy',json={'buffer_m':0}).status_code,200)
             self.assertEqual(self.admin.execute(MODEL_STRUCTURE,('Carte d\'essai',)).fetchone()[0],MODEL_SIGNATURE)
             # A stale estimation cannot authorize acquisition of an old perimeter.
             stale=client.post('/api/diagnostic/lidar/estimate',json={}).json()

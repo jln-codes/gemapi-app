@@ -46,7 +46,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 result = response.json()
                 self.assertEqual(result["crs"], "EPSG:2154")
-                self.assertEqual(result["radius_m"], 0)
+                self.assertEqual(result["radius_m"], client.get("/api/lidar/policy").json()["buffer_m"])
                 kinds = {c["resource"] for m in result["masks"] for c in m["contributors"]}
                 self.assertEqual(kinds, {"SE", "AH"})
                 self.assertTrue(all(m["status"] == "READY" for m in result["masks"]))
@@ -70,7 +70,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
         with self.login("relief_test") as client, patch.dict(os.environ,{
                 "BASEMAP_RASTER_URL":"http://renderer.test", "LIDAR_INTERNAL_TOKEN":secrets.token_urlsafe(36)}):
             row = client.get("/api/lidar/emprises").json()[0]
-            body = {"ensembles":[{"type":row["type"],"id":row["id"]}],"policy_version":2,
+            body = {"ensembles":[{"type":row["type"],"id":row["id"]}],"policy_version":client.get("/api/lidar/policy").json()["policy_version"],
                     "vue":{"bbox":row["bbox"],"crs":"EPSG:2154","level":0}}
             async def renderer(request, path, request_body, **kw):
                 self.assertEqual(request_body["masks"]["masks"][0]["status"], "READY")

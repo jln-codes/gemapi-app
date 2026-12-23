@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import composition, editing, field_scope
+from . import composition, editing, field_scope, lidar_policy
 from .heritage import HeritageTarget, MANAGEMENT_PARENTS
 from .map_reads import FAMILIES, fail
 from .map_routes import photo_original_metadata
@@ -35,6 +35,7 @@ class PerimeterRequest(BaseModel):
     revisions_seules: bool = False
     objets: list[UUID] = Field(default_factory=list, max_length=PAGE_ROWS)
     photos_par_album: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    fonds: bool = False
 
 
 def scope_ctes(db, choice, *, whole=False, history=True):
@@ -75,7 +76,56 @@ def scope_ctes(db, choice, *, whole=False, history=True):
     return "WITH " + ", ".join(statements), args
 
 
+def basemap_coverage(db, ctes, args, territories):
+    """Polygones de préparation à trois échelles, dans le même périmètre autorisé."""
+    policy = lidar_policy.policy()
+    admin = territories["administratif"]["features"]
+    if not admin:
+        fail(422, "Le contour administratif est nécessaire à la préparation des fonds.")
+    roots = ("systemes", "ah", "milieux_naturels")
+    # Les descendants situés hors de l'emprise du parent restent dans le
+    # contexte intermédiaire. Les cours d'eau génériques ne l'élargissent pas.
+    branches = [
+        f"SELECT ST_Transform(t.{FAMILIES[family].geom},2154) AS geom "
+        f"FROM {db.schema}.{family} t JOIN {'scope' if family in roots else 'down'}_{family} s USING(id) "
+        f"WHERE t.{FAMILIES[family].geom} IS NOT NULL"
+        for family in sorted(SELECTABLE - {"cours_eau"}) if FAMILIES[family].geom
+    ]
+    source = f"{ctes}, patrimoine AS ({' UNION ALL '.join(branches)})"
+    points = db.db.execute(f"{source} SELECT coalesce(sum(ST_NPoints(geom)),0) FROM patrimoine", args).fetchone()[0]
+    if points > 200000:
+        fail(413, "Périmètre cartographique trop complexe. Réduisez la sélection.")
+    declared = " UNION ALL ".join(
+        f"SELECT ST_Transform(t.geom,2154) AS geom FROM {db.schema}.{family} t "
+        f"JOIN scope_{family} s USING(id) WHERE t.geom IS NOT NULL"
+        for family in roots[:2]
+    )
+    values = {**args, "buffer": policy["buffer_m"]}
+    result = db.db.execute(f"""{source}, declarees AS ({declared}),
+        intermediate AS (
+          SELECT ST_Multi(ST_UnaryUnion(ST_Collect(ST_Buffer(geom,500,'quad_segs=8')))) AS g
+          FROM patrimoine
+        ), precise AS (
+          SELECT ST_Multi(ST_UnaryUnion(ST_Collect(CASE WHEN %(buffer)s=0 THEN geom
+                 ELSE ST_Buffer(geom,%(buffer)s,'quad_segs=8') END))) AS g FROM declarees
+        )
+        SELECT ST_AsGeoJSON(ST_Normalize(ST_Transform(intermediate.g,4326)),15,0)::jsonb,
+               ST_AsGeoJSON(ST_Normalize(ST_Transform(precise.g,4326)),15,0)::jsonb
+        FROM intermediate CROSS JOIN precise""", values).fetchone()
+    missing = db.rows(f"""{ctes}
+       SELECT 'systemes' AS famille,t.id,t.designation FROM {db.schema}.systemes t JOIN scope_systemes USING(id) WHERE t.geom IS NULL
+       UNION ALL SELECT 'ah',t.id,t.designation FROM {db.schema}.ah t JOIN scope_ah USING(id) WHERE t.geom IS NULL
+       UNION ALL SELECT 'milieux_naturels',t.id,t.designation FROM {db.schema}.milieux_naturels t JOIN scope_milieux_naturels USING(id)
+       ORDER BY famille,designation,id""", args)
+    if policy != lidar_policy.policy():
+        fail(409, "Tampon commun modifié pendant le bilan des fonds.")
+    return {"territoire": admin[0]["geometry"], "intermediaire": result[0], "precis": result[1],
+            "sans_emprise": missing, "buffer_m": policy["buffer_m"], "policy_version": policy["policy_version"]}
+
+
 def load(db, body):
+    if body.fonds and (body.famille is not None or body.photos_par_album is None):
+        fail(422, "La couverture cartographique s’applique au bilan du dossier.")
     if body.tout == bool(body.choix):
         fail(422, "Choisissez tout le patrimoine ou une sélection patrimoniale.")
     if not body.tout and not body.historique and all(target.famille == "cours_eau" for target in body.choix):
@@ -153,6 +203,8 @@ def load(db, body):
                 SELECT 'SE' AS type,id::text FROM scope_systemes UNION ALL
                 SELECT 'AH',id::text FROM scope_ah ORDER BY type,id""", args)
             result["estimation"] = estimate(db, ctes, args, counts, body.photos_par_album if body.historique else 0)
+            if body.fonds:
+                result["couverture_fonds"] = basemap_coverage(db, ctes, args, result["territoires"])
             extra_bytes = len(json.dumps(jsonable_encoder(result["territoires"]), ensure_ascii=False).encode())
             result["estimation"]["octets_donnees"] += extra_bytes
             result["estimation"]["octets_total"] += extra_bytes

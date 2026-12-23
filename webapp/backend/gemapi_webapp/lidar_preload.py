@@ -46,11 +46,12 @@ def scope_key(db):
                        ORDER BY kind,id LIMIT 1025""")
     if len(rows) > 1024 or sum(row['vertices'] or 0 for row in rows) > 200000:
         raise HTTPException(413, 'Patrimoine trop étendu pour un bilan exhaustif borné.')
-    stamp = hashlib.sha256(json.dumps([identity, rows], default=str, sort_keys=True).encode()).hexdigest()
+    stamp = hashlib.sha256(json.dumps([identity, rows, lidar_routes.policy()], default=str, sort_keys=True).encode()).hexdigest()
     return stamp, rows
 
 
 def snapshot(db):
+    policy = lidar_routes.policy()
     stamp, rows = scope_key(db)
     counts = {kind: {"admissible": sum(row['kind'] == kind and row['shape'] is not None for row in rows),
                      "sans_emprise": sum(row['kind'] == kind and row['shape'] is None for row in rows)}
@@ -61,7 +62,7 @@ def snapshot(db):
     if selection:
         try:
             masks, coverage = lidar_distribution.authorized_masks(db, SimpleNamespace(ensembles=selection),
-                lidar_routes.policy()['buffer_m'],deadline_ns=time.perf_counter_ns()+20_000_000_000)
+                policy['buffer_m'],deadline_ns=time.perf_counter_ns()+20_000_000_000)
         except TimeoutError:
             raise HTTPException(413,'Limite de calcul des emprises atteinte.') from None
         if any(mask['status'] != 'READY' for mask in masks['masks']):
@@ -69,7 +70,9 @@ def snapshot(db):
         geometry = coverage['masks'][0]['geometry']
         area = db.db.execute('SELECT ST_Area(ST_SetSRID(ST_GeomFromGeoJSON(%s),2154))',
                              (json.dumps(geometry),)).fetchone()[0]
-    return stamp, coverage, counts, area
+    if policy != lidar_routes.policy():
+        raise HTTPException(409, "Tampon LiDAR modifié pendant le bilan.")
+    return stamp, coverage, counts, area, policy
 
 
 def view(bounds):
@@ -174,7 +177,7 @@ class Preload:
         self.estimating = True
         start = time.monotonic()
         try:
-            stamp, coverage, counts, area = await run_in_threadpool(read_snapshot)
+            stamp, coverage, counts, area, policy = await run_in_threadpool(read_snapshot)
             blocks, generation, attempts = {}, None, 0
             pending = list(polygon_boxes(coverage))
             while pending:
@@ -219,7 +222,7 @@ class Preload:
             useful_in_data = sum(block['useful_area_m2'] for block in blocks.values() if block['status'] == 'data')
             # Surface of the declared mask inside data-bearing blocks, not a
             # count of valid samples within that mask. Useful tiles are disjoint.
-            summary = {'checked_at': timestamp(), 'roots': counts, 'area_m2': area, 'blocks': len(blocks),
+            summary = {'checked_at': timestamp(), 'roots': counts, 'area_m2': area, 'buffer_m': policy['buffer_m'], 'blocks': len(blocks),
                 'data': states['data'], 'no_data': states['no_data'], 'no_coverage': states['no_coverage'],
                 'missing': states['missing'], 'invalid': states['invalid'],
                 'valid_cached': states['data']+states['no_data'],

@@ -79,7 +79,7 @@ class BasemapCatalogTest(unittest.TestCase):
         self.assertEqual((catalog.basemaps[2].native_min_zoom,
                           catalog.basemaps[2].tile_matrix_set), (6, "PM_6_19"))
         self.assertTrue(all(item.offline.required for item in catalog.basemaps))
-        self.assertTrue(all(item.offline.status == "planned" for item in catalog.basemaps))
+        self.assertTrue(all(item.offline.status == "available" for item in catalog.basemaps))
 
     def test_public_contract_only_announces_operational_adapter(self):
         payload = load_basemap_catalog().public_payload()
@@ -90,8 +90,8 @@ class BasemapCatalogTest(unittest.TestCase):
                          ["ign-epure", "ign-plan", "ign-ortho"])
         self.assertEqual([item["delivery"]["url"] for item in payload["basemaps"]],
                          ["/basemap/plan-ign.json", "/basemap/ign-plan.json", "/basemap/ign-ortho.json"])
-        self.assertTrue(all(item["offline"]["status"] == "planned" and
-                            item["offline"]["retention"] == "review-required"
+        self.assertTrue(all(item["offline"]["status"] == "available" and
+                            item["offline"]["retention"] == "authorized"
                             for item in payload["basemaps"]))
         published = payload["basemaps"][0]
         self.assertEqual(published["delivery"], {
@@ -113,8 +113,8 @@ class BasemapCatalogTest(unittest.TestCase):
         })
         self.assertEqual(published["offline"], {
             "required": True,
-            "status": "planned",
-            "retention": "review-required",
+            "status": "available",
+            "retention": "authorized",
             "min_zoom": 0,
             "max_zoom": 18,
         })

@@ -54,7 +54,7 @@ async def read_lidar_mask_request(request: Request) -> LidarMaskRequest:
         raise HTTPException(422, "Sélection de masques invalide.") from None
 
 
-def lidar_mask_response(connection, selection: LidarMaskRequest, radius_m=0, *, schema=None) -> Response:
+def lidar_mask_response(connection, selection: LidarMaskRequest, radius_m=None, *, schema=None) -> Response:
     """Une seule invocation L1a et donc un seul snapshot pour toute la sélection."""
     systeme_ids = [item.id for item in selection.ensembles if item.type == "SE"]
     amenagement_ids = [item.id for item in selection.ensembles if item.type == "AH"]

@@ -127,6 +127,8 @@
       const message = issue || scaleIssue;
       status.textContent = message;
       status.hidden = !message || (!embedded && !panel.hidden);
+      if (win.FieldTerrain) win.dispatchEvent(new CustomEvent("gemapi:field-basemap-status",{
+        detail:offline && message ? (message.startsWith("Précision")?"Précision réduite":"Fond partiel"):""}));
     }
 
     function setIssue(message) {
@@ -222,6 +224,32 @@
       const previousZoom = map.getZoom();
       const layer = L.tileLayer(descriptor.url, { ...descriptor.options, pane: "tilePane" });
       if (entry && !offline && win.location.protocol === "http:") limitHttpTiles(layer, doc);
+      if (offline && descriptor.tiles) {
+        layer.createTile = (coords,done) => {
+          const tile=doc.createElement("canvas");
+          tile.width=tile.height=256;
+          const owner=win.FieldTerrain?.scopeOwner;
+          (async()=>{
+            for (const candidate of win.OfflineBasemapUi.ancestors(coords,descriptor.options.minZoom)) {
+              const stored=descriptor.tiles.get(candidate.key);
+              if (!stored) continue;
+              const response=await win.fetch("/__offline-basemaps/"+stored.id+"/"+candidate.key,{cache:"no-store"});
+              if (!response.ok) continue;
+              const image=await win.createImageBitmap(await response.blob());
+              try {
+                if (!owner || owner!==win.FieldTerrain?.scopeOwner) throw new Error("Contexte modifié.");
+                const w=image.width/candidate.factor,h=image.height/candidate.factor;
+                tile.getContext("2d").drawImage(image,candidate.x*w,candidate.y*h,w,h,0,0,256,256);
+                if (candidate.factor>1 && activeLayer===layer && !issue)
+                  setIssue("Précision locale réduite dans cette vue.");
+                return;
+              } finally {image.close();}
+            }
+            throw new Error("Tuile locale indisponible.");
+          })().then(()=>done(null,tile),error=>done(error,tile));
+          return tile;
+        };
+      }
       const installedEpoch = selectionEpoch;
       let tileLoaded = false;
       let recoveryStarted = false;
@@ -238,6 +266,7 @@
         }
       };
       layer.on?.("tileerror", tileError);
+      if (offline) layer.on?.("loading",()=>{if(activeLayer===layer)setIssue("");});
       if (activeLayer) {
         if (activeTileError) activeLayer.off?.("tileerror", activeTileError);
         map.removeLayer(activeLayer);
@@ -287,7 +316,7 @@
         throw new Error("Gabarit de tuiles hors du service cartographique autorisé.");
       }
       const tileUrl = resolved.href.replace(/%7B/gi, "{").replace(/%7D/gi, "}");
-      return { url: tileUrl, partial: Boolean(descriptor.partial), options: { ...options,
+      return { url: tileUrl, partial: Boolean(descriptor.partial), tiles:localPackage?descriptor.tiles:undefined, generation:descriptor.generation, options: { ...options,
         minZoom: entry.zoom.native_min, maxNativeZoom: entry.zoom.native_max,
         maxZoom: entry.zoom.display_max, attribution: entry.attribution } };
     }
@@ -355,7 +384,7 @@
       const epoch = ++refreshEpoch;
       selectionEpoch++; // A catalogue change supersedes an in-flight TileJSON selection.
       const networkStatus = win.OfflineRuntime?.getNetworkState?.()?.status;
-      const nowOffline = networkStatus === "offline" ||
+      const nowOffline = Boolean(win.FieldTerrain?.local) || networkStatus === "offline" ||
         (networkStatus !== "online" && win.navigator?.onLine === false);
       let next;
       let nextPackages = {};
@@ -408,7 +437,7 @@
       try { remembered = preferenceKey && win.localStorage?.getItem(preferenceKey); } catch (_) { /* optional preference */ }
       const preferred = currentEntry?.id || remembered || defaultId;
       const candidate = entries.find((entry) => entry.id === preferred &&
-        (!offline || packages[entry.id])) || entries.find((entry) => !offline || packages[entry.id]);
+        (!offline || packages[entry.id])) || (!offline ? entries[0] : null);
       if (candidate && await select(candidate.id, { automatic: true })) return;
       if (epoch !== refreshEpoch) return;
       if (!offline && candidate?.id === "ign-epure" && !active) {
@@ -417,7 +446,7 @@
         if (selectionEpoch !== attemptedEpoch) return;
       }
       await installFallback(offline
-        ? "Aucun paquet de fond cartographique n’est prêt hors connexion."
+        ? "Fond sélectionné indisponible hors connexion. Choisissez un fond préparé dans la légende."
         : entries.length ? "Fond publié indisponible ; fond de secours utilisé."
           : "Aucun fond publié ; OpenStreetMap est utilisé en secours.");
     }

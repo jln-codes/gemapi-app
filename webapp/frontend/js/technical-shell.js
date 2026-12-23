@@ -20,11 +20,26 @@
   map.attributionControl.setPrefix(false);
   LeafletLayerOrder.install(map);
   let basemapStarted = false, selector;
+  try {
+    window.FieldBasemaps = OfflineBasemapUi.create({onProgress:row => {
+      document.querySelector("#offline-status").textContent =
+        "Fonds cartographiques · " + row.done + "/" + row.total + " tuiles à télécharger";
+    }});
+  } catch (error) { console.warn("Stockage cartographique local indisponible",error); }
+  let previousContext, previousLocal;
+  addEventListener("gemapi:field-relief", () => {
+    const context = FieldTerrain.scopeOwner, local = FieldTerrain.local;
+    if (context===previousContext && local===previousLocal) return;
+    previousContext=context; previousLocal=local;
+    void selector?.refresh();
+  });
+  addEventListener("gemapi:field-basemaps", () => { void selector?.updateLocalAvailability(); });
+  window.activeFieldBasemap = () => selector?.getActive()?.id;
   function startBasemap() {
     if (basemapStarted) return;
     basemapStarted = true;
     selector = BasemapSelector.create({
-      map, L, basemapApi: Basemap, embedded: true,
+      map, L, basemapApi: Basemap, embedded: true, offlineSource:window.FieldBasemaps,
       container: document.querySelector("#basemap-selector"),
     });
     void selector.start();

@@ -75,12 +75,17 @@ class Emprises(DisposableDemo, unittest.TestCase):
             self.admin.execute("UPDATE systemes SET geom=ST_Multi(ST_MakeEnvelope(810000,6510000,810020,6510030,2154)) WHERE id=%s",(roots['systemes'],))
             mixed = client.post('/api/lidar/masks/v1',json={'ensembles':selection}).json()
             masks = {m['type']:m for m in mixed['masks']}
-            self.assertEqual(masks['SE']['area_m2'],600)
-            self.assertEqual(masks['SE']['bbox'],[810000,6510000,810020,6510030])
+            radius = mixed["radius_m"]
+            expected = self.admin.execute("SELECT ST_Area(ST_Buffer(geom,%s,'quad_segs=8')),ST_Area(geom) FROM systemes WHERE id=%s",(radius,roots['systemes'])).fetchone()
+            self.assertAlmostEqual(masks['SE']['area_m2'],expected[0],places=5)
+            self.assertEqual(expected[1],600)
+            self.assertEqual(masks['SE']['bbox'],[810000-radius,6510000-radius,810020+radius,6510030+radius])
             self.assertEqual(masks['AH']['status'],'EMPTY')
             self.admin.execute("UPDATE ah SET geom=ST_Multi(ST_Collect(ST_MakeEnvelope(810000,6510000,810020,6510030,2154),ST_MakeEnvelope(815000,6510000,815020,6510030,2154))) WHERE id=%s", (roots['ah'],))
             updated = {m['type']:m for m in client.post('/api/lidar/masks/v1',json={'ensembles':selection}).json()['masks']}
-            self.assertEqual(updated['AH']['area_m2'],1200)
+            expected = self.admin.execute("SELECT ST_Area(ST_Buffer(geom,%s,'quad_segs=8')),ST_Area(geom) FROM ah WHERE id=%s",(radius,roots['ah'])).fetchone()
+            self.assertAlmostEqual(updated['AH']['area_m2'],expected[0],places=5)
+            self.assertEqual(expected[1],1200)
             self.assertEqual(len(updated['AH']['geometry']['coordinates']),2)
             self.admin.execute("UPDATE systemes SET geom=NULL WHERE id=%s",(roots['systemes'],))
             result = {m['type']:m for m in client.post('/api/lidar/masks/v1',json={'ensembles':selection}).json()['masks']}

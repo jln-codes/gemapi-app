@@ -1296,16 +1296,7 @@ button.header-action:focus-visible {
   width: min(18rem, calc(100vw - 2rem));
 }
 
-.offline-basemaps-dialog { max-height: min(90vh, 50rem); max-width: min(42rem, 94vw); overflow-y: auto; width: 42rem; }
-.offline-basemaps-form, .offline-basemaps-form fieldset, .offline-basemap-choices,
-.offline-basemap-packages { display: grid; gap: .65rem; }
-.offline-basemap-choices label { display: flex; gap: .45rem; align-items: center; }
-.offline-basemap-zooms { display: flex; flex-wrap: wrap; gap: .75rem; }
-.offline-basemap-zooms label { display: grid; gap: .25rem; }
-.offline-basemap-zooms input { max-width: 7rem; }
-.offline-basemap-package { border-top: 1px solid var(--app-border); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .5rem 0; }
-.offline-basemap-package span { flex-basis: 100%; }
-.offline-basemap-package button { min-height: 44px; }
+
 
 .map-directions-button[aria-pressed="true"] {
   background: var(--app-green-dark);
@@ -5029,6 +5020,9 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .diagnostic-dialog progress { width: 100%; accent-color: var(--app-green-strong); }
 .diagnostic-dialog .diagnostic-status { min-height: 1.3em; grid-column: 1 / -1; }
 .diagnostic-dialog .app-modal-actions { flex-wrap: wrap; }
+.diagnostic-dialog .lidar-buffer-settings { justify-content: flex-start; align-items: end; }
+.lidar-buffer-settings label { display: grid; gap: .3rem; flex: 1 1 10rem; font-size: .88rem; }
+.lidar-buffer-settings input { width: 7rem; min-height: 36px; border: 1px solid var(--app-border); border-radius: .3rem; padding: .35rem; background: var(--app-white); color: var(--app-text); }
 @media (max-width: 850px) { .diagnostic-dialog .app-modal-body { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 480px) { .diagnostic-dialog dl { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); } }
 

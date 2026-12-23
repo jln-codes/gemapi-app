@@ -328,13 +328,15 @@
     async function resolve(id, contextKey, key) {
       const manifest = await get(id, contextKey);
       const tile = parseTileKey(key);
-      if (manifest.state !== "ready" || !manifest.expectedKeys.includes(tile.key)) return null;
+      if (!manifest.expectedKeys.includes(tile.key) || ["obsolete","deleting"].includes(manifest.state)) return null;
+      if (manifest.state !== "ready" &&
+          (await getCatalogue(contextKey))?.offline_generations?.[manifest.basemapId] !== manifest.generation) return null;
       const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       const response = await cache.match(url);
       if (response && response.headers.get("content-type") === MIME[manifest.format] &&
           imageBytes(await response.clone().arrayBuffer(), manifest.format)) return response;
-      await records.mutate(id, (old) => ({ ...checkContext(old, contextKey), state: "incomplete",
+      if (manifest.state === "ready") await records.mutate(id, (old) => ({ ...checkContext(old, contextKey), state: "incomplete",
         updatedAt: now(), lastError: "Tuile locale absente ou corrompue." }));
       return null;
     }
@@ -366,6 +368,29 @@
       }
       return list(contextKey);
     }
+    async function inventory(contextKey, basemapId, generation, wanted = null, verify = false) {
+      const tiles = new Map();
+      for (const row of await list(contextKey)) {
+        if (row.basemapId !== basemapId || row.generation !== generation || row.state === "obsolete") continue;
+        const cache = await cacheStorage.open(cacheName(row.id));
+        const keys = new Set(row.expectedKeys);
+        for (const request of await cache.keys()) {
+          const tile = parseLocalPath(new URL(request.url || request, origin).pathname);
+          if (!tile || tile.packageId !== row.id || !keys.has(tile.key) || tiles.has(tile.key) ||
+              wanted && !wanted.has(tile.key)) continue;
+          let size = 0;
+          if (verify) {
+            const response = await cache.match(request);
+            if (!response || response.headers.get("content-type") !== MIME[row.format]) continue;
+            const data = await response.arrayBuffer();
+            if (!imageBytes(data,row.format)) continue;
+            size = data.byteLength;
+          }
+          tiles.set(tile.key,{id:row.id,size});
+        }
+      }
+      return tiles;
+    }
     async function saveCatalogue(contextKey, catalogue) {
       if (typeof contextKey !== "string" || !contextKey) throw new TypeError("Contexte invalide.");
       await records.write("catalogues", { contextKey, catalogue, updatedAt: now() });
@@ -376,7 +401,7 @@
     }
     return { create, get, list, setState, putTile, inspect, hasTile, noteTile,
       acquireLease, releaseLease, resolve, remove, recover, saveCatalogue,
-      getCatalogue, activePointer };
+      getCatalogue, activePointer, inventory };
   }
 
   // LiDAR uses the same local cartographic database and persistence operations as
@@ -412,9 +437,10 @@
       return [...new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes))]
         .map(value => value.toString(16).padStart(2, "0")).join("");
     }
+    const validPolicy = plan => Number.isSafeInteger(plan?.policy_version) && plan.policy_version >= 3 &&
+      Number.isFinite(plan.buffer_m) && plan.buffer_m >= 0 && plan.buffer_m <= 100;
     async function putPlan(contextKey, selection, bbox, plan, mission = null) {
-      if (!validContext(contextKey) || !validBbox(bbox) || plan?.policy_version !== 2 ||
-          plan.buffer_m !== 0 || plan?.grid_id !== GRID ||
+      if (!validContext(contextKey) || !validBbox(bbox) || !validPolicy(plan) || plan?.grid_id !== GRID ||
           plan.crs !== "EPSG:2154" || !Array.isArray(plan.blocks) || !plan.blocks.every(validBlock)) {
         throw new TypeError("Plan LiDAR local invalide.");
       }
@@ -449,7 +475,7 @@
       const latest = Math.max(0, ...plans.filter(row => row.contextKey === contextKey).map(row => row.policy_version || 0));
       const candidates = plans.filter(row => !row.mission && row.contextKey === contextKey && row.policy_version === latest &&
         (key === null ? validSelection(row.ensembles) && row.selection === selectionKey(row.ensembles) : row.selection === key) &&
-        row.policy_version === 2 && row.buffer_m === 0 &&
+        validPolicy(row) &&
         row.version === "LIDAR_DISTRIBUTION_V2" && row.grid_id === GRID && validBbox(row.bbox) && row.bbox[0] < bbox[2] &&
         row.bbox[1] < bbox[3] && row.bbox[2] > bbox[0] && row.bbox[3] > bbox[1]);
       const contained = candidates.filter(row => row.bbox[0] <= bbox[0] && row.bbox[1] <= bbox[1] &&
@@ -526,7 +552,7 @@
       const plans = (await records.all("lidarPlans")).filter(row=>row.contextKey===contextKey);
       const latest = Math.max(0,...plans.map(row=>row.policy_version));
       const generation=plans.filter(row=>row.policy_version===latest && row.generation).sort((a,b)=>b.updatedAt-a.updatedAt)[0]?.generation;
-      const available=plans.filter(row=>row.mission===mission.key && row.level===0 && row.policy_version===2 && row.buffer_m===0 && row.policy_version===latest && row.generation===generation);
+      const available=plans.filter(row=>row.mission===mission.key && row.level===0 && validPolicy(row) && row.policy_version===latest && row.generation===generation);
       const found=available.filter(row=>row.bbox[0]<bbox[2] && row.bbox[1]<bbox[3] && row.bbox[2]>bbox[0] && row.bbox[3]>bbox[1]);
       for (const plan of found) core.validatePlan(plan);
       return {plans:found,complete:available.length===mission.expected};

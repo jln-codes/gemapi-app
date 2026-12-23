@@ -484,15 +484,20 @@
               </label>
               <small>Zéro conserve les fiches sans télécharger les originaux historiques.</small>
             </div>
+            <label class="field-option"><input id="field-fonds" type="checkbox"> Inclure des fonds cartographiques</label>
+            <fieldset id="field-fonds-choices" class="territoire-choices" hidden><legend>Fonds à embarquer</legend></fieldset>
+            <p id="field-fonds-local" class="field-help"></p>
+            <small id="field-fonds-help">Territoire jusqu’au zoom 14, secteurs de mission aux zooms 15–16, emprises déclarées avec tampon aux zooms supérieurs.</small>
             <label class="field-option"><input id="field-lidar" type="checkbox"> Inclure le relief LiDAR</label>
             <small>Relief numérique à 50 cm des systèmes d’endiguement et aménagements hydrauliques sélectionnés.</small>
             <p id="field-estimate"></p>
             <div class="editor-actions offline-consultation-actions">
               <button id="estimate-offline" type="button">Estimer</button>
               <button id="prepare-offline" type="button" disabled>Télécharger</button>
+              <button id="pause-field-fonds" type="button" hidden>Interrompre les fonds</button>
             </div>
             <p id="offline-status" role="status" aria-live="polite"></p>
-            <small>Les données sont accessibles depuis ce profil navigateur. Protégez votre appareil. La préparation des fonds cartographiques hors ligne reste à définir.</small>
+            <small>Les données sont accessibles depuis ce profil navigateur. Protégez votre appareil.</small>
             <details id="field-obsolete-projection" hidden>
               <summary>Dossiers terrain d’un modèle antérieur</summary>
               <p>Les données et originaux restent conservés. Leur rapprochement nécessite une décision explicite.</p>
@@ -523,36 +528,6 @@
           </section>
         </div>
       </div>
-      <div id="offline-basemaps-modal" class="territoire-modal" role="dialog" aria-modal="true"
-        aria-labelledby="offline-basemaps-title" hidden>
-        <div class="territoire-dialog offline-basemaps-dialog">
-          <div class="editor-title">
-            <strong id="offline-basemaps-title">Fonds cartographiques hors ligne</strong>
-            <button type="button" class="icon-button" data-basemap-close aria-label="Fermer">×</button>
-          </div>
-          <form class="offline-basemaps-form">
-            <p class="field-help">Choisissez explicitement la zone et les zooms à conserver sur cet appareil.</p>
-            <label>Zone
-              <select name="zone">
-                <option value="view">Vue actuelle</option>
-                <option value="territory">Territoire administratif</option>
-              </select>
-            </label>
-            <fieldset><legend>Fonds à préparer</legend><div data-basemap-choices class="offline-basemap-choices"></div></fieldset>
-            <div class="offline-basemap-zooms">
-              <label>Zoom natif initial <input type="number" name="zoomMin" min="0" max="19" value="12" required></label>
-              <label>Zoom natif final <input type="number" name="zoomMax" min="0" max="19" value="14" required></label>
-            </div>
-            <p data-basemap-preview class="field-help"></p>
-            <button type="submit">Estimer et préparer…</button>
-          </form>
-          <p data-basemap-status role="status" aria-live="polite"></p>
-          <section aria-label="Paquets cartographiques enregistrés">
-            <h2>Paquets sur cet appareil</h2>
-            <div data-basemap-packages class="offline-basemap-packages"></div>
-          </section>
-        </div>
-      </div>
       <div id="pwa-update-notice" class="pwa-update-notice" role="status" hidden>
         <span>Une nouvelle version de gemapi.app est disponible.</span>
         <button id="pwa-update-button" type="button">Mettre à jour</button>
@@ -571,6 +546,8 @@
     <script src="/static/js/leaflet-layer-order.js"></script>
     <script src="/static/js/lidar-canvas.js"></script>
     <script src="/static/js/offline-basemap-store.js"></script>
+    <script src="/static/js/offline-basemap-download.js"></script>
+    <script src="/static/js/offline-basemap-ui.js"></script>
     <script src="/static/js/lidar-map.js"></script>
     <script src="/static/js/basemap-selector.js"></script>
     <script src="/static/js/entity-form-session.js"></script>

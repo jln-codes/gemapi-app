@@ -6,14 +6,11 @@ from . import lidar_distribution as delivery
 from .environment_routes import session_read
 from .lidar_masks_http import lidar_mask_response, read_lidar_mask_request
 from .patrimoine_geometries import lidar_extents
+from .lidar_policy import policy
 
 ROOT = "/api/lidar"
 OPEN_LIDAR = {("GET", ROOT + "/policy"), ("POST", ROOT + "/masks/v1"),
               ("POST", ROOT + "/blocks/v1/plan"), ("POST", ROOT + "/blocks/v1/read")}
-
-
-def policy():
-    return {"contract_version": 1, "policy_version": 2, "buffer_m": 0}
 
 
 def register_lidar_routes(app, auth):
@@ -30,7 +27,7 @@ def register_lidar_routes(app, auth):
         auth.same_origin(request)
         selection = await read_lidar_mask_request(request)
         return await run_in_threadpool(session_read, auth, request,
-            lambda db: lidar_mask_response(db.db, selection, schema=db.schema_name))
+            lambda db: lidar_mask_response(db.db, selection, radius_m=policy()["buffer_m"], schema=db.schema_name))
 
     async def distribute(request, model, action):
         auth.same_origin(request)

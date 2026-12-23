@@ -6,7 +6,7 @@
   const standalone = () => AppHeader.isStandalone(window);
   const request = (path, json) => GemapiEditing.send('/api/diagnostic'+path,
     json === undefined ? {} : {method:'POST',json});
-  let rights = {}, context = null, estimate = null, state = 'idle', busy = false, timer, pollGeneration = 0;
+  let rights = {}, context = null, estimate = null, state = 'idle', busy = false, timer, pollGeneration = 0, policyVersion = null;
   const labels = {ign:'IGN WMTS',ign_lidar:'IGN LiDAR',hubeau:'Hub’Eau',infoclimat:'Infoclimat',arome:'AROME',arpege:'ARPEGE',
     vigicrues:'Vigicrues',topage:'TOPAGE',mistral:'Mistral AI',https_business:'Certificat HTTPS'};
   const statusLabels = {ok:'Disponible',error:'Indisponible',not_configured:'Non configuré',not_verified:'Non vérifié'};
@@ -35,7 +35,7 @@
     <section><h3>Services externes</h3><dl data-services></dl><button type="button" class="app-modal-primary" data-probe>Vérifier la connectivité</button></section>
     <section><h3>Couverture LiDAR</h3><dl data-coverage></dl><button type="button" class="app-modal-primary" data-refresh>Actualiser le bilan</button></section>`);
   const management=modal('lidar-management-dialog','Gestion du LiDAR',`
-    <section><h3>Préchargement serveur à 50 cm</h3><p>SE et AH dotés d’une emprise déclarée. Les blocs déjà valides sont réutilisés.</p><dl data-coverage></dl>
+    <section><h3>Préchargement serveur à 50 cm</h3><p>SE et AH dotés d’une emprise déclarée. Les blocs déjà valides sont réutilisés.</p><div class="app-modal-actions lidar-buffer-settings"><label>Tampon commun de haute précision (m) <input data-buffer type="number" min="0" max="100" step="any" disabled></label><button type="button" class="secondary" data-save-buffer disabled>Enregistrer le tampon</button></div><dl data-coverage></dl>
     <div class="app-modal-actions"><button type="button" data-refresh class="secondary">Actualiser</button><button type="button" data-estimate class="secondary">Estimer les besoins</button><button type="button" data-start disabled>Précharger</button></div></section>
     <section><h3>Progression</h3><progress data-progress max="1" value="0"></progress><dl data-task></dl>
     <div class="app-modal-actions"><button type="button" data-stop class="secondary" disabled>Interrompre</button></div></section>`);
@@ -56,7 +56,7 @@
     rows(dialog.querySelector('[data-coverage]'),[
       ['SE admissibles / sans emprise',`${c.roots.SE.admissible} / ${c.roots.SE.sans_emprise}`],
       ['AH admissibles / sans emprise',`${c.roots.AH.admissible} / ${c.roots.AH.sans_emprise}`],
-      ['Surface utile',`${format.format(c.area_m2/10000)} ha`],['Blocs utiles',c.blocks],
+      ['Tampon commun',c.buffer_m==null?'—':`${format.format(c.buffer_m)} m`],['Surface utile',`${format.format(c.area_m2/10000)} ha`],['Blocs utiles',c.blocks],
       ['Blocs avec altitude',`${c.data} (dont ${c.partial_data} avec NoData)`],['Sans altitude',c.no_data],['Sans couverture connue',c.no_coverage],
       ['Manquants / invalides',`${c.missing} / ${c.invalid}`],['Couverture en blocs',c.block_coverage_percent==null?'—':`${c.block_coverage_percent} %`],
       ['Surface utile dans les blocs avec altitude',c.surface_in_data_blocks_percent==null?'—':`${c.surface_in_data_blocks_percent} %`],
@@ -81,6 +81,9 @@
     start.textContent=state==='paused'?'Reprendre':'Précharger';
     start.disabled=busy || running || !estimate?.fits || !rights.preload || state==='paused'&&!rights.control;
     management.querySelector('[data-stop]').disabled=state!=='running' || !rights.control;
+    const editable = !busy && !running && rights.preload && rights.control;
+    management.querySelector('[data-buffer]').disabled=!editable;
+    management.querySelector('[data-save-buffer]').disabled=!editable;
   }
   async function refreshTask(generation = pollGeneration) {
     if (generation !== pollGeneration || !management.open || !context || standalone()) return;
@@ -122,7 +125,21 @@
   manage.onclick=()=>{
     if ((!rights.preload && !rights.control)||standalone()||!context)return;
     $('#interface-settings').close();estimate=null;management.querySelector('[data-coverage]').replaceChildren();management.showModal();notice(management,'');updateButtons();void refreshTask();
+    void action(management,async current=>{const data=await GemapiEditing.send('/api/lidar/policy');if(current()){management.querySelector('[data-buffer]').value=data.buffer_m;policyVersion=data.policy_version;notice(management,'');}});
   };
+  management.querySelector('[data-save-buffer]').onclick=()=>action(management,async current=>{
+    const field=management.querySelector('[data-buffer]');
+    if (!field.reportValidity() || !Number.isFinite(field.valueAsNumber)) return;
+    const updated=await request('/lidar/policy',{buffer_m:field.valueAsNumber});
+    estimate=null;
+    if(current()){
+      field.value=updated.buffer_m;
+      management.querySelector('[data-coverage]').replaceChildren();
+      notice(management,'Tampon enregistré. Recalculer le bilan et actualiser les dossiers terrain concernés.');
+    }
+    if (policyVersion !== updated.policy_version) dispatchEvent(new Event('gemapi:patrimoine-lidar'));
+    policyVersion=updated.policy_version;
+  });
   management.querySelector('[data-estimate]').onclick=()=>action(management,async current=>{
     estimate=null;const data=await request('/lidar/estimate',{});if(current()){estimate=data;coverage(management,data);notice(management,data.fits?'Estimation à confirmer.':'Budget insuffisant ou indisponible.');}
   });

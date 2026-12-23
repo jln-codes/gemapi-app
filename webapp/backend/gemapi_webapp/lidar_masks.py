@@ -17,12 +17,12 @@ import psycopg
 from psycopg.pq import TransactionStatus
 
 from .database import read_business_crs
+from .lidar_policy import policy, valid_radius
 from .patrimoine_geometries import read_lidar_mask_sources
 
 VERSION = "LIDAR_MASK_V1"
 OUTPUT_SRID = 2154
-RADIUS_M = 0
-BUFFER_OPTIONS = None
+BUFFER_OPTIONS = "quad_segs=8"
 MAX_ENSEMBLES = 1024  # Defensive cardinality, paired with the 64 KiB HTTP budget.
 _SHAPES = frozenset({"MULTIPOLYGON"})
 _BLOCKING = frozenset({"SRID_INCONNU", "TYPE_INACCEPTE", "TOPOLOGIE_INVALIDE",
@@ -86,13 +86,14 @@ def _project_source(connection, ewkb, phase_counters=None):
         return srid, None, "TRANSFORMATION_IMPOSSIBLE"
 
 
-def _projected_polygon(connection, projected):
-    """Restitue les polygones déclarés sans tampon ni réparation."""
+def _projected_polygon(connection, projected, radius_m):
+    """Tampon métrique des seules géométries déclarées, sans modifier la source."""
     try:
         with connection.transaction():
             geometry, area, bounds, valid, shape, empty = connection.execute("""
                 WITH inputs AS MATERIALIZED (
-                    SELECT ordinal, ST_GeomFromEWKB(ewkb) AS geom
+                    SELECT ordinal, CASE WHEN %s = 0 THEN ST_GeomFromEWKB(ewkb)
+                         ELSE ST_Buffer(ST_GeomFromEWKB(ewkb), %s, %s) END AS geom
                     FROM unnest(%s::bytea[]) WITH ORDINALITY AS rows(ewkb, ordinal)
                 ), merged AS MATERIALIZED (
                     SELECT ST_UnaryUnion(ST_Collect(geom ORDER BY ordinal)) AS geom
@@ -105,7 +106,7 @@ def _projected_polygon(connection, projected):
                        ARRAY[ST_XMin(geom),ST_YMin(geom),ST_XMax(geom),ST_YMax(geom)],
                        ST_IsValid(geom), GeometryType(geom), ST_IsEmpty(geom)
                 FROM polygon
-            """, (projected,)).fetchone()
+            """, (radius_m, radius_m, BUFFER_OPTIONS, projected)).fetchone()
     except (psycopg.DataError, psycopg.InternalError):
         return None
     if (geometry is None or not valid or empty or shape != "MULTIPOLYGON"
@@ -116,7 +117,7 @@ def _projected_polygon(connection, projected):
 
 
 def calculate_lidar_masks(connection, *, systeme_ids=(), amenagement_ids=(),
-                          timings_out: dict | None = None, radius_m: float = RADIUS_M, schema=None,
+                          timings_out: dict | None = None, radius_m: float | None = None, schema=None,
                           deadline_ns: int | None = None) -> dict:
     """Calcule les masques SE/AH dans un seul snapshot métier borné.
 
@@ -126,8 +127,10 @@ temps facultatifs sont écrits dans `timings_out`, jamais dans le résultat
 déterministe. Aucun ensemble inexistant ni forme anomalique ne donne de masque
 partiel. Les géométries sources ne sont jamais modifiées.
     """
-    if radius_m != 0:
-        raise ValueError("Les emprises LiDAR déclarées ne comportent aucun tampon.")
+    if radius_m is None:
+        radius_m = policy()["buffer_m"]
+    if not valid_radius(radius_m):
+        raise ValueError("Le tampon LiDAR doit être compris entre 0 et 100 mètres.")
     systemes, amenagements = _selection(systeme_ids, amenagement_ids)
     schema = schema if schema is not None else os.getenv("DATABASE_SCHEMA", "gemapi")
     idle = connection.info.transaction_status == TransactionStatus.IDLE
@@ -186,7 +189,7 @@ partiel. Les géométries sources ne sont jamais modifiées.
             status = "ANOMALY" if any(item["code"] in _BLOCKING for item in diagnostics) else "EMPTY"
             geometry = area = bbox = None
             if status != "ANOMALY" and usable:
-                result = _projected_polygon(connection, usable)
+                result = _projected_polygon(connection, usable, radius_m)
                 if result is None:
                     status = "ANOMALY"
                     diagnostics.append({"code": "CALCUL_INEXPLOITABLE", "resource": kind,

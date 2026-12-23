@@ -15,6 +15,23 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
         self.assertEqual(response.status_code, status, response.text)
         return response.json()
 
+    def test_progressive_basemap_coverage(self):
+        with self.login("lecture") as client:
+            full = self.perimeter(client, [], tout=True, historique=False, photos_par_album=0, fonds=True)
+            cover = full["couverture_fonds"]
+            self.assertTrue(cover["territoire"])
+            self.assertTrue(cover["intermediaire"])
+            self.assertTrue(cover["precis"])
+            self.assertIn(cover["buffer_m"], range(101))
+            self.assertEqual(len([row for row in cover["sans_emprise"] if row["famille"] in ("systemes","ah")]), 2)
+            absent = [{"famille": row["famille"], "id": row["id"]} for row in cover["sans_emprise"]
+                      if row["famille"] in ("systemes","ah")]
+            partial = self.perimeter(client, absent, historique=False, photos_par_album=0, fonds=True)["couverture_fonds"]
+            self.assertIsNone(partial["precis"])
+            self.assertTrue(partial["intermediaire"])
+            self.assertEqual(partial["territoire"], cover["territoire"])
+            self.perimeter(client, [], tout=True, fonds=True, status=422)
+
     def test_strict_scope_multi_choice_and_page(self):
         digue, systeme, cours_eau = self.admin.execute("""
             SELECT id, systeme_endiguement_id, cours_eau_id FROM digues

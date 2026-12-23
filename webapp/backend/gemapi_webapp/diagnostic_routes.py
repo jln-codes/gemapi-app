@@ -13,11 +13,11 @@ import httpx
 import psycopg
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from gemapi.compatibility import MODEL_RELEASE, MODEL_SIGNATURE, MODEL_STRUCTURE, MODEL_VERSION
-from . import diagnostic_external as external, lidar_preload, lidar_distribution, map_reads
+from . import diagnostic_external as external, lidar_preload, lidar_distribution, lidar_policy, map_reads
 from .inspect_photo_storage import bounded_storage
 from .rain_cache import RainCache
 
@@ -174,6 +174,11 @@ class Confirmation(BaseModel):
     estimation: UUID
 
 
+class BufferSetting(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    buffer_m: float = Field(strict=True, ge=0, le=100, allow_inf_nan=False)
+
+
 def register_diagnostic(app, auth, app_version, build_id, preload):
     probes = Probes()
 
@@ -245,6 +250,16 @@ def register_diagnostic(app, auth, app_version, build_id, preload):
     async def estimate(request: Request):
         auth.same_origin(request)
         return await coverage(request, True)
+
+    @app.post(ROOT+'/lidar/policy')
+    async def change_policy(request: Request):
+        auth.same_origin(request)
+        change = await lidar_distribution.read_lidar_distribution_request(request, BufferSetting)
+        rights, _ = await run_in_threadpool(access, request, ('preload', 'control'))
+        if not (rights['preload'] and rights['control']):
+            fail(403, 'Habilitations de préchargement et de contrôle requises.')
+        result = await run_in_threadpool(lidar_policy.set_buffer, change.buffer_m)
+        return response(result)
 
     @app.get(ROOT+'/lidar/task')
     async def task(request: Request):

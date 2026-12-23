@@ -166,7 +166,16 @@ def main():
                                          ("precedent-a", (1200, 1200)), ("site", (900, 1600))):
                         ImageOps.fit(picture, size).save(media / "photos" / f"recette-{suffix}.jpg")
             env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
-                     GEMAPI_TEST_PASSWORD=Fixture.password)
+                     GEMAPI_TEST_PASSWORD=Fixture.password,
+                     ENVIRONMENT_CACHE_ROOT=str(Path(folder)/"environment"))
+            if any(name.endswith("gemapi-fonds-terrain.spec.js") for name in sys.argv[1:]):
+                # Emprise de qualification bornée, sans modifier Montagny distribué.
+                Fixture.admin.execute("""UPDATE contour_administratif
+                    SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,800800,6500800,2154));
+                    INSERT INTO systemes(designation,date_debut,geom)
+                    VALUES('SE témoin fonds','2024-01-01',ST_Multi(ST_MakeEnvelope(800350,6500350,800450,6500450,2154)))""")
+                lon,lat=Fixture.admin.execute("SELECT ST_X(g),ST_Y(g) FROM (SELECT ST_Transform(ST_SetSRID(ST_Point(800400,6500400),2154),4326) g) q").fetchone()
+                env.update(GEMAPI_TEST_FONDS_POSITION=f"{lat},{lon}")
             if any(name.endswith("gemapi-diagnostic.spec.js") for name in sys.argv[1:]):
                 # Only this disposable browser qualification changes the extent scenario.
                 Fixture.admin.execute("""UPDATE systemes SET geom=NULL; UPDATE ah SET geom=NULL;

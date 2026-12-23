@@ -7,6 +7,7 @@
   "use strict";
 
   const MAX_DOWNLOAD_TILES = 5000;
+  const MAX_PLAN_TILES = 250000;
   const AVERAGE_BYTES = Object.freeze({ webp: 28000, png: 52000, jpeg: 45000 });
   const RETRIES = 2;
   const TIMEOUT_MS = 8000;
@@ -18,42 +19,6 @@
     const radians = Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI / 180;
     return [Math.max(0, Math.min(n, (lon + 180) / 360 * n)),
       Math.max(0, Math.min(n, (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2 * n))];
-  }
-
-  function inRing(point, ring) {
-    let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i], b = ring[j];
-      if ((a[1] > point[1]) !== (b[1] > point[1]) &&
-          point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
-    }
-    return inside;
-  }
-
-  function segmentCrossesBox(a, b, x, y) {
-    const inside = (p) => p[0] >= x && p[0] <= x + 1 && p[1] >= y && p[1] <= y + 1;
-    if (inside(a) || inside(b)) return true;
-    const edges = [ [[x, y], [x + 1, y]], [[x + 1, y], [x + 1, y + 1]],
-      [[x + 1, y + 1], [x, y + 1]], [[x, y + 1], [x, y]] ];
-    const orientation = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-    for (const [c, d] of edges) {
-      const ab1 = orientation(a, b, c), ab2 = orientation(a, b, d);
-      const cd1 = orientation(c, d, a), cd2 = orientation(c, d, b);
-      if (ab1 * ab2 <= 0 && cd1 * cd2 <= 0) return true;
-    }
-    return false;
-  }
-
-  function tileIntersectsPolygon(x, y, polygon) {
-    const corners = [[x + 0.5, y + 0.5], [x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
-    if (corners.some((point) => inRing(point, polygon[0]) &&
-        !polygon.slice(1).some((hole) => inRing(point, hole)))) return true;
-    for (const ring of polygon) {
-      for (let i = 1; i < ring.length; i++) {
-        if (segmentCrossesBox(ring[i - 1], ring[i], x, y)) return true;
-      }
-    }
-    return false;
   }
 
   function polygonsAtZoom(geometry, zoom) {
@@ -77,21 +42,28 @@
     });
   }
 
-  function scanlineRanges(ring, row) {
-    const result = [];
-    for (const sample of [row + 0.001, row + 0.5, row + 0.999]) {
-      const crossings = [];
-      for (let i = 1; i < ring.length; i++) {
-        const a = ring[i - 1], b = ring[i];
-        if ((a[1] > sample) !== (b[1] > sample)) {
-          crossings.push(a[0] + (sample - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+  // Toute tuile qui touche un bord du polygone ou dont le centre est
+  // intérieur intersecte le polygone. Les trous participent à la parité.
+  function scanlineRanges(polygon, row) {
+    const ranges=[], crossings=[];
+    for (const ring of polygon) {
+      for (let i=1;i<ring.length;i++) {
+        const [a,b]=[ring[i-1],ring[i]];
+        if (Math.max(a[1],b[1])<row || Math.min(a[1],b[1])>row+1) continue;
+        if (a[1]===b[1]) {
+          ranges.push([Math.ceil(Math.min(a[0],b[0]))-1,Math.floor(Math.max(a[0],b[0]))]);
+          continue;
         }
+        const at=y=>a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]);
+        const x1=at(Math.max(row,Math.min(a[1],b[1]))),x2=at(Math.min(row+1,Math.max(a[1],b[1])));
+        ranges.push([Math.ceil(Math.min(x1,x2))-1,Math.floor(Math.max(x1,x2))]);
+        if ((a[1]>row+.5)!==(b[1]>row+.5)) crossings.push(at(row+.5));
       }
-      crossings.sort((a, b) => a - b);
-      for (let i = 0; i + 1 < crossings.length; i += 2) result.push([crossings[i], crossings[i + 1]]);
     }
-    for (const point of ring) if (point[1] >= row && point[1] <= row + 1) result.push([point[0], point[0]]);
-    return result;
+    crossings.sort((a,b)=>a-b);
+    for (let i=0;i+1<crossings.length;i+=2)
+      ranges.push([Math.ceil(crossings[i]-.5),Math.floor(crossings[i+1]-.5)]);
+    return ranges;
   }
 
   function planTiles({ bounds, geometry = null, zoomMin, zoomMax, maxTiles = MAX_DOWNLOAD_TILES }) {
@@ -100,7 +72,7 @@
         bounds[1] < -MAX_LAT || bounds[3] > MAX_LAT || bounds[1] >= bounds[3] ||
         !Number.isSafeInteger(zoomMin) || !Number.isSafeInteger(zoomMax) ||
         zoomMin < 0 || zoomMax > 30 || zoomMin > zoomMax ||
-        !Number.isSafeInteger(maxTiles) || maxTiles < 1 || maxTiles > storage.MAX_TILES) {
+        !Number.isSafeInteger(maxTiles) || maxTiles < 1 || maxTiles > MAX_PLAN_TILES) {
       throw new TypeError("Emprise ou plage de zoom invalide.");
     }
     const keys = new Set(), byZoom = {};
@@ -108,18 +80,18 @@
       const n = 2 ** z;
       const [west, north] = worldPoint(bounds[0], bounds[3], z);
       const [east, south] = worldPoint(bounds[2], bounds[1], z);
-      const minX = Math.max(0, Math.floor(west)), maxX = Math.min(n - 1, Math.floor(east));
-      const minY = Math.max(0, Math.floor(north)), maxY = Math.min(n - 1, Math.floor(south));
+      const minX = Math.max(0, Math.ceil(west)-1), maxX = Math.min(n - 1, Math.floor(east));
+      const minY = Math.max(0, Math.ceil(north)-1), maxY = Math.min(n - 1, Math.floor(south));
       const polygons = polygonsAtZoom(geometry, z);
       let count = 0;
       for (let y = minY; y <= maxY; y++) {
         const candidates = new Set();
         if (polygons) {
           for (const polygon of polygons) {
-            for (const [lo, hi] of scanlineRanges(polygon[0], y)) {
-              for (let x = Math.max(minX, Math.floor(lo) - 1); x <= Math.min(maxX, Math.floor(hi) + 1); x++) {
+            for (const [lo, hi] of scanlineRanges(polygon, y)) {
+              for (let x = Math.max(minX, lo); x <= Math.min(maxX, hi); x++) {
                 candidates.add(x);
-                if (candidates.size + keys.size > maxTiles * 8) throw new RangeError("Zone trop étendue pour un paquet.");
+                if (candidates.size + keys.size > maxTiles) throw new RangeError("Zone trop étendue pour un paquet.");
               }
             }
           }
@@ -128,7 +100,6 @@
           for (let x = minX; x <= maxX; x++) candidates.add(x);
         }
         for (const x of candidates) {
-          if (polygons && !polygons.some((polygon) => tileIntersectsPolygon(x, y, polygon))) continue;
           const key = `${z}/${x}/${y}`;
           if (!keys.has(key)) { keys.add(key); count++; }
           if (keys.size > maxTiles) throw new RangeError("Zone trop étendue pour un paquet.");
@@ -137,6 +108,35 @@
       byZoom[z] = count;
     }
     return { keys: [...keys], byZoom, count: keys.size, bounds: [...bounds], zoomMin, zoomMax };
+  }
+
+  function geometryBounds(geometry) {
+    let west=Infinity,south=Infinity,east=-Infinity,north=-Infinity;
+    function visit(value) {
+      if (!Array.isArray(value)) return;
+      if (typeof value[0] === "number") {
+        west=Math.min(west,value[0]); south=Math.min(south,value[1]);
+        east=Math.max(east,value[0]); north=Math.max(north,value[1]); return;
+      }
+      value.forEach(visit);
+    }
+    visit(geometry?.coordinates);
+    if (![west,south,east,north].every(Number.isFinite)) throw new Error("Emprise cartographique invalide.");
+    return [west,south,east,north];
+  }
+
+  function progressivePlan(coverage, entry, maxTiles=MAX_PLAN_TILES) {
+    const bands = [[coverage.territoire,0,14],[coverage.intermediaire,15,16],[coverage.precis,17,entry.zoom.native_max]];
+    const keys=[], byZoom={};
+    for (const [geometry,low,high] of bands) {
+      const min=Math.max(low,entry.zoom.native_min,entry.offline.min_zoom);
+      const max=Math.min(high,entry.zoom.native_max,entry.offline.max_zoom);
+      if (!geometry || min>max) continue;
+      const plan=planTiles({geometry,bounds:geometryBounds(geometry),zoomMin:min,zoomMax:max,maxTiles:maxTiles-keys.length});
+      for (const key of plan.keys) keys.push(key);
+      Object.assign(byZoom,plan.byZoom);
+    }
+    return {keys,byZoom,count:keys.length,bounds:geometryBounds(coverage.territoire),zoomMin:entry.zoom.native_min,zoomMax:entry.zoom.native_max};
   }
 
   async function estimateStorage(plan, format, storageManager, { reserveBytes = 100 * 1024 * 1024 } = {}) {
@@ -190,6 +190,13 @@
       throw new TypeError("Gestionnaire de téléchargements invalide.");
     }
     const running = new Map();
+    let nextRequest = 0;
+    async function pace(signal) {
+      const target = Math.max(Date.now(), nextRequest);
+      nextRequest = target + 100;
+      if (target > Date.now()) await new Promise(resolve=>setTimeout(resolve,target-Date.now()));
+      if (signal.aborted) throw new DOMException("Téléchargement interrompu.", "AbortError");
+    }
     async function requestPersistence() {
       return typeof storageManager?.persist === "function" ? storageManager.persist() : false;
     }
@@ -231,14 +238,22 @@
         const timeout = new AbortController();
         const abort = () => timeout.abort();
         signal.addEventListener("abort", abort, { once: true });
-        const timer = setTimeout(() => timeout.abort(), timeoutMs);
+        let timer;
         try {
+          await pace(signal);
+          timer = setTimeout(() => timeout.abort(), timeoutMs);
+          if (timeout.signal.aborted) throw new DOMException("Téléchargement interrompu.", "AbortError");
           const response = await fetchImpl(tileUrl(manifest, key), {
             signal: timeout.signal, credentials: "same-origin", cache: "no-store",
           });
           if (response.ok) return response;
           const error = new Error(`Tuile HTTP ${response.status}`);
           error.status = response.status;
+          if (response.status===429) {
+            const seconds=Number(response.headers.get("Retry-After"));
+            if (Number.isFinite(seconds) && seconds>30) throw Object.assign(new Error("Limite du fournisseur ; reprendre ultérieurement."),{status:403});
+            nextRequest=Math.max(nextRequest,Date.now()+1000*Math.max(5,Number.isFinite(seconds)?seconds:5));
+          }
           if (![429, 500, 503].includes(response.status)) throw error;
           lastError = error;
         } catch (error) {
@@ -330,6 +345,6 @@
       isRunning: (id) => running.has(id) };
   }
 
-  return { planTiles, estimateStorage, sourceTemplate, generationFor, createManager,
-    MAX_DOWNLOAD_TILES, AVERAGE_BYTES };
+  return { planTiles, progressivePlan, geometryBounds, estimateStorage, sourceTemplate, generationFor, createManager,
+    MAX_DOWNLOAD_TILES, MAX_PLAN_TILES, AVERAGE_BYTES };
 });

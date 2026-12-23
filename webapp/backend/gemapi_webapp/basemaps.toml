@@ -20,8 +20,8 @@ server_pdf = true
 
 [basemaps.offline]
 required = true
-status = "planned"
-retention = "review-required"
+status = "available"
+retention = "authorized"
 min_zoom = 0
 max_zoom = 18
 
@@ -60,8 +60,8 @@ server_pdf = false
 
 [basemaps.offline]
 required = true
-status = "planned"
-retention = "review-required"
+status = "available"
+retention = "authorized"
 min_zoom = 0
 max_zoom = 19
 
@@ -99,7 +99,7 @@ server_pdf = false
 
 [basemaps.offline]
 required = true
-status = "planned"
-retention = "review-required"
+status = "available"
+retention = "authorized"
 min_zoom = 6
 max_zoom = 19

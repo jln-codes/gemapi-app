@@ -298,13 +298,14 @@ test("offline without a package makes no network request and exposes package ava
   await h.selector.start();
   assert.deepEqual(h.requested, []);
   assert.equal(h.selector.getActive(), null);
-  assert.match(h.root.children[2].textContent, /Aucun paquet/);
+  assert.match(h.root.children[2].textContent, /Fond sélectionné indisponible/);
   h.localState({ catalogue: catalogue(["ign-epure", "ign-plan"]), packages: {
     "ign-plan": { url: "https://app.test/__offline-basemaps/pkg/{z}/{x}/{y}.png",
       options: { minZoom: 0, maxNativeZoom: 19, maxZoom: 20 } },
   } });
   await h.selector.refresh();
-  assert.equal(h.selector.getActive().id, "ign-plan");
+  assert.equal(h.selector.getActive(), null);
+  assert.equal(await h.selector.select("ign-plan"), true);
   assert.match(h.selector.getActive().url, /\/\{z\}\/\{x\}\/\{y\}\.png$/);
   assert.equal(h.root.children[1].children[0].disabled, true);
   assert.equal(h.root.children[1].children[1].disabled, false);
@@ -373,7 +374,7 @@ test("les boutons radio de la légende sélectionne uniquement les paquets dispo
   assert.deepEqual(panel.children.map(label => {
     const [radio] = label.children;
     return [radio.type, radio.value, radio.disabled, radio.checked];
-  }), [["radio", "ign-epure", true, false], ["radio", "ign-plan", false, true]]);
+  }), [["radio", "ign-epure", true, false], ["radio", "ign-plan", false, false]]);
   assert.match(panel.children[1].children[1], /couverture partielle/);
   assert.equal(h.requested.length + h.tilejson.length, 0);
 });

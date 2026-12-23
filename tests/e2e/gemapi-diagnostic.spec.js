@@ -8,7 +8,7 @@ test.use({trace:'off'});
 test.afterEach(closeTestSession);
 
 test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({page,context,baseURL},info)=>{
-  test.setTimeout(180000);
+  test.setTimeout(300000);
   await context.route('**/*',route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
   await page.setViewportSize({width:1280,height:850});
   await page.goto('/');await enterSession(page,'gestion');
@@ -42,6 +42,17 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await page.screenshot({path:info.outputPath('diagnostic-sombre.png')});
   await diagnostic.getByRole('button',{name:'Fermer'}).click();
   await showManagement();
+  const buffer=management.getByLabel('Tampon commun de haute précision (m)');
+  await expect(buffer).toHaveValue('25');
+  await buffer.fill('100');
+  await management.getByRole('button',{name:'Enregistrer le tampon'}).click();
+  await expect(management.locator('[data-status]')).toContainText('Tampon enregistré');
+  await expect(buffer).toHaveValue('100');
+  await buffer.fill('25');
+  await management.getByRole('button',{name:'Enregistrer le tampon'}).click();
+  await expect(management.locator('[data-status]')).toContainText('Tampon enregistré');
+  await expect(buffer).toHaveValue('25');
+  await page.screenshot({path:info.outputPath('tampon-commun.png')});
   await expect(management.getByRole('button',{name:'Précharger'})).toBeDisabled();
   await management.getByRole('button',{name:'Estimer les besoins'}).click();
   await expect(management.getByRole('button',{name:'Précharger'})).toBeEnabled({timeout:45000});
@@ -86,7 +97,7 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await page.locator('#estimate-offline').click();
   await expect(page.locator('#field-estimate')).toContainText('LiDAR 50 cm',{timeout:45000});
   await page.locator('#prepare-offline').click();
-  await expect(page.locator('#offline-status')).toContainText('Préparation terminée',{timeout:60000});
+  await expect(page.locator('#offline-status')).toContainText('Préparation terminée',{timeout:150000});
   expect(fs.readFileSync(process.env.GEMAPI_TEST_LIDAR_REQUESTS,'utf8')).toBe(before);
   await page.screenshot({path:info.outputPath('terrain-reutilisation.png')});
 });

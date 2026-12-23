@@ -211,10 +211,10 @@
         throw new Error("Le périmètre ne correspond plus à la session.");
     }
 
-    async function estimate(choice, photoLimit, request, isCurrent, scope = {}) {
+    async function estimate(choice, photoLimit, request, isCurrent, scope = {}, withBasemaps = false) {
       writable();
       if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
-      const manifest = await request({choix: choice, ...scope, photos_par_album: photoLimit});
+      const manifest = await request({choix: choice, ...scope, photos_par_album: photoLimit, ...(withBasemaps && {fonds:true})});
       verifyManifest(manifest, isCurrent);
       const { estimation } = manifest;
       if (!Array.isArray(estimation?.originaux))
@@ -228,7 +228,7 @@
         if (stored?.version === plan.version && stored.blob.size === plan.octets) cached += plan.octets;
       }
       verifyManifest(manifest, isCurrent);
-      return {choice, scope, photoLimit, manifest, available, cached};
+      return {choice, scope, photoLimit, manifest, available, cached, withBasemaps};
     }
 
     async function prepare(plan, request, { isCurrent, readOriginal, onProgress = () => {}, catalogue, incremental = false }) {
@@ -237,10 +237,11 @@
       const selection = {choix:choice,...scope};
       verifyManifest(manifest, isCurrent);
       const previous = await readActive();
-      const confirmation = incremental ? manifest : await request({...selection, photos_par_album: plan.photoLimit});
+      const confirmation = incremental ? manifest : await request({...selection, photos_par_album: plan.photoLimit, ...(plan.withBasemaps && {fonds:true})});
       verifyManifest(confirmation, isCurrent);
       if (confirmation.empreinte !== manifest.empreinte ||
-          JSON.stringify(confirmation.estimation) !== JSON.stringify(manifest.estimation))
+          JSON.stringify(confirmation.estimation) !== JSON.stringify(manifest.estimation) ||
+          JSON.stringify(confirmation.couverture_fonds) !== JSON.stringify(manifest.couverture_fonds))
         throw new Error("Le périmètre a changé depuis l’estimation. Actualisez le bilan.");
       const generation = crypto.randomUUID();
       const reuse = previous;

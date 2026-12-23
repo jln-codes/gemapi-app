@@ -23,13 +23,14 @@ const selection = [se];
 
 // Candidats fondés exclusivement sur les emprises déclarées qualifiées.
 const source = () => [{...se,bbox:[270,540,380,680]}];
-test('visible SE/AH use declared extents without buffering', () => {
+test('visible SE/AH use declared extents and the configured margin', () => {
   const data = source();
   data.push({...data[0]});
   const ah = {type:'AH',id:'77777777-7777-4777-8777-777777777777'};
   data.push({...ah,bbox:[1000,1000,1100,1100]});
   assert.deepEqual(visibleEnsembles(data,[260,520,400,700]),selection);
   assert.deepEqual(visibleEnsembles(data,[395,550,420,560]),[]);
+  assert.deepEqual(visibleEnsembles(data,[395,550,420,560],25),selection);
   assert.deepEqual(visibleEnsembles(data,[1010,1010,1050,1050]),[ah]);
   assert.deepEqual(visibleEnsembles([],[260,520,400,700]),[]);
   assert.throws(()=>visibleEnsembles({hierarchy:{},geometries:{}},[260,520,400,700]),/indisponibles/);
@@ -47,7 +48,7 @@ test('shared cartographic persistence isolates numeric LiDAR plans and checks in
   const records = persistence();
   const store = createLidarStore({ core, persistence: records, cryptoImpl: webcrypto,
     maxBytes: 1024, now: () => 10 });
-  const plan = { policy_version: 2, buffer_m: 0, version: 'LIDAR_DISTRIBUTION_V2', grid_id: store.GRID, crs: 'EPSG:2154', blocks: [block],
+  const plan = { policy_version: 3, buffer_m: 25, version: 'LIDAR_DISTRIBUTION_V2', grid_id: store.GRID, crs: 'EPSG:2154', blocks: [block],
     mask: { type: 'MultiPolygon', coordinates: [[[[256,512],[512,512],[512,768],[256,768],[256,512]]]] },
     ensembles: [{ ...se, status: 'READY' }] };
   const bbox = [260, 520, 400, 700];
@@ -79,13 +80,16 @@ test('shared cartographic persistence isolates numeric LiDAR plans and checks in
 
 test('buffer revision invalidates older plans even when an old response arrives late; raw block stays reusable', async () => {
  const records=persistence(),store=createLidarStore({core,persistence:records,cryptoImpl:webcrypto,now:()=>10});
- const plan={version:'LIDAR_DISTRIBUTION_V2',grid_id:store.GRID,crs:'EPSG:2154',policy_version:2,buffer_m:0,
+ const plan={version:'LIDAR_DISTRIBUTION_V2',grid_id:store.GRID,crs:'EPSG:2154',policy_version:3,buffer_m:25,
   blocks:[block],mask:{type:'MultiPolygon',coordinates:[]},ensembles:[{...se,status:'READY'}]};
  const bbox=[260,520,400,700];
  await store.putBlock(contextA,block,new Uint8Array([73,73,1,2,3,4,5,6]).buffer);
  await store.putPlan(contextA,selection,bbox,plan);
  await assert.rejects(store.putPlan(contextA,selection,bbox,{...plan,policy_version:1,buffer_m:25})); // ancien plan tamponné
- assert.equal((await store.findPlan(contextA,null,bbox)).policy_version,2);
+ await store.putPlan(contextA,selection,bbox,{...plan,policy_version:4,buffer_m:100});
+ await store.putPlan(contextA,selection,bbox,plan); // réponse antérieure tardive
+ assert.equal((await store.findPlan(contextA,null,bbox)).policy_version,4);
+ assert.equal((await store.findPlan(contextA,null,bbox)).buffer_m,100);
  assert.equal((await store.getBlock(contextA,block)).bytes.byteLength,8);
  assert.equal(await store.findPlan(contextB,null,bbox),null);
  await store.invalidateViewPlans(contextA);
@@ -97,7 +101,7 @@ test('une sélection sans emprise ne déclenche aucun plan ni acquisition', asyn
   const {estimateMission}=require('../webapp/frontend/js/lidar-map.js');
   const store=createLidarStore({core,persistence:persistence(),cryptoImpl:webcrypto});
   const runtime={context:{key:contextA},fetch:()=>{throw new Error('Aucun appel réseau attendu');}};
-  const mission=await estimateMission({runtime,ensembles:[se],extents:[],policy:{contract_version:1,policy_version:2,buffer_m:0},store,core});
+  const mission=await estimateMission({runtime,ensembles:[se],extents:[],policy:{contract_version:1,policy_version:3,buffer_m:25},store,core});
   assert.equal(mission.empty,1);assert.equal(mission.plans.length,0);assert.equal(mission.blocks.size,0);
 });
 
@@ -117,9 +121,9 @@ test('la mission native partitionne les plans trop volumineux, déduplique et r�
   const runtime={context:{key:contextA},fetch:async(url,options)=>{
     const request=JSON.parse(options.body); calls.push(request);
     const plan=planner.plan({masks:{version:'LIDAR_MASK_V1',crs:'EPSG:2154',masks:[mask]},view:request.vue});
-    return new Response(JSON.stringify({...plan,policy_version:2,buffer_m:0,ensembles:request.ensembles.map(row=>({...row,status:'READY'}))}));
+    return new Response(JSON.stringify({...plan,policy_version:3,buffer_m:25,ensembles:request.ensembles.map(row=>({...row,status:'READY'}))}));
   }};
-  const input={runtime,ensembles:[se,ah],extents:[{...se,bbox},{...ah,bbox}],policy:{contract_version:1,policy_version:2,buffer_m:0},store,core};
+  const input={runtime,ensembles:[se,ah],extents:[{...se,bbox},{...ah,bbox}],policy:{contract_version:1,policy_version:3,buffer_m:25},store,core};
   const mission=await estimateMission(input);
   assert.ok(calls.length>1);
   assert.ok(mission.plans.every(({plan})=>plan.level===0 && plan.resolution_m===.5 && core.validatePlan(plan)<=core.MAX_VIEW_BYTES));
@@ -161,7 +165,7 @@ test('la mission native partitionne les plans trop volumineux, déduplique et r�
 
 test('les plans préparés restent disponibles au-delà de quarante fenêtres et les acquisitions échouées ne les évinceraient pas',async()=>{
   const records=persistence(),store=createLidarStore({core,persistence:records,cryptoImpl:webcrypto,maxBytes:12});
-  const plan={policy_version:2,buffer_m:0,version:'LIDAR_DISTRIBUTION_V2',grid_id:store.GRID,crs:'EPSG:2154',
+  const plan={policy_version:3,buffer_m:25,version:'LIDAR_DISTRIBUTION_V2',grid_id:store.GRID,crs:'EPSG:2154',
     generation:'g1',level:0,blocks:[block],mask:{type:'MultiPolygon',coordinates:[]},ensembles:[{...se,status:'READY'}]};
   const mission={key:'a'.repeat(64),expected:42};
   for(let i=0;i<42;i++) await store.putPlan(contextA,selection,[256+i,512,512+i,768],plan,mission.key);

@@ -268,6 +268,7 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
     const catalogue=await loadCacheProducts(require('node:url').pathToFileURL(path.resolve('webapp/backend/gemapi_webapp/cartographic_caches.json')));
     const distribution=createLidarDistribution({getBlock(){throw new Error('Aucun appel IGN');}},catalogue.products.get('ign-lidar-hd-mnt'));
     const extents=await page.evaluate(()=>GemapiEditing.send('/api/lidar/emprises'));
+    const policy=await page.evaluate(()=>GemapiEditing.send('/api/lidar/policy'));
     const area = row=>(row.bbox[2]-row.bbox[0])*(row.bbox[3]-row.bbox[1]);
     const root=extents.filter(row=>row.type==='SE').sort((a,b)=>area(a)-area(b))[0];
     const blocks=new Map(),reads=new Map();let rejectOnce=true,missingId,noCoverageId;
@@ -283,7 +284,7 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
       }
       const plan=distribution.plan({masks:masks.get(selection),view:body.vue});
       for (const block of plan.blocks) blocks.set(block.id,block);
-      await route.fulfill({json:{...plan,policy_version:2,buffer_m:0,ensembles:masks.get(selection).masks.map(({type,id,status})=>({type,id,status}))}});
+      await route.fulfill({json:{...plan,policy_version:policy.policy_version,buffer_m:policy.buffer_m,ensembles:masks.get(selection).masks.map(({type,id,status})=>({type,id,status}))}});
     });
     await context.route('**/api/lidar/blocks/v1/read',async route=>{
       const {bloc}=route.request().postDataJSON();
