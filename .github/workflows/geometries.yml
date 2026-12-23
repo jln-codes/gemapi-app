@@ -48,6 +48,7 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-environnement.spec.js gemapi-rename.spec.js gemapi-photo-offline-date.spec.js
       - name: Qualifier le diagnostic et le préchargement natif LiDAR
         run: |
+          mkdir -p audits
           node --test services/plan-ign-raster/lidar-*.test.mjs services/plan-ign-raster/cache-{admin,settings}.test.mjs services/plan-ign-raster/{file-cache,storage-observation}.test.mjs
           python -m pytest -q webapp/tests/test_diagnostic_external.py webapp/tests/test_app_header.py
           PYTHONPATH=tests/model python -m unittest test_diagnostic
