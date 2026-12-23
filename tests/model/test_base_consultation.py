@@ -280,7 +280,8 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             photo_query = payload("photos", ("photos", "designation"))
             for root, definition, count, spatial in [
                     ("prestations", req, len(wanted), True), ("photos", photo_query, 143, True),
-                    ("systemes", payload("systemes", ("systemes","designation")), 4, False)]:
+                    ("systemes", payload("systemes", ("systemes","designation")), 4, True),
+                    ("ah", payload("ah", ("ah","designation")), 5, True)]:
                 res = c.post("/api/data/export-gpkg",json=definition)
                 self.assertEqual(res.status_code,200)
                 with tempfile.TemporaryDirectory() as folder:
@@ -292,10 +293,11 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                         self.assertEqual(srids, [(2154,)] if spatial else [])
                         if not spatial:
                             self.assertEqual(db.execute("SELECT DISTINCT origine_localisation FROM vue_resultats").fetchall(),[("aucune",)])
-                        if root == "prestations":
-                            import json
-                            self.assertEqual([json.loads(r[0])[0] for r in db.execute("SELECT prestations_ids FROM vue_resultats ORDER BY ligne")],
-                                             [r["id"] for r in wanted])
+                        if root in ("prestations", "systemes", "ah"):
+                            if root == "prestations":
+                                import json
+                                self.assertEqual([json.loads(r[0])[0] for r in db.execute("SELECT prestations_ids FROM vue_resultats ORDER BY ligne")],
+                                                 [r["id"] for r in wanted])
                             from osgeo import ogr
                             dataset = ogr.Open(str(path))
                             exported = {}
@@ -303,8 +305,11 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                                 if layer.GetName() != "vue_resultats":
                                     for feature in layer:
                                         exported[feature.GetField("id_objet")] = bytes(feature.GetGeometryRef().ExportToWkb(ogr.wkbNDR))
-                            expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations WHERE id=ANY(%s::uuid[])",
-                                                          ([r["id"] for r in wanted],)).fetchall()
+                            if root == "prestations":
+                                expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations WHERE id=ANY(%s::uuid[])",
+                                                              ([r["id"] for r in wanted],)).fetchall()
+                            else:
+                                expected = self.admin.execute(sql.SQL("SELECT id::text, ST_AsBinary(geom,'NDR') FROM {} WHERE geom IS NOT NULL").format(sql.Identifier(root))).fetchall()
                             self.assertEqual(exported, dict(expected))
 
     def test_invalid_view_filters_never_widen_queries_or_exports(self):

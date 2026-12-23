@@ -34,7 +34,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
                 self.assertIn(refused.status_code,(401,403))
                 self.assertNotIn("private_response",refused.text)
 
-    def test_lidar_uses_individual_rights_and_physical_descendants(self):
+    def test_lidar_uses_individual_rights_and_declared_extents(self):
         for user in ("lecture", "prestation", "patrimoine"):
             with self.login(user) as client:
                 response = client.get("/api/lidar/emprises")
@@ -46,9 +46,9 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 result = response.json()
                 self.assertEqual(result["crs"], "EPSG:2154")
-                self.assertEqual(result["radius_m"], 25)
+                self.assertEqual(result["radius_m"], 0)
                 kinds = {c["resource"] for m in result["masks"] for c in m["contributors"]}
-                self.assertEqual(kinds, {"PARTIE_PHYSIQUE", "DIGUE", "SECTION", "OUVRAGE", "ZONE_STOCKAGE"})
+                self.assertEqual(kinds, {"SE", "AH"})
                 self.assertTrue(all(m["status"] == "READY" for m in result["masks"]))
                 self.assertIn("no-store", response.headers["cache-control"])
                 self.assertEqual(client.post("/api/lidar/masks/v1", json={"ensembles":selection},
@@ -60,7 +60,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
         from gemapi_webapp import lidar_distribution
         from gemapi_webapp.lidar_masks import _project_source
         for srid in (2154, 3950):
-            geometry = self.admin.execute("SELECT ST_AsEWKB(ST_Transform(ST_SetSRID(ST_Point(4.7,45.6),4326),%s))",
+            geometry = self.admin.execute("SELECT ST_AsEWKB(ST_Transform(ST_Multi(ST_MakeEnvelope(4.7,45.6,4.71,45.61,4326)),%s))",
                                           (srid,)).fetchone()[0]
             actual, projected, error = _project_source(self.admin, geometry)
             self.assertEqual((actual, error), (srid, None))
@@ -70,7 +70,7 @@ class ServicesTest(DisposableDemo, unittest.TestCase):
         with self.login("relief_test") as client, patch.dict(os.environ,{
                 "BASEMAP_RASTER_URL":"http://renderer.test", "LIDAR_INTERNAL_TOKEN":secrets.token_urlsafe(36)}):
             row = client.get("/api/lidar/emprises").json()[0]
-            body = {"ensembles":[{"type":row["type"],"id":row["id"]}],"policy_version":1,
+            body = {"ensembles":[{"type":row["type"],"id":row["id"]}],"policy_version":2,
                     "vue":{"bbox":row["bbox"],"crs":"EPSG:2154","level":0}}
             async def renderer(request, path, request_body, **kw):
                 self.assertEqual(request_body["masks"]["masks"][0]["status"], "READY")

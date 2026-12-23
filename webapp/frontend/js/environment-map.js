@@ -495,7 +495,7 @@
       if (rain.checked && context) void loadWeather();
       if (hydroToggle.checked && context) void loadHydro();
     });
-    addEventListener("gemapi:patrimoine-lidar", () => relief?.invalidatePatrimoine());
+    addEventListener("gemapi:patrimoine-lidar", () => void relief?.invalidatePatrimoine(true));
   }
   window.EnvironmentMap = {attach};
 })();

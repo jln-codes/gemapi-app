@@ -7,7 +7,7 @@ test("projection IndexedDB atomique et réutilisation des originaux estimés", a
   await page.addScriptTag({path:path.resolve("webapp/frontend/js/field-projection.js")});
   const result = await page.evaluate(async () => {
     const identity = {
-      proprietaire: "a".repeat(64), modele:"b".repeat(32), version_modele:910, srid:2154,
+      proprietaire: "a".repeat(64), modele:"b".repeat(32), version_modele:911, srid:2154,
       instance:crypto.randomUUID(), generation:crypto.randomUUID(),
     };
     const owners = [identity, {...identity, proprietaire:"c".repeat(64)}];
@@ -64,14 +64,35 @@ test("projection IndexedDB atomique et réutilisation des originaux estimés", a
     try { await store.prepare(update, request, workflow); }
     catch { oldAccountRejected = true; }
     const otherOwner = await stores[1].get("digues", damId);
+    await store.update(()=>{},[{id:"capture-témoin",blob:new Blob(["original"])}]);
+    await store.draft("brouillon-témoin",{draftId:"brouillon-témoin",uploads:{original:{ref:"capture-témoin"}}});
+    const oldIdentity = {...identity,version_modele:910};
+    const oldPointer = await store.readActive();
     stores.forEach(item => item.close());
+    // Simuler le dossier déjà écrit par le socle précédent, sans conversion.
+    const db = await new Promise((resolve,reject)=>{
+      const request = indexedDB.open("gemapi-field-projection-905",2);
+      request.onsuccess=()=>resolve(request.result); request.onerror=()=>reject(request.error);
+    });
+    const tx = db.transaction("active","readwrite");
+    tx.objectStore("active").put({...oldPointer,manifest:{...oldPointer.manifest,identite:oldIdentity}},identity.proprietaire);
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject;});
+    db.close();
+    let obsoleteRejected = false;
+    try { await FieldProjection.open(oldIdentity); } catch { obsoleteRejected = true; }
+    const archive = await FieldProjection.open(oldIdentity,{recovery:true});
+    const oldDraft = (await archive.read()).drafts["brouillon-témoin"];
+    let obsoleteWriteRejected = false;
+    try { await archive.update(()=>{}); } catch { obsoleteWriteRejected = true; }
+    const oldOriginal = await (await archive.file(oldDraft.uploads.original)).text();
+    archive.close();
     return { beforeConfirm, rejected, preserved:active.generation === afterFailure.generation,
       revised:afterResume.revision, photo:await cachedPhoto.blob.text(), downloads, cached:update.cached,
-      oldAccountRejected, otherOwner:otherOwner ?? null, option:option.id };
+      oldAccountRejected, otherOwner:otherOwner ?? null, option:option.id, obsoleteRejected, obsoleteWriteRejected, oldOriginal };
   });
   expect(result).toEqual({beforeConfirm:null, rejected:true, preserved:true,
     revised:"e".repeat(64), photo:"jpg", downloads:1, cached:3,
-    oldAccountRejected:true, otherOwner:null, option:"RefUrgence:99"});
+    oldAccountRejected:true, otherOwner:null, option:"RefUrgence:99", obsoleteRejected:true, obsoleteWriteRejected:true, oldOriginal:"original"});
 });
 
 test("estimation et préparation réellement servies par PostgreSQL 907", async ({page,context,baseURL}) => {
@@ -247,7 +268,8 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
     const catalogue=await loadCacheProducts(require('node:url').pathToFileURL(path.resolve('webapp/backend/gemapi_webapp/cartographic_caches.json')));
     const distribution=createLidarDistribution({getBlock(){throw new Error('Aucun appel IGN');}},catalogue.products.get('ign-lidar-hd-mnt'));
     const extents=await page.evaluate(()=>GemapiEditing.send('/api/lidar/emprises'));
-    const root=extents.find(row=>row.type==='SE');
+    const area = row=>(row.bbox[2]-row.bbox[0])*(row.bbox[3]-row.bbox[1]);
+    const root=extents.filter(row=>row.type==='SE').sort((a,b)=>area(a)-area(b))[0];
     const blocks=new Map(),reads=new Map();let rejectOnce=true,missingId,noCoverageId;
     const masks=new Map();
     await context.route('**/api/lidar/blocks/v1/plan',async route=>{
@@ -261,7 +283,7 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
       }
       const plan=distribution.plan({masks:masks.get(selection),view:body.vue});
       for (const block of plan.blocks) blocks.set(block.id,block);
-      await route.fulfill({json:{...plan,policy_version:1,buffer_m:25,ensembles:masks.get(selection).masks.map(({type,id,status})=>({type,id,status}))}});
+      await route.fulfill({json:{...plan,policy_version:2,buffer_m:0,ensembles:masks.get(selection).masks.map(({type,id,status})=>({type,id,status}))}});
     });
     await context.route('**/api/lidar/blocks/v1/read',async route=>{
       const {bloc}=route.request().postDataJSON();
@@ -298,16 +320,29 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
     expect(reads.get(missingId)).toBe(2);
     expect([...reads.entries()].filter(([id,count])=>id!==missingId && count!==1)).toEqual([]);
     await page.locator('#close-offline-consultation-modal').click();
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'L', {configurable:true,set(leaflet) {
+        Object.defineProperty(window,'L',{value:leaflet,writable:true,configurable:true});
+        const createMap=leaflet.map;
+        leaflet.map=(...args)=>window.qualificationMap=createMap(...args);
+      }});
+    });
     await page.goto('/carte?entity=systemes&id='+root.id);
     await expect(page.locator('#map-read-detail')).toBeVisible({timeout:45000});
-    await page.locator('#map-read-detail').getByRole('button',{name:'Localiser les descendants'}).click();
+    await page.locator('#map-read-detail').getByRole('button',{name:'Localiser',exact:true}).click();
     await page.locator('#map-read-detail [data-role=close]').click();
     await expect(page.locator('#field-state')).toBeVisible({timeout:45000});
+    await expect.poll(()=>page.evaluate(bbox=>{
+      LidarCanvas.defineProjection(proj4);
+      const bounds=LidarCanvas.projectedBounds(window.qualificationMap,proj4);
+      return bounds[0]<=bbox[0] && bounds[1]<=bbox[1] && bounds[2]>=bbox[2] && bounds[3]>=bbox[3];
+    },root.bbox),{timeout:15000}).toBe(true);
     await context.setOffline(true);
     await expect(page.locator('#field-state')).toContainText('Hors connexion',{timeout:45000});
     await page.locator('#toggle-map-legend').click();
     await page.locator('#lidar-toggle').check();
     await expect(page.locator('#lidar-status')).toContainText('bloc(s) LiDAR locaux',{timeout:90000});
+    console.log('Relief préparé :',await page.locator('#lidar-status').innerText(),await page.evaluate(()=>({bounds:LidarCanvas.projectedBounds(window.qualificationMap,proj4),zoom:window.qualificationMap.getZoom()})));
     await expect(page.locator('#lidar-range')).toContainText('42.00');
     await page.locator('#lidar-range').scrollIntoViewIfNeeded();
     await page.screenshot({path:info.outputPath('lidar-local-mobile.png')});

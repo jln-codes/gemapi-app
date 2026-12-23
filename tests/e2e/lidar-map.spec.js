@@ -70,7 +70,7 @@ async function mockCarte(page, counters, identity = { user, base, epoch }) {
     else if (path.includes('/territoire')) route.fulfill({ json: { type: 'FeatureCollection', features: [] } });
     else route.fulfill({ json: { type: 'FeatureCollection', features: [], systemes: [], records: [] } });
   });
-  await page.route('**/api/bases/**/lidar/policy*', route => route.fulfill({json:{contract_version:1, buffer_m:25, policy_version:1}}));
+  await page.route('**/api/bases/**/lidar/policy*', route => route.fulfill({json:{contract_version:1, buffer_m:0, policy_version:2}}));
   await page.route('**/api/bases/**/lidar/blocks/v1/plan*', route => {
     counters.plan++;
     const request = route.request().postDataJSON(), selection = request.ensembles;
@@ -82,7 +82,7 @@ async function mockCarte(page, counters, identity = { user, base, epoch }) {
         {type:'MultiPolygon',coordinates:counters.maskCoordinates || [[[[x0,y0],[x1,y0],[x1,y1],[x0,y1],[x0,y0]]]]}};
     });
     const plan = distribution.plan({masks:{version:'LIDAR_MASK_V1',crs:'EPSG:2154',masks},view:request.vue});
-    plan.policy_version = 1; plan.buffer_m = 25;
+    plan.policy_version = 2; plan.buffer_m = 0;
     plan.ensembles = masks.map(({type,id,status}) => ({type,id,status,diagnostics:[]}));
     counters.lastPlan = plan;
     (counters.levels ||= []).push(plan.level);

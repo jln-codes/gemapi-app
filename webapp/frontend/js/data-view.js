@@ -81,11 +81,12 @@
       target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer,view.children);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
-    if (item.payload.geometry) view.preview?.(item.payload.geometry,isCurrent);
-    else if (item.payload.localisable && ["systemes","ah"].includes(key))
+    if (["systemes","ah"].includes(key) && item.payload.localisable) {
+      const own = item.payload.geometry ? [{type:"Feature",geometry:item.payload.geometry,properties:{famille:key}}] : [];
       void json("/api/consultation/"+key+"/"+id+"/descendants").then(result => {
-        if (isCurrent()) view.preview?.({type:"FeatureCollection",features:result.features},isCurrent);
-      }).catch(() => {});
+        if (isCurrent()) view.preview?.({type:"FeatureCollection",features:[...own,...result.features]},isCurrent);
+      }).catch(() => { if (own.length && isCurrent()) view.preview?.(own[0],isCurrent); });
+    } else if (item.payload.geometry) view.preview?.(item.payload.geometry,isCurrent);
 
     if (key === "desordres") {
       const current = item.payload.derniere_observation;

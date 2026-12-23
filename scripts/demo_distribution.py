@@ -7,7 +7,7 @@ import re
 from demo_runtime import PHOTO_COUNT, photo_plan
 
 MANIFEST = "gemapi-distribution.json"
-MODEL = "0.9.10"
+MODEL = "0.9.11"
 MODEL_SQL = (
     f"model/schema_v{MODEL}.sql", "model/roles.sql", "model/references.sql",
     "model/web_sync.sql", "model/web_sync_roles.sql",

@@ -21,11 +21,10 @@ from .patrimoine_geometries import read_lidar_mask_sources
 
 VERSION = "LIDAR_MASK_V1"
 OUTPUT_SRID = 2154
-RADIUS_M = 25.0
-BUFFER_OPTIONS = "quad_segs=8"
+RADIUS_M = 0
+BUFFER_OPTIONS = None
 MAX_ENSEMBLES = 1024  # Defensive cardinality, paired with the 64 KiB HTTP budget.
-_SHAPES = frozenset({"POINT", "LINESTRING", "POLYGON", "MULTIPOINT",
-                     "MULTILINESTRING", "MULTIPOLYGON"})
+_SHAPES = frozenset({"MULTIPOLYGON"})
 _BLOCKING = frozenset({"SRID_INCONNU", "TYPE_INACCEPTE", "TOPOLOGIE_INVALIDE",
                        "TRANSFORMATION_IMPOSSIBLE", "CALCUL_INEXPLOITABLE",
                        "ENSEMBLE_INTROUVABLE"})
@@ -87,13 +86,13 @@ def _project_source(connection, ewkb, phase_counters=None):
         return srid, None, "TRANSFORMATION_IMPOSSIBLE"
 
 
-def _union_buffers(connection, projected, radius_m):
-    """Agrège dans l'ordre canonique, sans réparation ni réduction à l'enveloppe."""
+def _projected_polygon(connection, projected):
+    """Restitue les polygones déclarés sans tampon ni réparation."""
     try:
         with connection.transaction():
             geometry, area, bounds, valid, shape, empty = connection.execute("""
                 WITH inputs AS MATERIALIZED (
-                    SELECT ordinal, ST_Buffer(ST_GeomFromEWKB(ewkb), %s, %s) AS geom
+                    SELECT ordinal, ST_GeomFromEWKB(ewkb) AS geom
                     FROM unnest(%s::bytea[]) WITH ORDINALITY AS rows(ewkb, ordinal)
                 ), merged AS MATERIALIZED (
                     SELECT ST_UnaryUnion(ST_Collect(geom ORDER BY ordinal)) AS geom
@@ -106,7 +105,7 @@ def _union_buffers(connection, projected, radius_m):
                        ARRAY[ST_XMin(geom),ST_YMin(geom),ST_XMax(geom),ST_YMax(geom)],
                        ST_IsValid(geom), GeometryType(geom), ST_IsEmpty(geom)
                 FROM polygon
-            """, (radius_m, BUFFER_OPTIONS, projected)).fetchone()
+            """, (projected,)).fetchone()
     except (psycopg.DataError, psycopg.InternalError):
         return None
     if (geometry is None or not valid or empty or shape != "MULTIPOLYGON"
@@ -126,8 +125,8 @@ temps facultatifs sont écrits dans `timings_out`, jamais dans le résultat
 déterministe. Aucun ensemble inexistant ni forme anomalique ne donne de masque
 partiel. Les géométries sources ne sont jamais modifiées.
     """
-    if type(radius_m) not in (int, float) or not 5 <= radius_m <= 100:
-        raise ValueError("Le rayon LiDAR doit être compris entre 5 et 100 mètres.")
+    if radius_m != 0:
+        raise ValueError("Les emprises LiDAR déclarées ne comportent aucun tampon.")
     systemes, amenagements = _selection(systeme_ids, amenagement_ids)
     schema = schema if schema is not None else os.getenv("DATABASE_SCHEMA", "gemapi")
     idle = connection.info.transaction_status == TransactionStatus.IDLE
@@ -182,7 +181,7 @@ partiel. Les géométries sources ne sont jamais modifiées.
             status = "ANOMALY" if any(item["code"] in _BLOCKING for item in diagnostics) else "EMPTY"
             geometry = area = bbox = None
             if status != "ANOMALY" and usable:
-                result = _union_buffers(connection, usable, radius_m)
+                result = _projected_polygon(connection, usable)
                 if result is None:
                     status = "ANOMALY"
                     diagnostics.append({"code": "CALCUL_INEXPLOITABLE", "resource": kind,
@@ -200,7 +199,7 @@ partiel. Les géométries sources ne sont jamais modifiées.
             "read_ms": (read_done-started)/1_000_000,
             "qualification_ms": (transform_done-read_done-phase_counters["transform_ns"])/1_000_000,
             "transform_ms": phase_counters["transform_ns"]/1_000_000,
-            "buffer_union_ms": (union_done-transform_done)/1_000_000,
+            "polygon_ms": (union_done-transform_done)/1_000_000,
             "total_ms": (perf_counter_ns()-started)/1_000_000,
             "unique_contributors": len(unique),
             "result_bytes": sum(len(json.dumps(mask["geometry"], sort_keys=True).encode())

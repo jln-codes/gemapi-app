@@ -117,7 +117,7 @@ class FieldPerimeterTest(DisposableDemo, unittest.TestCase):
             selection = [{"famille":"parties_physiques","id":str(component)}]
             manifest = self.perimeter(client,selection)
             self.assertEqual(manifest["effectifs"]["troncons_virtuels"],0)
-            self.assertEqual(manifest["identite"]["version_modele"],910)
+            self.assertEqual(manifest["identite"]["version_modele"],911)
             self.assertFalse({"date_debut","date_fin"} & {
                 field["name"] for field in manifest["formulaires"]["troncons_virtuels"]["champs"]})
             row = self.perimeter(client,selection,famille="digues",empreinte=manifest["empreinte"])["items"][0]

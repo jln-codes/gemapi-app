@@ -4,7 +4,7 @@
   const entity = (family, id) => family + "/" + id;
   const localRevision = (id) => "local:" + id;
   const includesEntity = (op,key) => op.entity === key || op.membres?.includes(key);
-  const MODEL_VERSION = 910;
+  const MODEL_VERSION = 911;
   function initial(identite) {
     return { format: 1, identite, forms: {}, records: {}, operations: [], drafts: {} };
   }
@@ -171,6 +171,8 @@
   function intent(data, family, old, fields, extra, media, remove = false) {
     if (!compatible(data))
       throw new Error("Ce dossier antérieur reste consultable. Conservez ses saisies pour rapprochement.");
+    if (["systemes","ah"].includes(family) && "geom" in fields && extra.contexte !== "bureau")
+      throw new Error("La modification de l’emprise patrimoniale relève du bureau.");
     const rights = data.forms[family]?.droits;
     if (!rights?.[remove ? "suppression" : old ? "edition" : "creation"])
       throw new Error("Cette opération ne figure pas dans la préparation.");

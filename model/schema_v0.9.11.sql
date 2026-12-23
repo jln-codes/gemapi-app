@@ -219,7 +219,9 @@ CREATE TABLE gemapi.ah (
     cree_le timestamptz NOT NULL DEFAULT statement_timestamp(),
     modifie_par text,
     date_modification timestamptz,
-    cree_par text
+    cree_par text,
+    geom geometry(MultiPolygon,__STORAGE_SRID__),
+    CONSTRAINT ah_emprise_911 CHECK (geom IS NULL OR (NOT ST_IsEmpty(geom) AND ST_IsValid(geom)))
 );
 
 CREATE TABLE gemapi.ah_stockage (
@@ -290,7 +292,9 @@ CREATE TABLE gemapi.systemes (
     cree_le timestamptz NOT NULL DEFAULT statement_timestamp(),
     modifie_par text,
     date_modification timestamptz,
-    cree_par text
+    cree_par text,
+    geom geometry(MultiPolygon,__STORAGE_SRID__),
+    CONSTRAINT systemes_emprise_911 CHECK (geom IS NULL OR (NOT ST_IsEmpty(geom) AND ST_IsValid(geom)))
 );
 
 CREATE TABLE gemapi.digues (
@@ -770,6 +774,8 @@ CREATE INDEX ON gemapi.types_prestations (categorie_id) WHERE categorie_id IS NO
 CREATE INDEX ON gemapi.types_desordre (categorie_id) WHERE categorie_id IS NOT NULL;
 CREATE INDEX ON gemapi.communes USING gist (geom);
 CREATE INDEX ON gemapi.cours_eau USING gist (geom);
+CREATE INDEX ON gemapi.ah USING gist (geom) WHERE geom IS NOT NULL;
+CREATE INDEX ON gemapi.systemes USING gist (geom) WHERE geom IS NOT NULL;
 CREATE INDEX ON gemapi.ah (cours_eau_id) WHERE cours_eau_id IS NOT NULL;
 CREATE INDEX ON gemapi.ah_stockage (ah_id) WHERE ah_id IS NOT NULL;
 CREATE INDEX ON gemapi.ah_stockage USING gist (geom);

@@ -130,7 +130,8 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
             raise TerritoireImportError("Choisissez une couche du GeoPackage.")
         layer = dataset.GetLayerByName(selection.couche)
         schema, spatial = layer_schema(layer,ogr)
-        if bool(geom) != spatial:
+        optional = selection.famille in ("systemes", "ah")
+        if bool(geom) != spatial and not (optional and not spatial):
             raise TerritoireImportError("Choisissez une couche spatiale ou attributaire compatible avec la cible.")
         if layer.GetFeatureCount() > MAX_ROWS:
             raise TerritoireImportError(f"La couche dépasse {MAX_ROWS} lignes.")
@@ -146,8 +147,8 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
                    if field["required"] and "default" not in field and name not in mapped]
         if missing:
             raise TerritoireImportError("Correspondances obligatoires manquantes : " + ", ".join(missing))
-        source_srid = layer_crs(layer) if geom else None
-        transform = transform_layer(layer,srid,osr) if geom else None
+        source_srid = layer_crs(layer) if spatial else None
+        transform = transform_layer(layer,srid,osr) if spatial else None
         rows, total, points = [], 0, 0
         for line, feature in enumerate(layer,1):
             total = line
@@ -163,8 +164,11 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
                         reject(line,"Valeur obligatoire.",name)
                 except (TypeError, ValueError, OverflowError):
                     reject(line,"Valeur invalide pour le champ.",name)
-            if geom:
+            if geom and spatial:
                 shape = feature.GetGeometryRef()
+                if optional and shape is None:
+                    rows.append(record)
+                    continue
                 if shape:
                     points += vertices(shape)
                     if points > MAX_VERTICES:

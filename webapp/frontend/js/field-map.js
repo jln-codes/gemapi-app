@@ -128,7 +128,7 @@
           Object.assign(node,{debut_m:champs.debut_m,fin_m:champs.fin_m});
           node.libelle = label({...row,state:{...row.state,champs}});
         }
-        if (["systemes","ah"].includes(row.family)) node.localisable = (children.get(row) || []).some(localisable);
+        if (["systemes","ah"].includes(row.family)) node.localisable = node.localisable || (children.get(row) || []).some(localisable);
         (parent[slots[row.family] || row.family] ||= []).push(node);
         for (const child of children.get(row) || []) append(node,child);
       }

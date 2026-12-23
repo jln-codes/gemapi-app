@@ -79,7 +79,7 @@ def register_sig_routes(app, access, origin):
     def carte_sig_fields(famille: str, request: Request):
         with access(request,True) as db:
             fields, geom, shapes = sig_import.descriptor(db,famille)
-            return {"champs":fields,"geometrie":geom,"types":shapes}
+            return {"champs":fields,"geometrie":geom,"types":shapes,"geometrie_facultative":famille in ("systemes","ah")}
 
     @app.post(ROOT + "/source")
     async def edition_sig_source(request: Request, fichier: str):

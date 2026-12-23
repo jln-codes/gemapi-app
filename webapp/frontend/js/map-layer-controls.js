@@ -22,6 +22,8 @@
     ah_sections: {color:"#11824b",fillColor:"#11824b"},
     milieux_naturels: {color:"#598445",fillColor:"#b2df8a"},
     ouvrages_hydrauliques: {color:"#1769aa",fillColor:"#4b91c8"},
+    systemes: {color:"#28588b",fillColor:"#28588b"},
+    ah: {color:"#11824b",fillColor:"#11824b"},
     digues: Object.freeze({color: "#28588b", fillColor: "#5183ae"}),
     structures_constitutives: Object.freeze({color: "#a65c31", fillColor: "#cb8a62"}),
     troncons_virtuels: Object.freeze({color: "#7d3993", fillColor: "#a679bc"}),
@@ -66,6 +68,7 @@
   function businessStyle(key, feature) {
     if (key === "desordres") return defaultUrgencyStyle.pathStyle(feature);
     const palette = categoryStyle(businessCategory(key));
+    if (["systemes","ah"].includes(key)) return {color:palette.color, fillColor:palette.fillColor, weight:3, fill:false, fillOpacity:0, dashArray:"10 5"};
     if (key === "troncons_virtuels") return {color:"#7d3993", weight:4, dashArray:"8 5"};
     return {...palette.path, fillColor:palette.fillColor, fillOpacity:key === "communes" ? 0.035 : 0.35,
       weight:key === "communes" ? 1 : 3};
@@ -80,7 +83,8 @@
     const pane = key === "communes" ? globalThis.LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
       selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
       type === "Polygon" ? "gemapi-surfaces" : "overlayPane";
-    const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3} : businessStyle(key,feature);
+    const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3,
+      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature);
     return L.geoJSON(feature, {pane, interactive:interactive && !selected, style:options,
       pointToLayer:(f, position) => {
         if (key === "desordres" && !selected) {

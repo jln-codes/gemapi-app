@@ -39,8 +39,9 @@
       const fields = EntityFormView.contextualFields(spec.champs.filter(f => !f.types &&
         !(record && f.parent_unique && HeritageTransfer.available(api,key))),fixed);
       const { fields: sections, parent: parentSelector } = EntityFormView.editingFields(api, fields, key, record);
-      if (key === "observations" && record?.champs.geometry)
-        sections.geometry = [{name:"retirer_geometrie", label:"Retirer la géométrie propre", kind:"checkbox", value:Boolean(held?.removeGeometry)}];
+      const rootExtent = ["systemes","ah"].includes(key);
+      if (key === "observations" && record?.champs.geometry || rootExtent && record?.champs.geom)
+        sections.geometry = [{name:"retirer_geometrie", label:rootExtent ? "Retirer l’emprise déclarée" : "Retirer la géométrie propre", kind:"checkbox", value:Boolean(held?.removeGeometry)}];
       if (key === "photos" && api.capabilities.get(key).edition)
         sections.characteristics.push({name:"original", label:"Fichier photographique", kind:"file", accept:"image/jpeg,image/png,image/webp"});
       const leave = () => {
@@ -66,6 +67,13 @@
         notice.className = "entity-form__help";
         notice.textContent = record?.champs.geometry ? "Localisation propre. Modifier le dessin dans Carte." :
           "Localisation héritée du rattachement. Pour ajouter une géométrie propre, utiliser Carte.";
+        grid.append(notice);
+      }
+      if (rootExtent) {
+        const notice = document.createElement("p");
+        notice.className = "entity-form__help";
+        notice.textContent = record?.champs.geom ? "Emprise déclarée. Modifier le dessin dans Carte." :
+          "Emprise facultative. Pour la dessiner, utiliser Carte.";
         grid.append(notice);
       }
       if (id) view.setContextActions([api.compareLink(key, id)]);
@@ -116,7 +124,7 @@
         if (!isCurrent() || current.pending || current.uncertain && !current.compositeIntent) return;
         const changes = current.compositeIntent?.changes || api.changedFields(fields, controls, initial, !record);
         if (!record) Object.assign(changes, fixed);
-        if (removeGeometry?.checked) changes.geometry = null;
+        if (removeGeometry?.checked) changes[rootExtent ? "geom" : "geometry"] = null;
         const file = fileInput?.files[0];
         try {
           const extra = current.compositeIntent?.extra || (record ? {} : {creation_id:creationId});

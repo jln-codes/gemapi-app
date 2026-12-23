@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const api = GemapiEditing, ops = FieldOperations, $ = s => document.querySelector(s);
-  const marker = "gemapi:projection-active";
+  const marker = "gemapi:projection-active", obsoleteMarker = "gemapi:projection-antérieures";
   const modal = $("#offline-consultation-modal"), state = $("#field-state"), status = $("#offline-status");
   const selection = $("#field-selection"), limit = $("#field-limit"), estimate = $("#estimate-offline");
   const all = $("#field-all"), specific = $("#field-select"), history = $("#field-history"), relief = $("#field-lidar");
@@ -19,8 +19,18 @@
     ([502,503,504].includes(error.status) && !error.message.startsWith("Capacité"));
   const live = s => !!s && session === s;
   const online = s => live(s) && !disconnected && !!s.context && s.context === api.context();
+  function obsoleteDossiers() {
+    try { const values = JSON.parse(localStorage.getItem(obsoleteMarker)); return Array.isArray(values) ? values : []; }
+    catch (_) { return []; }
+  }
   function remember(s) {
     try {
+      const previous = JSON.parse(localStorage.getItem(marker));
+      if (previous?.identity && !ops.compatible({identite:previous.identity}) &&
+          previous.identity.proprietaire !== s?.identity.proprietaire) {
+        const archives = obsoleteDossiers().filter(row=>row.identity.proprietaire!==previous.identity.proprietaire);
+        localStorage.setItem(obsoleteMarker,JSON.stringify([...archives,previous]));
+      }
       if (s) localStorage.setItem(marker,JSON.stringify({identity:s.identity,login:s.login}));
       else localStorage.removeItem(marker);
     } catch { status.textContent = "Le navigateur ne permet pas de mémoriser le périmètre."; }
@@ -73,7 +83,7 @@
       let saved;
       try { saved = JSON.parse(localStorage.getItem(marker)); } catch {}
       if (!saved) return false;
-      const store = await FieldProjection.open(saved.identity);
+      const store = await FieldProjection.open(saved.identity,{recovery:!ops.compatible({identite:saved.identity})});
       if (session || api.context() || localStorage.getItem(marker) !== JSON.stringify(saved)) {
         store.close();
         return false;
@@ -113,7 +123,7 @@
     state.hidden = !current;
     state.toggleAttribute("data-alert",Boolean(failed || conflict || incomplete));
     const draft = writing ? "Sauvegarde du brouillon…" : Object.keys(current?.drafts || {}).length && "Brouillon conservé";
-    state.textContent = [mode,draft,busy && "Synchronisation en cours",pending && pending+" en attente",
+    state.textContent = [mode,current && !ops.compatible(current) && "Modèle antérieur · consultation uniquement",draft,busy && "Synchronisation en cours",pending && pending+" en attente",
       conflict && conflict+" conflit(s)",failed && failed+" refus",incomplete && "Actualisation incomplète"].filter(Boolean).join(" · ");
     $("#field-storage").textContent = current ? "Dernière actualisation le " +
       new Date(current.pointer.date).toLocaleString("fr-FR")+" · "+current.pointer.manifest.estimation.fiches+" fiches"+(current.pointer.lidarMission?.stale?" · relief LiDAR à actualiser":
@@ -246,13 +256,60 @@
     modal.hidden = true;
     $("#field-code").value = "";
     $("#field-legacy").open = false;
-    for (const a of $("#field-archive").querySelectorAll("a")) URL.revokeObjectURL(a.href);
-    $("#field-archive").replaceChildren();
+    for (const area of [$("#field-archive"),$("#field-obsolete-archive")]) {
+      for (const a of area.querySelectorAll("a")) URL.revokeObjectURL(a.href);
+      area.replaceChildren();
+    }
+    $("#field-obsolete-projection").open = false;
+  }
+  function showObsolete(s) {
+    const panel = $("#field-obsolete-projection"), choices = $("#field-obsolete-choices");
+    const candidates = obsoleteDossiers().filter(row=>row?.login===s?.login && row.identity?.instance===s?.identity.instance);
+    if (s && !ops.compatible({identite:s.identity})) candidates.push({identity:s.identity,login:s.login});
+    panel.hidden = !candidates.length;
+    choices.replaceChildren();
+    for (const row of candidates) choices.append(api.button(`Récupérer le dossier ${row.identity.version_modele}`,run(async currentSession=>{
+      const store = await FieldProjection.open(row.identity,{recovery:true});
+      try {
+        const data = await store.read();
+        const archive = $("#field-obsolete-archive");
+        const refs = new Map(), originals = new Map(), assets = [];
+        const include = (meta,name) => {
+          if (meta instanceof Blob) {
+            const id = name + "-" + (meta.name || "original");
+            originals.set(meta,id); assets.push({id,blob:meta,direct:true});
+          } else if (meta?.ref) refs.set(meta.ref,meta);
+        };
+        for (const op of data.operations) include(op.media,op.op);
+        for (const [id,draft] of Object.entries(data.drafts)) {
+          for (const [slot,meta] of Object.entries(draft.uploads || {})) include(meta,id+"-"+slot);
+          include(draft.file,id+"-fichier");
+        }
+        for (const [id,record] of Object.entries(data.records)) for (const [slot,meta] of Object.entries(record.medias || {})) include(meta,id.replace("/","-")+"-"+slot);
+        for (const [id,meta] of refs) {
+          try { assets.push({id,blob:await store.file(meta)}); }
+          catch (_) { assets.push({id}); }
+        }
+        if (session!==currentSession || modal.hidden) return;
+        for (const a of archive.querySelectorAll("a")) URL.revokeObjectURL(a.href);
+        archive.replaceChildren();
+        const link = (blob,name) => {
+          const a = document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
+          a.textContent="Récupérer "+name; archive.append(a);
+        };
+        link(new Blob([JSON.stringify(data,(_,value)=>value instanceof Map ? [...value] : value instanceof Blob ?
+          {original:originals.get(value),octets:value.size,type:value.type} : value)],{type:"application/json"}),`dossier-${row.identity.version_modele}.json`);
+        for (const {id,blob,direct} of assets) if (blob) link(blob,direct ? id : id+"-"+(blob.name || "original"));
+        else archive.append(document.createTextNode(`Original ${id} indisponible. `));
+        status.textContent = "Dossier antérieur : récupération manuelle, sans réintégration automatique.";
+      } finally { store.close(); }
+    })));
   }
   async function show(s) {
     modal.hidden = false;
     invalidate();
     render();
+    showObsolete(s);
     $("#field-legacy").hidden = await SessionLogin.hasLocalFolder() === false;
     if (!live(s) || !online(s)) return;
     status.textContent = "Chargement du patrimoine…";
@@ -336,7 +393,7 @@
     next.required=Math.ceil((e.octets_total+(l?.remaining || 0)+(l?.metadata || 0))*1.2);
     summary.textContent=[e.fiches+" fiches · "+bytes(e.octets_donnees), e.photos+" photos · "+bytes(e.octets_photos),
       l?`LiDAR 50 cm · ${l.blocks.size} blocs · ${bytes(l.bytes)} de valeurs Float32`:"LiDAR non demandé",
-      l?`${l.available} blocs déjà locaux · ${l.noCoverage} sans couverture · ${l.empty} ensembles sans masque · ${l.anomalies} anomalies`:null,
+      l?`${l.available} blocs déjà locaux · ${l.noCoverage} sans couverture · ${l.empty} ensembles sans emprise déclarée · ${l.anomalies} anomalies`:null,
       "Total estimé · "+bytes(e.octets_total+(l?.cached || 0)+(l?.remaining || 0)+(l?.metadata || 0)),
       "Fiches déjà présentes · "+Object.entries(next.manifest.effectifs).reduce((sum,[family,count])=>
         sum+(current?.pointer.manifest.marques?.[family]===next.manifest.marques?.[family]?count:0),0)+" (révisions à contrôler)",
@@ -380,7 +437,7 @@
           await reload(s);
           status.textContent=counts.failed || next.relief.anomalies
             ? `Patrimoine préparé. LiDAR incomplet : ${counts.failed} bloc(s) en échec, ${next.relief.anomalies} ensemble(s) en anomalie. Refaire le bilan pour reprendre.`
-            : `Préparation terminée. LiDAR : ${counts.done-counts.noCoverage-counts.noData} blocs de données, ${counts.noCoverage} sans couverture, ${counts.noData} sans altitude, ${next.relief.empty} ensembles sans masque.`;
+            : `Préparation terminée. LiDAR : ${counts.done-counts.noCoverage-counts.noData} blocs de données, ${counts.noCoverage} sans couverture, ${counts.noData} sans altitude, ${next.relief.empty} ensembles sans emprise déclarée.`;
           dispatchEvent(new Event("gemapi:field-relief"));
         } else status.textContent="Préparation terminée.";
       });
@@ -590,6 +647,14 @@
   addEventListener("gemapi:session",reset);
   addEventListener("gemapi:modifications",event => {
     if (event.detail.context === session?.context) schedule();
+  });
+  addEventListener("gemapi:patrimoine-lidar", async () => {
+    const s = session, mission = current?.pointer.lidarMission;
+    if (!s?.store || !mission || mission.stale) return;
+    mission.stale = true;
+    try { await s.store.updateLidarMission(mission.key,{stale:true}); }
+    catch (error) { if (live(s)) status.textContent = error.message; }
+    if (live(s)) render();
   });
   addEventListener("gemapi:field-forget",() => remember(null));
   document.addEventListener("visibilitychange",() => { if (!document.hidden) schedule(); });

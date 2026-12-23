@@ -1,4 +1,4 @@
-"""Maintenance explicite de la livraison 910. Python standard et psql 16+."""
+"""Maintenance explicite de la livraison 911. Python standard et psql 16+."""
 import argparse
 from pathlib import Path
 import re
@@ -103,6 +103,37 @@ END $guard$;
 """ + render(body, schema) + references(schema) + render((MODEL / "web_sync.sql").read_text(), schema)
 
 
+def upgrade_910(schema):
+    """Ajouter les deux emprises au catalogue 910 exact dans une transaction DBA."""
+    structure = MODEL_STRUCTURE.replace("%s", "current_setting('gemapi_install.destination')")
+    return trusted_path(schema) + f"""
+SELECT pg_advisory_xact_lock(hashtextextended(current_setting('gemapi_install.destination'),0));
+LOCK TABLE {identifier(schema)}.systemes, {identifier(schema)}.ah IN ACCESS EXCLUSIVE MODE;
+DO $upgrade$
+DECLARE dest text := current_setting('gemapi_install.destination'); srid integer; family text;
+BEGIN
+  IF (SELECT signature FROM ({structure}) AS catalogue(signature, lisible))
+     IS DISTINCT FROM '4906ad468f52de01d45688fc1c51a5b1' THEN
+    RAISE EXCEPTION 'Schéma GEMAPI 910 exact requis';
+  END IF;
+  SELECT postgis_typmod_srid(a.atttypmod) INTO srid
+    FROM pg_attribute a WHERE a.attrelid=to_regclass(format('%I.digues',dest)) AND a.attname='geom';
+  IF srid NOT IN (2154,3942,3943,3944,3945,3946,3947,3948,3949,3950) OR srid IS NULL THEN
+    RAISE EXCEPTION 'SCR métier non qualifié';
+  END IF;
+  FOREACH family IN ARRAY ARRAY['systemes','ah'] LOOP
+    EXECUTE format('ALTER TABLE %I.%I ADD COLUMN geom geometry(MultiPolygon,%s), ADD CONSTRAINT %I CHECK (geom IS NULL OR (NOT ST_IsEmpty(geom) AND ST_IsValid(geom)))',
+                   dest,family,srid,family||'_emprise_911');
+    EXECUTE format('CREATE INDEX ON %I.%I USING gist(geom) WHERE geom IS NOT NULL',dest,family);
+  END LOOP;
+  IF (SELECT signature FROM ({structure}) AS catalogue(signature, lisible))
+     IS DISTINCT FROM '{MODEL_SIGNATURE}' THEN
+    RAISE EXCEPTION 'Catalogue final GEMAPI 911 incohérent';
+  END IF;
+END $upgrade$;
+"""
+
+
 def permissions(schema, roles):
     if len(roles) != 3 or len(set(roles)) != 3:
         raise ValueError("Fournir trois groupes DBA distincts")
@@ -148,7 +179,7 @@ def execute(database, body, env=None):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("operation", choices=("install", "permissions"))
+    cli.add_argument("operation", choices=("install", "permissions", "upgrade-910"))
     cli.add_argument("--database", required=True)
     cli.add_argument("--schema", required=True)
     cli.add_argument("--groups", nargs=3, metavar=("LECTURE", "PRESTATIONS", "PATRIMOINE"))
@@ -160,6 +191,8 @@ def main():
         cli.error("permissions exige --groups avec les groupes approuvés par le DBA")
     if args.operation == "install":
         body = install(args.schema, args.srid or 2154)
+    elif args.operation == "upgrade-910":
+        body = upgrade_910(args.schema)
     else:
         body = permissions(args.schema, args.groups)
     execute(args.database, body)

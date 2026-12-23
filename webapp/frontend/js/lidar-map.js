@@ -10,46 +10,18 @@
   const MAX_BLOCKS = 128, MAX_MEMORY_BYTES = 24 * 1024 * 1024;
   // Bounding boxes only preselect candidates. L2c remains the authority for
   // exact masks, contributors and read permissions; no spatial parent is inferred.
-  function visibleEnsembles(source, bbox, bufferM = 25) {
-    if (Array.isArray(source)) {
-      return source.filter(row => row.bbox[0] - bufferM <= bbox[2] && row.bbox[2] + bufferM >= bbox[0] &&
-        row.bbox[1] - bufferM <= bbox[3] && row.bbox[3] + bufferM >= bbox[1]).map(({type, id}) => ({type, id}));
-    }
-    const {hierarchy, geometries} = source;
-    if (!Array.isArray(hierarchy?.systemes) || geometries?.version !== 1 ||
-        geometries.crs?.srid !== 2154 || !Array.isArray(geometries.troncons) ||
-        !Array.isArray(geometries.zones_stockage)) {
-      throw new Error("Emprises patrimoniales LiDAR indisponibles.");
-    }
-    const digues = new Map();
-    for (const systeme of hierarchy.systemes) {
-      for (const digue of systeme.digues || []) {
-        if (digues.has(digue.id) && digues.get(digue.id) !== systeme.id) {
-          throw new Error("Parent patrimonial ambigu.");
-        }
-        digues.set(digue.id, systeme.id);
-      }
-    }
+  function visibleEnsembles(source, bbox) {
+    if (!Array.isArray(source)) throw new Error("Emprises patrimoniales LiDAR indisponibles.");
     const selected = new Map();
-    function add(type, id) {
-      if (!UUID.test(id || "")) throw new Error("Identité patrimoniale LiDAR invalide.");
-      selected.set(`${type}:${id.toLowerCase()}`, { type, id: id.toLowerCase() });
+    for (const {type,id,bbox:box} of source) {
+      if (!["SE","AH"].includes(type) || !UUID.test(id || "")) throw new Error("Identité patrimoniale LiDAR invalide.");
+      if (!Array.isArray(box) || box.length!==4 || !box.every(Number.isFinite) || box[0]>=box[2] || box[1]>=box[3])
+        throw new Error("Emprise patrimoniale invalide.");
+      if (box[0]<=bbox[2] && box[2]>=bbox[0] && box[1]<=bbox[3] && box[3]>=bbox[1])
+        selected.set(`${type}:${id.toLowerCase()}`,{type,id:id.toLowerCase()});
     }
-    for (const row of [...geometries.troncons, ...geometries.zones_stockage]) {
-      const box = row.bbox;
-      if (!box) continue; // No usable extent: never invent a geometry.
-      if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite) ||
-          box[0] > box[2] || box[1] > box[3]) throw new Error("Emprise patrimoniale invalide.");
-      // Include the authoritative installation buffer in
-      // the viewport prefilter so objects just outside the view are not lost.
-      if (box[0] - bufferM > bbox[2] || box[2] + bufferM < bbox[0] ||
-          box[1] - bufferM > bbox[3] || box[3] + bufferM < bbox[1]) continue;
-      if (row.digue_id) add("SE", digues.get(row.digue_id));
-      if (row.amenagement_hydraulique_id) add("AH", row.amenagement_hydraulique_id);
-    }
-    if (selected.size > 1024) throw new Error("Trop d’ensembles pour une demande LiDAR bornée.");
-    return [...selected.values()].sort((a, b) =>
-      a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
+    if (selected.size>1024) throw new Error("Trop d’ensembles pour une demande LiDAR bornée.");
+    return [...selected.values()].sort((a,b)=>a.type.localeCompare(b.type) || a.id.localeCompare(b.id));
   }
   let libraryLoad;
   async function loadLibraries() {
@@ -89,9 +61,10 @@
     const bounds = new Map(extents.map(row=>[`${row.type}:${row.id}`,row.bbox]));
     const size = core.SIDE;
     const padded = box => box.map((v,i)=>(i<2?Math.floor((v-policy.buffer_m)/size):Math.ceil((v+policy.buffer_m)/size))*size);
-    const selection = ensembles.map(row=>({...row,box:bounds.get(`${row.type}:${row.id}`)}));
-    if (policy.contract_version!==1 || !Number.isSafeInteger(policy.policy_version) || policy.policy_version<1 ||
-        !Number.isSafeInteger(policy.buffer_m) || policy.buffer_m<5 || policy.buffer_m>100) throw new Error("Politique LiDAR invalide.");
+    const selection = ensembles.map(row=>({...row,box:bounds.get(`${row.type}:${row.id}`)})).filter(row=>row.box);
+    for (const row of ensembles) if (!bounds.has(`${row.type}:${row.id}`)) diagnostics.set(`${row.type}:${row.id}`,"EMPTY");
+    if (policy.contract_version!==1 || policy.policy_version!==2 ||
+        !Number.isSafeInteger(policy.buffer_m) || policy.buffer_m!==0) throw new Error("Politique LiDAR invalide.");
     let requests = 0, bytes = 0, metadata = 0, generation;
     async function partition(selected, bbox) {
       assertCurrent();
@@ -280,7 +253,7 @@
       const plan = JSON.parse(text);
       current(token);
       core.validatePlan(plan);
-      if (plan.policy_version !== body.policy_version || !Number.isSafeInteger(plan.buffer_m) || plan.buffer_m < 5 || plan.buffer_m > 100)
+      if (plan.policy_version !== body.policy_version || !Number.isSafeInteger(plan.buffer_m) || plan.buffer_m !== 0)
         throw new Error('Révision du plan LiDAR incompatible.');
       try { await store?.putPlan(contextKey, state.selection, body.vue.bbox, plan); }
       catch (error) { say(`Plan local non conservé : ${error.message}`, true); }
@@ -378,11 +351,11 @@
           if (!policyResponse.ok) throw new Error('Réglage du buffer LiDAR indisponible.');
           const policy = await policyResponse.json();
           current(token);
-          if (policy.contract_version !== 1 || !Number.isSafeInteger(policy.policy_version) || policy.policy_version < 1 || !Number.isSafeInteger(policy.buffer_m) || policy.buffer_m < 5 || policy.buffer_m > 100)
+          if (policy.contract_version !== 1 || policy.policy_version !== 2 || !Number.isSafeInteger(policy.buffer_m) || policy.buffer_m !== 0)
             throw new Error('Buffer LiDAR invalide.');
           body.policy_version = policy.policy_version;
-          state.selection = visibleEnsembles(source, body.vue.bbox, policy.buffer_m);
-          if (!state.selection.length) { say("Aucun SE/AH dans cette fenêtre cartographique."); return; }
+          state.selection = visibleEnsembles(source, body.vue.bbox);
+          if (!state.selection.length) { say("Aucun SE/AH avec emprise déclarée dans cette fenêtre cartographique."); return; }
           body.ensembles = state.selection;
         }
         say(knownOffline() ? "Lecture des blocs locaux…" : "Chargement du relief LiDAR…");
@@ -484,8 +457,14 @@
         state.timer = setTimeout(load, 220);
       }
     }
-    function invalidatePatrimoine() {
+    async function invalidatePatrimoine(changed = false) {
       patrimoine = null;
+      if (changed) {
+        cancel();
+        clear();
+        try { await store?.invalidateViewPlans(contextKey); }
+        catch (error) { say("Actualisation du cache local LiDAR impossible : " + error.message,true); }
+      }
       schedule();
     }
     function deactivate() {

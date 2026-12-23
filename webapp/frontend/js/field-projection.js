@@ -1,4 +1,4 @@
-/* Projection terrain 910. Les pages sont activées ensemble après validation des effectifs. */
+/* Projection terrain 911. Les pages sont activées ensemble après validation des effectifs. */
 (() => {
   "use strict";
 
@@ -82,13 +82,15 @@
     return retained;
   }
 
-  async function open(identity) {
+  async function open(identity, {recovery=false} = {}) {
+    const historical = Number.isInteger(identity?.version_modele) && identity.version_modele > 0 && identity.version_modele < 911;
     if (!REVISION.test(identity?.proprietaire) || !UUID.test(identity.instance) ||
         !UUID.test(identity.generation) || !/^[a-f0-9]{32}$/.test(identity.modele) ||
-        identity.version_modele !== 910 || !Number.isInteger(identity.srid)) {
+        (identity.version_modele !== 911 && !(recovery && historical)) || !Number.isInteger(identity.srid)) {
       throw new Error("Identité du périmètre terrain invalide.");
     }
     const owner = identity.proprietaire;
+    const writable = () => { if (historical) throw new Error("Dossier d’un modèle antérieur : rapprochement manuel uniquement."); };
     const db = await database();
     db.onversionchange = () => db.close();
 
@@ -144,6 +146,7 @@
 
     // Démarrer l’écriture avant le retour de l’événement input, même lors d’une fermeture immédiate.
     function draft(id, value) {
+      writable();
       const tx = db.transaction("brouillons","readwrite");
       const store = tx.objectStore("brouillons");
       if (value) store.put(value,[owner,id]);
@@ -152,6 +155,7 @@
     }
 
     async function access(change, assets = [], draftId) {
+      if (change) writable();
       const tx = db.transaction(["active","fiches","references","journal","captures","brouillons"], change ? "readwrite" : "readonly");
       const done = completed(tx);
       try {
@@ -208,6 +212,7 @@
     }
 
     async function estimate(choice, photoLimit, request, isCurrent, scope = {}) {
+      writable();
       if (!isCurrent()) throw new Error("Le contexte de consultation a changé.");
       const manifest = await request({choix: choice, ...scope, photos_par_album: photoLimit});
       verifyManifest(manifest, isCurrent);
@@ -227,6 +232,7 @@
     }
 
     async function prepare(plan, request, { isCurrent, readOriginal, onProgress = () => {}, catalogue, incremental = false }) {
+      writable();
       const {choice, manifest, scope = {}} = plan;
       const selection = {choix:choice,...scope};
       verifyManifest(manifest, isCurrent);
@@ -387,7 +393,7 @@
               journal.put({operations:local?.operations || [],records,retained},owner);
             }
             let lidarMission=incremental ? previous?.lidarMission : plan.lidarKey || null;
-            if (incremental && lidarMission && ["systemes","digues","parties_physiques","ah","ah_sections","ah_ouvrage","ah_stockage"]
+            if (incremental && lidarMission && ["systemes","ah"]
                 .some(family=>previous.manifest.marques?.[family]!==manifest.marques?.[family]))
               lidarMission={...lidarMission,stale:true};
             if (!isCurrent()) throw new Error("La session a changé avant l’activation.");
@@ -411,6 +417,7 @@
     }
 
     async function updateLidarMission(key, changes) {
+      writable();
       const tx=db.transaction("active","readwrite");
       const done=completed(tx), active=tx.objectStore("active");
       const pointer=await result(active.get(owner));

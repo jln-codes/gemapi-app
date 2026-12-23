@@ -43,7 +43,7 @@
       const creationId = held?.creationId || id || crypto.randomUUID();
       const draftId = held?.draftId || crypto.randomUUID();
       const columns = spec.champs;
-      const geom = columns.find((f) => f.types);
+      const geom = (spec.terrain || PwaGeolocation.isStandalone()) && ["systemes","ah"].includes(key) ? null : columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
       const inputs = EntityFormView.contextualFields(columns.filter(f => !f.types && !(state && f.parent_unique && HeritageTransfer.available(api,key))),fixed);
       const { fields, parent } = EntityFormView.editingFields(api, inputs, key, state);

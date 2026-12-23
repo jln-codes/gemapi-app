@@ -146,7 +146,7 @@
       void task(async current => {
         const descriptor = await read(api + "/cibles/" + encodeURIComponent(family.value));
         if (!current()) return;
-        status.textContent = Boolean(descriptor.geometrie)===selection.spatiale
+        status.textContent = (Boolean(descriptor.geometrie)===selection.spatiale || descriptor.geometrie_facultative && !selection.spatiale)
           ? "Vérifiez les correspondances. Les champs protégés sont gérés par PostgreSQL."
           : "Cette couche est incompatible avec la nature spatiale ou attributaire de la cible.";
         if (family.value === "troncons_virtuels" && selection.champs.some(column => ["date_debut", "date_fin"].includes(column.toLowerCase()))) {

@@ -992,6 +992,12 @@ button.header-action:focus-visible {
   border-color: currentcolor;
 }
 
+.legend-business-layer[data-legend-category="systemes"] .polygon,
+.legend-business-layer[data-legend-category="ah"] .polygon {
+  background: transparent;
+  border-style: dashed;
+}
+
 .legend-business-layer[data-legend-category="zones-stockage"] .polygon {
   background: color-mix(in srgb, currentcolor 40%, transparent);
   border-color: transparent;

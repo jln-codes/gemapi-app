@@ -143,6 +143,7 @@
         if (dimension === "LineString") symbol.style.backgroundColor = style.color;
         else if (dimension === "Polygon") {
           symbol.style.backgroundColor = style.fillColor + Math.round(255*style.fillOpacity).toString(16).padStart(2,"0");
+          if (style.dashArray) symbol.style.borderStyle = "dashed";
         } else symbol.style.backgroundColor = style.fillColor;
         symbols.append(symbol);
       }

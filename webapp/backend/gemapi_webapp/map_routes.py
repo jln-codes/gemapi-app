@@ -20,7 +20,10 @@ from .map_reads import FAMILIES, INITIAL, LAYERS, HeritageScope, MapReader, boun
 
 
 PRIVATE = {"Cache-Control": "private, no-store"}
-COLLECTIONS = {key: "/api/" + spec.path for key, spec in FAMILIES.items() if spec.path and key in LAYERS}
+# Le chemin historique /api/systemes-endiguement reste celui de l’arbre.
+# Les nouvelles couches racines utilisent les collections génériques de Carte.
+COLLECTIONS = {key: "/api/" + spec.path for key, spec in FAMILIES.items()
+               if spec.path and key in LAYERS and key not in ("systemes", "ah")}
 DETAILS = {key: f"/api/{spec.path}/{{{spec.parameter}}}" for key, spec in FAMILIES.items() if spec.path}
 SPECIAL = {
     "/api/systemes-endiguement",

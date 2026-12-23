@@ -248,8 +248,9 @@
     }
     map.on("editable:editing dragend", editingChanged);
     if (!field.required) {
-      erase = button("Effacer la géométrie propre", () => {
-        if (effective() && mayErase() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
+      const rootExtent = ["systemes","ah"].includes(key);
+      erase = button(rootExtent ? "Effacer l’emprise déclarée" : "Effacer la géométrie propre", () => {
+        if (effective() && mayErase() && confirm(rootExtent ? "Effacer l’emprise déclarée de cet objet ?" : "Effacer la géométrie propre de cet objet ?")) commit(null);
       });
       ownGeometryActions.append(erase);
       if (["desordres","observations"].includes(key)) {

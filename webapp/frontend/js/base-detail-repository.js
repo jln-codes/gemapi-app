@@ -21,8 +21,8 @@
       const links = await request(`/api/consultation/${key}/${id}/relations`);
       const values = {...data.champs, id, localisation:geo[data.origine]};
       const structural = key === "ah" || key === "systemes";
-      if (structural && !data.geometry)
-        values.localisation = data.localisable ? "Par les composantes" : "Aucune composante localisable";
+      if (structural) values.localisation = data.geometry ? "Emprise patrimoniale déclarée" :
+        data.localisable ? "Emprise non renseignée · Localisation par les composantes" : "Emprise non renseignée";
       const fields = [];
       const captions = {cree_le:"Créé le",cree_par:"Créé par",date_modification:"Dernière modification",modifie_par:"Modifié par",
         localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence actuelle",capture_le:"Acquisition du dessin",mode_geometrique:"Mode géométrique",origine_mesures:"Provenance du dessin"};

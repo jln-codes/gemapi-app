@@ -15,13 +15,13 @@ from .prestation_quantity import writable_quantity
 from .heritage import MANAGEMENT_PARENTS
 
 FIELDS = {
-    "systemes": "designation date_debut date_fin commentaire classement population_protegee niveau_protection valid",
+    "systemes": "designation date_debut date_fin commentaire classement population_protegee niveau_protection valid geom",
     "digues": "designation date_debut date_fin commentaire geom",
     "parties_physiques": "type_partie_id designation commentaire valid date_debut date_fin cote_id geometry",
     "structures_constitutives": "type_structure_id designation commentaire valid date_debut date_fin fonction_id materiau_id position_id cote_id geometry",
     "troncons_virtuels": "designation debut_m",
     "cours_eau": "designation type_ecoulement direction source geom",
-    "ah": "designation date_debut date_fin categorie",
+    "ah": "designation date_debut date_fin categorie geom",
     "ah_ouvrage": "designation date_debut date_fin geom",
     "ah_stockage": "designation date_debut date_fin geom",
     "ah_sections": "designation date_debut date_fin geom_reference commentaire valid",
@@ -44,7 +44,7 @@ POLYGONS = ("Polygon", "MultiPolygon")
 GEOMETRY_TYPES = (*POINTS, *LINES, *POLYGONS)
 ALLOWED_SHAPES = {
     "digues": ("LineString",), "ah_sections": ("LineString",), "ah_ouvrage": ("LineString",),
-    "ah_stockage": ("Polygon",), "milieux_naturels": ("MultiPolygon",), "cours_eau": ("MultiLineString",),
+    "systemes": ("MultiPolygon",), "ah": ("MultiPolygon",), "ah_stockage": ("Polygon",), "milieux_naturels": ("MultiPolygon",), "cours_eau": ("MultiLineString",),
     "parties_physiques": (*LINES, *POLYGONS), "structures_constitutives": (*LINES, *POLYGONS),
     "equipements_mesure": POINTS, "cheminements": LINES,
     **dict.fromkeys(("ouvrages_hydrauliques", "ouvrages_particuliers", "vegetation",
@@ -392,6 +392,8 @@ def validation(db, key, values, previous, context):
 
 def save(db, key, identifier, body, revision, *, evidence, native_copy=None):
     values = body.champs
+    if key in ("systemes", "ah") and "geom" in values and body.contexte != "bureau":
+        fail(422, "La modification de l’emprise patrimoniale relève du bureau.")
     heriter_parent = body.heriter_parent
     creation_id = body.creation_id
     revalider_decoupage = body.revalider_decoupage

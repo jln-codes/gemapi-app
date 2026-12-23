@@ -79,7 +79,8 @@
     const map = L.map(canvas,{attributionControl:basemap,zoomControl:false,dragging:false,
       scrollWheelZoom:false,keyboard:false,doubleClickZoom:false,maxZoom:18});
     const layer = L.geoJSON(shape,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
-      style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})}).addTo(map);
+      style:f=>["systemes","ah"].includes(f.properties?.famille) && window.MapLayerControls ?
+        MapLayerControls.businessStyle(f.properties.famille,f) : ({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})}).addTo(map);
     let disposed = false;
     const fit = () => {
       if (!disposed && canvas.isConnected && canvas.clientWidth && layer.getBounds().isValid())

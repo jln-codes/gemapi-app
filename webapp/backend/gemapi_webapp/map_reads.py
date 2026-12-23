@@ -40,7 +40,7 @@ FAMILIES = {
         "Systèmes d’endiguement",
         "designation",
         "designation classement niveau_protection population_protegee commentaire valid version",
-        path="systemes-endiguement",
+        "geom", path="systemes-endiguement",
         parameter="systeme_id",
     ),
     "digues": Family(
@@ -61,7 +61,7 @@ FAMILIES = {
         "Tronçons", "designation", "designation digue_id debut_m fin_m", "geom",
         path="troncons-virtuels"
     ),
-    "ah": Family("Aménagements hydrauliques", "designation", "designation categorie cours_eau_id", path="amenagements-hydrauliques"),
+    "ah": Family("Aménagements hydrauliques", "designation", "designation categorie cours_eau_id", "geom", path="amenagements-hydrauliques"),
     "ah_ouvrage": Family("Ouvrages AH", "designation", "designation ah_id", "geom"),
     "ah_stockage": Family(
         "Zones de stockage AH", "designation", "designation surface_m2 surface_ha surface_km2 ah_id", "geom", path="zones-stockage"
@@ -217,7 +217,7 @@ def display_name(family, alias):
 LAYERS = {key for key, spec in FAMILIES.items() if spec.geom}
 MAX_PRINT_FEATURES = 10000
 MAX_PRINT_VERTICES = 1_000_000
-INITIAL = ("cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "milieux_naturels")
+INITIAL = ("systemes", "ah", "cours_eau", "digues", "parties_physiques", "ah_ouvrage", "ah_stockage", "milieux_naturels")
 
 LINKS = [
     ("prestations__ah", "prestation_id", "prestations", "ah_id", "ah"),
@@ -369,10 +369,14 @@ class MapReader:
             join = self.observation_location(family)
             # Une ligne de départ permet de conserver les références corrélées au sujet.
             shapes = [f"SELECT cible.geom FROM (VALUES (1)) anchor(n) {join}"]
+        elif family in ("systemes", "ah"):
+            # Garder le critère territorial des composantes. Une racine isolée
+            # devient localisable par sa propre emprise si elle en dispose.
+            children = self.children_sql(family, "t.id")
+            shapes = [f"SELECT geom FROM ({children}) children",
+                      f"SELECT t.{column} AS geom WHERE NOT EXISTS ({children})"]
         elif column:
             shapes = [f"SELECT t.{column} AS geom"]
-        elif family in ("systemes", "digues", "ah"):
-            shapes = [self.children_sql(family, "t.id")]
         if not shapes:
             return "FALSE"
         return (
@@ -545,7 +549,8 @@ class MapReader:
         geometry = row.pop("geometry")
         parent = row.pop("parent", None)
         last_observation = row.pop("derniere_observation", None)
-        localisable = geometry is not None or row.pop("descendants_localisables", False)
+        descendants_localisables = row.pop("descendants_localisables", False)
+        localisable = geometry is not None or descendants_localisables
         from . import photo_records
 
         photos = {"photos": photo_records.children(self, family, identifier)} if family in photo_records.PARENT_COLUMNS else {}
@@ -727,7 +732,7 @@ class MapReader:
         for family, slots in (("systemes", ("digues",)),
                               ("ah", ("ouvrages", "zones_stockage", "sections"))):
             for row in groups[family]:
-                row["localisable"] = any(child["localisable"] for slot in slots for child in row[slot])
+                row["localisable"] = row.get("localisable", False) or any(child["localisable"] for slot in slots for child in row[slot])
         return {
             "equipements_sans_parent": {
                 key: [row for row in groups[key] if not any(row[fk] for fk in PARENTS[key])]
@@ -744,7 +749,7 @@ class MapReader:
         # d'enfants directs, distinct du périmètre de gestion des statistiques.
         return " UNION ALL ".join(
             f"SELECT '{key}' AS famille, child.id, child.{FAMILIES[key].geom} AS geom "
-            f"FROM {self.source(key)} child WHERE child.{fk}={identifier_sql}"
+            f"FROM {self.source(key)} child WHERE child.{fk}={identifier_sql} AND child.{FAMILIES[key].geom} IS NOT NULL"
             for key, fk in direct_children(family) if key in TREE_FAMILIES and FAMILIES[key].geom
         )
 
@@ -871,7 +876,8 @@ class MapReader:
     def extent(self, family, identifier):
         # L'emprise est calculée à la demande à partir des géométries réelles.
         if family in ("systemes", "ah"):
-            rows = [self.children_sql(family, "%(id)s")]
+            rows = [f"SELECT geom FROM {self.source(family)} WHERE id=%(id)s",
+                    f"SELECT geom FROM ({self.children_sql(family, '%(id)s')}) children"]
         elif family in ("observations", "photos"):
             rows = [
                 f"SELECT cible.geom FROM {self.source(family)} t {self.observation_location(family)} WHERE t.id=%(id)s"

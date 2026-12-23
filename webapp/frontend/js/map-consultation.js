@@ -3,8 +3,8 @@
   "use strict";
   const groups = {
     "Hydrographie": {cours_eau:"Cours d’eau"},
-    "Digues et tronçons": {digues:"Digues", troncons_virtuels:"Tronçons"},
-    "Aménagements hydrauliques": {ah_ouvrage:"Ouvrages AH", ah_stockage:"Zones de stockage AH", ah_sections:"Cours d’eau AH"},
+    "Digues et tronçons": {systemes:"Emprises SE",digues:"Digues", troncons_virtuels:"Tronçons"},
+    "Aménagements hydrauliques": {ah:"Emprises AH",ah_ouvrage:"Ouvrages AH", ah_stockage:"Zones de stockage AH", ah_sections:"Cours d’eau AH"},
     "Milieux naturels": {milieux_naturels:"Milieux naturels"},
     "Éléments patrimoniaux": {parties_physiques:"Parties physiques", structures_constitutives:"Structures constitutives", vegetation:"Végétation", cheminements:"Cheminements"},
     "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure", reseaux_equipements:"Réseaux et équipements"},
@@ -21,7 +21,7 @@
   };
   const createLabels = {digues:"Digue", ah_sections:"Cours d’eau AH", photos:"Photographie"};
   const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues", "troncons_virtuels", "cheminements"];
-  const polygons = ["communes", "milieux_naturels", "ah_stockage"];
+  const polygons = ["systemes", "ah", "communes", "milieux_naturels", "ah_stockage"];
   const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
     key === "equipements_mesure" ? ["Point"] :
     ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
@@ -801,7 +801,7 @@
     $("#previous-photo").onclick = () => void showPhoto(photoIndex-1);
     $("#next-photo").onclick = () => void showPhoto(photoIndex+1);
     function invalidateRelief(family) {
-      if (["systemes","digues","parties_physiques","ah","ah_ouvrage","ah_stockage"].includes(family))
+      if (["systemes","ah"].includes(family))
         dispatchEvent(new Event("gemapi:patrimoine-lidar"));
     }
     const formEditor=MapEditing.mount({map,host,panel:editor,api:editing,
@@ -852,6 +852,8 @@
       selectionGeometry = data.geometry && {type:"Feature", geometry:data.geometry,properties:data.champs};
       const values = {identite:data.id,...data.champs, geometry:({aucune:"Sans géométrie",propre:"Géométrie propre, indépendante du parent",
         associée:"Géométrie issue des objets associés",calculée:"Tracé calculé sur la digue",rattachement:"Géométrie héritée du parent",référence:"Géométrie de référence"})[data.origine]};
+      if (["systemes","ah"].includes(key)) values.geometry = data.geometry ? "Emprise patrimoniale déclarée" :
+        data.localisable ? "Emprise non renseignée · Localisation par les composantes" : "Emprise non renseignée";
       const fields = {};
       for (const name of Object.keys(values)) {
         if ((name.endsWith("_id") && name.slice(0,-3) in values) ||

@@ -413,8 +413,8 @@
         .map(value => value.toString(16).padStart(2, "0")).join("");
     }
     async function putPlan(contextKey, selection, bbox, plan, mission = null) {
-      if (!validContext(contextKey) || !validBbox(bbox) || !Number.isSafeInteger(plan?.policy_version) || plan.policy_version < 1 ||
-          !Number.isSafeInteger(plan.buffer_m) || plan.buffer_m < 5 || plan.buffer_m > 100 || plan?.grid_id !== GRID ||
+      if (!validContext(contextKey) || !validBbox(bbox) || plan?.policy_version !== 2 ||
+          plan.buffer_m !== 0 || plan?.grid_id !== GRID ||
           plan.crs !== "EPSG:2154" || !Array.isArray(plan.blocks) || !plan.blocks.every(validBlock)) {
         throw new TypeError("Plan LiDAR local invalide.");
       }
@@ -435,6 +435,11 @@
         await records.remove("lidarPlans", old.key);
       return value;
     }
+    async function invalidateViewPlans(contextKey) {
+      if (!validContext(contextKey)) return;
+      for (const row of await records.all("lidarPlans"))
+        if (row.contextKey === contextKey && !row.mission) await records.remove("lidarPlans",row.key);
+    }
     async function findPlan(contextKey, selection, bbox, level = 0) {
       if (!validContext(contextKey) || !validBbox(bbox)) return null;
       // Automatic view selection can reuse an already authorized local plan
@@ -444,7 +449,7 @@
       const latest = Math.max(0, ...plans.filter(row => row.contextKey === contextKey).map(row => row.policy_version || 0));
       const candidates = plans.filter(row => !row.mission && row.contextKey === contextKey && row.policy_version === latest &&
         (key === null ? validSelection(row.ensembles) && row.selection === selectionKey(row.ensembles) : row.selection === key) &&
-        Number.isSafeInteger(row.policy_version) && row.policy_version > 0 &&
+        row.policy_version === 2 && row.buffer_m === 0 &&
         row.version === "LIDAR_DISTRIBUTION_V2" && row.grid_id === GRID && validBbox(row.bbox) && row.bbox[0] < bbox[2] &&
         row.bbox[1] < bbox[3] && row.bbox[2] > bbox[0] && row.bbox[3] > bbox[1]);
       const contained = candidates.filter(row => row.bbox[0] <= bbox[0] && row.bbox[1] <= bbox[1] &&
@@ -521,7 +526,7 @@
       const plans = (await records.all("lidarPlans")).filter(row=>row.contextKey===contextKey);
       const latest = Math.max(0,...plans.map(row=>row.policy_version));
       const generation=plans.filter(row=>row.policy_version===latest && row.generation).sort((a,b)=>b.updatedAt-a.updatedAt)[0]?.generation;
-      const available=plans.filter(row=>row.mission===mission.key && row.level===0 && row.policy_version===latest && row.generation===generation);
+      const available=plans.filter(row=>row.mission===mission.key && row.level===0 && row.policy_version===2 && row.buffer_m===0 && row.policy_version===latest && row.generation===generation);
       const found=available.filter(row=>row.bbox[0]<bbox[2] && row.bbox[1]<bbox[3] && row.bbox[2]>bbox[0] && row.bbox[3]>bbox[1]);
       for (const plan of found) core.validatePlan(plan);
       return {plans:found,complete:available.length===mission.expected};
@@ -538,7 +543,7 @@
       for (const block of plan.blocks) if (await getBlock(contextKey, block)) present++;
       return { expected: plan.blocks.length, present, ready: present === plan.blocks.length };
     }
-    return { putPlan, findPlan, preparedPlans, finishMission, putBlock, getBlock, dropBlock, inspectPlan, usage, selectionKey, GRID, maxBytes };
+    return { putPlan, findPlan, invalidateViewPlans, preparedPlans, finishMission, putBlock, getBlock, dropBlock, inspectPlan, usage, selectionKey, GRID, maxBytes };
   }
 
   return { DB_NAME, CACHE_PREFIX, LOCAL_PREFIX, MIME, MAX_TILES, MAX_TILE_BYTES, cacheName, parseTileKey,

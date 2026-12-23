@@ -228,8 +228,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             with self.subTest(user=user), self.login(user) as c:
                 catalogue = c.get("/api/consultation/catalogue-carte").json()
                 self.assertEqual(len(catalogue), 22)
-                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 19)
-                self.assertEqual(sum(f["initial"] for f in catalogue), 6)
+                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 21)
+                self.assertEqual(sum(f["initial"] for f in catalogue), 8)
                 for family in catalogue:
                     key = family["famille"]
                     with self.subTest(key=key):
@@ -259,12 +259,14 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
 
         signature, readable = self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()
         self.assertEqual(signature, MODEL_SIGNATURE)
-        self.assertEqual(signature, "4906ad468f52de01d45688fc1c51a5b1")
+        self.assertEqual(signature, "78417fb6d342d616acd9513bd9f630dd")
         self.assertTrue(readable)
         # Reconstituer la filiation indépendamment des CTE de l'API.
         def expected(root, identifier):
             ids = {root:{identifier}}
-            expected = set()
+            expected = {(root,str(identifier))} if self.admin.execute(sql.SQL(
+                "SELECT geom IS NOT NULL AND date_fin IS NULL FROM {} WHERE id=%s").format(sql.Identifier(root)),
+                (identifier,)).fetchone()[0] else set()
             excluded = {"troncons_virtuels","prestations","observations","photos"}
             for family, parents in MANAGEMENT_PARENTS.items():
                 if family == root or family in excluded:
@@ -459,7 +461,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             tree = c.get("/api/systemes-endiguement").json()
             self.assertEqual(sorted(len(s["digues"]) for s in tree["systemes"]), [1, 1, 1, 2])
             for s in tree["systemes"]:
-                self.assertIsNone(c.get("/api/systemes-endiguement/" + s["id"]).json()["geometry"])
+                declared = self.admin.execute("SELECT ST_AsGeoJSON(ST_Transform(geom,4326),15,0)::jsonb FROM systemes WHERE id=%s",
+                                              (s["id"],)).fetchone()[0]
+                self.assertEqual(c.get("/api/systemes-endiguement/" + s["id"]).json()["geometry"], declared)
                 children = c.get("/api/consultation/systemes/" + s["id"] + "/descendants").json()[
                     "features"
                 ]

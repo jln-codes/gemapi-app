@@ -13,7 +13,7 @@ OPEN_LIDAR = {("GET", ROOT + "/policy"), ("POST", ROOT + "/masks/v1"),
 
 
 def policy():
-    return {"contract_version": 1, "policy_version": 1, "buffer_m": 25}
+    return {"contract_version": 1, "policy_version": 2, "buffer_m": 0}
 
 
 def register_lidar_routes(app, auth):
