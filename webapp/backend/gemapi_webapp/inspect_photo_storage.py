@@ -2,6 +2,8 @@
 
 import argparse
 import re
+import os
+import time
 from pathlib import Path
 
 import psycopg
@@ -15,6 +17,57 @@ def managed(key):
     if key.startswith("photos/"):
         return re.fullmatch(r"photos/[a-f0-9-]{36}-original-[a-f0-9]{64}\.(jpg|png|webp)", key)
     return key.startswith("medias/") and MANAGED.fullmatch(Path(key).name)
+
+
+def bounded_storage(directory, references=None, *, limit=10000, seconds=2):
+    """Aggregate a private tree without following links or retaining filenames.
+
+    References supplied by the authorized SQL transaction are bounded separately.
+    Hard links are counted once for the logical storage total.
+    """
+    if not directory:
+        return {"status": "unavailable", "bytes": None}
+    root = Path(directory).absolute()
+    if any(part.is_symlink() for part in (root, *root.parents)) or not root.is_dir():
+        return {"status": "unavailable", "bytes": None}
+    deadline = time.monotonic() + seconds
+    found, inodes = set(), set()
+    count = size = visited = 0
+    complete = True
+
+    def scan(folder):
+        nonlocal count, size, visited, complete
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                visited += 1
+                if visited > limit or time.monotonic() >= deadline:
+                    complete = False
+                    return
+                if entry.is_dir(follow_symlinks=False):
+                    scan(entry.path)
+                    if not complete:
+                        return
+                elif entry.is_file(follow_symlinks=False):
+                    info = entry.stat(follow_symlinks=False)
+                    count += 1
+                    inode = (info.st_dev, info.st_ino)
+                    if inode not in inodes:
+                        size += info.st_size
+                        inodes.add(inode)
+                    if references is not None:
+                        key = Path(entry.path).relative_to(root).as_posix()
+                        if key in references or managed(key):
+                            found.add(key)
+    try:
+        scan(root)
+    except (OSError, RecursionError):
+        complete = False
+    result = {"status": "measured" if complete else "partial", "bytes": size, "files": count}
+    if references is not None:
+        result.update(referenced_present=len(found & references),
+                      referenced_missing=len(references - found) if complete else None,
+                      managed_unmatched=sum(bool(managed(key)) for key in found - references) if complete else None)
+    return result
 
 
 def inventory(connection, schema, directory):

@@ -77,6 +77,24 @@ test('coverage union deduplicates masks, preserves partial blocks and rejects ho
   assert.throws(() => distribution.plan(request([ready], [0, 0, Infinity, 1])), /Invalid bounded/);
 });
 
+test('native inventory keeps stable full 50 cm blocks, useful surface and explicit bounds', async () => {
+  let acquisitions=0, inspections=0;
+  const distribution=createLidarDistribution({getBlock:async()=>{acquisitions++;return {};},
+    inspect:async()=>{inspections++;return {status:'missing'};}},product);
+  const selection=mask('READY',[[polygon(0,0,1800,10)],[polygon(1900,10,1910,20)]]);
+  const result=await distribution.inventory(request([selection],[0,0,2048,256]));
+  assert.equal(result.level,0);
+  assert.equal(result.resolution_m,.5);
+  assert.equal(result.blocks.length,8);
+  assert.equal(result.blocks.reduce((sum,b)=>sum+b.useful_area_m2,0),18100);
+  assert.ok(result.blocks.every(b=>b.width===512&&b.height===512&&!b.window));
+  assert.equal(result.estimated_bytes,8*512*512*4);
+  assert.equal(inspections,8);assert.equal(acquisitions,0);
+  const next=distribution.plan({...request([selection],[256,0,512,256]),native:true});
+  assert.equal(next.blocks[0].id,result.blocks[1].id);
+  assert.throws(()=>distribution.plan({...request([mask('READY',[[polygon(0,0,10000,10000)]])],[0,0,10000,10000]),native:true}),/limit exceeded/);
+});
+
 test('read replans and returns an entire numeric block only while it intersects', async () => {
   const bytes = syntheticLidarGeoTiff({ ix: 1, iy: 2 }, { value: 12.5 });
   let calls = 0;

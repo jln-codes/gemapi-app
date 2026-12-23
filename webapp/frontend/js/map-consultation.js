@@ -285,6 +285,7 @@
       else if (action.dataset.toolAction === "print-map") action.onclick = () => {
         openTools(false); printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
       };
+      else if (action.dataset.toolAction === "diagnostic") action.onclick = () => {openTools(false); window.GemapiDiagnostic?.open();};
       else action.remove();
     }
 

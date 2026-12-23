@@ -274,6 +274,7 @@
   const prestationReports = window.PrestationReports?.mount({dialog:$("#prestation-report"),
     button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
     closeMenu:() => navigation.close("tools"),returnFocus:toolsButton});
+  $('[data-tool-action=diagnostic]').onclick = () => {navigation.close("tools"); window.GemapiDiagnostic?.open();};
   qgisDownload?.addEventListener("click", async () => {
     navigation.close("tools");
     try {

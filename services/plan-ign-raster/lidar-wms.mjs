@@ -1,6 +1,7 @@
 import { blockGeometry } from './lidar-grid.mjs';
 import { LIDAR_SOURCE_V1, lidarBlockIdentity, LIDAR_PRODUCT_ID } from './lidar-block-cache.mjs';
 import { MAX_GEOTIFF_BYTES } from './lidar-geotiff.mjs';
+import { CacheCapacityError } from './file-cache.mjs';
 
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 const MAX_ATTEMPTS = 3;
@@ -144,16 +145,23 @@ export function createLidarWmsAcquisition(cacheFactory, {
   fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS,
 } = {}) {
   const pending = new Map();
-  async function getBlock(block, { signal } = {}) {
+  async function getBlock(block, { signal, noEviction = false } = {}) {
     signal?.throwIfAborted();
     const cache = await cacheFactory.get();
     const identity = lidarBlockIdentity(cache.product, block);
+    if (await cache.negative(block)) {
+      const current = await cache.read(block);
+      if (current) return { ...current, status:current.validation.hasElevation?'DATA':'NO_DATA', cache:'HIT',
+        key:identity.key, requests:0, downloadedBytes:0 };
+      return { status: 'NO_COVERAGE', cache: 'HIT',
+        key: identity.key, bytes: null, validation: null, requests: 0, downloadedBytes: 0 };
+    }
     const key = `${cache.entry.key}:${identity.key}`;
     let flight = pending.get(key);
     if (flight?.controller.signal.aborted) {
       await flight.promise.catch(() => {});
       if (pending.get(key) === flight) pending.delete(key);
-      return getBlock(block, { signal });
+      return getBlock(block, { signal, noEviction });
     }
     const joined = Boolean(flight);
     if (!flight) {
@@ -163,6 +171,11 @@ export function createLidarWmsAcquisition(cacheFactory, {
       const stats = { requests: 0, downloadedBytes: 0 };
       const promise = cache.getOrCreate(block, async () => {
         controller.signal.throwIfAborted();
+        if (noEviction) {
+          const {width,height} = blockGeometry(block);
+          if (await cacheFactory.availableBytes() < Math.ceil(width*height*4*1.1)+4096)
+            throw new CacheCapacityError('Cache capacity without eviction');
+        }
         const fetchStarted = performance.now();
         const acquired = await fetchLidarWmsBlock(block, {
           fetchImpl, signal: controller.signal, timeoutMs,
@@ -171,11 +184,11 @@ export function createLidarWmsAcquisition(cacheFactory, {
         timings.fetchMs = performance.now() - fetchStarted;
         stats.downloadedBytes = acquired.downloadedBytes;
         return acquired.bytes;
-      }, { timings, signal: controller.signal }).then((result) => ({
-        ...result, status: result.validation.hasElevation ? 'DATA' : 'NO_DATA',
+      }, { timings, signal: controller.signal, noEviction }).then((result) => ({
+        ...result, status: result.status || (result.validation.hasElevation ? 'DATA' : 'NO_DATA'),
         timings: { ...timings, totalMs: performance.now() - started }, ...stats,
       }));
-      flight = { controller, promise, subscribers: 0 };
+      flight = { controller, promise, subscribers: 0, stats };
       pending.set(key, flight);
       void promise.finally(() => {
         if (pending.get(key) === flight) pending.delete(key);
@@ -199,15 +212,22 @@ export function createLidarWmsAcquisition(cacheFactory, {
     });
     try {
       const result = await Promise.race([flight.promise, aborted]);
-      return joined ? { ...result, cache: 'WAIT' } : result;
+      return joined ? { ...result, cache: 'WAIT', requests: 0, downloadedBytes: 0 } : result;
     } catch (error) {
       if (error?.code === 'INVALID_GEOTIFF') {
-        throw new LidarWmsError('INVALID_RESPONSE', 'IGN WMS returned an invalid GeoTIFF',
-          { cause: error });
+        const invalid = new LidarWmsError('INVALID_RESPONSE', 'IGN WMS returned an invalid GeoTIFF', { cause: error });
+        invalid.requests = joined ? 0 : flight.stats.requests;
+        invalid.downloadedBytes = joined ? 0 : flight.stats.downloadedBytes;
+        throw invalid;
       }
       if (error instanceof LidarWmsError && error.code === 'NO_COVERAGE') {
+        await cache.rememberNegative(block);
         return { status: 'NO_COVERAGE', cache: joined ? 'WAIT' : 'MISS',
-          key: identity.key, bytes: null, validation: null };
+          key: identity.key, bytes: null, validation: null, requests: joined ? 0 : flight.stats.requests, downloadedBytes: 0 };
+      }
+      if (!joined && error instanceof Error) {
+        error.requests = flight.stats.requests;
+        error.downloadedBytes = flight.stats.downloadedBytes;
       }
       throw error;
     } finally {
@@ -217,5 +237,7 @@ export function createLidarWmsAcquisition(cacheFactory, {
       }
     }
   }
-  return { getBlock, productId: LIDAR_PRODUCT_ID, pendingCount: () => pending.size };
+  return { getBlock, inspect: async block => (await cacheFactory.get()).inspect(block),
+    availableBytes: () => cacheFactory.availableBytes(),
+    productId: LIDAR_PRODUCT_ID, pendingCount: () => pending.size };
 }

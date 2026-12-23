@@ -21,6 +21,8 @@ from gemapi_webapp import diagnostic_external as ext
 from gemapi_webapp import weather, vigicrues, hydrometry, service_observations
 
 WCS = b'''<wcs:Capabilities xmlns:wcs="http://www.opengis.net/wcs/2.0" xmlns:ows="http://www.opengis.net/ows/2.0" version="2.0.1"><ows:ServiceIdentification><ows:ServiceType>WCS</ows:ServiceType></ows:ServiceIdentification>'''
+WMTS = b'<Capabilities xmlns="http://www.opengis.net/wmts/1.0" xmlns:ows="http://www.opengis.net/ows/1.1"><ows:ServiceIdentification><ows:ServiceType>OGC WMTS</ows:ServiceType></ows:ServiceIdentification>'
+WMS = b'<WMS_Capabilities xmlns="http://www.opengis.net/wms"><Service><Name>WMS</Name></Service>'
 HUB = json.dumps({'count': 4, 'data': [{'code_site': 'synthetic'}]}).encode()
 VIG = json.dumps({'GrdSimul': 'H', 'ListEntVigiCru': [{'CdEntVigiCru': 'synthetic', 'TypEntVigiCru': 7}]}).encode()
 WFS = b'<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0" numberMatched="0" numberReturned="0"/>'
@@ -53,7 +55,8 @@ class ActiveMetadataTest(unittest.TestCase):
                     hydrometry._observation_cache, hydrometry._forecast_cache, service_observations._observations]]
         with patch.object(weather, '_make_clients', side_effect=AssertionError('No business session')):
             for name, body, status in [('arome', WCS + b'CATALOGUE-MUST-NOT-BE-READ'*100000, 200), ('arpege', WCS, 200),
-                                      ('hubeau', HUB, 206), ('topage', WFS, 200), ('vigicrues', VIG, 200)]:
+                                      ('hubeau', HUB, 206), ('topage', WFS, 200), ('vigicrues', VIG, 200),
+                                      ('ign', WMTS, 200), ('ign_lidar', WMS, 200)]:
                 with self.subTest(name=name):
                     r = self.response(body, status=status); value = ext.probe(name)
                     self.assertEqual(value['status'], 'ok', value)
@@ -74,6 +77,16 @@ class ActiveMetadataTest(unittest.TestCase):
             with patch.dict(os.environ, {envkey: ''}):
                 result = ext.probe(name)
                 self.assertEqual(result['status'], 'not_configured'); self.assertFalse(result['network_attempted'])
+        self.session.get.assert_not_called()
+
+    def test_configuration_only_providers_do_not_connect(self):
+        for name, envkey in [('infoclimat', 'INFOCLIMAT_API_KEY'), ('mistral', 'MISTRAL_API_KEY')]:
+            for key, status in [('', 'not_configured'), ('private-sentinel', 'not_verified')]:
+                with patch.dict(os.environ, {envkey: key}):
+                    result = ext.probe(name)
+                    self.assertEqual(result['status'], status)
+                    self.assertFalse(result['network_attempted'])
+                    self.assertNotIn('private-sentinel', json.dumps(result))
         self.session.get.assert_not_called()
 
     def test_http_success_is_not_functional_success(self):

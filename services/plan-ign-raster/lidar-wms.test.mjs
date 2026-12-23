@@ -6,6 +6,8 @@ import { createLidarBlockCacheFactory, lidarBlockIdentity } from './lidar-block-
 import { createCacheRegistry } from './cache-registry.mjs';
 import { loadCacheProducts } from './cache-products.mjs';
 import { syntheticLidarGeoTiff } from './lidar-fixture.mjs';
+import { encodeLidarGeoTiff, validateLidarGeoTiff } from './lidar-geotiff.mjs';
+import { lidarGrid, blockGeometry } from './lidar-grid.mjs';
 import { createLidarWmsAcquisition, fetchLidarWmsBlock, lidarGetMapUrl } from './lidar-wms.mjs';
 
 const auditRoot = path.resolve(import.meta.dirname, '../../audits');
@@ -159,8 +161,8 @@ test('coarse windows use bounded WMS dimensions and the same restartable scoped 
   assert.throws(()=>lidarGetMapUrl({...part,window:[0,0,513,1]}),/window/);
 });
 
-test('explicit supplier no-coverage is distinct from an HTTP failure and is not cached', async (t) => {
-  const { factory } = await caches(t);
+test('explicit supplier no-coverage is distinct from HTTP failure and recorded temporarily', async (t) => {
+  const { factory, root, catalogue } = await caches(t);
   let calls = 0;
   const acquisition = createLidarWmsAcquisition(factory, {
     fetchImpl: async () => { calls++; return response(null, 204); },
@@ -168,9 +170,61 @@ test('explicit supplier no-coverage is distinct from an HTTP failure and is not 
   const result = await acquisition.getBlock(block);
   assert.equal(result.status, 'NO_COVERAGE');
   assert.equal(result.bytes, null);
-  assert.equal((await (await factory.get()).entry.tiles.snapshot()).fileCount, 0);
+  assert.equal((await (await factory.get()).entry.tiles.snapshot()).fileCount, 1);
+  assert.equal((await acquisition.inspect(block)).status,'no_coverage');
   await acquisition.getBlock(block);
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
+  const restarted=createLidarWmsAcquisition(createLidarBlockCacheFactory(createCacheRegistry(root,catalogue,{freeBytes:async()=>1e12}),catalogue),
+    {fetchImpl:async()=>{calls++;return response(null,204);}});
+  assert.equal((await restarted.getBlock(block)).cache,'HIT');
+  assert.equal(calls,1);
+  const cache=await factory.get();
+  const negative=cache.entry.tiles.filename(lidarBlockIdentity(cache.product,block).key+'.absent');
+  await writeFile(negative,String(Date.now()-25*60*60*1000));
+  assert.equal((await restarted.inspect(block)).status,'missing');
+  await restarted.getBlock(block);
+  assert.equal(calls,2);
+});
+
+test('stable native preloading reuses exact tiles, clipped windows and coarse views without persisting derivatives',async t=>{
+  const {factory}=await caches(t);
+  const native={ix:0,iy:0};
+  const values=Float32Array.from({length:512*512},(_,i)=>i===0?-9999:i/16-500);
+  let requests=0;
+  const acquisition=createLidarWmsAcquisition(factory,{fetchImpl:async()=>{requests++;return response(encodeLidarGeoTiff(native,values));}});
+  const before=await acquisition.inspect(native);
+  assert.equal(before.status,'missing');assert.equal(requests,0);
+  await acquisition.getBlock(native,{noEviction:true});
+  assert.equal((await acquisition.getBlock(native)).cache,'HIT');
+  const window={...native,window:[0,510,2,512]};
+  const cut=await acquisition.getBlock(window);
+  assert.equal(cut.cache,'DERIVED');
+  const samples=(await validateLidarGeoTiff(cut.bytes,window,lidarGrid(0),{samples:true})).samples;
+  assert.ok(Number.isNaN(samples[0]));
+  assert.deepEqual([...samples.slice(1)],[values[1],values[512],values[513]]);
+  const coarse={...native,level:1,window:[0,254,2,256]};
+  const reduced=await acquisition.getBlock(coarse);
+  assert.equal(reduced.cache,'DERIVED');
+  const coarseSamples=(await validateLidarGeoTiff(reduced.bytes,coarse,lidarGrid(1),{samples:true})).samples;
+  assert.deepEqual([...coarseSamples],[values[513],values[515],values[1537],values[1539]]);
+  assert.equal(blockGeometry(coarse).resolutionM,1);
+  assert.equal(requests,1);
+  assert.equal((await (await factory.get()).entry.tiles.snapshot()).fileCount,1);
+});
+
+test('preloading stops at the existing cache reserve without evicting valid tiles',async t=>{
+  let free=1e12;
+  const {factory,catalogue}=await caches(t,async()=>free);
+  const native={ix:0,iy:0}, other={ix:1,iy:0};
+  const acquisition=createLidarWmsAcquisition(factory,{fetchImpl:async url=>{
+    const x=Number(new URL(url).searchParams.get('BBOX').split(',')[0]);
+    return response(syntheticLidarGeoTiff({ix:x/256,iy:0}));
+  }});
+  await acquisition.getBlock(native,{noEviction:true});
+  free=catalogue.minFreeBytes;
+  await assert.rejects(acquisition.getBlock(other,{noEviction:true}),/capacity|space/i);
+  assert.equal((await acquisition.inspect(native)).status,'data');
+  assert.equal((await acquisition.inspect(other)).status,'missing');
 });
 
 test('bad Float32 layout, CRS, offset and truncated GeoTIFF never enter the cache', async (t) => {

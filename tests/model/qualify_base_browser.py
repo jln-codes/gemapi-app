@@ -1,5 +1,5 @@
 """Recette Chromium sur boucle locale avec la base éphémère des tests HTTP."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 import os
 from pathlib import Path
 import socket
@@ -146,7 +146,7 @@ def main():
         for user, group in zip(("lecteur", "prestataire", "gestion"), GROUPS):
             Fixture.admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} IN ROLE {}").format(
                 sql.Identifier(user), sql.Literal(Fixture.password), sql.Identifier(group)))
-        with closing(socket.socket()) as listener, tempfile.TemporaryDirectory(prefix="gemapi-browser-") as folder:
+        with closing(socket.socket()) as listener, tempfile.TemporaryDirectory(prefix="gemapi-browser-") as folder, ExitStack() as stack:
             listener.bind(("127.0.0.1",0))
             listener.listen()
             port=listener.getsockname()[1]
@@ -167,6 +167,25 @@ def main():
                         ImageOps.fit(picture, size).save(media / "photos" / f"recette-{suffix}.jpg")
             env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
                      GEMAPI_TEST_PASSWORD=Fixture.password)
+            if any(name.endswith("gemapi-diagnostic.spec.js") for name in sys.argv[1:]):
+                # Only this disposable browser qualification changes the extent scenario.
+                Fixture.admin.execute("""UPDATE systemes SET geom=NULL; UPDATE ah SET geom=NULL;
+                    UPDATE systemes SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,803600,6500010,2154))
+                    WHERE id=(SELECT id FROM systemes LIMIT 1)""")
+                cache = Path(folder)/"cache"
+                cache.mkdir()
+                token = "qualification-lidar-interne-" + str(uuid4())
+                renderer = subprocess.Popen(["node", str(ROOT/"tests/fixtures/lidar-preload-server.mjs"),str(cache),token],
+                                           stdout=subprocess.PIPE,text=True,cwd=ROOT)
+                stack.callback(renderer.wait,15)
+                stack.callback(renderer.terminate)
+                stack.callback(renderer.stdout.close)
+                renderer_port = int(renderer.stdout.readline())
+                env.update(BASEMAP_RASTER_URL=f"http://127.0.0.1:{renderer_port}",BASEMAP_ADMIN_TOKEN=token,
+                           LIDAR_INTERNAL_TOKEN=token,ENVIRONMENT_CACHE_ROOT=str(Path(folder)/"environment"),
+                           GEMAPI_DIAGNOSTIC_READERS='["lecteur","gestion"]',GEMAPI_LIDAR_OPERATORS='["gestion"]',
+                           GEMAPI_LIDAR_CONTROLLERS='["gestion"]',
+                           GEMAPI_TEST_LIDAR_REQUESTS=str(cache/"fixture-requests.log"))
             if any(name.endswith("gemapi-import-sig.spec.js") for name in sys.argv[1:]):
                 from osgeo import ogr
                 from test_import_sig import gpkg, LINE

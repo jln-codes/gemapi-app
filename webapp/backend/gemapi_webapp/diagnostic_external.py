@@ -85,6 +85,32 @@ class WcsMetadata:
         return False
 
 
+class WmsMetadata:
+    """Stop at the GetCapabilities service metadata, before the layer catalogue."""
+    def __init__(self, wmts=False):
+        self.parser = ET.XMLPullParser(events=('start', 'end'))
+        self.started = False
+        self.wmts = wmts
+
+    def feed(self, chunk, payload):
+        if b'\x00' in payload or re.search(br'<!\s*(?:DOCTYPE|ENTITY)', payload, re.I):
+            raise ProbeFailure('format')
+        self.parser.feed(chunk)
+        for event, element in self.parser.read_events():
+            if not self.started:
+                root = '{http://www.opengis.net/wmts/1.0}Capabilities' if self.wmts else '{http://www.opengis.net/wms}WMS_Capabilities'
+                if event != 'start' or element.tag != root:
+                    raise ProbeFailure('format')
+                self.started = True
+            if event == 'end' and element.tag.rsplit('}', 1)[-1] == ('ServiceIdentification' if self.wmts else 'Service'):
+                child_name = 'ServiceType' if self.wmts else 'Name'
+                expected = ('WMTS','OGC WMTS') if self.wmts else ('WMS',)
+                if not any(child.tag.rsplit('}', 1)[-1] == child_name and child.text in expected for child in element):
+                    raise ProbeFailure('format')
+                return True
+        return False
+
+
 def _read(url, params, headers, deadline, *, prefix=None):
     # Fixed provider URL or configured origin only, never an HTTP query parameter.
     parsed = urlsplit(url)
@@ -130,7 +156,21 @@ def _read(url, params, headers, deadline, *, prefix=None):
 
 def _provider(name, deadline):
     from . import weather, vigicrues, hydrometry
-    if name in ('arome', 'arpege'):
+    if name == 'ign':
+        data = _read('https://data.geopf.fr/wmts',
+                     {'service':'WMTS','version':'1.0.0','request':'GetCapabilities'}, {}, deadline, prefix=WmsMetadata(wmts=True))
+        scope = 'Métadonnées WMTS IGN validées ; aucune tuile téléchargée.'
+    elif name == 'ign_lidar':
+        data = _read('https://data.geopf.fr/wms-r/wms',
+                     {'service':'WMS','version':'1.3.0','request':'GetCapabilities'}, {}, deadline, prefix=WmsMetadata())
+        scope = 'Métadonnées WMS IGN validées ; couverture, tuiles et rasters non téléchargés.'
+    elif name in ('infoclimat', 'mistral'):
+        import os
+        key = os.getenv('INFOCLIMAT_API_KEY' if name == 'infoclimat' else 'MISTRAL_API_KEY', '').strip()
+        return {'status': 'not_verified' if key else 'not_configured',
+                'check': 'Configuration présente ; authentification et service non vérifiés sans acquisition.' if key else 'Clé absente.',
+                'network_attempted': False}
+    elif name in ('arome', 'arpege'):
         key = weather.load_arome_api_key() if name == 'arome' else weather._load_api_key(weather.ARPEGE_API_KEY_ENV)
         if not key:
             return {'status': 'not_configured', 'check': 'Clé de ce modèle absente du processus serveur.', 'network_attempted': False}

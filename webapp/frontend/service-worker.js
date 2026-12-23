@@ -58,6 +58,7 @@ const SHELL_URLS = [
   "/static/js/base-access.js",
   "/static/js/base-followup.js",
   "/static/js/editing.js",
+  "/static/js/diagnostic.js",
   "/static/js/business-editing.js",
   "/static/js/photo-collection.js",
   "/static/js/heritage-transfer.js",

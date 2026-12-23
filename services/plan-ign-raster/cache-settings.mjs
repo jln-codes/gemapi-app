@@ -42,7 +42,10 @@ export class CacheSettings {
       }
       scopes.push(value);
     }
-    return { contract_version: 1, observed_at: new Date().toISOString(), complete, scopes };
+    let available_bytes = null;
+    try { available_bytes = await this.registry.availableBytes(); } catch { /* mesure bornée */ }
+    return { contract_version: 1, observed_at: new Date().toISOString(), complete, scopes, available_bytes,
+      capacity_bytes: this.catalogue.capacityBytes, reserve_bytes: this.catalogue.minFreeBytes };
   }
 
 }

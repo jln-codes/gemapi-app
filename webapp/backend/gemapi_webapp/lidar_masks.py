@@ -116,7 +116,8 @@ def _projected_polygon(connection, projected):
 
 
 def calculate_lidar_masks(connection, *, systeme_ids=(), amenagement_ids=(),
-                          timings_out: dict | None = None, radius_m: float = RADIUS_M, schema=None) -> dict:
+                          timings_out: dict | None = None, radius_m: float = RADIUS_M, schema=None,
+                          deadline_ns: int | None = None) -> dict:
     """Calcule les masques SE/AH dans un seul snapshot métier borné.
 
 `connection` est une connexion métier autorisée, inactive et dédiée à l'appel.
@@ -151,12 +152,16 @@ partiel. Les géométries sources ne sont jamais modifiées.
             unique.setdefault(key, (subtype, valid, ewkb))
             by_mask[(kind, target_id)][key] = None
         phase_counters = {"transform_ns": 0} if timings_out is not None else None
-        projected = {key: _project_source(connection, value[2], phase_counters)
-                     for key, value in sorted(unique.items(), key=lambda pair:
-                                              (pair[0][0], str(pair[0][1])))}
+        projected = {}
+        for key, value in sorted(unique.items(), key=lambda pair:(pair[0][0], str(pair[0][1]))):
+            if deadline_ns is not None and perf_counter_ns() >= deadline_ns:
+                raise TimeoutError('Limite de calcul des masques')
+            projected[key] = _project_source(connection, value[2], phase_counters)
         transform_done = perf_counter_ns()
         masks = []
         for (kind, identifier), members in by_mask.items():
+            if deadline_ns is not None and perf_counter_ns() >= deadline_ns:
+                raise TimeoutError('Limite de calcul des masques')
             exists = identifier in (source["systemes"] if kind == "SE"
                                     else source["amenagements"])
             diagnostics = []

@@ -367,6 +367,8 @@ def install(args, local=None, *, existing_images=False, images=None):
             generated = config.copy()
             if not initial_values.get("LIDAR_INTERNAL_TOKEN"):
                 generated["LIDAR_INTERNAL_TOKEN"] = secrets.token_urlsafe(32)
+            if not initial_values.get("BASEMAP_ADMIN_TOKEN"):
+                generated["BASEMAP_ADMIN_TOKEN"] = secrets.token_urlsafe(32)
             if template[0] is not None:
                 backup_original("before-install.env.backup", template[0])
             demo_env.write_configuration(env_file, *template, generated)

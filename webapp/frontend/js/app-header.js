@@ -93,6 +93,7 @@
             aria-haspopup="dialog">Préparer le hors ligne…</button>
           <button type="button" role="menuitem" data-tool-action="offline-basemaps"
             aria-haspopup="dialog">Préparer les fonds hors ligne…</button>
+          <button type="button" role="menuitem" data-tool-action="diagnostic" aria-haspopup="dialog" hidden>Diagnostic</button>
         </div>
       </div>`;
   }
@@ -110,6 +111,7 @@
           ${QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
           <button type="button" role="menuitem" data-tool-action="prestation-report"
             aria-haspopup="dialog" aria-controls="prestation-report">Éditer un rapport</button>
+          <button type="button" role="menuitem" data-tool-action="diagnostic" aria-haspopup="dialog" hidden>Diagnostic</button>
         </div>
       </div>`;
   }
@@ -124,6 +126,7 @@
             <select id="interface-theme"><option value="light">Clair</option><option value="dark">Sombre</option></select>
           </label>
         ${interfaceType === "map" ? '<div id="map-settings-host"></div>' : ''}
+        <button type="button" id="open-lidar-management" aria-haspopup="dialog" hidden>Gestion du LiDAR</button>
       </dialog>`;
   }
 

@@ -150,6 +150,7 @@ class DemoInstallTests(unittest.TestCase):
                     self.assertEqual(target.stat().st_mode & 0o777, 0o600)
                     installed_values, _ = installer.demo_env.assignments(target.read_text(), None)
                     self.assertGreaterEqual(len(installed_values["LIDAR_INTERNAL_TOKEN"]), 32)
+                    self.assertGreaterEqual(len(installed_values["BASEMAP_ADMIN_TOKEN"]), 32)
                     settings = (private / "installation.json").read_bytes()
                     if initial and secret in initial:
                         self.assertIn(f"MISTRAL_API_KEY='{secret}'", target.read_text())
