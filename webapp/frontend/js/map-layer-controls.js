@@ -5,15 +5,6 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (defaultUrgencyStyle) {
   "use strict";
 
-  const DISORDER_URGENCY_LEVELS = Object.freeze([
-    Object.freeze({ id: "RefUrgence:4", label: "Élevée" }),
-    Object.freeze({ id: "RefUrgence:3", label: "Intermédiaire" }),
-    Object.freeze({ id: "RefUrgence:1", label: "Faible" }),
-    Object.freeze({ id: "RefUrgence:99", label: "Indéfini" }),
-    Object.freeze({ id: "observation-sans-urgence", label: "Urgence non renseignée" }),
-    Object.freeze({ id: null, label: "Sans observation" }),
-  ]);
-
   const CATEGORY_STYLES = Object.freeze({
     communes: {color:"#232323",fillColor:"#ffffff"},
     cours_eau: {color:"#1f78b4",fillColor:"#1f78b4"},
@@ -114,16 +105,15 @@
   }
 
   function disorderUrgencyLegendItems(urgencyStyle = defaultUrgencyStyle) {
-    if (typeof urgencyStyle?.resolve !== "function") {
+    if (!Array.isArray(urgencyStyle?.LEVELS)) {
       throw new Error("Palette canonique des urgences indisponible.");
     }
-    return DISORDER_URGENCY_LEVELS.map(({ id, label }) => {
-      const style = urgencyStyle.resolve(id);
+    return urgencyStyle.LEVELS.map(style => {
       return Object.freeze({
         borderColor: style.borderColor,
         color: style.color,
-        id,
-        label,
+        id:style.id,
+        label:style.label,
       });
     });
   }

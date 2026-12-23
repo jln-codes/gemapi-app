@@ -15,8 +15,7 @@ from .report_layout import (
 # Mêmes couleurs de remplissage et de trait que disorder-urgency-style.js.
 URGENCY_COLORS = {
     "RefUrgence:4": ("#b91c1c", "#c62828"),
-    "RefUrgence:3": ("#c45100", "#ef6c00"),
-    "RefUrgence:2": ("#8a6d00", "#f6c90e"),
+    "RefUrgence:3": ("#8a6d00", "#f6c90e"),
     "RefUrgence:1": ("#23712a", "#2e7d32"),
     "RefUrgence:99": ("#666b73", "#7a7f87"),
 }

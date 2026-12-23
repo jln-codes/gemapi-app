@@ -54,6 +54,7 @@ const SHELL_URLS = [
   "/static/js/display-date.js",
   "/static/js/data-gpkg-export.js",
   "/static/js/data-view-builder.js",
+  "/static/js/data-statistics.js",
   "/static/js/data-view.js",
   "/static/js/base-access.js",
   "/static/js/base-followup.js",

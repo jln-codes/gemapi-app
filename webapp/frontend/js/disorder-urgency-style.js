@@ -10,25 +10,24 @@
   }
 
   const PALETTE = Object.freeze({
-    "RefUrgence:4": entry("RefUrgence:4", "Désordre devant être traité de façon urgente", "#c62828", "#7f1d1d", "#b91c1c"),
-    "RefUrgence:3": entry("RefUrgence:3", "Désordre devant être traité à court ou moyen terme", "#f6c90e", "#5f4b00", "#8a6d00"),
-    "RefUrgence:2": entry("RefUrgence:2", "Pas de grande urgence", "#f6c90e", "#5f4b00", "#8a6d00"),
-    "RefUrgence:1": entry("RefUrgence:1", "Faible urgence", "#2e7d32", "#14532d", "#23712a"),
+    "RefUrgence:4": entry("RefUrgence:4", "Élevée", "#c62828", "#7f1d1d", "#b91c1c"),
+    "RefUrgence:3": entry("RefUrgence:3", "Intermédiaire", "#f6c90e", "#5f4b00", "#8a6d00"),
+    "RefUrgence:1": entry("RefUrgence:1", "Faible", "#2e7d32", "#14532d", "#23712a"),
     "RefUrgence:99": entry("RefUrgence:99", "Indéfini", "#7a7f87", "#41464d", "#666b73"),
   });
   const NO_URGENCY = entry(null, "Sans observation", "#f8fafc", "#475569", "#475569");
 
-  const UNRECORDED = entry(null, "Urgence non renseignée", "#dce2e8", "#475569", "#64748b");
+  const INVALID = entry("urgence-invalide", "Anomalie de données d’urgence", "#dce2e8", "#475569", "#64748b");
+  const LEVELS = Object.freeze([...Object.values(PALETTE), NO_URGENCY]);
 
   function resolve(urgencyId) {
-    if (urgencyId === "observation-sans-urgence") return UNRECORDED;
-    return PALETTE[urgencyId] || NO_URGENCY;
+    return urgencyId == null ? NO_URGENCY : PALETTE[urgencyId] || INVALID;
   }
 
   function featureKey(feature) {
     const props = feature?.properties;
     if (props?.derniere_observation_id && props.dernier_niveau_urgence_id == null)
-      return "observation-sans-urgence";
+      return INVALID.id;
     return props?.dernier_niveau_urgence_id ?? null;
   }
 
@@ -58,5 +57,5 @@
     });
   }
 
-  return { NO_URGENCY, PALETTE, featureKey, pathStyle, pointVariables, resolve, resolveFeature };
+  return { NO_URGENCY, PALETTE, LEVELS, featureKey, pathStyle, pointVariables, resolve, resolveFeature };
 });

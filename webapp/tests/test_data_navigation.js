@@ -72,6 +72,7 @@ function page(search="", {hasCatalogue=true}={}) {
     BaseEditing:{create:()=>({close:()=>state.canLeave, hasDraft:()=>false,getState:()=>({}),isBlocked:()=>false})},
     BaseFollowup:{create:()=>({clear(){},open(){}})},
     DataGeoPackage:{createController:()=>({}),createCsvController:()=>({})},
+    DataStatistics:moduleFor("data-statistics"),
     DataViewBuilder:{createController(options){builder=options;return {reset(){},setOpen(open){
       element("#data-view-builder-workspace").hidden=!open;
     },snapshot:()=>({root:key,fields:[]})};}},

@@ -143,7 +143,7 @@
     map.createPane("gemapi-surfaces").style.zIndex = "390";
     map.createPane("gemapi-selection").style.cssText = "z-index:610;pointer-events:none";
     function matchesLegend(item, feature) {
-      return !item?.choices || item.choices.get(item.choiceKey(feature))?.checked;
+      return !item?.choices || (item.choices.get(item.choiceKey(feature))?.checked ?? true);
     }
     function paintSelection() {
       highlight.clearLayers();

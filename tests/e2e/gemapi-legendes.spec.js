@@ -97,9 +97,9 @@ test("Prestations dessinées par statut et par périmètre patrimonial",async({p
 });
 
 test("Désordres dessinés selon la dernière urgence dans le périmètre patrimonial",async({page})=>{
-  const levels = ["RefUrgence:1","RefUrgence:3","RefUrgence:4","RefUrgence:99","observation-sans-urgence","sans-observation"];
+  const levels = ["RefUrgence:1","RefUrgence:3","RefUrgence:4","RefUrgence:99","sans-observation"];
   const key = f => f.properties.dernier_niveau_urgence_id ??
-    (f.properties.derniere_observation_id ? "observation-sans-urgence" : "sans-observation");
+    "sans-observation";
   let features;
   await page.route(/\/api\/desordres\?/,async route=>{
     const response=await route.fetch();
@@ -131,7 +131,7 @@ test("Désordres dessinés selon la dernière urgence dans le périmètre patrim
   await master.check();
   await page.locator(".legend-disorders-toggle").click();
   const options=page.locator("#legend-disorder-urgencies");
-  await expect(options.locator("[data-urgency]")).toHaveCount(6);
+  await expect(options.locator("[data-urgency]")).toHaveCount(5);
   const thematic = options.getByLabel("Couleurs par niveau d’urgence");
   await expect(thematic).not.toBeChecked();
   const colors = () => page.locator(".desordre-point-marker span").evaluateAll(nodes =>
@@ -143,7 +143,7 @@ test("Désordres dessinés selon la dernière urgence dans le périmètre patrim
   await page.locator(".legend-disorders-toggle").click();
   await expect(thematic).toBeChecked();
   await page.locator(".legend-disorders-toggle").click();
-  await expect.poll(()=>features?.length || 0,{timeout:45000}).toBeGreaterThan(6);
+  await expect.poll(()=>features?.length || 0,{timeout:45000}).toBeGreaterThan(5);
   expect(new Set(features.map(f=>f.geometry.type.replace("Multi","")))).toEqual(new Set(["Point","LineString","Polygon"]));
   const enabled = new Set(levels);
   const ids = rows=>rows.filter(f=>enabled.has(key(f))).map(f=>f.id).sort();

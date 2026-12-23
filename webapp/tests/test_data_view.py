@@ -104,12 +104,12 @@ class DataViewTest(unittest.TestCase):
 
         base_rule = self.app_css.split(".base-summary {", 1)[1].split("}", 1)[0]
         grid_rule = self.app_css.split(".base-summary-grid {", 1)[1].split("}", 1)[0]
-        responsive = self.app_css.split("@media (max-width: 840px)", 1)[1]
-        compact_rule = responsive.split(".base-summary {", 1)[1].split("}", 1)[0]
-        self.assertIn("background: #f7f9f8", base_rule)
-        self.assertIn("flex: 0 0 auto", base_rule)
+        item_rule = self.app_css.split(".base-summary-item {", 1)[1].split("}", 1)[0]
+        self.assertIn("grid-column: 1 / -1", base_rule)
+        self.assertIn("background: var(--app-white)", item_rule)
         self.assertIn("repeat(auto-fit", grid_rule)
-        self.assertIn("grid-template-columns: 1fr", compact_rule)
+        self.assertIn("minmax(min(100%", grid_rule)
+        self.assertIn('src="/static/js/data-statistics.js"', self.data_page)
 
     def test_ai_panel_follows_page_content_and_is_aligned_to_the_right(self):
         map_primary_position = self.map_page.index('id="primary-area"')

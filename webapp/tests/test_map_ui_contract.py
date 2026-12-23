@@ -39,7 +39,7 @@ class MapUiContractTest(unittest.TestCase):
         )
 
     def test_disorder_urgency_legend_uses_the_canonical_palette(self):
-        self.assertIn("urgencyStyle.resolve(id)", self.layer_controls)
+        self.assertIn("urgencyStyle.LEVELS.map", self.layer_controls)
         urgency_function = self.layer_controls.split(
             "function disorderUrgencyLegendItems", 1
         )[1].split("function createDisclosure", 1)[0]
@@ -120,7 +120,7 @@ class MapUiContractTest(unittest.TestCase):
         self.assertIn('desordres: Object.freeze({ color: "#c92f3c"', self.layer_controls)
         self.assertIn('vegetation: Object.freeze({ color: "#3f7d44"', self.layer_controls)
         self.assertIn('"zones-stockage": Object.freeze({ color: "#1769aa"', self.layer_controls)
-        self.assertIn("urgencyStyle.resolve(id)", self.layer_controls)
+        self.assertIn("urgencyStyle.LEVELS.map", self.layer_controls)
 
     def test_point_marker_uses_the_canonical_urgency_variables(self):
         rule = self.styles.split(".desordre-point-marker span {", 1)[1].split("}", 1)[0]

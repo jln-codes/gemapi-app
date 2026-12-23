@@ -14,7 +14,7 @@
   const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help")];
   const definitions = Object.create(null);
   const statisticsRoots = new Set(["systemes", "digues", "ah", "milieux_naturels"]);
-  const statisticNumber = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 3});
+  const statisticNumber = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 0});
   let statisticsDirty = false;
   let statisticsScope = null, statisticsScopeLabel = "", statisticsSources = null;
   const subscriptions = [];
@@ -484,7 +484,7 @@
       block.append(metrics);
       const dimensions = [];
       for (const [key,label,unit] of [["digues_km","Digues","km"],["sections_m","Sections","m"]]) {
-        if (mesures[key] != null) dimensions.push(label + " · " + (unit === "m" ? EntityFormView.readMeasure("longueur_m",mesures[key]) : statisticNumber.format(mesures[key]) + " " + unit));
+        if (mesures[key] != null) dimensions.push(label + " · " + DataStatistics.formatMeasure(mesures[key],unit));
       }
       if (dimensions.length) block.append(view.node("p","heritage-measures",dimensions.join("   /   ")));
       block.append(view.button("Statistiques de ce patrimoine", () => {
@@ -515,118 +515,7 @@
   function renderStatistics(catalog,data,activeScope) {
     $("#base-summary-crs").textContent=data.crs.label; $("#base-summary").hidden=false;
     const focusMetric = document.activeElement?.dataset.metric;
-    const groups = [
-      ["Territoire et hydrographie", ["communes", "cours_eau"]],
-      ["Systèmes d’endiguement", ["systemes"]],
-      ["Digues et tronçons", ["digues", "troncons_virtuels"]],
-      ["Aménagements hydrauliques", ["ah", "ah_ouvrage", "ah_sections", "ah_stockage"]],
-      ["Milieux naturels et patrimoine secondaire", ["milieux_naturels", "parties_physiques", "structures_constitutives",
-        "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation"]],
-      ["Surveillance et interventions", ["desordres", "desordres_actifs", "desordres_archives", "observations", "photos", "prestations"]],
-    ];
-    const counts = data.effectifs, measurements = data.mesures || {};
-    const roots = new Map(catalog.roots.map(root => [root.id, root.label]));
-    const labels = {communes:"Communes enregistrées", photos:"Fiches photographiques",
-      desordres:"Désordres totaux", desordres_actifs:"Désordres actifs", desordres_archives:"Désordres archivés"};
-    const archives = {desordres_actifs:"actifs", desordres_archives:"archives"};
-    const sections = [];
-    for (const [group, families] of groups) {
-      const section=document.createElement("section"); section.className="base-summary";
-      const title=document.createElement("h2"); title.textContent=group;
-      const list=document.createElement("dl"); list.className="base-summary-grid";
-      function metric(key, label, content, note) {
-        const block=document.createElement("div"); block.className="base-summary-item";
-        block.dataset.metric=key;
-        const term=document.createElement("dt"), value=document.createElement("dd");
-        term.textContent=label; value.append(content); block.append(term,value);
-        if (note) {
-          const caption = document.createElement("dd");
-          caption.className = "statistics-note"; caption.textContent = note; block.append(caption);
-        }
-        list.append(block);
-      }
-      if (families.includes("communes") && data.territoire) {
-        for (const [key,label] of [["contour_administratif", "Contour administratif"], ["bassin_hydrographique", "Bassin versant"]]) {
-          const perimeter = data.territoire[key];
-          metric(key, label, perimeter ? statisticNumber.format(perimeter.surface_km2) + " km²" : "Périmètre absent",
-            perimeter?.nom);
-        }
-      }
-      for (const family of families) {
-        if (counts[family] == null) continue;
-        const label = labels[family] || roots.get(family);
-        const archive = archives[family];
-        const root = archive ? "desordres" : family;
-        const count = statisticNumber.format(counts[family]);
-        if (roots.has(root) && counts[family] > 0) {
-          const counter = document.createElement("button");
-          counter.type = "button"; counter.className = "statistics-counter";
-          counter.dataset.metric = family; counter.textContent = count;
-          counter.setAttribute("aria-label", `Ouvrir dans Vues — ${label} (${count})`);
-          counter.addEventListener("click", () => void showCounter(root, archive || "tous", activeScope));
-          metric(family,label,counter);
-        } else metric(family,label,count);
-      }
-      if (families.includes("cours_eau") && measurements.cours_eau_km != null)
-        metric("cours_eau_km","Linéaire des cours d’eau enregistrés",statisticNumber.format(measurements.cours_eau_km) + " km");
-      if (families.includes("digues") && measurements.digues_km != null)
-        metric("digues_km","Linéaire des digues",statisticNumber.format(measurements.digues_km) + " km");
-      if (families.includes("ah_sections") && measurements.sections_m != null)
-        metric("sections_m","Longueur des cours d’eau AH",EntityFormView.readMeasure("longueur_m",measurements.sections_m));
-      if (families.includes("ah_stockage") && measurements.stockages_ha != null)
-        metric("stockages_ha","Surface totale des zones de stockage AH",statisticNumber.format(measurements.stockages_ha) + " ha",
-          [`${statisticNumber.format(measurements.stockages_m2)} m²`,
-            `${statisticNumber.format(measurements.stockages_km2)} km²`].join(" · "));
-      if (families.includes("prestations")) {
-        for (const [key,label,unit] of [["prestations_points","Points des prestations",""],
-          ["prestations_longueur_m","Longueurs historiques des prestations"," m"],
-          ["prestations_surface_m2","Surfaces historiques des prestations"," m²"]]) {
-          if (measurements[key] != null) metric(key,label,(unit === " m" ? EntityFormView.readMeasure("longueur_m",measurements[key]) : statisticNumber.format(measurements[key])+unit));
-        }
-        const quantities = measurements.quantites_declarees || [];
-        if (quantities.length) {
-          const amounts = document.createElement("div");
-          for (const q of quantities) {
-            const line = document.createElement("div"), unit = q.unite || "sans unité";
-            line.textContent = q.total == null ? `${q.inconnues} non renseignée(s) · ${unit}` :
-              `${q.total} ${unit}${q.inconnues ? ` (+ ${q.inconnues} inconnue(s))` : ""}`;
-            amounts.append(line);
-          }
-          metric("quantites_declarees","Quantités déclarées",amounts, measurements.quantites_non_finies ?
-            `${measurements.quantites_non_finies} valeur(s) non finie(s) exclue(s)` : "");
-        }
-      }
-      if (families.includes("photos") && measurements.references_photographiques != null) {
-        const distinctPaths = measurements.chemins_photographiques_distincts;
-        metric("references_photographiques","Références photographiques",
-          statisticNumber.format(measurements.references_photographiques),
-          distinctPaths == null ? "" : statisticNumber.format(distinctPaths) +
-            (distinctPaths === 1 ? " chemin distinct" : " chemins distincts"));
-        metric("fichiers_disponibles","Fichiers réellement disponibles","Non comptés");
-      }
-      if (list.childElementCount) {
-        section.append(title,list);
-        if (families.includes("prestations")) {
-          const detail = document.createElement("details"), caption = document.createElement("summary");
-          caption.textContent = "Répartitions des interventions et du suivi";
-          detail.append(caption);
-          const titles = {"prestations.annee":"Prestations par année de début", "prestations.type_prestation":"Prestations par type",
-            "prestations.statut":"Prestations par statut", "desordres.categorie_desordre":"Désordres par catégorie",
-            "desordres.type_desordre":"Désordres par type", "desordres.urgence_actuelle":"Dernière urgence des désordres",
-            "observations.localisation":"Localisation des observations"};
-          for (const [key,items] of Object.entries(data.repartitions || {})) {
-            if (!items.length) continue;
-            const heading = document.createElement("h3"), values = document.createElement("p");
-            heading.textContent = titles[key];
-            values.textContent = items.map(item=>`${item.libelle} (${statisticNumber.format(item.effectif)})`).join(" · ");
-            detail.append(heading,values);
-          }
-          if (detail.childElementCount > 1) section.append(detail);
-        }
-        sections.push(section);
-      }
-    }
-    statisticsGrid.replaceChildren(...sections);
+    DataStatistics.render(statisticsGrid,catalog,data,(root,archive) => void showCounter(root,archive,activeScope),document);
     if (focusMetric)
       statisticsGrid.querySelector(`button[data-metric="${CSS.escape(focusMetric)}"]`)?.focus();
   }
