@@ -107,7 +107,7 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await expect(page.locator('#toggle-create-menu')).toBeEnabled({timeout:30000});
   await expect(page.locator('#toggle-map-search')).toBeEnabled();
   await expect(page.locator('#toggle-ai')).toHaveAccessibleName('Mistral AI');
-  await expect(page.locator('#toggle-ai')).toHaveText('IA');
+  await expect(page.locator('#toggle-ai')).toHaveText('IA',{useInnerText:true});
   await expect(page.locator('#toggle-ai img')).toHaveCount(0);
   await expect(page.locator('#toggle-integrations')).toBeHidden();
   await expect(page.locator('#open-interface-settings')).toBeHidden();
@@ -119,6 +119,7 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
     for (const [width,height] of [[320,640],[360,800],[390,844],[412,915],[844,390],[768,1024]]) {
       await page.setViewportSize({width,height});
       const measurements = await measure(page);
+      await expect(page.locator('#toggle-ai')).toHaveText(width<=700?'IA':'Mistral AI',{useInnerText:true});
       console.log(theme,width,height,JSON.stringify(measurements));
       if (width===320 || width===390 || width===844) await page.screenshot({path:info.outputPath(`pwa-${theme}-${width}.png`)});
     }
@@ -245,7 +246,7 @@ test('Carte Web étroite et ordinateur conservent leurs commandes', async ({page
   await page.screenshot({path:info.outputPath('carte-web.png')});
   await expect(page.locator('#open-interface-settings')).toBeVisible();
   await page.locator('#toggle-integrations').click();
-  await expect(page.locator('#integrations-menu-list [role=menuitem]')).toHaveText(['QGIS','Mistral AI','Kraaft']);
+  await expect(page.locator('#integrations-menu-list [role=menuitem]')).toHaveText(['QGIS','Mistral AI','Kraaft'],{useInnerText:true});
 });
 
 for (const standalone of [true,false]) {

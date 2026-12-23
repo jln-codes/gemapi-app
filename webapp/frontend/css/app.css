@@ -5033,7 +5033,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 @media (max-width: 480px) { .diagnostic-dialog dl { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); } }
 
 /* Les commandes de terrain gardent leur cible tactile et leur ordre sur une ligne. */
-.header-command-label { display: none; }
+.header-command-label, .ai-label-compact { display: none; }
 .header-more { position: relative; flex: 0 0 auto; }
 .header-more > button { font-size: 1.65rem; line-height: 1; }
 .header-more .tools-menu-list {
@@ -5063,7 +5063,8 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
     gap: 0;
     padding-inline: max(.5rem, env(safe-area-inset-left)) env(safe-area-inset-right);
   }
-  .app-header[data-runtime="standalone"] .app-brand { display: none; }
+  .app-header[data-runtime="standalone"] :is(.app-brand,.ai-label) { display: none; }
+  .app-header[data-runtime="standalone"] .ai-label-compact { display: inline; }
   .app-header[data-runtime="standalone"] .header-navigation { flex: 1 1 auto; }
   .app-header[data-runtime="standalone"] .app-navigation-viewport { overflow: visible; }
   .app-header[data-runtime="standalone"] .main-navigation { width: 100%; min-width: 0; }

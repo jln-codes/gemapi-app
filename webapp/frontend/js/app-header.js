@@ -198,7 +198,7 @@
                   <img src="/branding/integrations/qgis_symbole.svg" alt="" width="24" height="24">QGIS</button>
                 <button disabled id="toggle-ai" type="button" role="menuitem" tabindex="-1"
                   aria-controls="ai-panel" aria-expanded="false">
-                  <img src="/branding/integrations/mistral_symbole.svg" alt="" width="24" height="24"><span class="ai-label">Mistral AI</span></button>
+                  <img src="/branding/integrations/mistral_symbole.svg" alt="" width="24" height="24"><span class="ai-label">Mistral AI</span><span class="ai-label-compact">IA</span></button>
                 <button type="button" role="menuitem" tabindex="-1" data-integration="Kraaft" aria-haspopup="dialog">
                   <img src="/branding/integrations/kraaft_symbole.svg" alt="" width="24" height="24">Kraaft</button>
               </div>
@@ -512,7 +512,6 @@
       }
       integrationButton.hidden = standalone;
       aiButton.setAttribute("aria-label", "Mistral AI");
-      aiButton.querySelector(".ai-label").textContent = standalone && windowTarget.innerWidth < 700 ? "IA" : "Mistral AI";
       showNetworkIcon();
       header.dataset.canAccessData = String(current.canAccessData);
       if (current.canShowInterfaceSwitch) {

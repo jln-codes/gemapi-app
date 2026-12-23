@@ -209,7 +209,7 @@ test.describe("Intégrations", () => {
       if (screen === "carte") await page.locator("#toggle-heritage").click();
       await trigger.focus();
       await trigger.press("ArrowDown");
-      await expect(menu.getByRole("menuitem")).toHaveText(["QGIS","Mistral AI","Kraaft"]);
+      await expect(menu.getByRole("menuitem")).toHaveText(["QGIS","Mistral AI","Kraaft"],{useInnerText:true});
       await expect(menu.getByRole("menuitem",{name:"QGIS"})).toBeFocused();
       for (const [i,name] of ["qgis","mistral","kraaft"].entries()) {
         const image = menu.locator("img").nth(i);
@@ -259,7 +259,7 @@ test.describe("Intégrations", () => {
     await page.goto("/carte");
     await expect(trigger).toBeHidden();
     await expect(menu).toBeHidden();
-    await expect(ai).toHaveText("IA");
+    await expect(ai).toHaveText("IA",{useInnerText:true});
     await expect(ai).toHaveAccessibleName("Mistral AI");
     await expect(ai.locator("img")).toHaveCount(0);
     await expect(ai).toHaveClass("menu-button");
