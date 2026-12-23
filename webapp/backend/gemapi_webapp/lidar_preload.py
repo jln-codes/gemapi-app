@@ -156,7 +156,7 @@ class Preload:
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
             self.job = {'state':'paused','message':'État de préchargement indisponible. Recalculer le bilan.'}
 
-    def persist(self):
+    def persist(self, job=None):
         path = self.state_path()
         path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
         if path.is_symlink():
@@ -164,7 +164,7 @@ class Preload:
         fd, temporary = tempfile.mkstemp(prefix='.lidar-state-', dir=path.parent)
         try:
             with os.fdopen(fd,'w') as stream:
-                json.dump({'installation':self.installation(),'job':dict(self.job)},stream)
+                json.dump({'installation':self.installation(),'job':dict(self.job if job is None else job)},stream)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary,path)
@@ -271,6 +271,7 @@ class Preload:
 
     async def run(self, estimate, client, check):
         started = time.monotonic()
+        outcome = {"state":"paused", "message":"Préchargement interrompu. Recalculer le bilan."}
         async def verify():
             if self.cancel.is_set():
                 raise asyncio.CancelledError
@@ -322,19 +323,23 @@ class Preload:
                 await asyncio.sleep(.2)  # low priority, at most one preload subscriber
             await verify()
             # A completed acquisition is not a permanent guarantee against LRU.
-            self.job.update(state='completed', message='Acquisitions traitées. Actualiser le bilan du cache pour vérifier la couverture.')
+            outcome = {'state':'completed', 'message':'Acquisitions traitées. Actualiser le bilan du cache pour vérifier la couverture.'}
         except asyncio.CancelledError:
-            self.job.update(state='paused', message='Acquisition interrompue. Recalculer le bilan pour reprendre.')
+            outcome = {'state':'paused', 'message':'Acquisition interrompue. Recalculer le bilan pour reprendre.'}
         except HTTPException as error:
-            self.job.update(state='paused', message=error.detail)
+            outcome = {'state':'paused', 'message':error.detail}
         except Exception:
-            self.job.update(state='paused', message='Session ou service indisponible. Recalculer le bilan pour reprendre.')
+            outcome = {'state':'paused', 'message':'Session ou service indisponible. Recalculer le bilan pour reprendre.'}
         finally:
-            self.job.update(finished_at=timestamp(), duration_ms=round((time.monotonic()-started)*1000))
+            # Publier l'état terminal après sa sauvegarde. Une estimation
+            # immédiate doit pouvoir reprendre la tâche effectivement arrêtée.
+            final = {**self.job, **outcome, 'finished_at':timestamp(),
+                     'duration_ms':round((time.monotonic()-started)*1000)}
             try:
-                await run_in_threadpool(self.persist)
+                await run_in_threadpool(self.persist, final)
             except OSError:
-                self.job.update(state='paused',message='État technique indisponible. Recalculer le bilan.')
+                final.update(state='paused',message='État technique indisponible. Recalculer le bilan.')
+            self.job = final
 
     async def close(self):
         if self.task and not self.task.done():
