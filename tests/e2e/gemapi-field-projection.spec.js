@@ -330,13 +330,17 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
     await page.goto('/carte?entity=systemes&id='+root.id);
     await expect(page.locator('#map-read-detail')).toBeVisible({timeout:45000});
     await page.locator('#map-read-detail').getByRole('button',{name:'Localiser',exact:true}).click();
-    await page.locator('#map-read-detail [data-role=close]').click();
-    await expect(page.locator('#field-state')).toBeVisible({timeout:45000});
+    // La fermeture de la fiche annule les requêtes de localisation en cours.
+    // Attendre un cadrage effectif, pas seulement la présence du SE dans la vue nationale.
     await expect.poll(()=>page.evaluate(bbox=>{
       LidarCanvas.defineProjection(proj4);
       const bounds=LidarCanvas.projectedBounds(window.qualificationMap,proj4);
-      return bounds[0]<=bbox[0] && bounds[1]<=bbox[1] && bounds[2]>=bbox[2] && bounds[3]>=bbox[3];
-    },root.bbox),{timeout:15000}).toBe(true);
+      const span=Math.max(bbox[2]-bbox[0],bbox[3]-bbox[1]);
+      return bounds[0]<=bbox[0] && bounds[1]<=bbox[1] && bounds[2]>=bbox[2] && bounds[3]>=bbox[3] &&
+        Math.max(bounds[2]-bounds[0],bounds[3]-bounds[1])<10*span;
+    },root.bbox),{timeout:30000}).toBe(true);
+    await page.locator('#map-read-detail [data-role=close]').click();
+    await expect(page.locator('#field-state')).toBeVisible({timeout:45000});
     await context.setOffline(true);
     await expect(page.locator('#field-state')).toContainText('Hors connexion',{timeout:45000});
     await page.locator('#toggle-map-legend').click();
