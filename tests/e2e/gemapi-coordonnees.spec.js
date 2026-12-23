@@ -320,7 +320,7 @@ test("Observation rattachée, section AH indépendante et AH sans dessin en cons
     for (const [family, id, origin] of [
       ["observations", observation, "Géométrie héritée du parent"],
       ["ah_sections", section, "Géométrie propre"],
-      ["ah", empty, host === "carte" ? "Sans géométrie" : "Aucune composante localisable"],
+      ["ah", empty, "Emprise non renseignée"],
     ]) {
       await page.goto("/" + host + "?entity=" + family + "&id=" + id);
       const detail = page.locator(host === "carte" ? "#map-read-detail" : "#data-entity-detail");
