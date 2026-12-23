@@ -14,7 +14,7 @@
   };
   const notify = new BroadcastChannel("gemapi-projection");
   let session, current, repaint, selected, resume, plan, timer, incomplete = "", busy = false;
-  let disconnected = false, queued = false, writing;
+  let disconnected = false, queued = false, writing, returnFocus;
   const unreachable = error => error instanceof TypeError ||
     ([502,503,504].includes(error.status) && !error.message.startsWith("Capacité"));
   const live = s => !!s && session === s;
@@ -253,6 +253,7 @@
     summary.textContent = "";
   }
   function close() {
+    const restore = !modal.hidden && modal.contains(document.activeElement);
     modal.hidden = true;
     $("#field-code").value = "";
     $("#field-legacy").open = false;
@@ -261,6 +262,8 @@
       area.replaceChildren();
     }
     $("#field-obsolete-projection").open = false;
+    if (restore) returnFocus?.focus();
+    returnFocus = null;
   }
   function showObsolete(s) {
     const panel = $("#field-obsolete-projection"), choices = $("#field-obsolete-choices");
@@ -348,7 +351,20 @@
     reflectOptions();
     status.textContent = "";
   }
-  state.onclick = run(show);
+  function openField(trigger = document.activeElement) {
+    if (modal.hidden) returnFocus = trigger;
+    const opened = run(show)();
+    $("#close-offline-consultation-modal").focus();
+    return opened;
+  }
+  state.onclick = () => openField(state);
+  modal.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  });
   function reflectOptions() {
     selection.hidden=all.checked;
     $("#field-photo-history").hidden=!history.checked;
@@ -660,7 +676,7 @@
   document.addEventListener("visibilitychange",() => { if (!document.hidden) schedule(); });
   window.FieldTerrain = {
     mount(map,selection,refresh,open) { selected=selection; repaint=refresh; resume=open; },
-    show:run(show), editor, offline, restored, connect, localRead, lidarRuntime,
+    show:openField, editor, offline, restored, connect, localRead, lidarRuntime,
     get lidarMission() { return current?.pointer.lidarMission; },
     get scopeOwner() { return session?.identity?.proprietaire; },
     get local() { return disconnected && !!current; },

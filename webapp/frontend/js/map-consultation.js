@@ -260,7 +260,7 @@
     };
     async function disorderReport(action, filters) {
       const context = identity?.context;
-      if (!context || action.disabled) return;
+      if (!context || action.disabled || !webNavigation()) return;
       action.disabled = true;
       try {
         await DisorderReports.generateDisorderReport({filters, request:BaseAccess.request, status,
@@ -281,7 +281,7 @@
     });
     for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
       if (action.dataset.toolAction === "import-sig") action.onclick = () => { openTools(false); perform(sigImport.open()); };
-      else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show();};}
+      else if (action.dataset.toolAction === "offline-consultation") {action.onclick=()=>{openTools(false);window.FieldTerrain?.show(toolsToggle);};}
       else if (action.dataset.toolAction === "print-map") action.onclick = () => {
         openTools(false); printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
       };
@@ -925,7 +925,7 @@
       const reportTarget = DisorderReports.reportContext(key,id);
       if (reportTarget && webNavigation() && $(".app-header")?.dataset.canAccessData !== "false") {
         view.extensions.append(button("Éditer un rapport", () => openBase({resource:key,item:{id}},true)));
-      } else if (reportTarget?.family === "desordres") {
+      } else if (reportTarget?.family === "desordres" && webNavigation()) {
         const direct = key === "desordres";
         const report = button(direct ? "Fiche PDF" : "Catalogue des désordres…",
           () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));

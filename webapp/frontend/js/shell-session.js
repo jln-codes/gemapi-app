@@ -93,6 +93,11 @@
     button.setAttribute("aria-label", pending ? button.title :
       connected ? "Connecté à PostgreSQL — Se déconnecter" : "Déconnecté de PostgreSQL — Se connecter");
     button.disabled = pending || signingOut;
+    button.querySelector(".header-command-label").textContent = button.title;
+    dispatchEvent(new CustomEvent("gemapi:account-state", {detail:state}));
+    if (!pending) dispatchEvent(new CustomEvent("gemapi-dev:network-state", {
+      detail: {status: state === "offline" ? "offline" : "online"},
+    }));
     if (notice) notice.hidden = state !== "anonymous";
     void present(state);
   }

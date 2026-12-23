@@ -212,6 +212,7 @@ for (const viewport of [{width:390,height:844}, {width:844,height:390}]) {
         await expect(command).toHaveAttribute("aria-expanded","false");
       }
       const gear = page.locator("#open-interface-settings"), dialog = page.locator("#interface-settings");
+      await page.locator("#toggle-header-more").tap();
       await gear.tap();
       await expect(dialog.locator(".interface-preferences")).toBeHidden();
       await expect(dialog.locator("input:visible")).toHaveCount(6);
@@ -230,6 +231,7 @@ for (const viewport of [{width:390,height:844}, {width:844,height:390}]) {
       await expect(dialog.locator("#pwa-settings-message")).toContainText("hors limites");
       await numbers.first().fill("12.5");
       await save.tap(); await expect(dialog).toBeHidden();
+      await page.locator("#toggle-header-more").tap();
       await gear.tap(); await expect(numbers.first()).toHaveValue("12.5");
       await capture(page,"parametres-tactiles-"+viewport.width);
     });

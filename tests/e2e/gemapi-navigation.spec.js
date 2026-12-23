@@ -259,7 +259,8 @@ test.describe("Intégrations", () => {
     await page.goto("/carte");
     await expect(trigger).toBeHidden();
     await expect(menu).toBeHidden();
-    await expect(ai).toHaveText("Mistral AI");
+    await expect(ai).toHaveText("IA");
+    await expect(ai).toHaveAccessibleName("Mistral AI");
     await expect(ai.locator("img")).toHaveCount(0);
     await expect(ai).toHaveClass("menu-button");
     await expect(page.getByRole("link",{name:"Base",exact:true})).toHaveCount(0);

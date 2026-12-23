@@ -183,7 +183,8 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   expect(created.champs.valid).toBe(false);
   expect(created.champs.date_debut).toBe("2024-01-01");
   await expect(form).toHaveCount(0);
-  await page.locator("#network-status + #session-account").click();
+  await page.locator("#toggle-header-more").click();
+  await page.locator("#session-account").click();
   await expect(page).toHaveURL(/\/$/,{timeout:20000});
   await expectLoginOnly(page);
 });

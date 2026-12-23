@@ -648,7 +648,7 @@
 });
 
 if (typeof document !== "undefined" && document.querySelector("[data-technical-shell] #ai-panel")) {
-  let context, selection, pending;
+  let context, selection, pending, accountState, configurationUnavailable = false;
   const panel = AiPanel.createController({storage:null, async fetchJson(url, options) {
     pending?.abort();
     const owner = context, target = selection, signal = (pending = new AbortController()).signal;
@@ -658,17 +658,55 @@ if (typeof document !== "undefined" && document.querySelector("[data-technical-s
     const data = await response.json();
     if (!owner || context !== owner || target !== selection || signal.aborted) throw new DOMException("Session terminée", "AbortError");
     if (response.status === 401) dispatchEvent(new Event("gemapi:access-lost"));
-    if (!response.ok) throw new Error(data.detail || "Assistant indisponible.");
+    if (!response.ok) {
+      if (response.status === 503 && data.detail === "L’assistant IA n’est pas configuré sur le serveur.") {
+        configurationUnavailable = true;
+        availability();
+      }
+      throw new Error(data.detail || "Assistant indisponible.");
+    }
     return data;
   }});
-  panel.toggleButton.addEventListener("click", () => { if (context) panel.setOpen(panel.panel.hidden); });
-  panel.closeButton.addEventListener("click", () => panel.setOpen(false));
+  function availability() {
+    const offline = accountState === "offline" || !navigator.onLine;
+    panel.toggleButton.disabled = !context || offline || configurationUnavailable;
+    panel.toggleButton.title = offline ? "Mistral AI — indisponible hors connexion" :
+      configurationUnavailable ? "Mistral AI — assistant non configuré" : "Mistral AI";
+    if (offline) { pending?.abort(); panel.setOpen(false); }
+  }
+  panel.toggleButton.addEventListener("click", () => { if (context && !panel.toggleButton.disabled) panel.setOpen(panel.panel.hidden); });
+  // En terrain compact, revenir à la carte pour exercer une autre commande.
+  // La fiche reste montée, avec sa saisie éventuelle, pendant l'affichage IA.
+  document.addEventListener("click", event => {
+    if (!panel.panel.hidden && window.AppHeader.isStandalone(window) && window.innerWidth <= 960 &&
+        event.target.closest("#toggle-create-menu,#toggle-tools-menu,#toggle-map-search,#toggle-header-more,#field-state")) {
+      panel.setOpen(false);
+    }
+  }, true);
+  addEventListener("gemapi:account-state", event => { accountState = event.detail; availability(); });
+  addEventListener("online", availability);
+  addEventListener("offline", availability);
+  function closePanel() {
+    panel.setOpen(false);
+    const trigger = panel.toggleButton.getClientRects().length && !panel.toggleButton.disabled
+      ? panel.toggleButton : document.querySelector('.app-header[data-runtime="standalone"] #toggle-header-more, .app-header[data-runtime="web"] #toggle-integrations');
+    trigger?.focus();
+  }
+  panel.closeButton.addEventListener("click", closePanel);
+  panel.panel.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closePanel();
+    }
+  });
   addEventListener("gemapi:selection-assistant", event => { selection = event.detail; });
   addEventListener("gemapi:session", event => {
     pending?.abort();
     selection = null;
     context = event.detail?.context;
+    configurationUnavailable = false;
     panel.reset();
-    panel.toggleButton.disabled = !context;
+    availability();
   });
 }

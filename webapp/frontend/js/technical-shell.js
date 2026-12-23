@@ -3,7 +3,7 @@
   "use strict";
 
   const publishNetwork = () => window.dispatchEvent(new CustomEvent("gemapi-dev:network-state", {
-    detail: { status: navigator.onLine ? "online" : "offline" },
+    detail: { status: navigator.onLine ? "checking" : "offline" },
   }));
   addEventListener("online", publishNetwork);
   addEventListener("offline", publishNetwork);
