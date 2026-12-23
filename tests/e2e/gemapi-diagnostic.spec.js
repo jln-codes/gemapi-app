@@ -65,7 +65,9 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   expect(await page.evaluate(async()=>{const start=performance.now();await GemapiEditing.send('/api/consultation/catalogue-carte');return performance.now()-start;})).toBeLessThan(5000);
   await showManagement();
   await expect(management.locator('[data-task]')).toContainText('En cours',{timeout:15000});
+  const stopped=page.waitForResponse(response=>response.url().endsWith('/api/diagnostic/lidar/stop') && response.request().method()==='POST');
   await management.getByRole('button',{name:'Interrompre'}).click();
+  expect((await stopped).status()).toBe(200);
   await expect(management.locator('[data-task]')).toContainText('Interrompu',{timeout:15000});
   await management.getByRole('button',{name:'Fermer'}).click();
   await showManagement();

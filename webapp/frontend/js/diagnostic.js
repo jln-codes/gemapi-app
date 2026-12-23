@@ -6,7 +6,7 @@
   const standalone = () => AppHeader.isStandalone(window);
   const request = (path, json) => GemapiEditing.send('/api/diagnostic'+path,
     json === undefined ? {} : {method:'POST',json});
-  let rights = {}, context = null, estimate = null, state = 'idle', busy = false, timer, pollGeneration = 0, policyVersion = null;
+  let rights = {}, context = null, estimate = null, state = 'idle', busy = false, timer, pollGeneration = 0, policyVersion = null, taskRead = null;
   const labels = {ign:'IGN WMTS',ign_lidar:'IGN LiDAR',hubeau:'Hub’Eau',infoclimat:'Infoclimat',arome:'AROME',arpege:'ARPEGE',
     vigicrues:'Vigicrues',topage:'TOPAGE',mistral:'Mistral AI',https_business:'Certificat HTTPS'};
   const statusLabels = {ok:'Disponible',error:'Indisponible',not_configured:'Non configuré',not_verified:'Non vérifié'};
@@ -66,10 +66,15 @@
   }
   async function action(dialog, task) {
     if (busy || !context || standalone()) return;
-    busy=true;
+    busy=true;updateButtons();
     const owner=context;
     notice(dialog,'Calcul en cours…');
-    try {await task(()=>context===owner && dialog.open);}
+    try {
+      // Ne pas faire concourir une commande et la lecture périodique
+      // sur la connexion PostgreSQL individuelle.
+      await taskRead?.catch(()=>{});
+      if(context===owner && dialog.open) await task(()=>context===owner && dialog.open);
+    }
     catch (error) {if(context===owner && dialog.open)notice(dialog,error.message || 'Service indisponible.');}
     finally {busy=false;updateButtons();}
   }
@@ -80,16 +85,21 @@
     const start=management.querySelector('[data-start]');
     start.textContent=state==='paused'?'Reprendre':'Précharger';
     start.disabled=busy || running || !estimate?.fits || !rights.preload || state==='paused'&&!rights.control;
-    management.querySelector('[data-stop]').disabled=state!=='running' || !rights.control;
+    management.querySelector('[data-stop]').disabled=busy || state!=='running' || !rights.control;
     const editable = !busy && !running && rights.preload && rights.control;
     management.querySelector('[data-buffer]').disabled=!editable;
     management.querySelector('[data-save-buffer]').disabled=!editable;
   }
   async function refreshTask(generation = pollGeneration) {
     if (generation !== pollGeneration || !management.open || !context || standalone()) return;
-    const owner=context;
+    if (busy) {
+      timer=setTimeout(()=>refreshTask(generation),2000);
+      return;
+    }
+    const owner=context, pending=request('/lidar/task');
+    taskRead=pending;
     try {
-      const job=await request('/lidar/task');
+      const job=await pending;
       if (generation!==pollGeneration || context!==owner || !management.open) return;
       if (state==='running' && job.state!=='running') estimate=null;
       state=job.state;
@@ -102,7 +112,11 @@
         ['Sans couverture / sans altitude',`${job.no_coverage || 0} / ${job.no_data || 0}`],['Erreurs',job.errors || 0],
         ['Requêtes IGN',job.requests || 0],['Volume transféré',bytes(job.transferred_bytes || 0)],['Bilan',job.message || 'Estimer les besoins permet également de reprendre après redémarrage.']]);
     } catch (error) {if(generation===pollGeneration && context===owner && management.open) notice(management,error.message);}
-    finally { updateButtons(); if(generation===pollGeneration && management.open && context===owner)timer=setTimeout(()=>refreshTask(generation),2000); }
+    finally {
+      if(taskRead===pending)taskRead=null;
+      updateButtons();
+      if(generation===pollGeneration && management.open && context===owner)timer=setTimeout(()=>refreshTask(generation),2000);
+    }
   }
   function open() {
     if (!rights.read || standalone() || !context) return;
