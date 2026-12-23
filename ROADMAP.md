@@ -1,6 +1,6 @@
 # gemapi-app — Feuille de route active
 
-**État au 23 décembre 2026 — socle PostgreSQL 911 qualifié localement, convergence GEMAPI 924.**
+**État au 24 décembre 2026 — socle PostgreSQL 911 qualifié localement, convergence GEMAPI 924.**
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
@@ -34,7 +34,7 @@ Préserver l'authentification individuelle PostgreSQL et les profils Consultatio
 | Priorité | Chantier | Statut et dépendance |
 |---:|---|---|
 | 1 | GEMAPI-STATISTIQUES-01 — Restitution graphique | Implémenté et qualifié localement le 24 décembre 2026 ; validation graphique humaine en attente. |
-| 2 | GEMAPI-CARTO-CHARTE-01 | En attente de la référence graphique commune validée. |
+| 2 | GEMAPI-CARTO-CHARTE-01 | Référentiel provisoire disponible ; validation humaine et autorisation d’application attendues. |
 | 3 | Actualisation et validation finale de RECETTE-02A | Candidat local 911 du 23 décembre 2026 ; actualisation sur autorisation distincte. |
 | 4 | GEMAPI-DEMO-HABILITATIONS-01 | Prévu après validation humaine de RECETTE-02A, sur autorisation distincte. |
 | 5 | Fusion dans main et publication Docker | Prévu après qualification technique et validation locale, sur autorisation explicite. |
@@ -110,7 +110,7 @@ Les constats des tours de recette locale sont suivis ci-dessous, avec leur état
 
 - **Implémenté le 23 décembre 2026 — GEMAPI-RECETTE-02A-CORRECTIONS-01, réserve de recette humaine.** Menu Outils commun aux interfaces Web avec navigation contextualisée vers les constructeurs existants ; export unique selon la géométrie de toutes les lignes de la vue ; réordonnancement des colonnes explicite ; cours d’eau suivis sans cases, focus sur le tracé ; couches métier visibles par défaut sauf prestations ; urgence thématique activable séparément ; ordre du menu Créer harmonisé ; URL Carte en mode position. Modèle 911 inchangé. Candidat local e61f308 conservé ; vérifier ces évolutions lors d’une nouvelle actualisation autorisée.
 - **Implémenté et qualifié localement le 24 décembre 2026 — GEMAPI-STATISTIQUES-01, réserve de validation graphique humaine.** Cartes d’indicateurs et mesures formatées, sept répartitions graphiques avec effectifs lisibles, unités distinctes et thèmes clair/sombre. Périmètres, calculs SQL, actualisations et accès aux Vues conservés. Référentiel d’urgence harmonisé : quatre niveaux canoniques (1, 3, 4, 99) et absence d’observation ; couleurs partagées entre Carte et Statistiques, résidus de la valeur obsolète retirés, anomalie éventuelle signalée distinctement. Qualification sur Montagny jetable et témoins de restitution vide et libellés longs, jusqu’à 700 px. Modèle 911 inchangé. Examiner les captures et valider avant la suite autorisée de RECETTE-02A.
-- **En attente de référence — GEMAPI-CARTO-CHARTE-01.** Charte cartographique commune sous pilotage du responsable, coordonnée avec GEMAPI-QGIS : couleurs, symboles, contours, remplissages et ordre des couches. Préserver séparément les représentations par urgence et statut. Attendre la référence graphique validée.
+- **En attente de validation humaine — GEMAPI-CARTO-CHARTE-01 / GEMAPI-CARTOGRAPHIE-02A.** Conception commune pilotée par GEMAPI-QGIS : référentiel provisoire `gemapi-cartography` (privé), `0.1.0-draft.1`, atelier QGIS portable et planches comparatives, commit `ccbe4537e525b9170ed09e83a09e88290c2f03cf`. La correction des cinq états cartographiques d’urgence du commit `3893aeb` est concordante avec le référentiel ; quatre références canoniques et absence d’observation distincte. Préserver le mode générique, les statuts, les filtres et les préférences pertinentes. Palette, légende et ordre de rendu restent à arbitrer. GEMAPI-CARTOGRAPHIE-02C (application App) attend la validation commune et une autorisation ; conserver le modèle 911 et les parcours Desktop/PWA. La future version validée sera intégrée localement avec contrôle d’empreinte, sans dépendance de construction au dépôt privé.
 
 - **Différé — GEMAPI-CARTO-CONTRASTE-01.** Auditer la lisibilité des couches métier sur les fonds cartographiques disponibles, notamment les orthophotographies sombres. Étudier en priorité les solutions préservant les couleurs existantes et, si leur intérêt est démontré, les variantes chromatiques adaptées aux fonds sombres. Décider après comparaison des rendus sur les fonds réels. Les styles métier restent inchangés durant UI-01B et UI-01C.
 
