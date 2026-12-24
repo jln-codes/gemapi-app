@@ -171,7 +171,7 @@ for (const page of ["map", "data"]) {
     assert.match(tabs, /id="toggle-heritage"[\s\S]*?id="toggle-map-legend"[\s\S]*?aria-controls="map-legend"/);
   } else assert.doesNotMatch(tabs, /toggle-map-legend/);
   const mapPage = require("node:fs").readFileSync("webapp/frontend/map.html","utf8");
-  assert.match(mapPage, /<aside id="map-legend"[\s\S]*?id="basemap-selector"[\s\S]*?id="legend-business-layers"/);
+  assert.match(mapPage, /<aside id="map-legend"[\s\S]*?id="legend-business-layers"[\s\S]*?id="legend-territories"[\s\S]*?id="basemap-selector"/);
   assert.doesNotMatch(mapPage, /id="open-technical-basemaps"|id="toggle-map-legend"/);
 }
 '''], check=True)
