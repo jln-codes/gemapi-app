@@ -1,106 +1,108 @@
 (function (root, factory) {
-  const controls = factory(root.DisorderUrgencyStyle);
+  const common = typeof module === "object" && module.exports;
+  const controls = factory(common ? require("./disorder-urgency-style.js") : root.DisorderUrgencyStyle,
+    common ? require("./cartographic-style.js") : root.CartographicStyle);
   if (typeof module === "object" && module.exports) module.exports = controls;
   root.MapLayerControls = controls;
-})(typeof globalThis !== "undefined" ? globalThis : this, function (defaultUrgencyStyle) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (defaultUrgencyStyle, cartography) {
   "use strict";
 
-  const CATEGORY_STYLES = Object.freeze({
-    communes: {color:"#232323",fillColor:"#ffffff"},
-    cours_eau: {color:"#1f78b4",fillColor:"#1f78b4"},
-    digues_reperes: {color:"#1f78b4",fillColor:"#1f78b4"},
-    ah_ouvrage: {color:"#0610b4",fillColor:"#0610b4"},
-    ah_sections: {color:"#11824b",fillColor:"#11824b"},
-    milieux_naturels: {color:"#598445",fillColor:"#b2df8a"},
-    ouvrages_hydrauliques: {color:"#1769aa",fillColor:"#4b91c8"},
-    systemes: {color:"#28588b",fillColor:"#28588b"},
-    ah: {color:"#11824b",fillColor:"#11824b"},
-    digues: Object.freeze({color: "#28588b", fillColor: "#5183ae"}),
-    structures_constitutives: Object.freeze({color: "#a65c31", fillColor: "#cb8a62"}),
-    troncons_virtuels: Object.freeze({color: "#7d3993", fillColor: "#a679bc"}),
-    parties_physiques: Object.freeze({ color: "#5b6470", fillColor: "#89919a" }),
-    observations: Object.freeze({ color: "#725eaa", fillColor: "#b3a5db" }),
-    desordres: Object.freeze({ color: "#c92f3c", fillColor: "#df6b75" }),
-    "equipements-mesure": Object.freeze({ color: "#00838f", fillColor: "#36aab3" }),
-    "reseaux-equipements": Object.freeze({ color: "#995619", fillColor: "#dc923e" }),
-    "ouvrages-particuliers": Object.freeze({ color: "#6f4a8e", fillColor: "#9670b3" }),
-    cheminements: Object.freeze({ color: "#7a6f22", fillColor: "#a49a4c" }),
-    vegetation: Object.freeze({ color: "#3f7d44", fillColor: "#67a66c" }),
-    "zones-stockage": Object.freeze({ color: "#1769aa", fillColor: "#4b91c8" }),
-    prestations: Object.freeze({ color: "#ff0000", fillColor: "#ff0000" }),
-  });
-
-  function categoryStyle(category) {
-    const colors = CATEGORY_STYLES[category];
-    if (!colors) throw new Error(`Catégorie de légende inconnue : ${category}.`);
-    const path = Object.freeze({ color: colors.color, weight: 4 });
-    return Object.freeze({
-      color: colors.color,
-      fillColor: colors.fillColor,
-      path,
-      polygon: category === "zones-stockage"
-        ? Object.freeze({ ...path, stroke: false, fillOpacity: 0.4 })
-        : path,
-      point: Object.freeze({
-        color: colors.color,
-        fillColor: colors.fillColor,
-        fillOpacity: 0.9,
-        radius: 7,
-        weight: 2,
-      }),
-    });
+  function urgencyFor(key,feature,urgency) {
+    return key === "desordres" && urgency ? defaultUrgencyStyle.resolveFeature(feature) : null;
   }
-
-  function businessCategory(key) {
-    return ({ah_stockage:"zones-stockage", ouvrages_particuliers:"ouvrages-particuliers",
-      equipements_mesure:"equipements-mesure", reseaux_equipements:"reseaux-equipements"})[key] || key;
+  function businessStyle(key, feature, {urgency = false, dark = false} = {}) {
+    return cartography.pathStyle(key,feature.geometry?.type,feature.properties,{dark,urgency:urgencyFor(key,feature,urgency)});
   }
-
-  function businessStyle(key, feature, {urgency = true} = {}) {
-    if (key === "desordres" && urgency) return defaultUrgencyStyle.pathStyle(feature);
-    const palette = categoryStyle(businessCategory(key));
-    if (["systemes","ah"].includes(key)) return {color:palette.color, fillColor:palette.fillColor, weight:3, fill:false, fillOpacity:0, dashArray:"10 5"};
-    if (key === "troncons_virtuels") return {color:"#7d3993", weight:4, dashArray:"8 5"};
-    return {...palette.path, fillColor:palette.fillColor, fillOpacity:key === "communes" ? 0.035 : 0.35,
-      weight:key === "communes" ? 1 : 3};
+  function markerIcon(L, part, options, extraClass="") {
+    const mark = cartography.marker(part,options);
+    return L.divIcon({className:`charter-point-marker ${extraClass}`,html:mark.html,
+      iconSize:[mark.size,mark.size],iconAnchor:[mark.size/2,mark.size/2]});
   }
-
-  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = true} = {}) {
+  function tronconMarkers(L, feature, pane, interactive, callback) {
+    const parts = cartography.symbol("troncons_virtuels","Line").parts;
+    const lines = feature.geometry.type === "MultiLineString" ? feature.geometry.coordinates : [feature.geometry.coordinates];
+    const markers = [];
+    for (const line of lines) {
+      if (line.length < 2) continue;
+      for (const part of parts) {
+        const last = part.placement === "LastVertex";
+        const coords = last ? line.at(-1) : line[0];
+        const neighbor = last ? line.at(-2) : line[1];
+        const position = L.latLng(coords[1],coords[0]);
+        const a = L.CRS.EPSG3857.project(position), b = L.CRS.EPSG3857.project(L.latLng(neighbor[1],neighbor[0]));
+        const angle = part.rotate ? Math.atan2(a.y-b.y,b.x-a.x)*180/Math.PI : 0;
+        const layer = L.marker(position,{pane,interactive,keyboard:interactive,
+          icon:markerIcon(L,part.symbol.parts[0],{angle},"charter-troncon-marker")});
+        if (callback) callback(feature,layer);
+        markers.push(layer);
+      }
+    }
+    return markers;
+  }
+  function addLabel(L, layer, key, feature) {
+    const labels = cartography.symbol(key,feature.geometry.type,feature.properties).style.labels;
+    const name = feature.properties?.designation || feature.properties?.libelle;
+    if (!labels.enabled || !name) return;
+    const text = document.createElement("span"); text.textContent = name;
+    text.style.fontSize = `${Number(labels.font_size)*96/72}px`;
+    if (labels.buffer?.bufferDraw === "1") {
+      text.style.webkitTextStroke = `${Number(labels.buffer.bufferSize)*cartography.px}px white`;
+      text.style.paintOrder = "stroke fill";
+    }
+    const tooltip = L.tooltip({permanent:true,interactive:false,direction:"center",pane:"gemapi-labels",
+      className:"charter-map-label"}).setContent(text);
+    const maxScale = Number(labels.scale_visibility?.scaleMax || Infinity);
+    let target;
+    function update() {
+      if (!target) return;
+      const scale = 2*Math.PI*6378137/(256*2**target.getZoom()) * cartography.px*1000;
+      if (scale > maxScale) { tooltip.remove(); return; }
+      const bounds = layer.getBounds();
+      if (bounds.isValid()) tooltip.setLatLng(bounds.getCenter()).addTo(target);
+    }
+    layer.on("add", () => { target=layer._map; target.on("zoomend",update); update(); });
+    layer.on("remove", () => { target?.off("zoomend",update); tooltip.remove(); target=null; });
+  }
+  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = false, dark = false, labels = true} = {}) {
     if (feature.geometry.type === "GeometryCollection") {
       return L.featureGroup(feature.geometry.geometries.map(geometry =>
-        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency})));
+        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency,dark,labels})));
     }
-    const type = feature.geometry.type.replace("Multi", "");
-    const pane = key === "communes" ? globalThis.LeafletLayerOrder.PANES.TERRITORY_COMMUNES.name :
-      selected ? "gemapi-selection" : type === "Point" ? "markerPane" :
-      type === "Polygon" ? "gemapi-surfaces" : "overlayPane";
-    const options = selected ? {color:"#ffab00", fillColor:"#ffcd52", weight:7, fillOpacity:0.3,
-      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature,{urgency});
-    return L.geoJSON(feature, {pane, interactive:interactive && !selected, style:options,
-      pointToLayer:(f, position) => {
-        if (key === "desordres" && !selected) {
-          const mark = document.createElement("span");
-          const palette = categoryStyle("desordres");
-          const variables = urgency ? defaultUrgencyStyle.pointVariables(f) : {
-            "--disorder-urgency-color":palette.fillColor, "--disorder-urgency-border":palette.color};
-          for (const [name,value] of Object.entries(variables)) mark.style.setProperty(name,value);
-          return L.marker(position,{pane,interactive,keyboard:interactive,
-            icon:L.divIcon({className:"desordre-point-marker",html:mark,iconSize:[18,18],iconAnchor:[9,9]})});
-        }
-        return L.circleMarker(position,{...options,pane,interactive:interactive && !selected,radius:selected ? 9 : 6,fillOpacity:0.85});
-      },
+    const type = feature.geometry.type;
+    const pane = selected ? "gemapi-selection" : globalThis.LeafletLayerOrder.paneFor(key,type);
+    const state = urgencyFor(key,feature,urgency);
+    const options = selected ? {color:"#ffab00",fillColor:"#ffcd52",weight:7,fillOpacity:0.3,
+      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature,{urgency,dark});
+    // Leaflet énumère les couches par identifiant de création, même dans un
+    // FeatureGroup construit depuis un tableau. Créer le liseré en premier.
+    const halo = selected ? null : cartography.haloStyle(key,type,options,dark);
+    const background = halo ? L.geoJSON(feature.geometry,{pane,interactive:false,style:halo}) : null;
+    const main = L.geoJSON(feature,{pane,interactive:interactive && !selected,style:options,
+      pointToLayer:(f,position) => selected ? L.circleMarker(position,{...options,pane,interactive:false,radius:9,fillOpacity:.85}) :
+        L.marker(position,{pane,interactive,keyboard:interactive,
+          icon:markerIcon(L,cartography.symbol(key,type,f.properties).parts[0],{urgency:state},key === "desordres" ? "desordre-point-marker" : "")}),
       onEachFeature:selected ? undefined : onEachFeature});
+    if (selected) return main;
+    const parts = background ? [background,main] : [main];
+    if (key === "troncons_virtuels") parts.push(...tronconMarkers(L,feature,pane,interactive,onEachFeature));
+    const group = L.featureGroup(parts);
+    if (labels && typeof document !== "undefined") addLabel(L,group,key,feature);
+    return group;
   }
-
-  function applyCategoryLegendColor(element, category) {
-    const style = categoryStyle(category);
-    element.style?.setProperty?.("--legend-category-color", style.color);
-    return style;
+  function symbolsHtml(key,types,properties={},options={}) {
+    const context = ["communes","bassin_hydrographique"].includes(key);
+    const classes = "charter-legend-symbol" + (context ? (options.dark ? " charter-context-dark" : " charter-context-light") : "");
+    return types.map(type => `<span class="${classes}">${cartography.legendSymbol(key,type,properties,options)}</span>`).join("");
   }
-
   function initializeCategoryLegend(rootElement = document) {
-    rootElement.querySelectorAll("[data-legend-category]").forEach((element) => {
-      applyCategoryLegendColor(element, element.dataset.legendCategory);
+    rootElement.querySelectorAll("[data-legend-category]").forEach(element => {
+      const key = element.dataset.legendCategory;
+      const host = element.querySelector(".legend-disorder-symbols, .legend-layer-symbols, i");
+      if (!host) return;
+      const symbols = rootElement.createElement("span"); symbols.className="legend-layer-symbols";
+      symbols.setAttribute("aria-hidden","true");
+      symbols.innerHTML = symbolsHtml(key,cartography.family(key).geometries);
+      host.replaceWith(symbols);
     });
   }
 
@@ -215,20 +217,11 @@
 
     const toggleLabel = rootElement.createElement("label");
     toggleLabel.className = "legend-business-layer";
-    const symbols = geometryTypes.map((geometryType) => {
-      const geometryClass = {
-        Point: "point",
-        LineString: "line",
-        Polygon: "polygon",
-      }[geometryType];
-      if (!geometryClass) throw new Error(`Géométrie de légende inconnue : ${geometryType}.`);
-      return `<i class="${geometryClass}"></i>`;
-    }).join("");
+    const symbols = symbolsHtml(category,geometryTypes);
     toggleLabel.innerHTML = `<input type="checkbox" checked>`
       + `<span class="legend-layer-symbols ${symbolClass}" aria-hidden="true">${symbols}</span>`
       + `<span>${label}</span>`;
     if (toggleLabel.dataset) toggleLabel.dataset.legendCategory = category;
-    applyCategoryLegendColor(toggleLabel, category);
     const toggle = toggleLabel.querySelector("input");
     toggle.checked = checked;
     toggle.addEventListener("change", () => {
@@ -245,10 +238,8 @@
     createDisorderUrgencyLegend();
   }
   return {
-    CATEGORY_STYLES,
-    businessCategory, businessStyle, businessLayer,
-    applyCategoryLegendColor,
-    categoryStyle,
+    businessStyle, businessLayer,
+    symbolsHtml,
     createBusinessLayerToggle,
     createDisclosure,
     createDisorderToggle,

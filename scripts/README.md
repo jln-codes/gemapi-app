@@ -10,6 +10,8 @@ Depuis la racine du clone, exécuter `python3 scripts/check_public_content.py` a
 
 Exécuter les tests avec `python3 -m unittest discover -s tests -p test_public_content.py`.
 
+La charte cartographique embarquée se vérifie avec `python scripts/check_cartographic_charter.py` (jsonschema). La commande contrôle le manifeste SHA-256, la version, le modèle, le schéma JSON, l’ordre des familles/dimensions et la projection JavaScript. L’option `--write-js` régénère celle-ci exclusivement depuis les fichiers contractuels vérifiés.
+
 ## Installation et exploitation locale
 
 | Script | Usage, entrées et dépendances | Effets et sorties |

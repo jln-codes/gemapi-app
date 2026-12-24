@@ -12,8 +12,11 @@ from time import monotonic, perf_counter
 from PIL import Image, ImageOps, UnidentifiedImageError
 import requests
 from reportlab.lib import colors
+from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.platypus import Flowable
+
+from gemapi.cartography import symbol_part
 
 from .basemap import BasemapUnavailable, RasterXyzBasemap
 
@@ -23,7 +26,7 @@ BASEMAP_LABELS = {
     "orthophoto": "IGN Orthophotographies",
     "sans": "Sans fond cartographique",
 }
-PINK = colors.HexColor("#BE0054")
+PRESTATION_COLOR = colors.HexColor(symbol_part("prestations", "Point")["fill"]["rgb"])
 CONTEXT = colors.HexColor("#6B889E")
 CAPTION = colors.HexColor("#415669")
 
@@ -205,6 +208,10 @@ def map_geometry(rows: Iterable[dict], sector_id: str | None = None, *, symbol=N
         if symbol:
             palette = symbol(row)
             geometry.extend((kind, coords, palette) for kind, coords in parts)
+        elif row.get("statut_id") or row.get("statut"):
+            status = row.get("statut_id") or row.get("statut")
+            geometry.extend((kind, coords, symbol_part("prestations", kind, status))
+                            for kind, coords in parts)
         else:
             geometry.extend(parts)
         if sector_id:
@@ -222,30 +229,63 @@ def map_geometry(rows: Iterable[dict], sector_id: str | None = None, *, symbol=N
     return geometry, context
 
 
+def _marker(canvas, x, y, radius, shape):
+    if shape == "circle":
+        canvas.circle(x, y, radius, stroke=1, fill=1)
+    elif shape == "square":
+        canvas.rect(x-radius, y-radius, 2*radius, 2*radius, stroke=1, fill=1)
+    else:
+        vertices = ((0, 1), (1, 0), (0, -1), (-1, 0)) if shape == "diamond" else (
+            (0, 1), (1, -0.85), (-1, -0.85))
+        path = canvas.beginPath()
+        path.moveTo(x+radius*vertices[0][0], y+radius*vertices[0][1])
+        for dx, dy in vertices[1:]:
+            path.lineTo(x+radius*dx, y+radius*dy)
+        path.close()
+        canvas.drawPath(path, stroke=1, fill=1)
+
+
 def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False):
     for kind, coords, *symbols in parts:
-        stroke, fill = symbols[0] if symbols else (PINK, colors.HexColor("#DC80A7"))
-        canvas.setStrokeColor(CONTEXT if context else stroke)
-        canvas.setLineWidth(0.9 if context else 2.0)
-        if kind == "Point":
-            x, y = coords[:2]
+        canvas.saveState()
+        try:
+            part = symbols[0] if symbols and isinstance(symbols[0], dict) else symbol_part(
+                "desordres" if symbols else "prestations", kind)
+            stroke = colors.HexColor(part["stroke"]["rgb"])
+            fill = colors.HexColor((part.get("fill") or part["stroke"])["rgb"])
+            if symbols and isinstance(symbols[0], tuple):
+                stroke, fill = symbols[0][:2]
+                if kind == "Point" and len(symbols[0]) > 2:
+                    stroke = symbols[0][2]
+            canvas.setStrokeColor(CONTEXT if context else stroke)
             canvas.setFillColor(CONTEXT if context else fill)
-            canvas.circle((x - xmin) * scale_x, (y - ymin) * scale_y, 2.1 if context else 4.2,
-                          stroke=int(bool(symbols)), fill=1)
-            continue
-        path = canvas.beginPath()
-        for points in ([coords] if kind == "LineString" else coords):
-            if not points:
+            canvas.setLineWidth(0.9 if context else part["stroke_width"]["value"]*mm)
+            if kind == "Point":
+                x, y = coords[:2]
+                radius = 2.1 if context else part["size"]["value"]*mm/2
+                _marker(canvas, (x-xmin)*scale_x, (y-ymin)*scale_y, radius,
+                        "circle" if context else part["shape"])
                 continue
-            x, y = points[0][:2]
-            path.moveTo((x - xmin) * scale_x, (y - ymin) * scale_y)
-            for x, y, *_ in points[1:]:
-                path.lineTo((x - xmin) * scale_x, (y - ymin) * scale_y)
-            if kind == "Polygon":
-                path.close()
-        if kind == "Polygon" and not context:
-            canvas.setFillColor(fill)
-        canvas.drawPath(path, fill=int(kind == "Polygon" and not context), stroke=1, fillMode=0)
+            if not context:
+                pattern = {"dash": (6, 3.75), "dot": (1.5, 3), "dash dot": (6, 3, 1.5, 3)}
+                canvas.setDash(pattern.get(part.get("pattern"), []))
+                canvas.setLineCap(1)
+                canvas.setLineJoin(1)
+                if kind == "Polygon":
+                    canvas.setFillAlpha((part.get("fill") or {}).get("alpha", 0))
+            path = canvas.beginPath()
+            for points in ([coords] if kind == "LineString" else coords):
+                if not points:
+                    continue
+                x, y = points[0][:2]
+                path.moveTo((x-xmin)*scale_x, (y-ymin)*scale_y)
+                for x, y, *_ in points[1:]:
+                    path.lineTo((x-xmin)*scale_x, (y-ymin)*scale_y)
+                if kind == "Polygon":
+                    path.close()
+            canvas.drawPath(path, fill=int(kind == "Polygon" and not context), stroke=1, fillMode=0)
+        finally:
+            canvas.restoreState()
 
 
 def _decorations(canvas, width, fit):

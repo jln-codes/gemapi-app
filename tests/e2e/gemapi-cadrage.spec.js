@@ -68,7 +68,7 @@ async function territoryPixels(page, locations = {
   const image = await page.screenshot({scale:"css", style:`
     #map { background: rgb(0, 80, 160) }
     #map :is(${withTiles ? "" : ".leaflet-tile-pane,"}
-        ${withForeground ? "" : ".leaflet-overlay-pane, .leaflet-marker-pane, .leaflet-gemapi-surfaces-pane,"}
+        ${withForeground ? "" : ".leaflet-overlay-pane, .leaflet-marker-pane, [class*='leaflet-gemapi-'],"}
         .leaflet-control-container), .map-crosshair, #map-legend, .navigation-tabs { visibility: hidden }
   `});
   return page.evaluate(async ({png,locations}) => {
@@ -280,7 +280,7 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
     await expect(page.locator(selector)).toHaveAttribute("fill-opacity",String(opacity / 100),{timeout:30000});
   }
   expect(geometryReads).toBe(2);
-  await expect(page.locator("#map .leaflet-overlay-pane path").first()).toBeAttached({timeout:45000});
+  await expect(page.locator("#map [class*='leaflet-gemapi-'] path").first()).toBeAttached({timeout:45000});
 
   async function setOpacity(key,value) {
     await legend.locator(`[data-terr-layer="${key}"] input[type=range]`).evaluate((slider,value) => {
@@ -380,10 +380,10 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
     await capture(page,"superposition-"+value);
   }
   expect(geometryReads).toBe(2);
-  for (const [key,color] of [["administratif","#c52222"],["bassin","#000"]]) {
+  for (const [key,color] of [["administratif","#c52222"],["bassin","#000000"]]) {
     const outline = page.locator(".territoire-trait-"+key);
     await expect(outline).toHaveAttribute("stroke",color);
-    await expect(outline).toHaveAttribute("stroke-width","3");
+    expect(Number(await outline.getAttribute("stroke-width"))).toBeCloseTo(await page.evaluate(key=>CartographicStyle.pathStyle(key==="administratif"?"contour_administratif":"bassin_hydrographique","Polygon").weight,key));
   }
   const communes = legend.getByRole("checkbox",{name:"Communes",exact:true});
   await communes.check();
@@ -391,7 +391,7 @@ test("opacités indépendantes, contours superposés et légende PWA", async ({p
   const order = await page.evaluate(() => {
     const map = window.qualificationMap;
     return ["tilePane","territory-communes","territory-mask","territory-fill","territory-outline","territory-admin-outline",
-      "gemapi-surfaces","overlayPane","markerPane"]
+      LeafletLayerOrder.paneFor("cours_eau","LineString"),"overlayPane","markerPane"]
       .map(key => Number(map.getPane(key).style.zIndex));
   });
   expect(order).toEqual([...new Set(order)].sort((a,b) => a-b));

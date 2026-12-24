@@ -133,7 +133,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await site.locator(".tree-zoom").click();
     expect((await extent).status()).toBe(200);
     await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:30000});
-    const polygons = page.locator('#map path[fill="#b2df8a"]');
+    const polygons = page.locator('#map path[fill="#8BAB66"]');
     await expect(polygons.first()).toBeAttached();
     const stat = base.locator(".base-summary-item").filter({has:base.getByText("Milieux naturels",{exact:true})}).locator("dd");
     const siteTotal = Number(await stat.textContent());

@@ -78,9 +78,15 @@
     host.append(canvas);
     const map = L.map(canvas,{attributionControl:basemap,zoomControl:false,dragging:false,
       scrollWheelZoom:false,keyboard:false,doubleClickZoom:false,maxZoom:18});
-    const layer = L.geoJSON(shape,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
-      style:f=>["systemes","ah"].includes(f.properties?.famille) && window.MapLayerControls ?
-        MapLayerControls.businessStyle(f.properties.famille,f) : ({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})}).addTo(map);
+    LeafletLayerOrder.install(map);
+    const features = shape.type === "FeatureCollection" ? shape.features : [shape];
+    const layer = L.featureGroup(features.map(feature => {
+      const key = feature.properties?.famille;
+      if (key && CartographicStyle.charter.families.some(family => family.id === key))
+        return MapLayerControls.businessLayer(L,key,feature,{interactive:false,labels:false});
+      return L.geoJSON(feature,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
+        style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})});
+    })).addTo(map);
     let disposed = false;
     const fit = () => {
       if (!disposed && canvas.isConnected && canvas.clientWidth && layer.getBounds().isValid())

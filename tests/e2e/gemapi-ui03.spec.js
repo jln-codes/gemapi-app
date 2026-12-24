@@ -62,16 +62,17 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
       await expect(legendTab).toHaveAttribute("aria-expanded","true");
       await expect(treeTab).toHaveAttribute("aria-expanded","false");
       const contextGroup = legend.locator("#legend-territories");
-      await expect(contextGroup.locator("summary")).toHaveText("Contexte");
-      const choices = contextGroup.getByRole("radio");
+      await expect(contextGroup.locator("summary")).toHaveText("Contexte territorial");
+      const funds = legend.locator("#legend-basemaps");
+      const choices = funds.getByRole("radio");
       expect(entries).toHaveLength(3);
       await expect(choices).toHaveCount(3);
       await shot(page,"legende-"+width);
       for (const entry of entries) {
-        const radio = contextGroup.getByRole("radio", {name: entry.name, exact: true});
+        const radio = funds.getByRole("radio", {name: entry.name, exact: true});
         await radio.check();
         await expect(radio).toBeChecked();
-        await expect(contextGroup.locator("input:checked[type=radio]")).toHaveCount(1);
+        await expect(funds.locator("input:checked[type=radio]")).toHaveCount(1);
       }
       const slider = legend.locator("[data-terr-layer=bassin] [data-terr-opacity]");
       await slider.focus();
@@ -98,7 +99,7 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
       await expect(tree).toBeHidden();
       expect(await scroll.evaluate(e => e.scrollTop)).toBe(scrollTop);
       await expect(slider).toHaveValue("1");
-      await expect(contextGroup.getByRole("radio", {name: entries.at(-1).name, exact: true})).toBeChecked();
+      await expect(funds.getByRole("radio", {name: entries.at(-1).name, exact: true})).toBeChecked();
       await expect(legend.locator("#legend-territories")).toHaveAttribute("open","");
       await treeTab.click();
       expect(await treeScroll.evaluate(e => e.scrollTop)).toBe(treeTop);
@@ -143,13 +144,13 @@ test("connexion seule au démarrage, légende hors ligne et panneau commun de Ba
   await tab.click();
   await expect(legend.getByRole("radio")).toHaveCount(0);
   await expect(legend.locator(".basemap-selector-status")).toContainText(/hors connexion/);
-  await expect(legend.getByText("Hydrographie", {exact:true})).toBeVisible();
+  await expect(legend.getByText("Patrimoine structurant", {exact:true})).toBeVisible();
   await expect(legend.locator("[data-map-layer=cours_eau]")).toBeDisabled();
   await expect(legend.locator("[data-terr-layer=bassin] input[type=range]")).toBeDisabled();
-  const group = legend.locator("details").filter({has:page.locator('summary:text-is("Hydrographie")')});
+  const group = legend.locator("details").filter({has:page.locator('summary:text-is("Patrimoine structurant")')});
   await group.locator("summary").click();
   await expect(group).not.toHaveAttribute("open","");
-  await expect(legend.locator("[data-map-layer]")).toHaveCount(16);
+  await expect(legend.locator("[data-map-layer]")).toHaveCount(21);
   await expect(legend.locator("[data-map-layer]:enabled")).toHaveCount(0);
   await page.locator("#toggle-heritage").click();
   await expect(legend).toBeHidden();

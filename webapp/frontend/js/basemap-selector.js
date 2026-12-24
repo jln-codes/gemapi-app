@@ -485,7 +485,7 @@
         if (!entry || offline) throw new Error("Fond indisponible pour l’impression.");
         const descriptor = await basemapApi.loadStrict(entry.delivery.url);
         if (offline || !entries.includes(entry)) throw new Error("Le catalogue de fonds a changé ; relancez l’export.");
-        return {...validDescriptor(entry, descriptor), attribution:entry.attribution, tileFormat:entry.tile_format};
+        return {...validDescriptor(entry, descriptor), id:entry.id, attribution:entry.attribution, tileFormat:entry.tile_format};
       },
       destroy() {
         selectionEpoch++;

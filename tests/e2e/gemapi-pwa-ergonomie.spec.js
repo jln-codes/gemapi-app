@@ -278,7 +278,7 @@ for (const standalone of [true,false]) {
         await page.locator('#toggle-map-legend').tap();
         await checkPanelEdge(page,'#map-legend');
         await expect(legend.locator('#legend-territories #lidar-legend-item')).toBeVisible();
-        await expect(legend.locator('#legend-territories #basemap-selector')).toBeVisible();
+        await expect(legend.locator('#legend-basemaps #basemap-selector')).toBeVisible();
         await expect(legend.locator('[data-map-layer="cours_eau"]')).toBeVisible();
         await expect(legend.locator('[data-map-layer="digues"]')).toBeVisible();
         await expect(legend.locator('[data-terr-locate]')).toHaveCount(0);

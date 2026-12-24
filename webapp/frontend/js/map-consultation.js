@@ -1,16 +1,9 @@
 /* Raccordement en lecture de la Carte Leaflet au modèle commun. */
 (() => {
   "use strict";
-  const groups = {
-    "Hydrographie": {cours_eau:"Cours d’eau"},
-    "Digues et tronçons": {systemes:"Emprises SE",digues:"Digues", troncons_virtuels:"Tronçons"},
-    "Aménagements hydrauliques": {ah:"Emprises AH",ah_ouvrage:"Ouvrages AH", ah_stockage:"Zones de stockage AH", ah_sections:"Cours d’eau AH"},
-    "Milieux naturels": {milieux_naturels:"Milieux naturels"},
-    "Éléments patrimoniaux": {parties_physiques:"Parties physiques", structures_constitutives:"Structures constitutives", vegetation:"Végétation", cheminements:"Cheminements"},
-    "Ouvrages et équipements": {ouvrages_hydrauliques:"Ouvrages hydrauliques", ouvrages_particuliers:"Ouvrages particuliers", equipements_mesure:"Équipements de mesure", reseaux_equipements:"Réseaux et équipements"},
-    "Interventions": {prestations:"Prestations"}, "Suivi": {desordres:"Désordres", observations:"Observations localisées"},
-    "Contexte": {communes:"Communes"},
-  };
+  const groups = Object.fromEntries(CartographicStyle.charter.legend.groups.filter(group => group.families.length)
+    .map(group => [group.label,Object.fromEntries(group.families.filter(key=> !["contour_administratif","bassin_hydrographique"].includes(key))
+      .map(key=>[key,CartographicStyle.family(key).label]))]));
   const createGroups = {
     "Suivi":["desordres","observations","photos"],
     "Interventions":["prestations"],
@@ -19,11 +12,7 @@
     "Patrimoines structurants":["systemes","digues","troncons_virtuels","ah","ah_ouvrage","ah_stockage","ah_sections","cours_eau","milieux_naturels"],
   };
   const createLabels = {digues:"Digue", ah_sections:"Cours d’eau AH", photos:"Photographie"};
-  const lines = ["cours_eau", "ah_ouvrage", "ah_sections", "digues", "troncons_virtuels", "cheminements"];
-  const polygons = ["systemes", "ah", "communes", "milieux_naturels", "ah_stockage"];
-  const shapes = key => lines.includes(key) ? ["LineString"] : polygons.includes(key) ? ["Polygon"] :
-    key === "equipements_mesure" ? ["Point"] :
-    ["parties_physiques","structures_constitutives"].includes(key) ? ["LineString", "Polygon"] : ["Point", "LineString", "Polygon"];
+  const shapes = key => CartographicStyle.family(key).geometries.map(type => type === "Line" ? "LineString" : type);
   const labels = {date_debut:"Date de début",date_fin:"Date de fin",date_observation:"Date d’observation",
     date_photo:"Date de prise de vue",urgence_recente:"Urgence actuelle",type_desordre:"Type de désordre",
     categorie_desordre:"Catégorie",cote:"Côté",type_prestation:"Type de prestation",capture_le:"Acquisition du dessin",
@@ -130,8 +119,9 @@
         prefs[key] = value; localStorage.setItem(name, JSON.stringify(prefs));
       } catch { /* Stockage facultatif. */ }
     }
+    let darkBackground = false;
     function draw(key, feature, selected = false) {
-      return MapLayerControls.businessLayer(L,key,feature,{selected,urgency:key !== "desordres" || Boolean($("#disorder-thematic-urgency")?.checked),onEachFeature:(f,layer) => {
+      return MapLayerControls.businessLayer(L,key,feature,{selected,dark:darkBackground,urgency:key !== "desordres" || Boolean($("#disorder-thematic-urgency")?.checked),onEachFeature:(f,layer) => {
         const title = document.createElement("span");
         title.textContent = f.properties.libelle;
         layer.bindTooltip(title);
@@ -140,8 +130,6 @@
         });
       }});
     }
-    map.createPane("gemapi-surfaces").style.zIndex = "390";
-    map.createPane("gemapi-selection").style.cssText = "z-index:610;pointer-events:none";
     function matchesLegend(item, feature) {
       return !item?.choices || (item.choices.get(item.choiceKey(feature))?.checked ?? true);
     }
@@ -298,8 +286,8 @@
     const {TERRITORY_MASK, TERRITORY_FILL, TERRITORY_OUTLINE, TERRITORY_ADMIN_OUTLINE} = LeafletLayerOrder.PANES;
     const territoryStyles = {
       masque:{sources:["bassin", "administratif"], opacity:100},
-      administratif:{sources:["administratif"], color:"#c52222", outlinePane:TERRITORY_ADMIN_OUTLINE.name, opacity:0},
-      bassin:{sources:["bassin", "administratif"], color:"#000", outlinePane:TERRITORY_OUTLINE.name, opacity:0},
+      administratif:{sources:["administratif"], family:"contour_administratif", outlinePane:TERRITORY_ADMIN_OUTLINE.name, opacity:0},
+      bassin:{sources:["bassin", "administratif"], family:"bassin_hydrographique", outlinePane:TERRITORY_OUTLINE.name, opacity:0},
     };
     // L’inversion utilise la fenêtre SVG projetée, y compris au-delà de l’antiméridien.
     const ExteriorRenderer = L.SVG.extend({
@@ -422,7 +410,8 @@
           if (!features.length) return null;
           entry.filled = L.geoJSON(data, {pane:TERRITORY_FILL.name, interactive:false, style:fillStyle});
           const outline = L.geoJSON(data, {pane:entry.outlinePane, interactive:false,
-            style:{className:"territoire-trait-"+key, color:entry.color, weight:3, fill:false, opacity:1}});
+            style:{...CartographicStyle.pathStyle(entry.family,"Polygon",{}, {dark:darkBackground}),className:"territoire-trait-"+key,fill:false}});
+          entry.outline = outline;
           entry.layer = L.featureGroup([entry.filled,outline]);
           if (boundary?.length) clipTerritoryFill(key, entry, boundary);
         }
@@ -672,8 +661,9 @@
     const tronconLabel = $('[data-legend-category="parties_physiques"]');
     const disorderBlock = $(".legend-disorders-group");
     function buildLegend() {
+      territoryControls.insertBefore(territoryControls.querySelector('[data-terr-layer="administratif"]'),territoryControls.querySelector('[data-terr-layer="bassin"]'));
       for (const [title,entries] of Object.entries(groups)) {
-        const section = title === "Contexte" ? territoryControls : document.createElement("details");
+        const section = title === "Contexte territorial" ? territoryControls : document.createElement("details");
         if (section !== territoryControls) {
           const heading = document.createElement("summary");
           section.open = true; heading.textContent = title; section.append(heading); legendHost.append(section);
@@ -686,7 +676,7 @@
             section.append(row); toggle = row.querySelector("input"); toggle.checked = false;
           } else {
             ({toggle} = MapLayerControls.createBusinessLayerToggle({map,layer:group,label,
-              geometryTypes:shapes(key),category:MapLayerControls.businessCategory(key),symbolClass:"",checked:false,container:section}));
+              geometryTypes:shapes(key),category:key,symbolClass:"",checked:false,container:section}));
           }
           toggle.dataset.mapLayer = key;
           toggle.onchange = () => {
@@ -711,7 +701,7 @@
           if (key === "prestations") {
             const detail = document.createElement("details"), summary = document.createElement("summary");
             summary.textContent = "Statuts des prestations"; detail.append(summary); section.append(detail);
-            const statuses = ["Planifié", "En cours", "Terminé", "Annulé"];
+            const statuses = CartographicStyle.charter.prestations.statuts.map(status=>status.label);
             const choices = new Map();
             const item = layers.get(key);
             item.choices = choices;
@@ -720,7 +710,12 @@
               const label = document.createElement("label"), choice = document.createElement("input");
               choice.type = "checkbox";
               choice.onchange = () => { preference(key+"."+status,choice.checked); paint(key); };
-              label.append(choice,status === "autre" ? "Statut absent ou inconnu" : status);
+              label.append(choice);
+              if (status !== "autre") {
+                const symbols=document.createElement("span"); symbols.className="legend-layer-symbols"; symbols.setAttribute("aria-hidden","true");
+                symbols.innerHTML=MapLayerControls.symbolsHtml(key,shapes(key),{statut:status}); label.append(symbols);
+              }
+              label.append(status === "autre" ? "Statut absent ou inconnu" : status);
               detail.append(label);
               choices.set(status,choice);
             }
@@ -729,6 +724,18 @@
       }
     }
     buildLegend();
+    map.on("gemapi:cartographic-background", ({dark}) => {
+      if (darkBackground === dark) return;
+      darkBackground = dark;
+      const basinSymbol = $(".territoire-bassin");
+      basinSymbol.style.borderColor = CartographicStyle.pathStyle("bassin_hydrographique","Polygon",{}, {dark}).color;
+      basinSymbol.style.boxShadow = dark ? "0 0 0 1px #777" : "";
+      const communesSymbols = $('[data-legend-category="communes"] .legend-layer-symbols');
+      if (communesSymbols) communesSymbols.innerHTML = MapLayerControls.symbolsHtml("communes",["Polygon"],{}, {dark});
+      for (const [key,item] of layers) if (item.toggle.checked) paint(key);
+      for (const entry of Object.values(territoryLayers)) if (entry.family && entry.outline)
+        entry.outline.setStyle(CartographicStyle.pathStyle(entry.family,"Polygon",{}, {dark}));
+    });
     function syncLegend() {
       for (const [key,item] of layers) {
         item.spec = catalogue.get(key);

@@ -68,6 +68,8 @@ const SHELL_URLS = [
   "/static/js/base-editing.js",
   "/static/js/disorder-reports.js",
   "/static/js/prestation-reports.js",
+  "/static/js/cartographic-charter-data.js",
+  "/static/js/cartographic-style.js",
   "/static/js/disorder-urgency-style.js",
   "/static/js/entity-form-session.js",
   "/static/js/entity-geometry-draft.js",

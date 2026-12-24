@@ -29,6 +29,13 @@ RESOURCE_SUFFIXES = set("""
     .jpg .jpeg .png .gif .svg .webp .bmp .tif .tiff .ico .heic .heif .pdf
     .mp4 .mov .avi .mkv .webm .mp3 .wav .ogg .flac .m4a .aac
 """.split())
+# Les trois fichiers textuels du référentiel commun ont été explicitement
+# approuvés par le responsable et doivent eux aussi rester épinglés au manifeste.
+CONTRACT_RESOURCES = {
+    "gemapi/cartography/charter.json",
+    "gemapi/cartography/charter.schema.json",
+    "gemapi/cartography/charter.sha256",
+}
 SECRET = re.compile(
     rb"-----BEGIN (?:OPENSSH |RSA |EC |DSA |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----"
     rb"|\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}"
@@ -99,7 +106,8 @@ def read_manifest(content):
             if (not sep or not re.fullmatch(r"[a-f0-9]{64}", digest) or not reason
                     or name in result or path.is_absolute() or path.as_posix() != name
                     or ".." in path.parts or re.search(r"[\\!*?\[\]\s]", name)
-                    or path_rules(name) or path.suffix.casefold() not in RESOURCE_SUFFIXES):
+                    or path_rules(name)
+                    or (path.suffix.casefold() not in RESOURCE_SUFFIXES and name not in CONTRACT_RESOURCES)):
                 raise ValueError(f"{MANIFEST} · entrée non nominative, non justifiée ou invalide")
             result[name] = digest
     return result
@@ -166,7 +174,7 @@ def check(entries):
         if name in approved:
             if hashlib.sha256(data).hexdigest() != approved[name]:
                 issues.add((name, "empreinte de ressource approuvée différente"))
-        elif PurePosixPath(name).suffix.casefold() in RESOURCE_SUFFIXES or binary(data):
+        elif name in CONTRACT_RESOURCES or PurePosixPath(name).suffix.casefold() in RESOURCE_SUFFIXES or binary(data):
             issues.add((name, "ressource sans approbation"))
         if SECRET.search(data):
             issues.add((name, "signature de secret dans le contenu"))

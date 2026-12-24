@@ -6,7 +6,7 @@ const {closeTestSession} = require("./fixtures/close-test-session");
 
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Recette avec la démonstration PostgreSQL jetable.");
 test.use({serviceWorkers:"block", trace:"off"});
-test.describe.configure({timeout:180000});
+test.describe.configure({timeout:300000});
 
 test("Cartes patrimoniales indépendantes du zoom et des couches, A4 et A3", async ({page,context,baseURL}, info) => {
   await context.route("**/*",route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
@@ -62,9 +62,10 @@ test("Cartes patrimoniales indépendantes du zoom et des couches, A4 et A3", asy
         const x=Math.ceil(mapBox.left-pageBox.left)+2, y=Math.ceil(mapBox.top-pageBox.top)+2;
         const width=Math.floor(mapBox.width)-4,height=Math.floor(mapBox.height)-4;
         const pixels=canvas.getContext("2d").getImageData(x,y,width,height).data;
-        const fill=MapLayerControls.businessStyle("ah_stockage",{}).fillColor;
-        const rgb=[1,3,5].map(i=>Math.round(parseInt(fill.slice(i,i+2),16)*.35+255*.65));
-        const water=[31,120,180];
+        const {fillColor:fill,fillOpacity}=MapLayerControls.businessStyle("ah_stockage",{});
+        const rgb=[1,3,5].map(i=>Math.round(parseInt(fill.slice(i,i+2),16)*fillOpacity+255*(1-fillOpacity)));
+        const waterColor=CartographicStyle.pathStyle("cours_eau","Line").color;
+        const water=[1,3,5].map(i=>parseInt(waterColor.slice(i,i+2),16));
         let linePixels=0,fillPixels=0,minX=width,maxX=0,minY=height,maxY=0;
         const matchesFill=i=>rgb.every((value,k)=>Math.abs(pixels[i+k]-value)<=3);
         for(let i=0;i<pixels.length;i+=4) {

@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const urgency = require("../webapp/frontend/js/disorder-urgency-style.js");
-const { disorderUrgencyLegendItems,categoryStyle } = require("../webapp/frontend/js/map-layer-controls.js");
+const { disorderUrgencyLegendItems } = require("../webapp/frontend/js/map-layer-controls.js");
 
 test("la légende distingue les quatre valeurs SQL et l’absence d’observation", () => {
   const items = disorderUrgencyLegendItems(urgency);
@@ -14,14 +14,35 @@ test("la légende distingue les quatre valeurs SQL et l’absence d’observatio
   assert.deepEqual(items.map(i => i.label),["Élevée","Intermédiaire","Faible","Indéfini","Sans observation"]);
 });
 
-test("les quatre catégories de prestations du QGZ partagé utilisent le rouge", () => {
-  assert.equal(categoryStyle("prestations").color,"#ff0000");
-  assert.equal(categoryStyle("prestations").fillColor,"#ff0000");
+const cartography = require("../webapp/frontend/js/cartographic-style.js");
+const order = require("../webapp/frontend/js/leaflet-layer-order.js");
+
+test("la palette et les quatre statuts de prestation suivent la charte 0.1.0", () => {
+  const statuses = [
+    ["Planifié","square","8 5"], ["En cours","diamond","2 4"],
+    ["Terminé","circle",null], ["Annulé","triangle","8 4 2 4"],
+  ];
+  for (const [statut, shape, dash] of statuses) {
+    const properties = {statut};
+    const marker = cartography.marker(cartography.symbol("prestations","Point",properties).parts[0]);
+    assert.equal(marker.fill,"#8C43B5");
+    assert.equal(marker.shape,shape);
+    assert.equal(cartography.pathStyle("prestations","LineString",properties).dashArray,dash);
+    assert.equal(cartography.pathStyle("prestations","Polygon",properties).dashArray,dash);
+  }
+  assert.equal(cartography.pathStyle("desordres","Polygon").fillColor,"#D13531");
 });
 
-test("la légende Réseaux et équipements accepte les trois dimensions", () => {
-  const style = categoryStyle("reseaux-equipements");
-  for (const shape of [style.point, style.path, style.polygon]) {
-    assert.match(shape.color, /^#[a-f0-9]{6}$/i);
+test("toutes les dimensions contractuelles disposent d’un symbole et d’un pane", () => {
+  for (const family of cartography.charter.families) {
+    for (const dimension of family.geometries) {
+      assert.match(cartography.legendSymbol(family.id,dimension),/<svg/);
+      assert.doesNotMatch(cartography.legendSymbol(family.id,dimension),/undefined/);
+      assert.ok(order.paneFor(family.id,dimension));
+    }
   }
+  assert.equal(cartography.pathStyle("communes","Polygon").color,"#000000");
+  assert.equal(cartography.pathStyle("communes","Polygon",{}, {dark:true}).color,"#FFFFFF");
+  assert.equal(cartography.pathStyle("systemes","Polygon").fill,false);
+  assert.equal(cartography.pathStyle("ah","Polygon").fill,false);
 });

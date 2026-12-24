@@ -84,3 +84,24 @@ test("Carte et le shell PWA chargent le contrat avant ses consommateurs", () => 
   assert.match(environment, /pane: LeafletLayerOrder\.PANES\.HYDROMETRY\.name/);
   assert.match(mapSource, /LeafletLayerOrder\.install\(map\)/);
 });
+
+test("les dimensions suivent l’ordre de la charte y compris entre points et surfaces", () => {
+  const {layers, paneFor} = require("../webapp/frontend/js/leaflet-layer-order.js");
+  const charter = require("../webapp/frontend/js/cartographic-charter-data.js");
+  const map = fakeMap();
+  install(map);
+  let previous = 0;
+  let count = 0;
+  for (const level of charter.render_order.levels) {
+    for (const family of level.families || []) {
+      const current = Number(map.getPane(paneFor(family, level.geometry)).style.zIndex);
+      assert.ok(current > previous, `${family}/${level.geometry}`);
+      previous = current;
+      count++;
+    }
+  }
+  assert.equal(count,39);
+  assert.equal(layers.size,count);
+  assert.ok(previous < PANES.LABELS.zIndex);
+  assert.ok(PANES.LABELS.zIndex < PANES.SELECTION.zIndex);
+});

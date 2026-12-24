@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Charte cartographique commune GEMAPI",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "status", "models", "references", "decisions", "families", "legend", "render_order", "urgency", "prestations", "observations_sources", "adaptations", "backgrounds", "render_exceptions", "montagny"],
+  "properties": {
+    "version": {"type":"string","pattern":"^[0-9]+\\.[0-9]+\\.[0-9]+(-draft\\.[0-9]+)?$"},
+    "status": {"enum":["provisoire","validee"]},
+    "models": {"type":"object","required":["sqlite","postgresql","terrain"],"additionalProperties":false,"properties":{"sqlite":{"type":"integer"},"postgresql":{"type":"integer"},"terrain":{"type":"integer"}}},
+    "references": {"type":"object","required":["qgis","app"],"properties":{"qgis":{"type":"string","pattern":"^[a-f0-9]{40}$"},"app":{"type":"string","pattern":"^[a-f0-9]{40}$"}}},
+    "decisions": {"type":"object","required":["validated","pending"],"properties":{"validated":{"$ref":"#/$defs/strings"},"pending":{"$ref":"#/$defs/strings"}}},
+    "families": {"type":"array","minItems":1,"items":{"$ref":"#/$defs/family"}},
+    "legend": {"type":"object","required":["status","groups"],"properties":{"status":{"enum":["propose","valide"]},"groups":{"type":"array","items":{"type":"object","required":["label","families"],"properties":{"label":{"type":"string"},"families":{"$ref":"#/$defs/strings"}}}}}},
+    "render_order": {"type":"object","required":["status","direction","levels"],"properties":{"status":{"enum":["propose","valide"]},"direction":{"const":"bottom_to_top"},"levels":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"label":{"type":"string"},"families":{"$ref":"#/$defs/strings"},"geometry":{"$ref":"#/$defs/dimension"}}}}}},
+    "urgency": {"type":"object","required":["semantics","palette_status","order","generic_default_app","states"],"properties":{"semantics":{"const":"valides"},"palette_status":{"enum":["propose","valide"]},"order":{"const":"date_observation DESC, id ASC"},"generic_default_app":{"type":"boolean"},"states":{"type":"array","minItems":5,"maxItems":5,"items":{"type":"object","required":["id","label","kind","fill","stroke","line"],"properties":{"id":{"enum":["RefUrgence:1","RefUrgence:3","RefUrgence:4","RefUrgence:99","sans-observation"]},"label":{"type":"string"},"kind":{"enum":["reference","absence_observation"]},"fill":{"$ref":"#/$defs/hex"},"stroke":{"$ref":"#/$defs/hex"},"line":{"$ref":"#/$defs/hex"}}}}}},
+    "prestations": {"type":"object","required":["status","statuts","classification","filters_app"],"properties":{"status":{"enum":["propose","valide"]},"statuts":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"object","required":["id","code","label"],"properties":{"id":{"type":"string","format":"uuid"},"code":{"enum":["PLANIFIE","EN_COURS","TERMINE","ANNULE"]},"label":{"type":"string"}}}},"classification":{"type":"string"},"filters_app":{"type":"boolean"}}},
+    "observations_sources": {"type":"object","required":["qgis","app"],"properties":{"qgis":{"type":"string"},"app":{"type":"string"}}},
+    "adaptations": {"type":"object","additionalProperties":{"type":"string"}},
+    "backgrounds": {"type":"object","required":["interface_theme_independent","dark_context","light_context","administrative","halo","point_outline","point_icon_padding_factor","dark_polygon_halo","css_px_per_mm"],"properties":{"interface_theme_independent":{"const":true},"dark_context":{"type":"object","additionalProperties":{"$ref":"#/$defs/hex"}},"light_context":{"type":"object","additionalProperties":{"$ref":"#/$defs/hex"}},"administrative":{"type":"string"},"point_outline":{"$ref":"#/$defs/hex"},"point_icon_padding_factor":{"type":"number","minimum":1},"halo":{"type":"object"},"dark_polygon_halo":{"type":"object"},"css_px_per_mm":{"type":"number","minimum":1}}},
+    "render_exceptions": {"type":"array","items":{"type":"object","required":["id","reason"],"properties":{"id":{"type":"string"},"reason":{"type":"string"}}}},
+    "montagny": {"type":"object","required":["data","project","scenes","source","status"],"additionalProperties":false,"properties":{"data":{"type":"string"},"project":{"type":"string"},"scenes":{"type":"string"},"source":{"type":"string"},"status":{"type":"string"}}}
+  },
+  "$defs": {
+    "hex":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},
+    "strings":{"type":"array","items":{"type":"string"},"uniqueItems":true},
+    "dimension":{"enum":["Point","Line","Polygon"]},
+    "family":{"type":"object","required":["id","label","group","editions","geometries","styles","visibility"],"properties":{"id":{"type":"string","pattern":"^[a-z_]+$"},"label":{"type":"string"},"group":{"type":"string"},"editions":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["gemapi","seah-suivi"]}},"geometries":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/dimension"}},"styles":{"type":"object","additionalProperties":{"$ref":"#/$defs/style"}},"visibility":{"type":"object","additionalProperties":{"type":"object","additionalProperties":{"type":"boolean"}}}}},
+    "style":{"type":"object","required":["status","source","opacity","symbols","classification","labels","scale_visibility"],"properties":{"status":{"enum":["propose","valide"]},"source":{"type":"string"},"opacity":{"type":"number","minimum":0,"maximum":1},"symbols":{"type":"object","additionalProperties":{"$ref":"#/$defs/symbol"}},"classification":{"type":"object","required":["field","categories","rules"]},"labels":{"type":"object","required":["enabled"],"properties":{"enabled":{"type":"boolean"}}},"scale_visibility":{"type":"boolean"},"min_scale":{"type":["string","null"]},"max_scale":{"type":["string","null"]}}},
+    "symbol":{"type":"object","required":["opacity","parts"],"properties":{"opacity":{"type":"number","minimum":0,"maximum":1},"parts":{"type":"array","minItems":1,"items":{"type":"object","required":["kind","enabled"],"properties":{"kind":{"enum":["marker","line","fill","markers_along_line","engine_specific"]},"enabled":{"type":"boolean"}}}}}}
+  }
+}

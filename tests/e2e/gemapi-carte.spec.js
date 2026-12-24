@@ -31,25 +31,25 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await expect(layers).toHaveCount(21);
   await expect(page.locator('[data-map-layer="reseaux_equipements"]')).toHaveCount(1);
   const division = page.locator("#legend-business-layers > details")
-    .filter({has:page.getByText("Digues et tronçons",{exact:true})});
+    .filter({has:page.getByText("Patrimoine structurant",{exact:true})});
   expect(await division.locator("[data-map-layer]").evaluateAll(nodes=>nodes.map(n=>n.dataset.mapLayer)))
-    .toEqual(["systemes","digues","troncons_virtuels"]);
+    .toEqual(["troncons_virtuels","digues","systemes","ah_sections","ah_ouvrage","ah_stockage","ah","milieux_naturels","cours_eau"]);
   expect(await layers.evaluateAll(nodes => nodes.filter(n=>n.checked).map(n=>n.dataset.mapLayer).sort()))
     .toEqual(["ah","ah_ouvrage","ah_sections","ah_stockage","cheminements","cours_eau","desordres","digues","equipements_mesure","milieux_naturels","observations","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","systemes","troncons_virtuels","vegetation"]);
   const elements = page.locator("#legend-business-layers > details")
-    .filter({has:page.getByText("Éléments patrimoniaux",{exact:true})});
+    .filter({has:page.getByText("Patrimoine secondaire",{exact:true})});
   expect(await elements.locator("[data-map-layer]").evaluateAll(nodes => nodes.map(n=>n.dataset.mapLayer).sort()))
-    .toEqual(["cheminements","parties_physiques","structures_constitutives","vegetation"]);
+    .toEqual(["cheminements","equipements_mesure","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","vegetation"]);
   // La légende est interactive pendant le chargement des géométries.
   await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
-  await expect(page.locator(".leaflet-overlay-pane path").first()).toBeAttached();
+  await expect(page.locator("[class*='leaflet-gemapi-'] path").first()).toBeAttached();
   expect(reads).not.toContain("/api/prestations");
-  await expect(page.locator('path[fill="#b2df8a"]').first()).toBeAttached();
+  await expect(page.locator('path[fill="#8BAB66"]').first()).toBeAttached();
   await capture(page,"carte-initiale");
   await page.locator('[data-map-layer="prestations"]').check();
   await page.locator(".legend-disorders-toggle").click();
   await expect(page.getByText("Sans observation",{exact:true})).toBeVisible();
-  await expect(page.locator('path[stroke="#ff0000"]').first()).toBeAttached();
+  await expect(page.locator('path[stroke="#8C43B5"]').first()).toBeAttached();
   await page.locator("#legend-disorder-urgencies").scrollIntoViewIfNeeded();
   await capture(page,"legende-prestations");
   await page.locator("#toggle-map-legend").click();
@@ -204,7 +204,7 @@ test("lecture en vue étroite et suppression des couches à la déconnexion", as
   await page.locator("#toggle-map-legend").click();
   await expect(page.locator('[data-map-layer="parties_physiques"]')).toBeChecked();
   await expect(page.locator("#map")).toHaveAttribute("aria-busy","false",{timeout:45000});
-  await expect(page.locator('path[fill="#b2df8a"]').first()).toBeAttached();
+  await expect(page.locator('path[fill="#8BAB66"]').first()).toBeAttached();
   await capture(page,"carte-mobile");
   await page.locator("#toggle-map-legend").click();
   const search = page.getByRole("button",{name:"Rechercher sur la carte"});
@@ -219,5 +219,5 @@ test("lecture en vue étroite et suppression des couches à la déconnexion", as
   await expect(search).toBeHidden();
   await expectLoginOnly(page);
   await expect(page.locator("#heritage-tree .tree-row")).toHaveCount(0);
-  await expect(page.locator(".leaflet-overlay-pane path")).toHaveCount(0);
+  await expect(page.locator("[class*='leaflet-gemapi-'] path")).toHaveCount(0);
 });

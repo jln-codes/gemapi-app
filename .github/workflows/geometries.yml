@@ -34,6 +34,8 @@ jobs:
         run: PYTHONPATH=tests/model python -m unittest test_install_demo.DemoInstallTests.test_photo_budget test_install_demo.DemoInstallTests.test_media_is_additive_and_reports_conflicts
       - name: Vérifier les unités et le contrat du bornage métrique
         run: |
+          python scripts/check_cartographic_charter.py
+          python -m pytest -q webapp/tests/test_map_ui_contract.py
           node --test tests/*.test.cjs
           python -m unittest discover -s tests/model -p test_axis_reference.py
       - name: Vérifier la suite frontend étendue
@@ -60,7 +62,9 @@ jobs:
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
           PYTHONPATH=tests/model python -m unittest test_emprises test_heritage_scope test_field_perimeter test_field_photo_estimate test_base_statistics test_vues test_editing.EditingTest.test_transfert_huit_familles_sous_revision
-          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
+          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-legendes.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
+      - name: Qualifier la charte cartographique commune
+        run: python tests/model/qualify_base_browser.py gemapi-cartographie-charte.spec.js
       - name: Qualifier les opérations transactionnelles, la traçabilité et l’import SIG
         run: |
           PYTHONPATH=tests/model python -m unittest test_pg907 test_pg02 test_trace_907 test_import_sig test_editing.EditingTest.test_observation_geometrie_propre_et_heritee test_editing.EditingTest.test_heritage_et_changement_de_mode test_editing.EditingTest.test_composite_creation_receipt_rollback_and_permissions

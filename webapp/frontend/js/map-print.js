@@ -134,19 +134,8 @@
       row.className = "map-print-legend-row";
       const symbols = doc.createElement("span");
       symbols.className = "map-print-symbol-group";
-      const style = globalScope.MapLayerControls.businessStyle(item.key,item.feature);
-      for (const dimension of ["Point","LineString","Polygon"]) {
-        if (!item.dimensions.has(dimension)) continue;
-        const symbol = doc.createElement("i");
-        symbol.className = "map-print-symbol " + dimension;
-        symbol.style.borderColor = dimension === "Point" && item.urgency ? item.urgency.borderColor : style.color;
-        if (dimension === "LineString") symbol.style.backgroundColor = style.color;
-        else if (dimension === "Polygon") {
-          symbol.style.backgroundColor = style.fillColor + Math.round(255*style.fillOpacity).toString(16).padStart(2,"0");
-          if (style.dashArray) symbol.style.borderStyle = "dashed";
-        } else symbol.style.backgroundColor = style.fillColor;
-        symbols.append(symbol);
-      }
+      symbols.innerHTML = globalScope.MapLayerControls.symbolsHtml(item.key,
+        ["Point","LineString","Polygon"].filter(type=>item.dimensions.has(type)),item.feature.properties,{urgency:item.urgency});
       const label = doc.createElement("span");
       label.textContent = item.label;
       row.append(symbols,label);
@@ -389,7 +378,7 @@
         throw new Error("Le titre et la légende dépassent la place disponible sur ce format.");
       printMap = L.map(mapContainer,{attributionControl:false,zoomControl:false,zoomAnimation:false,
         preferCanvas:true,fadeAnimation:false,markerZoomAnimation:false,zoomSnap:0,minZoom:0,maxZoom:basemap?.options.maxZoom ?? 22});
-      printMap.createPane("gemapi-surfaces").style.zIndex = "390";
+      globalScope.LeafletLayerOrder.install(printMap);
       const exportBounds = adaptLeafletBounds(L,sourceBounds,mapContainer.clientWidth/mapContainer.clientHeight);
       if (basemap && printMap.getBoundsZoom(exportBounds,false,[0,0]) < (basemap.options.minZoom ?? 0))
         throw new Error("Le fond demandé ne couvre pas cette échelle d’impression.");
@@ -404,7 +393,7 @@
       }
       for (const feature of [...rivers,...snapshot.features].sort((a,b) =>
         order.indexOf(a.properties.famille)-order.indexOf(b.properties.famille))) {
-        globalScope.MapLayerControls.businessLayer(L,feature.properties.famille,feature,{interactive:false}).addTo(printMap);
+        globalScope.MapLayerControls.businessLayer(L,feature.properties.famille,feature,{interactive:false,urgency:true,dark:globalScope.CartographicStyle.darkBackground(basemap)}).addTo(printMap);
       }
       info.insertBefore(createScaleBar(doc,printMap,mapContainer.clientWidth), attribution);
       if (basemap) {

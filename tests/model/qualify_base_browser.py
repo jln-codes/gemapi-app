@@ -176,11 +176,13 @@ def main():
                     VALUES('SE témoin fonds','2024-01-01',ST_Multi(ST_MakeEnvelope(800350,6500350,800450,6500450,2154)))""")
                 lon,lat=Fixture.admin.execute("SELECT ST_X(g),ST_Y(g) FROM (SELECT ST_Transform(ST_SetSRID(ST_Point(800400,6500400),2154),4326) g) q").fetchone()
                 env.update(GEMAPI_TEST_FONDS_POSITION=f"{lat},{lon}")
-            if any(name.endswith("gemapi-diagnostic.spec.js") for name in sys.argv[1:]):
-                # Only this disposable browser qualification changes the extent scenario.
+            diagnostic_fixture = any(name.endswith("gemapi-diagnostic.spec.js") for name in sys.argv[1:])
+            if diagnostic_fixture:
+                # Only the diagnostic witness changes the extent scenario.
                 Fixture.admin.execute("""UPDATE systemes SET geom=NULL; UPDATE ah SET geom=NULL;
                     UPDATE systemes SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,803600,6500010,2154))
                     WHERE id=(SELECT id FROM systemes LIMIT 1)""")
+            if diagnostic_fixture or any(name.endswith("gemapi-cartographie-charte.spec.js") for name in sys.argv[1:]):
                 cache = Path(folder)/"cache"
                 cache.mkdir()
                 token = "qualification-lidar-interne-" + str(uuid4())

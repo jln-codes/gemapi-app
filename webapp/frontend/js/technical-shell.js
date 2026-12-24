@@ -41,6 +41,7 @@
     selector = BasemapSelector.create({
       map, L, basemapApi: Basemap, embedded: true, offlineSource:window.FieldBasemaps,
       container: document.querySelector("#basemap-selector"),
+      onChange: active => map.fire("gemapi:cartographic-background", {dark:CartographicStyle.darkBackground(active)}),
     });
     void selector.start();
   }

@@ -88,7 +88,7 @@ test('Emprise SE multiparti au bureau, consultation et collecte sans dessin dans
   await base.goto(`/base?entity=systemes&id=${row.id}`);
   await expect(base.locator('#data-entity-detail')).toContainText('SE témoin multiparti',{timeout:45000});
   await expect(base.locator('.base-detail__map-preview')).toBeVisible({timeout:30000});
-  await expect(base.locator('.base-detail__map-preview path[stroke-dasharray="10 5"][fill="none"]')).toBeVisible();
+  await expect(base.locator('.base-detail__map-preview path[stroke-dasharray="8 5"][fill="none"]')).toBeVisible();
   await base.screenshot({path:info.outputPath('emprise-base.png')});
   await base.close();
   // Ce banc partage sa base fictive avec les autres scénarios de la CI.

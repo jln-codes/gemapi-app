@@ -4,6 +4,8 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Spacer
 
+from gemapi.cartography import URGENCIES
+
 from .prestation_assets import ReportBasemap
 from .report_layout import (
     SECTION, SMALL, WIDTH, _TimedMaps, _leaves, _paragraph,
@@ -12,18 +14,15 @@ from .report_layout import (
     registry_table, registry_cell, report_document, synthetic_story,
 )
 
-# Mêmes couleurs de remplissage et de trait que disorder-urgency-style.js.
-URGENCY_COLORS = {
-    "RefUrgence:4": ("#b91c1c", "#c62828"),
-    "RefUrgence:3": ("#8a6d00", "#f6c90e"),
-    "RefUrgence:1": ("#23712a", "#2e7d32"),
-    "RefUrgence:99": ("#666b73", "#7a7f87"),
-}
+# La même palette canonique pour les cartes imprimées et interactives.
+URGENCY_COLORS = {key: (state["line"], state["fill"], state["stroke"])
+                  for key, state in URGENCIES.items()}
 
 
 def _symbol(row):
-    stroke, fill = URGENCY_COLORS.get(row["urgence_id"], ("#475569", "#f8fafc"))
-    return colors.HexColor(stroke), colors.HexColor(fill)
+    key = "sans-observation" if row["urgence_id"] == "jamais_observe" else row["urgence_id"]
+    palette = URGENCY_COLORS.get(key, ("#475569", "#f8fafc", "#475569"))
+    return tuple(colors.HexColor(value) for value in palette)
 
 
 def _path(row):
@@ -32,7 +31,7 @@ def _path(row):
 
 def _legend(rows, picture):
     entries = {row["urgence_id"]: row for row in rows}
-    return map_legend([(row["urgence"], *_symbol(row)) for row in
+    return map_legend([(row["urgence"], *_symbol(row)[:2]) for row in
                        sorted(entries.values(), key=lambda item: item["urgence"])],
                       context=bool(picture.context))
 

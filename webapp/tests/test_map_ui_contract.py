@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import json
 import unittest
 
 
@@ -104,29 +105,25 @@ class MapUiContractTest(unittest.TestCase):
         self.assertIn("Stations Hub'Eau", self.page[external:])
         self.assertIn("Prévisions Météo-France", self.page[external:])
         self.assertTrue(self.page[external:].startswith('class="legend-external-group" data-capability="external-map-layers"'))
-        context = self.page[self.page.index('id="legend-territories"'):business]
+        context = self.page[self.page.index('id="legend-territories"'):self.page.index('id="legend-basemaps"')]
         self.assertIn('id="lidar-legend-item"', context)
         self.assertEqual(context.count('class="legend-opacity"'), 4)
         self.assertNotIn("data-terr-locate", self.page)
         self.assertIn("border-top: 1px solid var(--app-separator)", self.styles)
 
     def test_category_colors_are_central_and_urgency_palette_remains_separate(self):
-        for key in (
-            "digues", "desordres", "parties_physiques", "equipements-mesure",
-            "structures_constitutives", "troncons_virtuels", "ouvrages-particuliers", "cheminements",
-            "vegetation", "zones-stockage", "prestations",
-        ):
-            self.assertIn(f'{key}: Object.freeze' if "-" not in key else f'"{key}": Object.freeze', self.layer_controls)
-        self.assertIn('desordres: Object.freeze({ color: "#c92f3c"', self.layer_controls)
-        self.assertIn('vegetation: Object.freeze({ color: "#3f7d44"', self.layer_controls)
-        self.assertIn('"zones-stockage": Object.freeze({ color: "#1769aa"', self.layer_controls)
+        charter = json.loads((FRONTEND.parents[1] / "gemapi/cartography/charter.json").read_text())
+        families = {family["id"] for family in charter["families"]}
+        self.assertEqual(len(families), 23)
+        self.assertIn("cartography.pathStyle", self.layer_controls)
+        self.assertIn("cartography.legendSymbol", self.layer_controls)
         self.assertIn("urgencyStyle.LEVELS.map", self.layer_controls)
 
-    def test_point_marker_uses_the_canonical_urgency_variables(self):
-        rule = self.styles.split(".desordre-point-marker span {", 1)[1].split("}", 1)[0]
-        self.assertIn("background: var(--disorder-urgency-color", rule)
-        self.assertIn("border: 2px solid var(--disorder-urgency-border", rule)
-        self.assertNotIn("box-shadow", rule)
+    def test_point_marker_uses_the_canonical_svg(self):
+        self.assertIn("cartography.marker(part,options)", self.layer_controls)
+        self.assertIn("iconAnchor:[mark.size/2,mark.size/2]", self.layer_controls)
+        self.assertIn('"/static/js/cartographic-charter-data.js"', self.service_worker)
+        self.assertIn('"/static/js/cartographic-style.js"', self.service_worker)
 
     def test_responsive_rules_remain_the_last_css_section(self):
         responsive = self.styles.split(

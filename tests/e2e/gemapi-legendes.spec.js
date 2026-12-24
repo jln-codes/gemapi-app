@@ -134,9 +134,9 @@ test("Désordres dessinés selon la dernière urgence dans le périmètre patrim
   await expect(options.locator("[data-urgency]")).toHaveCount(5);
   const thematic = options.getByLabel("Couleurs par niveau d’urgence");
   await expect(thematic).not.toBeChecked();
-  const colors = () => page.locator(".desordre-point-marker span").evaluateAll(nodes =>
-    [...new Set(nodes.map(n=>n.style.getPropertyValue("--disorder-urgency-color")))].sort());
-  await expect.poll(colors,{timeout:30000}).toEqual(["#df6b75"]);
+  const colors = () => page.locator(".desordre-point-marker svg g").evaluateAll(nodes =>
+    [...new Set(nodes.map(n=>n.getAttribute("fill")))].sort());
+  await expect.poll(colors,{timeout:30000}).toEqual(["#D13531"]);
   await thematic.check();
   await expect.poll(async()=> (await colors()).length,{timeout:30000}).toBeGreaterThan(1);
   expect(await page.evaluate(()=>DisorderUrgencyStyle.resolve("RefUrgence:3").color)).toBe("#f6c90e");

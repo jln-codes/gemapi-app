@@ -28,3 +28,6 @@ Repository = "https://github.com/jln-codes/gemapi-app"
 
 [tool.setuptools.packages.find]
 include = ["gemapi", "gemapi.*"]
+
+[tool.setuptools.package-data]
+"gemapi.cartography" = ["charter.json", "charter.schema.json", "charter.sha256"]

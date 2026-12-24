@@ -14,7 +14,7 @@ from reportlab.lib import colors
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, PageBreak, Spacer
 
-from .prestation_assets import PINK, ReportBasemap
+from .prestation_assets import PRESTATION_COLOR, ReportBasemap
 from .report_layout import (
     SECTION, SMALL, WIDTH, _TimedMaps, _leaves, _paragraph, _text,
     association_paragraphs, date_label, detail_metadata, detail_subject, map_legend, photo_blocks,
@@ -153,7 +153,7 @@ def _detail_card(row):
 
 
 def _legend(rows, picture):
-    return map_legend([("Emprise de prestation", PINK, PINK)], context=bool(picture.context))
+    return map_legend([("Prestation (forme et motif selon le statut)", PRESTATION_COLOR, PRESTATION_COLOR)], context=bool(picture.context))
 
 
 def _synthetic_table(rows, path):

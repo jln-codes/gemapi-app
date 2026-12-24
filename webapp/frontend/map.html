@@ -54,9 +54,33 @@
             <button id="close-map-legend" class="icon-button" type="button" aria-label="Fermer la légende" title="Fermer la légende">×</button>
           </header>
           <div class="navigation-panel-scroll">
+            <div id="legend-private-layers">
+              <div id="legend-business-layers" class="legend-business-group">
+                <label data-legend-category="parties_physiques"><input type="checkbox" data-layer-toggle="parties_physiques" checked><i class="line troncon"></i>Parties physiques</label>
+                <div class="legend-disorders-group">
+                  <div class="legend-disorders-header">
+                    <label class="legend-disorders" data-legend-category="desordres"><input type="checkbox" data-disorder-layer-master checked><span class="legend-disorder-symbols" aria-hidden="true"><i class="point"></i><i class="line desordre"></i><i class="polygon"></i></span><span>Désordres</span></label>
+                    <button
+                      class="legend-disorders-toggle"
+                      type="button"
+                      aria-expanded="false"
+                      aria-controls="legend-disorder-urgencies"
+                      aria-label="Afficher les niveaux d’urgence des désordres"
+                    ></button>
+                  </div>
+                  <div
+                    id="legend-disorder-urgencies"
+                    class="legend-disorder-urgencies"
+                    aria-label="Niveaux d’urgence des désordres"
+                    hidden
+                  ></div>
+                </div>
+                <input type="checkbox" data-layer-toggle="Point" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
+                <input type="checkbox" data-layer-toggle="LineString" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
+                <input type="checkbox" data-layer-toggle="Polygon" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
+              </div>
             <details id="legend-territories" open>
-              <summary>Contexte</summary>
-              <div id="basemap-selector" class="basemap-selector"></div>
+              <summary>Contexte territorial</summary>
               <div id="legend-territory-controls">
                 <div data-terr-layer="masque">
                   <label><input type="checkbox" data-terr-visible checked>Masque extérieur</label>
@@ -90,31 +114,7 @@
                 </div>
               </div>
             </details>
-            <div id="legend-private-layers">
-              <div id="legend-business-layers" class="legend-business-group">
-                <label data-legend-category="parties_physiques"><input type="checkbox" data-layer-toggle="parties_physiques" checked><i class="line troncon"></i>Parties physiques</label>
-                <div class="legend-disorders-group">
-                  <div class="legend-disorders-header">
-                    <label class="legend-disorders" data-legend-category="desordres"><input type="checkbox" data-disorder-layer-master checked><span class="legend-disorder-symbols" aria-hidden="true"><i class="point"></i><i class="line desordre"></i><i class="polygon"></i></span><span>Désordres</span></label>
-                    <button
-                      class="legend-disorders-toggle"
-                      type="button"
-                      aria-expanded="false"
-                      aria-controls="legend-disorder-urgencies"
-                      aria-label="Afficher les niveaux d’urgence des désordres"
-                    ></button>
-                  </div>
-                  <div
-                    id="legend-disorder-urgencies"
-                    class="legend-disorder-urgencies"
-                    aria-label="Niveaux d’urgence des désordres"
-                    hidden
-                  ></div>
-                </div>
-                <input type="checkbox" data-layer-toggle="Point" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
-                <input type="checkbox" data-layer-toggle="LineString" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
-                <input type="checkbox" data-layer-toggle="Polygon" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
-              </div>
+              <details id="legend-basemaps" open><summary>Fonds cartographiques</summary><div id="basemap-selector" class="basemap-selector"></div></details>
               <div class="legend-external-group" data-capability="external-map-layers">
                 <div class="legend-rain-item">
                   <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
@@ -133,7 +133,6 @@
                   <p id="rain-status" class="environment-status" role="status"></p>
                 </div>
                 <div class="legend-live-external-group">
-                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
                   <div class="legend-weather-item">
                     <div class="legend-weather-header">
                       <label><input type="checkbox" data-layer-toggle="precipitations"><i class="weather"></i>Prévisions Météo-France</label>
@@ -150,6 +149,7 @@
                     <p id="weather-status" class="environment-status" role="status"></p>
                     <div id="weather-legend" class="weather-legend" aria-label="Légende météo" hidden></div>
                   </div>
+                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
                 </div>
 
               </div>
@@ -543,6 +543,8 @@
     <script src="/static/js/basemap.js"></script>
     <script src="/static/vendor/proj4/proj4.js"></script>
     <script src="/static/js/lidar-prototype-core.js"></script>
+    <script src="/static/js/cartographic-charter-data.js"></script>
+    <script src="/static/js/cartographic-style.js"></script>
     <script src="/static/js/leaflet-layer-order.js"></script>
     <script src="/static/js/lidar-canvas.js"></script>
     <script src="/static/js/offline-basemap-store.js"></script>

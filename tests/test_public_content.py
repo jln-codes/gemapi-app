@@ -75,6 +75,20 @@ class PublicContentTest(unittest.TestCase):
         data = "\n".join(line for line in lines if not line.startswith("!"))
         self.stage(".gitignore", (data + "\n").encode())
 
+    def test_cartographic_contract_text_requires_exact_approved_path_and_hash(self):
+        self.minimal_ignore()
+        name = "gemapi/cartography/charter.json"
+        data = b'{"version":"0.1.0"}'
+        self.stage(name, data)
+        self.assertIn("ressource sans approbation", self.guard().stderr)
+        manifest = "# Contrat approuvé\n" + hashlib.sha256(data).hexdigest() + f"  {name}\n"
+        self.stage("scripts/ressources-publiables.sha256", manifest.encode())
+        self.assertEqual(self.guard().returncode, 0)
+        self.stage(name, b"{}")
+        self.assertIn("empreinte", self.guard().stderr)
+        self.stage("scripts/ressources-publiables.sha256", manifest.replace(name,"other.json").encode())
+        self.assertIn("entrée non nominative", self.guard().stderr)
+
     def test_forced_work_products_and_private_configuration(self):
         self.minimal_ignore()
         paths = (
