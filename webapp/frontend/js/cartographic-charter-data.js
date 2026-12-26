@@ -1,7 +1,7 @@
 /* Généré par scripts/check_cartographic_charter.py --write-js. */
 (function(root){
   const data = {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "status": "validee",
   "families": [
     {
@@ -801,7 +801,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#3D8751",
+            "placement": "around_point",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -837,7 +852,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#3D8751",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -877,7 +907,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#3D8751",
+            "placement": "polygon",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -951,7 +996,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#BC9769",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -991,7 +1051,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#BC9769",
+            "placement": "polygon",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1058,7 +1133,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#866F60",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1098,7 +1188,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#866F60",
+            "placement": "polygon",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1175,7 +1280,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#D49529",
+            "placement": "around_point",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1211,7 +1331,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#D49529",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1251,7 +1386,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#D49529",
+            "placement": "polygon",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1335,7 +1485,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#007F70",
+            "placement": "around_point",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1371,7 +1536,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#007F70",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1411,7 +1591,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#007F70",
+            "placement": "polygon",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1473,7 +1668,7 @@
                     "unit": "mm"
                   },
                   "fill": {
-                    "rgb": "#176F82",
+                    "rgb": "#929292",
                     "alpha": 1
                   },
                   "stroke": {
@@ -1495,7 +1690,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#929292",
+            "placement": "around_point",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1513,7 +1723,7 @@
                   "kind": "line",
                   "enabled": true,
                   "stroke": {
-                    "rgb": "#176F82",
+                    "rgb": "#929292",
                     "alpha": 1
                   },
                   "stroke_width": {
@@ -1531,7 +1741,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#929292",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1549,11 +1774,11 @@
                   "kind": "fill",
                   "enabled": true,
                   "fill": {
-                    "rgb": "#176F82",
+                    "rgb": "#929292",
                     "alpha": 0.23
                   },
                   "stroke": {
-                    "rgb": "#176F82",
+                    "rgb": "#929292",
                     "alpha": 1
                   },
                   "stroke_width": {
@@ -1571,7 +1796,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#929292",
+            "placement": "polygon",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1653,7 +1893,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#C9529E",
+            "placement": "around_point",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1694,14 +1949,14 @@
                   "kind": "line",
                   "enabled": true,
                   "stroke": {
-                    "rgb": "#6E7078",
+                    "rgb": "#000000",
                     "alpha": 1
                   },
                   "stroke_width": {
                     "value": 0.65,
                     "unit": "mm"
                   },
-                  "pattern": "dash"
+                  "pattern": "dot"
                 }
               ]
             }
@@ -1712,7 +1967,22 @@
             "rules": []
           },
           "labels": {
-            "enabled": false
+            "enabled": true,
+            "field_or_expression": "designation",
+            "expression": false,
+            "font_size": "8",
+            "font_unit": "Point",
+            "color": "#000000",
+            "placement": "line",
+            "buffer": {
+              "bufferDraw": "1",
+              "bufferSize": "1",
+              "bufferSizeUnits": "MM",
+              "bufferColor": "255,255,255,255"
+            },
+            "scale_visibility": {
+              "scaleVisibility": "0"
+            }
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1766,11 +2036,11 @@
                           "unit": "mm"
                         },
                         "fill": {
-                          "rgb": "#AF621F",
+                          "rgb": "#FF9F48",
                           "alpha": 1.0
                         },
                         "stroke": {
-                          "rgb": "#AF621F",
+                          "rgb": "#FF9F48",
                           "alpha": 1.0
                         },
                         "stroke_width": {
@@ -1799,11 +2069,11 @@
                           "unit": "mm"
                         },
                         "fill": {
-                          "rgb": "#AF621F",
+                          "rgb": "#FF9F48",
                           "alpha": 1.0
                         },
                         "stroke": {
-                          "rgb": "#AF621F",
+                          "rgb": "#FF9F48",
                           "alpha": 1.0
                         },
                         "stroke_width": {
@@ -1880,7 +2150,7 @@
                   "kind": "line",
                   "enabled": true,
                   "stroke": {
-                    "rgb": "#AF621F",
+                    "rgb": "#FF9F48",
                     "alpha": 1
                   },
                   "stroke_width": {
@@ -1973,16 +2243,19 @@
                 {
                   "kind": "fill",
                   "enabled": true,
-                  "fill": null,
+                  "fill": {
+                    "rgb": "#FF9F48",
+                    "alpha": 0.5019607843137255
+                  },
                   "stroke": {
-                    "rgb": "#995D26",
+                    "rgb": "#FF9F48",
                     "alpha": 1
                   },
                   "stroke_width": {
                     "value": 0.48,
                     "unit": "mm"
                   },
-                  "pattern": "dash"
+                  "pattern": "dot"
                 }
               ]
             }

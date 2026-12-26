@@ -121,7 +121,9 @@
     }
     let darkBackground = false;
     function draw(key, feature, selected = false) {
-      return MapLayerControls.businessLayer(L,key,feature,{selected,dark:darkBackground,urgency:key !== "desordres" || Boolean($("#disorder-thematic-urgency")?.checked),onEachFeature:(f,layer) => {
+      const thematic = layers.get(key)?.classification?.active() ?? false;
+      return MapLayerControls.businessLayer(L,key,feature,{selected,dark:darkBackground,urgency:thematic,
+        classify:key !== "prestations" || thematic,onEachFeature:(f,layer) => {
         const title = document.createElement("span");
         title.textContent = f.properties.libelle;
         layer.bindTooltip(title);
@@ -131,7 +133,8 @@
       }});
     }
     function matchesLegend(item, feature) {
-      return !item?.choices || (item.choices.get(item.choiceKey(feature))?.checked ?? true);
+      const rule = item?.classification;
+      return !rule?.active() || Boolean(rule.choices.get(rule.keyFor(feature))?.checked);
     }
     function paintSelection() {
       highlight.clearLayers();
@@ -139,7 +142,7 @@
         const item = layers.get(family);
         const loaded = item?.features.find(f => f.id === id);
         if (scopeBody && (!item?.toggle.checked || !loaded)) return false;
-        return !item?.choices || (item.toggle.checked && matchesLegend(item, loaded || feature));
+        return !item?.classification || (item.toggle.checked && matchesLegend(item, loaded || feature));
       };
       if (selectionGeometry && (revealSelection || visible(active.famille, active.id, selectionGeometry)))
         draw(active.famille,selectionGeometry,true).addTo(highlight);
@@ -659,7 +662,6 @@
     new MutationObserver(leaveRoomForEditor).observe(editor,{attributes:true, attributeFilter:["hidden"]});
     const legendHost = $("#legend-business-layers"), territoryControls = $("#legend-territory-controls");
     const tronconLabel = $('[data-legend-category="parties_physiques"]');
-    const disorderBlock = $(".legend-disorders-group");
     function buildLegend() {
       territoryControls.insertBefore(territoryControls.querySelector('[data-terr-layer="administratif"]'),territoryControls.querySelector('[data-terr-layer="bassin"]'));
       for (const [title,entries] of Object.entries(groups)) {
@@ -670,12 +672,13 @@
         }
         for (const [key,label] of Object.entries(entries)) {
           const group = L.layerGroup();
-          let toggle;
-          if (key === "desordres" || key === "parties_physiques") {
-            const row = key === "desordres" ? disorderBlock : tronconLabel;
-            section.append(row); toggle = row.querySelector("input"); toggle.checked = false;
+          let row, toggle;
+          if (key === "parties_physiques") {
+            section.append(tronconLabel);
+            toggle = tronconLabel.querySelector("input");
+            toggle.checked = false;
           } else {
-            ({toggle} = MapLayerControls.createBusinessLayerToggle({map,layer:group,label,
+            ({label:row,toggle} = MapLayerControls.createBusinessLayerToggle({map,layer:group,label,
               geometryTypes:shapes(key),category:key,symbolClass:"",checked:false,container:section}));
           }
           toggle.dataset.mapLayer = key;
@@ -685,39 +688,16 @@
             else { map.removeLayer(group); layers.get(key).features = []; paint(key); }
             void loadLayer(key);
           };
-          layers.set(key,{group,toggle,features:[]});
-          if (key === "desordres") {
-            const item = layers.get(key);
-            item.choices = new Map();
-            const thematic = $("#disorder-thematic-urgency");
-            thematic.onchange = () => { preference("desordres.thematique", thematic.checked); paint(key); };
-            item.choiceKey = feature => DisorderUrgencyStyle.featureKey(feature) ?? "sans-observation";
-            for (const choice of disorderBlock.querySelectorAll("input[data-urgency]")) {
-              const level = choice.dataset.urgency;
-              item.choices.set(level,choice);
-              choice.onchange = () => { preference(key+"."+level,choice.checked); paint(key); };
-            }
-          }
-          if (key === "prestations") {
-            const detail = document.createElement("details"), summary = document.createElement("summary");
-            summary.textContent = "Statuts des prestations"; detail.append(summary); section.append(detail);
-            const statuses = CartographicStyle.charter.prestations.statuts.map(status=>status.label);
-            const choices = new Map();
-            const item = layers.get(key);
-            item.choices = choices;
-            item.choiceKey = feature => statuses.includes(feature.properties.statut) ? feature.properties.statut : "autre";
-            for (const status of [...statuses,"autre"]) {
-              const label = document.createElement("label"), choice = document.createElement("input");
-              choice.type = "checkbox";
-              choice.onchange = () => { preference(key+"."+status,choice.checked); paint(key); };
-              label.append(choice);
-              if (status !== "autre") {
-                const symbols=document.createElement("span"); symbols.className="legend-layer-symbols"; symbols.setAttribute("aria-hidden","true");
-                symbols.innerHTML=MapLayerControls.symbolsHtml(key,shapes(key),{statut:status}); label.append(symbols);
-              }
-              label.append(status === "autre" ? "Statut absent ou inconnu" : status);
-              detail.append(label);
-              choices.set(status,choice);
+          const item = {group,toggle,features:[]};
+          layers.set(key,item);
+          if (key === "desordres" || key === "prestations") {
+            item.classification = MapLayerControls.createClassification(row,key,label);
+            for (const choice of item.classification.choices.values()) {
+              choice.onchange = () => {
+                for (const [id,input] of item.classification.choices)
+                  preference(key+".categorie."+id,input.checked);
+                paint(key);
+              };
             }
           }
         }
@@ -742,14 +722,17 @@
         item.toggle.disabled = !item.spec;
         item.toggle.checked = Boolean(item.spec && (preference(key) ?? item.spec.initial));
         if (item.toggle.checked) item.group.addTo(map);
-        for (const [type,choice] of item.choices || []) {
+        const choices = item.classification?.choices;
+        if (!choices) continue;
+        const legacyThematic = key === "desordres"
+          ? preference("desordres.thematique") === true
+          : [...choices.keys()].some(id => preference(key+"."+id) !== undefined);
+        for (const [id,choice] of choices) {
           choice.disabled = !item.spec;
-          choice.checked = Boolean(item.spec && (preference(key+"."+type) ?? true));
+          choice.checked = Boolean(item.spec && (preference(key+".categorie."+id)
+            ?? (legacyThematic && (preference(key+"."+id) ?? true))));
         }
       }
-      const thematic = $("#disorder-thematic-urgency");
-      thematic.checked = preference("desordres.thematique") ?? false;
-      thematic.disabled = !catalogue.has("desordres");
       for (const entry of Object.values(territoryLayers)) {
         entry.checkbox.disabled = entry.range.disabled = !identity;
       }

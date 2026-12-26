@@ -22,39 +22,14 @@ class MapUiContractTest(unittest.TestCase):
             FRONTEND / "service-worker.js"
         ).read_text(encoding="utf-8")
 
-    def test_disorders_have_one_public_legend_control_and_three_internal_toggles(self):
-        self.assertEqual(self.page.count("data-disorder-layer-master"), 1)
-        self.assertEqual(self.page.count("data-disorder-layer-toggle"), 3)
-        self.assertIn("<span>Désordres</span>", self.page)
-        self.assertNotIn("Désordres ponctuels", self.page)
-
-    def test_disorder_urgency_legend_is_collapsed_accessible_and_cached(self):
-        self.assertIn('class="legend-disorders-toggle"', self.page)
-        self.assertIn('aria-expanded="false"', self.page)
-        self.assertIn('aria-controls="legend-disorder-urgencies"', self.page)
-        self.assertIn('id="legend-disorder-urgencies"', self.page)
+    def test_classifications_use_the_same_accessible_disclosure_and_symbols(self):
+        for expression in ('button.setAttribute("aria-controls", panel.id)', 'button.setAttribute("aria-expanded"',
+                           'panel.hidden = !expanded', 'symbolsHtml(key,cartography.family(key).geometries',
+                           'defaultUrgencyStyle.LEVELS', 'cartography.charter.prestations.statuts'):
+            self.assertIn(expression, self.layer_controls)
         self.assertIn('href="/static/css/map-disorder-legend.css"', self.page)
-        self.assertEqual(
-            self.service_worker.count('"/static/css/map-disorder-legend.css"'),
-            1,
-        )
-
-    def test_disorder_urgency_legend_uses_the_canonical_palette(self):
-        self.assertIn("urgencyStyle.LEVELS.map", self.layer_controls)
-        urgency_function = self.layer_controls.split(
-            "function disorderUrgencyLegendItems", 1
-        )[1].split("function createDisclosure", 1)[0]
-        self.assertNotRegex(
-            urgency_function,
-            re.compile(r"#[0-9a-fA-F]{6}"),
-        )
-        self.assertIn(
-            "background: var(--legend-urgency-color)", self.legend_styles
-        )
-        self.assertIn(
-            "border: 2px solid var(--legend-urgency-border)",
-            self.legend_styles,
-        )
+        self.assertEqual(self.service_worker.count('"/static/css/map-disorder-legend.css"'), 1)
+        self.assertIn('.legend-categories[hidden]', self.legend_styles)
 
     def test_entity_forms_share_presentation_without_merging_panel_types(self):
         data_page = (FRONTEND / "data.html").read_text()
@@ -117,7 +92,7 @@ class MapUiContractTest(unittest.TestCase):
         self.assertEqual(len(families), 23)
         self.assertIn("cartography.pathStyle", self.layer_controls)
         self.assertIn("cartography.legendSymbol", self.layer_controls)
-        self.assertIn("urgencyStyle.LEVELS.map", self.layer_controls)
+        self.assertIn("defaultUrgencyStyle.LEVELS", self.layer_controls)
 
     def test_point_marker_uses_the_canonical_svg(self):
         self.assertIn("cartography.marker(part,options)", self.layer_controls)

@@ -33,7 +33,7 @@ def _legend(rows, picture):
     entries = {row["urgence_id"]: row for row in rows}
     return map_legend([(row["urgence"], *_symbol(row)[:2]) for row in
                        sorted(entries.values(), key=lambda item: item["urgence"])],
-                      context=bool(picture.context))
+                      context=picture.context)
 
 
 def _metadata(row):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from io import BytesIO
-from math import atan, cos, exp, floor, isclose, isfinite, log10, pi, radians, sin
+from math import atan, cos, exp, floor, hypot, isclose, isfinite, log10, pi, radians, sin
 from dataclasses import dataclass
 import os
 from time import monotonic, perf_counter
@@ -16,7 +16,7 @@ from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.platypus import Flowable
 
-from gemapi.cartography import symbol_part
+from gemapi.cartography import FAMILIES, symbol_part, symbol_parts
 
 from .basemap import BasemapUnavailable, RasterXyzBasemap
 
@@ -198,6 +198,31 @@ class ReportBasemap:
         return None, f"{label} indisponible — carte sans fond"
 
 
+def _context_parts(geometry, family):
+    styles = FAMILIES.get(family, {}).get("styles", {})
+    for kind, coords in _parts(geometry):
+        if ("Line" if kind == "LineString" else kind) in styles:
+            yield kind, coords, {"family": family, "parts": symbol_parts(family, kind)}
+        else:
+            yield kind, coords
+
+
+def context_legend(context):
+    entries = {}
+    for _, _, *style in context:
+        if not style:
+            entries[None] = ("Patrimoine de contexte", CONTEXT, CONTEXT)
+            continue
+        family = style[0]["family"]
+        part = style[0]["parts"][0]
+        if part["kind"] == "markers_along_line":
+            part = part["symbol"]["parts"][0]
+        stroke = colors.HexColor(part["stroke"]["rgb"])
+        fill = colors.HexColor((part.get("fill") or part["stroke"])["rgb"])
+        entries[family] = (FAMILIES[family]["label"] + " · contexte", stroke, fill)
+    return entries.values()
+
+
 def map_geometry(rows: Iterable[dict], sector_id: str | None = None, *, symbol=None):
     """Conserve l’emprise historique et les tracés de situation du contexte."""
     geometry = []
@@ -218,14 +243,14 @@ def map_geometry(rows: Iterable[dict], sector_id: str | None = None, *, symbol=N
             for sector in row.get("secteurs", ()):
                 if str(sector["id"]) == str(sector_id) and sector["id"] not in seen:
                     seen.add(sector["id"])
-                    context.extend(_parts(sector.get("geom")))
+                    context.extend(_context_parts(sector.get("geom"), "troncons_virtuels"))
         else:
             support = row.get("support_geom")
             parent = next((p for p in (row.get("parents") or ()) if p["direct"]), None)
             key = (parent["famille"], parent["id"]) if parent else None
             if support and key not in seen:
                 seen.add(key)
-                context.extend(_parts(support))
+                context.extend(_context_parts(support, parent["famille"] if parent else None))
     return geometry, context
 
 
@@ -235,8 +260,13 @@ def _marker(canvas, x, y, radius, shape):
     elif shape == "square":
         canvas.rect(x-radius, y-radius, 2*radius, 2*radius, stroke=1, fill=1)
     else:
-        vertices = ((0, 1), (1, 0), (0, -1), (-1, 0)) if shape == "diamond" else (
-            (0, 1), (1, -0.85), (-1, -0.85))
+        vertices = {
+            "diamond": ((0, 1), (1, 0), (0, -1), (-1, 0)),
+            "triangle": ((0, 1), (1, -0.85), (-1, -0.85)),
+            "hexagon": ((-0.55, 0.9), (0.55, 0.9), (1, 0), (0.55, -0.9), (-0.55, -0.9), (-1, 0)),
+            "cross_fill": ((-.35, 1), (.35, 1), (.35, .35), (1, .35), (1, -.35), (.35, -.35),
+                           (.35, -1), (-.35, -1), (-.35, -.35), (-1, -.35), (-1, .35), (-.35, .35)),
+        }[shape]
         path = canvas.beginPath()
         path.moveTo(x+radius*vertices[0][0], y+radius*vertices[0][1])
         for dx, dy in vertices[1:]:
@@ -245,11 +275,37 @@ def _marker(canvas, x, y, radius, shape):
         canvas.drawPath(path, stroke=1, fill=1)
 
 
+def _draw_bounds(canvas, coords, parts, scale_x, scale_y, xmin, ymin):
+    if len(coords) < 2:
+        return
+    for part in parts:
+        last = part["placement"] == "LastVertex"
+        x, y = coords[-1 if last else 0][:2]
+        nx, ny = coords[-2 if last else 1][:2]
+        px, py = (x-xmin)*scale_x, (y-ymin)*scale_y
+        dx, dy = (nx-x)*scale_x, (ny-y)*scale_y
+        length = hypot(dx, dy)
+        if not length:
+            continue
+        mark = part["symbol"]["parts"][0]
+        radius = mark["size"]["value"]*mm/2
+        hx, hy = (-dy*radius/length, dx*radius/length) if part["rotate"] else (0, radius)
+        canvas.setStrokeColor(colors.HexColor(mark["stroke"]["rgb"]))
+        canvas.setLineWidth(mark["stroke_width"]["value"]*mm)
+        canvas.line(px-hx, py-hy, px+hx, py+hy)
+
+
 def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False):
     for kind, coords, *symbols in parts:
         canvas.saveState()
         try:
-            part = symbols[0] if symbols and isinstance(symbols[0], dict) else symbol_part(
+            style = symbols[0] if symbols and isinstance(symbols[0], dict) else {}
+            context_parts = style.get("parts")
+            if context_parts and context_parts[0]["kind"] == "markers_along_line":
+                _draw_bounds(canvas, coords, context_parts, scale_x, scale_y, xmin, ymin)
+                continue
+            neutral = context and not context_parts
+            part = context_parts[0] if context_parts else style or symbol_part(
                 "desordres" if symbols else "prestations", kind)
             stroke = colors.HexColor(part["stroke"]["rgb"])
             fill = colors.HexColor((part.get("fill") or part["stroke"])["rgb"])
@@ -257,16 +313,16 @@ def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False)
                 stroke, fill = symbols[0][:2]
                 if kind == "Point" and len(symbols[0]) > 2:
                     stroke = symbols[0][2]
-            canvas.setStrokeColor(CONTEXT if context else stroke)
-            canvas.setFillColor(CONTEXT if context else fill)
-            canvas.setLineWidth(0.9 if context else part["stroke_width"]["value"]*mm)
+            canvas.setStrokeColor(CONTEXT if neutral else stroke)
+            canvas.setFillColor(CONTEXT if neutral else fill)
+            canvas.setLineWidth(0.9 if neutral else part["stroke_width"]["value"]*mm)
             if kind == "Point":
                 x, y = coords[:2]
-                radius = 2.1 if context else part["size"]["value"]*mm/2
+                radius = 2.1 if neutral else part["size"]["value"]*mm/2
                 _marker(canvas, (x-xmin)*scale_x, (y-ymin)*scale_y, radius,
-                        "circle" if context else part["shape"])
+                        "circle" if neutral else part["shape"])
                 continue
-            if not context:
+            if not neutral:
                 pattern = {"dash": (6, 3.75), "dot": (1.5, 3), "dash dot": (6, 3, 1.5, 3)}
                 canvas.setDash(pattern.get(part.get("pattern"), []))
                 canvas.setLineCap(1)
@@ -283,7 +339,7 @@ def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False)
                     path.lineTo((x-xmin)*scale_x, (y-ymin)*scale_y)
                 if kind == "Polygon":
                     path.close()
-            canvas.drawPath(path, fill=int(kind == "Polygon" and not context), stroke=1, fillMode=0)
+            canvas.drawPath(path, fill=int(kind == "Polygon" and not neutral and bool(part.get("fill"))), stroke=1, fillMode=0)
         finally:
             canvas.restoreState()
 

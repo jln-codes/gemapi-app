@@ -951,32 +951,6 @@ button.header-action:focus-visible {
   border-color: var(--legend-category-color);
 }
 
-.legend .desordre {
-  border-color: var(--legend-category-color);
-}
-
-.legend .point {
-  background: var(--legend-category-color);
-  border: 0;
-  border-radius: 50%;
-  height: 0.75rem;
-  width: 0.75rem;
-}
-
-.legend .polygon {
-  background: color-mix(in srgb, var(--legend-category-color) 24%, transparent);
-  border: 2px solid var(--legend-category-color);
-  height: 0.85rem;
-  width: 1.15rem;
-}
-
-.legend-disorder-symbols {
-  align-items: center;
-  display: inline-flex;
-  gap: 0.3rem;
-  white-space: nowrap;
-}
-
 .legend-layer-symbols {
   align-items: center;
   display: inline-flex;

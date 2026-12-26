@@ -84,12 +84,18 @@ test("Cinq scènes communes, classification, fonds, thèmes et PWA", async ({pag
   await page.locator("#toggle-map-legend").click();
   for (const [id,extent] of scenes) {
     await frame(page,extent);
+    if (id === "se") {
+      const labels = page.locator("#map .charter-map-label:visible > span[style*='color']");
+      await expect(labels.first()).toBeVisible();
+      expect(await labels.first().evaluate(node=>parseFloat(getComputedStyle(node).fontSize))).toBeCloseTo(8*96/72);
+    }
     await page.screenshot({path:info.outputPath(id+".png")});
   }
   await page.locator("#toggle-map-legend").click();
-  await legend.locator(".legend-disorders-toggle").click();
-  await legend.getByLabel("Couleurs par niveau d’urgence").check();
-  await legend.getByText("Statuts des prestations",{exact:true}).click();
+  await legend.getByRole("button",{name:"Afficher les catégories · Désordres"}).click();
+  for (const choice of await legend.locator("#legend-categories-desordres input").all()) await choice.check();
+  await legend.getByRole("button",{name:"Afficher les catégories · Prestations"}).click();
+  for (const choice of await legend.locator("#legend-categories-prestations input").all()) await choice.check();
   await page.screenshot({path:info.outputPath("classifications.png")});
   await legend.locator(".navigation-panel-scroll").evaluate(el=>el.scrollTop=el.scrollHeight);
   await page.screenshot({path:info.outputPath("legende-contexte.png")});

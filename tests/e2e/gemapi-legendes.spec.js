@@ -62,6 +62,7 @@ test("Prestations dessinées par statut et par périmètre patrimonial",async({p
         const sample=structuredClone(data.features[0]);
         sample.id="temoin-"+i;
         sample.properties.statut=statut;
+        delete sample.properties.statut_id;
         data.features.push(sample);
       }
     }
@@ -80,20 +81,35 @@ test("Prestations dessinées par statut et par périmètre patrimonial",async({p
     "prestations.Point":false,"prestations.LineString":true,"prestations.Polygon":false,"territoire.masque.opacite":73,
   });
   await page.locator('[data-map-layer="prestations"]').check();
-  await page.getByText("Statuts des prestations",{exact:true}).click();
-  const options=page.locator("details").filter({has:page.locator("summary",{hasText:/^Statuts des prestations$/})}).last();
+  const disclosure=page.getByRole("button",{name:"Afficher les catégories · Prestations"});
+  await disclosure.click();
+  const options=page.locator("#legend-categories-prestations");
+  await expect(options.locator("label > span svg")).toHaveCount(12);
   await expect.poll(()=>features?.length || 0,{timeout:45000}).toBeGreaterThan(2);
   const ids = rows=>rows.map(f=>f.id).sort();
   await expect.poll(()=>drawn(page,"prestations"),{timeout:30000}).toEqual(ids(features));
-  for (const label of [...statuses,"Statut absent ou inconnu"]) await expect(options.getByLabel(label)).toBeChecked();
+  for (const label of statuses) await expect(options.getByLabel(label,{exact:true})).not.toBeChecked();
+  const shapes = () => page.locator(".leaflet-gemapi-prestations_point-pane .charter-point-marker svg g").evaluateAll(nodes =>
+    [...new Set(nodes.map(n=>n.firstElementChild.tagName))]);
+  await expect.poll(shapes).toEqual(["circle"]);
+  for (const label of statuses) await options.getByLabel(label,{exact:true}).check();
+  await expect.poll(()=>drawn(page,"prestations")).toEqual(ids(features.filter(f=>statuses.includes(f.properties.statut))));
   await capture(page,"legende-prestations");
-  for (const label of ["Planifié","Statut absent ou inconnu"]) await options.getByLabel(label).uncheck();
+  await options.getByLabel("Planifié",{exact:true}).uncheck();
   const saved = await page.evaluate(()=>JSON.parse(localStorage.getItem(sessionStorage.testPreference)));
-  expect(saved).toMatchObject({...retained,prestations:true,"prestations.Planifié":false});
+  expect(saved).toMatchObject({...retained,prestations:true,"prestations.categorie.Planifié":false});
   const visible = rows=>ids(rows.filter(f=>statuses.includes(f.properties.statut) && f.properties.statut!=="Planifié"));
   await expect.poll(()=>drawn(page,"prestations")).toEqual(visible(features));
+  for (const label of statuses) await options.getByLabel(label,{exact:true}).uncheck();
+  await expect.poll(()=>drawn(page,"prestations")).toEqual(ids(features));
+  await expect.poll(shapes).toEqual(["circle"]);
+  for (const label of statuses.slice(1)) await options.getByLabel(label,{exact:true}).check();
   const limited=await excludeFirstSystem(page,"prestations");
   await expect.poll(()=>drawn(page,"prestations"),{timeout:30000}).toEqual(visible(limited));
+  await page.locator("#toggle-map-legend").click();
+  await page.locator('[data-map-layer="prestations"]').uncheck();
+  await expect.poll(()=>drawn(page,"prestations")).toEqual([]);
+
 });
 
 test("Désordres dessinés selon la dernière urgence dans le périmètre patrimonial",async({page})=>{
@@ -127,33 +143,34 @@ test("Désordres dessinés selon la dernière urgence dans le périmètre patrim
     await route.fulfill({response,json:data});
   });
   await connect(page);
-  const master=page.locator("[data-disorder-layer-master]");
+  const master=page.locator('[data-map-layer="desordres"]');
   await master.check();
-  await page.locator(".legend-disorders-toggle").click();
-  const options=page.locator("#legend-disorder-urgencies");
-  await expect(options.locator("[data-urgency]")).toHaveCount(5);
-  const thematic = options.getByLabel("Couleurs par niveau d’urgence");
-  await expect(thematic).not.toBeChecked();
+  const expand = page.getByRole("button",{name:"Afficher les catégories · Désordres"});
+  await expand.click();
+  const options=page.locator("#legend-categories-desordres");
+  await expect(options.locator("input")).toHaveCount(5);
+  await expect(options.locator("svg")).toHaveCount(15);
   const colors = () => page.locator(".desordre-point-marker svg g").evaluateAll(nodes =>
     [...new Set(nodes.map(n=>n.getAttribute("fill")))].sort());
   await expect.poll(colors,{timeout:30000}).toEqual(["#D13531"]);
-  await thematic.check();
-  await expect.poll(async()=> (await colors()).length,{timeout:30000}).toBeGreaterThan(1);
-  expect(await page.evaluate(()=>DisorderUrgencyStyle.resolve("RefUrgence:3").color)).toBe("#f6c90e");
-  await page.locator(".legend-disorders-toggle").click();
-  await expect(thematic).toBeChecked();
-  await page.locator(".legend-disorders-toggle").click();
-  await expect.poll(()=>features?.length || 0,{timeout:45000}).toBeGreaterThan(5);
+  const labels = ["Faible","Intermédiaire","Élevée","Indéfini","Sans observation"];
+  for (const name of labels) await options.getByLabel(name,{exact:true}).check();
+  await expect.poll(colors).toEqual(["#2e7d32","#7a7f87","#c62828","#f6c90e","#f8fafc"]);
+  await page.getByRole("button",{name:"Masquer les catégories · Désordres"}).click();
+  await expect(options).toBeHidden();
+  await expect.poll(colors).toEqual(["#2e7d32","#7a7f87","#c62828","#f6c90e","#f8fafc"]);
+  await expand.click();
   expect(new Set(features.map(f=>f.geometry.type.replace("Multi","")))).toEqual(new Set(["Point","LineString","Polygon"]));
   const enabled = new Set(levels);
-  const ids = rows=>rows.filter(f=>enabled.has(key(f))).map(f=>f.id).sort();
+  const ids = rows=>rows.filter(f=>!enabled.size || enabled.has(key(f))).map(f=>f.id).sort();
   await expect.poll(()=>drawn(page,"desordres"),{timeout:30000}).toEqual(ids(features));
   await capture(page,"legende-desordres");
-  for (const level of levels) {
-    await options.locator('[data-urgency="'+level+'"]').uncheck();
+  for (const [index,level] of levels.entries()) {
+    await options.getByLabel(labels[index],{exact:true}).uncheck();
     enabled.delete(level);
     await expect.poll(()=>drawn(page,"desordres")).toEqual(ids(features));
   }
+  await expect.poll(colors).toEqual(["#D13531"]);
   await options.getByLabel("Élevée",{exact:true}).check();
   enabled.add("RefUrgence:4");
   await master.uncheck();
@@ -162,4 +179,5 @@ test("Désordres dessinés selon la dernière urgence dans le périmètre patrim
   await expect.poll(()=>drawn(page,"desordres"),{timeout:30000}).toEqual(ids(features));
   const limited=await excludeFirstSystem(page,"desordres");
   await expect.poll(()=>drawn(page,"desordres"),{timeout:30000}).toEqual(ids(limited));
+
 });

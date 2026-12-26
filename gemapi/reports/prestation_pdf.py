@@ -153,7 +153,7 @@ def _detail_card(row):
 
 
 def _legend(rows, picture):
-    return map_legend([("Prestation (forme et motif selon le statut)", PRESTATION_COLOR, PRESTATION_COLOR)], context=bool(picture.context))
+    return map_legend([("Prestation (forme et motif selon le statut)", PRESTATION_COLOR, PRESTATION_COLOR)], context=picture.context)
 
 
 def _synthetic_table(rows, path):

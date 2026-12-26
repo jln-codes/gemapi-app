@@ -47,10 +47,10 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await expect(page.locator('path[fill="#8BAB66"]').first()).toBeAttached();
   await capture(page,"carte-initiale");
   await page.locator('[data-map-layer="prestations"]').check();
-  await page.locator(".legend-disorders-toggle").click();
+  await page.getByRole("button",{name:"Afficher les catégories · Désordres"}).click();
   await expect(page.getByText("Sans observation",{exact:true})).toBeVisible();
   await expect(page.locator('path[stroke="#8C43B5"]').first()).toBeAttached();
-  await page.locator("#legend-disorder-urgencies").scrollIntoViewIfNeeded();
+  await page.locator("#legend-categories-desordres").scrollIntoViewIfNeeded();
   await capture(page,"legende-prestations");
   await page.locator("#toggle-map-legend").click();
   const heritageLoaded = page.waitForResponse(r => new URL(r.url()).pathname === "/api/systemes-endiguement");

@@ -97,7 +97,7 @@ b09410ac345c9ccb96e9777221b7c96a10458429d727004c3011fc583d23cc5c  webapp/fronten
 ee8a5b9e06675036bc13157aa96f4563973eab5c9f1de2e66f90596fbe315f99  webapp/frontend/branding/integrations/mistral_symbole.svg
 6578ccb7123358aa8f9fc5e26bb18f9f4940178dbe6eaebb8e429139f102327f  webapp/frontend/branding/integrations/qgis_symbole.svg
 
-# Charte commune 0.1.0 validée (53da6248), copie publique autorisée.
-1c470c48abc43939565bb8a8cf154aaa59cff86f836d223d7832c047f7cce14b  gemapi/cartography/charter.json
-b2ea688850dab864659951e4fcfaf06a33264b99ad34ab207d7f7d26bf7d2c54  gemapi/cartography/charter.schema.json
-b9042646f2fe22fb86ee987a76967eae3d3e90ab9e2368e22cc6086c19a6fefe  gemapi/cartography/charter.sha256
+# Charte commune 0.1.1 validée (555d69e0), copie publique autorisée.
+02400ad096191da016d1505f68b99e0f4eb8e8409e92a8c1a6410977085a2416  gemapi/cartography/charter.json
+5c6e80e7816dc2ebfd9dd71776565ce9778938904684448c12629db5eb3955e1  gemapi/cartography/charter.schema.json
+706a9b1aaa46ed49c0966e8b83d020c5b664d2a406a0390f96a6637976816703  gemapi/cartography/charter.sha256

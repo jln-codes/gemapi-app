@@ -10,8 +10,8 @@
   function urgencyFor(key,feature,urgency) {
     return key === "desordres" && urgency ? defaultUrgencyStyle.resolveFeature(feature) : null;
   }
-  function businessStyle(key, feature, {urgency = false, dark = false} = {}) {
-    return cartography.pathStyle(key,feature.geometry?.type,feature.properties,{dark,urgency:urgencyFor(key,feature,urgency)});
+  function businessStyle(key, feature, {urgency = false, dark = false, classify = true} = {}) {
+    return cartography.pathStyle(key,feature.geometry?.type,classify ? feature.properties : {},{dark,urgency:urgencyFor(key,feature,urgency)});
   }
   function markerIcon(L, part, options, extraClass="") {
     const mark = cartography.marker(part,options);
@@ -39,40 +39,93 @@
     }
     return markers;
   }
+  const mapLabels = new WeakMap();
+  function labelLayout(map) {
+    if (mapLabels.has(map)) return mapLabels.get(map);
+    const labels = new Map();
+    let frame;
+    function schedule() {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const placed = [];
+        // Laisser la priorité aux repères et étiquettes déjà en service,
+        // puis éliminer les chevauchements parmi les désignations secondaires.
+        const ordered = [...labels].sort((a,b) => Number(a[1])-Number(b[1]));
+        for (const [tooltip,secondary] of ordered) {
+          const element = tooltip.getElement();
+          if (!element?.isConnected) continue;
+          const rect = element.getBoundingClientRect();
+          const overlaps = placed.some(other => rect.left < other.right+2 && rect.right+2 > other.left &&
+            rect.top < other.bottom+2 && rect.bottom+2 > other.top);
+          element.style.visibility = secondary && overlaps ? "hidden" : "";
+          if (!secondary || !overlaps) placed.push(rect);
+        }
+      });
+    }
+    map.on("moveend zoomend resize",schedule);
+    const layout = {labels,schedule};
+    mapLabels.set(map,layout);
+    return layout;
+  }
+
   function addLabel(L, layer, key, feature) {
-    const labels = cartography.symbol(key,feature.geometry.type,feature.properties).style.labels;
-    const name = feature.properties?.designation || feature.properties?.libelle;
+    const {style, parts} = cartography.symbol(key,feature.geometry.type,feature.properties);
+    const labels = style.labels;
+    const name = feature.properties?.[labels.field_or_expression] || feature.properties?.libelle;
     if (!labels.enabled || !name) return;
     const text = document.createElement("span"); text.textContent = name;
     text.style.fontSize = `${Number(labels.font_size)*96/72}px`;
+    if (labels.color) text.style.color = labels.color;
     if (labels.buffer?.bufferDraw === "1") {
-      text.style.webkitTextStroke = `${Number(labels.buffer.bufferSize)*cartography.px}px white`;
+      const rgba = labels.buffer.bufferColor.split(",").slice(0,4).map(Number);
+      text.style.webkitTextStroke = `${2*Number(labels.buffer.bufferSize)*cartography.px}px rgba(${rgba.slice(0,3).join(",")},${rgba[3]/255})`;
       text.style.paintOrder = "stroke fill";
     }
-    const tooltip = L.tooltip({permanent:true,interactive:false,direction:"center",pane:"gemapi-labels",
+    const aroundPoint = labels.placement === "around_point";
+    const offset = aroundPoint ? [0,-cartography.marker(parts[0]).size/2-3] : [0,0];
+    const tooltip = L.tooltip({permanent:true,interactive:false,direction:aroundPoint?"top":"center",offset,pane:"gemapi-labels",
       className:"charter-map-label"}).setContent(text);
     const maxScale = Number(labels.scale_visibility?.scaleMax || Infinity);
     let target;
     function update() {
       if (!target) return;
       const scale = 2*Math.PI*6378137/(256*2**target.getZoom()) * cartography.px*1000;
-      if (scale > maxScale) { tooltip.remove(); return; }
-      const bounds = layer.getBounds();
-      if (bounds.isValid()) tooltip.setLatLng(bounds.getCenter()).addTo(target);
+      const layout = labelLayout(target);
+      if (scale > maxScale) {
+        tooltip.remove();
+        layout.labels.delete(tooltip);
+      } else {
+        const bounds = layer.getBounds();
+        if (bounds.isValid()) {
+          tooltip.setLatLng(bounds.getCenter()).addTo(target);
+          layout.labels.set(tooltip,Boolean(labels.placement));
+        }
+      }
+      layout.schedule();
     }
     layer.on("add", () => { target=layer._map; target.on("zoomend",update); update(); });
-    layer.on("remove", () => { target?.off("zoomend",update); tooltip.remove(); target=null; });
+    layer.on("remove", () => {
+      if (target) {
+        target.off("zoomend",update);
+        const layout = labelLayout(target);
+        layout.labels.delete(tooltip);
+        layout.schedule();
+      }
+      tooltip.remove();
+      target = null;
+    });
   }
-  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = false, dark = false, labels = true} = {}) {
+  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = false, dark = false, labels = true, classify = true} = {}) {
     if (feature.geometry.type === "GeometryCollection") {
       return L.featureGroup(feature.geometry.geometries.map(geometry =>
-        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency,dark,labels})));
+        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency,dark,labels,classify})));
     }
     const type = feature.geometry.type;
     const pane = selected ? "gemapi-selection" : globalThis.LeafletLayerOrder.paneFor(key,type);
     const state = urgencyFor(key,feature,urgency);
     const options = selected ? {color:"#ffab00",fillColor:"#ffcd52",weight:7,fillOpacity:0.3,
-      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature,{urgency,dark});
+      ...(["systemes","ah"].includes(key) ? {fill:false,fillOpacity:0} : {})} : businessStyle(key,feature,{urgency,dark,classify});
     // Leaflet énumère les couches par identifiant de création, même dans un
     // FeatureGroup construit depuis un tableau. Créer le liseré en premier.
     const halo = selected ? null : cartography.haloStyle(key,type,options,dark);
@@ -80,7 +133,7 @@
     const main = L.geoJSON(feature,{pane,interactive:interactive && !selected,style:options,
       pointToLayer:(f,position) => selected ? L.circleMarker(position,{...options,pane,interactive:false,radius:9,fillOpacity:.85}) :
         L.marker(position,{pane,interactive,keyboard:interactive,
-          icon:markerIcon(L,cartography.symbol(key,type,f.properties).parts[0],{urgency:state},key === "desordres" ? "desordre-point-marker" : "")}),
+          icon:markerIcon(L,cartography.symbol(key,type,classify ? f.properties : {}).parts[0],{urgency:state},key === "desordres" ? "desordre-point-marker" : "")}),
       onEachFeature:selected ? undefined : onEachFeature});
     if (selected) return main;
     const parts = background ? [background,main] : [main];
@@ -97,7 +150,7 @@
   function initializeCategoryLegend(rootElement = document) {
     rootElement.querySelectorAll("[data-legend-category]").forEach(element => {
       const key = element.dataset.legendCategory;
-      const host = element.querySelector(".legend-disorder-symbols, .legend-layer-symbols, i");
+      const host = element.querySelector(".legend-layer-symbols, i");
       if (!host) return;
       const symbols = rootElement.createElement("span"); symbols.className="legend-layer-symbols";
       symbols.setAttribute("aria-hidden","true");
@@ -135,66 +188,50 @@
     return { isExpanded: () => expanded, setExpanded };
   }
 
-  function createDisorderUrgencyLegend({
-    rootElement = document,
-    urgencyStyle = defaultUrgencyStyle,
-  } = {}) {
-    const button = rootElement.querySelector(".legend-disorders-toggle");
-    const panel = rootElement.querySelector("#legend-disorder-urgencies");
-    if (!button || !panel) throw new Error("Légende d’urgence des désordres incomplète.");
-    const items = disorderUrgencyLegendItems(urgencyStyle);
-    panel.replaceChildren();
-    const mode = rootElement.createElement("label");
-    mode.className = "legend-disorder-urgency-row legend-disorder-mode";
-    const thematic = rootElement.createElement("input");
-    thematic.type = "checkbox";
-    thematic.id = "disorder-thematic-urgency";
-    mode.append(thematic, "Couleurs par niveau d’urgence");
-    panel.append(mode);
-    items.forEach((item) => {
-      const row = rootElement.createElement("label");
-      row.className = "legend-disorder-urgency-row";
-      const choice = rootElement.createElement("input");
+  function createClassification(label, key, heading) {
+    const group = document.createElement("div");
+    group.className = "legend-classified-group";
+    const header = document.createElement("div");
+    header.className = "legend-classified-header";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "legend-classification-toggle";
+    const panel = document.createElement("div");
+    panel.id = "legend-categories-" + key;
+    panel.className = "legend-categories";
+    button.setAttribute("aria-controls", panel.id);
+    label.replaceWith(group);
+    header.append(label,button);
+    group.append(header,panel);
+
+    const disorder = key === "desordres";
+    const states = disorder ? defaultUrgencyStyle.LEVELS : cartography.charter.prestations.statuts;
+    const choices = new Map();
+    for (const state of states) {
+      const row = document.createElement("label");
+      row.className = "legend-category-row";
+      const choice = document.createElement("input");
       choice.type = "checkbox";
-      choice.checked = true;
-      choice.dataset.urgency = item.id ?? "sans-observation";
-      const swatch = rootElement.createElement("i");
-      swatch.className = "legend-disorder-urgency-swatch";
-      swatch.setAttribute("aria-hidden", "true");
-      swatch.style.setProperty("--legend-urgency-color", item.color);
-      swatch.style.setProperty("--legend-urgency-border", item.borderColor);
-      const label = rootElement.createElement("span");
-      label.className = "legend-disorder-urgency-label";
-      label.textContent = item.label;
-      row.append(choice, swatch, label);
+      const symbols = document.createElement("span");
+      symbols.className = "legend-layer-symbols";
+      symbols.setAttribute("aria-hidden","true");
+      symbols.innerHTML = symbolsHtml(key,cartography.family(key).geometries,
+        disorder ? {} : {statut_id:state.id}, disorder ? {urgency:state} : {});
+      row.append(choice,symbols,state.label);
       panel.append(row);
-    });
-    const disclosure = createDisclosure({
-      button,
-      panel,
-      collapsedLabel: "Afficher les niveaux d’urgence des désordres",
-      expandedLabel: "Masquer les niveaux d’urgence des désordres",
-    });
-    return { ...disclosure, button, items, panel };
-  }
-
-  function createDisorderToggle({ rootElement = document, EventClass = Event } = {}) {
-    const master = rootElement.querySelector("[data-disorder-layer-master]");
-    const geometryToggles = Array.from(
-      rootElement.querySelectorAll("[data-disorder-layer-toggle]"),
-    );
-    if (!master || geometryToggles.length !== 3) {
-      throw new Error("Structure de la légende des désordres incomplète.");
+      choices.set(disorder ? state.id ?? "sans-observation" : state.label,choice);
     }
-
-    const apply = () => {
-      geometryToggles.forEach((toggle) => {
-        toggle.checked = master.checked;
-        toggle.dispatchEvent(new EventClass("change", { bubbles: true }));
-      });
+    createDisclosure({button,panel,collapsedLabel:`Afficher les catégories · ${heading}`,
+      expandedLabel:`Masquer les catégories · ${heading}`});
+    return {
+      choices,
+      active: () => [...choices.values()].some(choice => choice.checked),
+      keyFor(feature) {
+        if (disorder) return defaultUrgencyStyle.featureKey(feature) ?? "sans-observation";
+        const {statut_id, statut} = feature.properties;
+        return states.find(state => statut_id ? state.id === statut_id : state.label === statut)?.label;
+      },
     };
-    master.addEventListener("change", apply);
-    return { apply, geometryToggles, master };
   }
 
   function createBusinessLayerToggle({
@@ -234,16 +271,13 @@
 
   if (typeof document !== "undefined" && document.getElementById("map-legend")) {
     initializeCategoryLegend();
-    createDisorderToggle();
-    createDisorderUrgencyLegend();
   }
   return {
     businessStyle, businessLayer,
     symbolsHtml,
     createBusinessLayerToggle,
     createDisclosure,
-    createDisorderToggle,
-    createDisorderUrgencyLegend,
+    createClassification,
     disorderUrgencyLegendItems,
     initializeCategoryLegend,
   };

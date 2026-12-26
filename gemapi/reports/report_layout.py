@@ -18,7 +18,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import BaseDocTemplate, CondPageBreak, Flowable, Frame, KeepTogether, LongTable, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
-from .prestation_assets import CONTEXT, PrestationMap, ReportPhoto, map_geometry
+from .prestation_assets import PrestationMap, ReportPhoto, context_legend, map_geometry
 
 MARGIN = 10.6 * mm
 WIDTH = A4[0] - 2 * MARGIN
@@ -445,11 +445,9 @@ def registry_table(columns, values, widths, path):
                           repeatRows=len(header), splitByRow=1, splitInRow=0, hAlign="LEFT")
 
 
-def map_legend(entries, *, context=True):
+def map_legend(entries, *, context=()):
     """Une légende compacte utilisant les couleurs réelles de la carte."""
-    items = list(entries)
-    if context:
-        items.append(("Patrimoine de contexte", CONTEXT, CONTEXT))
+    items = [*entries, *context_legend(context)]
     cells = []
     for label, stroke, fill in items:
         swatch = Table([[""]], (9,), (9,), style=TableStyle([
