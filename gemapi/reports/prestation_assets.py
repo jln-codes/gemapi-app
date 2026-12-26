@@ -198,11 +198,14 @@ class ReportBasemap:
         return None, f"{label} indisponible — carte sans fond"
 
 
-def _context_parts(geometry, family):
+def _context_parts(geometry, family, designation=None):
     styles = FAMILIES.get(family, {}).get("styles", {})
     for kind, coords in _parts(geometry):
-        if ("Line" if kind == "LineString" else kind) in styles:
-            yield kind, coords, {"family": family, "parts": symbol_parts(family, kind)}
+        if style := styles.get("Line" if kind == "LineString" else kind):
+            yield kind, coords, {
+                "family": family, "parts": symbol_parts(family, kind),
+                "designation": designation, "labels": style.get("labels", {}),
+            }
         else:
             yield kind, coords
 
@@ -250,7 +253,8 @@ def map_geometry(rows: Iterable[dict], sector_id: str | None = None, *, symbol=N
             key = (parent["famille"], parent["id"]) if parent else None
             if support and key not in seen:
                 seen.add(key)
-                context.extend(_context_parts(support, parent["famille"] if parent else None))
+                context.extend(_context_parts(support, parent["famille"] if parent else None,
+                                              parent.get("label") if parent else None))
     return geometry, context
 
 
@@ -344,6 +348,47 @@ def _stroke_mercator(canvas, parts, scale_x, scale_y, xmin, ymin, context=False)
             canvas.restoreState()
 
 
+def _label_context(canvas, parts, fit, font):
+    used = set()
+    boxes = []
+    scale = 1 / fit.projected_per_pt
+    canvas.saveState()
+    for kind, coords, *styles in parts:
+        if not styles:
+            continue
+        style = styles[0]
+        designation = style["designation"]
+        labels = style["labels"]
+        key = (style["family"], designation)
+        if not designation or not labels.get("enabled") or not labels.get("color") or key in used:
+            continue
+        xs, ys = zip(*_vertices([(kind, coords)]))
+        x = ((min(xs) + max(xs) + fit.width) / 2) * scale
+        y = ((min(ys) + max(ys) + fit.height) / 2) * scale
+        size = float(labels["font_size"])
+        halo = float(labels["buffer"]["bufferSize"]) * mm
+        if kind == "Point":
+            y += style["parts"][0]["size"]["value"] * mm / 2 + halo
+        half = canvas.stringWidth(designation, font, size) / 2
+        box = (x - half - halo, y - halo, x + half + halo, y + size + halo)
+        left, bottom, right, top = box
+        if left < 0 or bottom < 0 or right > fit.width * scale or top > fit.height * scale:
+            continue
+        if any(left < r and right > l and bottom < t and top > b for l, b, r, t in boxes):
+            continue
+        boxes.append(box)
+        used.add(key)
+        canvas.setFont(font, size)
+        rgba = labels["buffer"]["bufferColor"].split(",")[:4]
+        canvas.setStrokeColor(colors.Color(*(int(c) / 255 for c in rgba)))
+        canvas.setLineWidth(2 * halo)
+        canvas.setLineJoin(1)
+        canvas.setFillColor(colors.HexColor(labels["color"]))
+        canvas.drawCentredString(x, y, designation, mode=2)
+        canvas.drawCentredString(x, y, designation)
+    canvas.restoreState()
+
+
 def _decorations(canvas, width, fit):
     """Nord géographique (méridien vertical en EPSG:3857) et échelle locale."""
     ground_width = fit.width * _ground_scale(fit.center[1])
@@ -420,8 +465,10 @@ class PrestationMap(Flowable):
                 canvas.drawImage(image, (xmin-fit.center[0])*scale, (ymin-fit.center[1])*scale,
                                  (xmax-xmin)*scale, (ymax-ymin)*scale)
                 canvas.restoreState()
-            _stroke_mercator(canvas, _map_parts(self.context, fit), scale, scale,
+            context_parts = _map_parts(self.context, fit)
+            _stroke_mercator(canvas, context_parts, scale, scale,
                              -fit.width/2, -fit.height/2, context=True)
+            _label_context(canvas, context_parts, fit, self.body_font)
             _stroke_mercator(canvas, _map_parts(self.geometry, fit), scale, scale,
                              -fit.width/2, -fit.height/2)
             canvas.restoreState()

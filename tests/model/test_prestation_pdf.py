@@ -173,6 +173,25 @@ class PrestationPdfTest(TestCase):
             self.assertEqual(provider.call_args.args[0],fit.raster_extent())
         self.assertIn("Raster de contrôle",text_pages(output.getvalue())[0])
 
+    def test_carte_vectorielle_presente_les_designations_du_contexte(self):
+        from reportlab.pdfgen.canvas import Canvas
+        from gemapi.reports.prestation_assets import PrestationMap
+
+        row = {
+            "geom": {"type": "Point", "coordinates": [523000, 5720000]},
+            "support_geom": {"type": "Point", "coordinates": [523100, 5720050]},
+            "parents": [{"famille": "ouvrages_hydrauliques", "id": "p",
+                         "label": "Vanne de contrôle", "direct": True}],
+        }
+        geometry, context = map_geometry([row])
+        picture = PrestationMap(500, 220, geometry, context, ReportBasemap("sans"),
+                                lambda: None, lambda _: None)
+        output = BytesIO()
+        canvas = Canvas(output)
+        picture.drawOn(canvas, 10, 20)
+        canvas.save()
+        self.assertIn("Vanne de contrôle", text_pages(output.getvalue())[0])
+
     def test_album_reel_impair_et_legende_longue(self):
         buffer = BytesIO()
         Image.new("RGB",(1000,700),"green").save(buffer,format="JPEG")
