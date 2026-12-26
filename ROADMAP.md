@@ -129,6 +129,26 @@ Les constats des tours de recette locale sont suivis ci-dessous, avec leur état
 
 - **Implémenté le 22 décembre 2026 — GEMAPI-CARTOGRAPHIE-01, réserve de validation graphique humaine.** Carte Web → Outils → Éditer une carte. Génération A4/A3 et orientation automatique des systèmes d’endiguement et AH actifs, descendants de gestion et désordres actifs (géométries effectives). Hydrographie générique indépendante, sans tronçons, prestations, observations, photographies ni objets archivés. Moteur Leaflet/html2canvas/jsPDF réutilisé à 150 DPI, surface cartographique réservée, légende et symboles communs, fond autorisé ou sans fond. Contrat et limites dans [la documentation de Carte](webapp/README.md#cartographie-patrimoniale-et-impression). Vérifier les quatre PDF en recette humaine et les fonds réels lors de RECETTE-02A. Modèle 910 inchangé.
 
+### Lots communs avec GEMAPI-QGIS — après stabilisation
+
+Ces lots sont de priorité haute après stabilisation de GEMAPI-App, dans le respect de l’ordre de travail déjà validé. Leur lancement requiert une autorisation distincte. Conserver les identifiants par sujet et mutualiser les qualifications du lot selon AGENTS.md. [Orientations issues de la recette GEMAPI-QGIS](https://github.com/jln-codes/gemapi-qgis/blob/f62d9d2f558b6bb7c7b0a053c8437740c5aa1f7c/ROADMAP.md).
+
+#### Correction et reclassement des objets
+
+- **À cadrer — GEMAPI-MUTATIONS-PATRIMOINE-01.** GEMAPI-App permet déjà la modification de géométries et expose les types admis par famille. Le moteur de dessin prévoit le changement de type quand le parcours l’autorise. Confirmer les cas de changement de dimension déjà accessibles sur une fiche existante et compléter uniquement les parcours manquants pour les familles dont le modèle admet plusieurs dimensions. Réutiliser l’édition sous révision et valider la nouvelle géométrie dans une opération atomique, sans suppression ni recréation de l’objet. Préserver son UUID, ses attributs, ses rattachements, les prestations liées, les photographies et l’historique.
+- **À étudier — GEMAPI-RECLASSEMENT-SUIVI-01.** Le reclassement individuel existant cible des composants patrimoniaux. Le rattachement d’une observation à un désordre concerne deux objets de familles inchangées. Étudier la conversion dans les deux sens entre observation et désordre et définir les cas admissibles, impossibles ou exigeant un transfert explicite. Préserver les identités et informations compatibles, notamment les dates, l’urgence, les géométries propres ou héritées, les observations dépendantes, les rattachements, les liens de prestations, les propriétaires des photographies et la traçabilité. [Mutations existantes](docs/GEMAPI-MUTATIONS.md#reclassement-individuel).
+
+#### Cycle de vie des objets
+
+- **À concevoir — GEMAPI-CYCLE-DE-VIE-01.** Définir une politique métier commune à GEMAPI-App et GEMAPI-QGIS. S’appuyer sur les suppressions sous révision, le détachement des originaux et les transferts existants. Distinguer filiations métier, associations multiples, dépendances techniques et associations spatiales calculées. Avant suppression, présenter un plan explicite de conservation, de détachement, de transfert et, lorsque justifié, de suppression des seules dépendances exclusives. Protéger les objets à plusieurs rattachements, notamment les prestations. Exclure toute cascade destructive implicite. Adapter l’exécution transactionnelle à PostgreSQL et SQLite.
+- **À arbitrer dans le lot.** Étudier l’archivage et le désarchivage descendants selon les filiations pertinentes et le maintien des objets partagés. Prévoir une validation descendante explicite et sélective, compatible avec les règles de collecte, de reprise et de reclassement.
+- **Différé, priorité faible dans le lot.** Diagnostiquer les fichiers photographiques orphelins avant d’envisager un nettoyage. Vérifier les références et les synchronisations en attente. Le détachement actuel conserve les octets. [Contrat des mutations](docs/GEMAPI-MUTATIONS.md).
+
+#### Extension GEMA/PI
+
+- **Prospectif — conception commune à long terme.** Étudier le rattachement direct des patrimoines secondaires admissibles aux cours d’eau et l’éventuel retrait de la famille « Cours d’eau AH ». Tenir compte des prestations déjà rattachables directement aux cours d’eau et des liens hydrographiques descriptifs existants. Examiner le rétablissement du commentaire des cours d’eau lors d’une évolution commune du modèle.
+- Étudier les associations spatiales ou fonctionnelles des cours d’eau et de leurs patrimoines avec les AH et SE. Distinguer ces relations de restitution des filiations de gestion. Couvrir les cours d’eau anastomosés, les systèmes d’endiguement sur une seule rive et les ouvrages sans cours d’eau associé. Restituer les associations pertinentes dans les rapports généraux et particuliers sans duplication des objets ni double comptage. Toute évolution du modèle requiert une conception et un arbitrage communs préalables.
+
 ### Autres arbitrages
 
 - **À arbitrer — export CSV.** Statuer sur le maintien à long terme de l’export CSV des [Vues relationnelles](webapp/README.md#vues-relationnelles). Conserver le CSV et le GeoPackage dans l’intervalle.
