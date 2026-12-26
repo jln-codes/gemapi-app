@@ -4,7 +4,7 @@
 
 Ce fichier est l'unique feuille de route du dépôt. Il décrit le travail restant, les anomalies ouvertes, les dépendances, les décisions métier utiles aux prochains chantiers et les arbitrages en attente. Il n'est ni un journal de développement, ni un historique exhaustif, ni une collection de rapports de qualification. Les règles permanentes relèvent d'[AGENTS.md](AGENTS.md) et les contrats techniques durables de leur documentation spécialisée.
 
-**Entretien obligatoire.** Appliquer les règles de rétention d'[AGENTS.md](AGENTS.md#conception-et-qualification) au début et à la fin de chaque mission. Vérifier le statut de chaque entrée et distinguer les réalisations des travaux restants.
+**Entretien obligatoire.** Relire la feuille de route au début d'un lot autorisé ; actualiser les statuts en fin de lot ou lors d'un arbitrage ou blocage significatif et appliquer les règles de rétention d'[AGENTS.md](AGENTS.md#conception-et-qualification). Vérifier le statut de chaque entrée et distinguer les réalisations des travaux restants.
 
 - **Prévu, en cours, en attente de validation, à arbitrer, différé, suspendu ou réserve ouverte** — conserver tant que le besoin demeure.
 - **Clôturé le…** — conserver uniquement un rappel utile, daté de la clôture réelle, pendant **30 jours calendaires maximum**. Retirer le rappel dès qu'il devient inutile ou atteint cette limite.
@@ -30,6 +30,8 @@ L'extension d'accès QGIS/PostgreSQL reste suspendue et masquée : conserver ses
 Préserver l'authentification individuelle PostgreSQL et les profils Consultation, Prestations, Patrimoine ; schéma et destination définis côté serveur ; sessions, contrôles transactionnels, révisions, reçus idempotents, SSE et conservation des dossiers terrain. Les médias restent des fichiers hors base, servis par des accès autorisés. Aucune rétrocompatibilité ou migration générique des anciens modèles n'est demandée ; la migration des données réelles est un travail externe distinct. Ne jamais effacer les anciens dossiers terrain pour masquer une incompatibilité.
 
 ## 2. Ordre de travail
+
+Regrouper les modifications autorisées en lots cohérents et mutualiser les qualifications selon AGENTS.md. Conserver les identifiants et l'ordre des chantiers ; ne pas convertir chaque correction en reconstruction Docker ou en cycle de livraison indépendant. Les tests intermédiaires sont ciblés et les preuves encore applicables sont réutilisées. Prévoir une qualification générale consolidée sur les artefacts candidats exacts avant publication, sans multiplier les reconstructions, ni fusionner les autorisations distinctes de déploiement et de recette opérationnelle. Aucun nouveau lot n'est autorisé par cette seule règle.
 
 | Priorité | Chantier | Statut et dépendance |
 |---:|---|---|
