@@ -6,7 +6,7 @@
     ["commentaire", "Commentaire", "textarea"], ["date_photo", "Date de prise de vue", "date"],
     ["valid", "Validée", "checkbox"],
   ];
-  function create(api, host, family, parent, held, changed) {
+  function create(api, host, family, parent, held, changed, {mobile = false} = {}) {
     const rights = api.capabilities.get("photos");
     if (!["observations", "prestations"].includes(family)) return;
     const canCreate = api.allowedPhoto(rights, family, "INSERT");
@@ -22,22 +22,43 @@
     block.append(heading, list);
     host.append(block);
     const rows = [];
+    function updatePreview(row) {
+      if (!row.preview) return;
+      if (row.previewUrl) URL.revokeObjectURL(row.previewUrl);
+      row.preview.removeAttribute("src");
+      row.previewUrl = null;
+      row.preview.hidden = true;
+      if (!row.removed && ["image/jpeg","image/png","image/webp"].includes(row.file?.type)) {
+        row.previewUrl = URL.createObjectURL(row.file);
+        row.preview.src = row.previewUrl;
+        row.preview.hidden = false;
+      }
+    }
     let committed = false;
-    function add({ id = crypto.randomUUID(), original, fields, removed = false }) {
-      const row = { id, original, removed, inputs: {}, file: held?.uploads?.["photo-" + id] };
+    function add({ id = crypto.randomUUID(), original, fields, removed = false, file }) {
+      const row = { id, original, removed, inputs: {}, file: file || held?.uploads?.["photo-" + id] };
       rows.push(row);
       const group = document.createElement("fieldset");
       group.hidden = removed;
-      const title = document.createElement("legend");
-      title.textContent = original?.libelle || "Nouvelle photographie";
-      group.append(title);
+      const title = document.createElement(mobile ? "summary" : "legend");
+      title.textContent = original?.libelle || row.file?.name || "Nouvelle photographie";
+      const fieldsHost = mobile ? document.createElement("details") : group;
+      fieldsHost.append(title);
+      if (mobile) {
+        const image = document.createElement("img");
+        image.className = "terrain-sheet__draft-photo";
+        image.alt = "";
+        row.preview = image;
+        group.append(image,fieldsHost);
+        updatePreview(row);
+      }
       list.append(group);
       function control(label, type) {
         const input = document.createElement(type === "textarea" ? type : "input");
         if (type !== "textarea") input.type = type;
         const caption = document.createElement("label");
         caption.append(label, input);
-        group.append(caption);
+        fieldsHost.append(caption);
         return input;
       }
       for (const [name, label, type] of metadata) {
@@ -58,6 +79,7 @@
       fileName.textContent = row.file?.name || "";
       upload.onchange = () => {
         row.file = upload.files[0];
+        updatePreview(row);
         if (row.file && original?.reference_fichier) {
           row.inputs.valid.indeterminate = false;
           row.inputs.valid.checked = false;
@@ -66,10 +88,11 @@
         upload.setCustomValidity(row.file?.size > 16 * 1024 * 1024 ? "Taille maximale de 16 Mio." : "");
         changed();
       };
-      group.append(fileName);
-      if (!original || remove) group.append(api.button("Retirer la photographie", () => {
+      fieldsHost.append(fileName);
+      if (!original || remove) fieldsHost.append(api.button("Retirer la photographie", () => {
         if (row.original && !confirm("Retirer la fiche à l’enregistrement ? Son fichier sera conservé.")) return;
         row.removed = group.hidden = group.disabled = true;
+        updatePreview(row);
         changed();
       }));
       if (original && !edit) for (const input of Object.values(row.inputs)) input.disabled = true;
@@ -78,7 +101,26 @@
     }
     for (const entry of held?.gallery || (parent?.photos || []).map(original => ({id:original.id, original})))
       add(entry);
-    if (canCreate) block.append(api.button("Ajouter une photographie", () => {
+    if (mobile && canCreate && edit) {
+      const pickers = document.createElement("div");
+      pickers.className = "terrain-sheet__choices";
+      for (const [label, camera] of [["Photographier",true],["Galerie",false]]) {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "image/jpeg,image/png,image/webp";
+        input.hidden = true;
+        if (camera) input.capture = "environment";
+        else input.multiple = true;
+        input.setAttribute("aria-label",label);
+        input.onchange = () => {
+          for (const file of input.files) add({fields:{},file});
+          input.value = "";
+          changed();
+        };
+        pickers.append(api.button(label,() => input.click()),input);
+      }
+      block.insertBefore(pickers,list);
+    } else if (canCreate) block.append(api.button("Ajouter une photographie", () => {
       add({fields:{}});
       rows.at(-1).inputs.designation.focus();
       changed();
@@ -194,7 +236,9 @@
         }
       }
     }
-    return {snapshot, changes, creation, finalize, repair, save, get committed() { return committed; }, busy(value) { block.disabled = value; }};
+    return {snapshot, changes, creation, finalize, repair, save, mountInto(target) { target.append(block); },
+      dispose() { for (const row of rows) if (row.previewUrl) URL.revokeObjectURL(row.previewUrl); },
+      get committed() { return committed; }, busy(value) { block.disabled = value; }};
   }
   window.PhotoCollection = {create};
 })();

@@ -44,6 +44,7 @@
     const navigationSubscriptions = [];
     const highlight = L.layerGroup().addTo(map);
     let identity, preferenceKey, active, photoUrl, gallery = [], photoIndex, timer, ready = false;
+    let followupNavigation;
     let selectionGeometry, selectedObject, descendants = [], revealSelection = false;
     const cancelled = () => new DOMException("Lecture annulée", "AbortError");
     const report = error => { if (identity && error.name !== "AbortError") status.textContent = error.message; };
@@ -227,7 +228,7 @@
     const toolsList = toolsMenu.querySelector("#tools-menu-list");
     const printDialog = MapPrint.createDialog({
       L, getBasemap, order:groups.flatMap(group => group.families),
-      getContext:() => !identity?.local && !field.local && !PwaGeolocation.isStandalone() ? identity?.context : null,
+      getContext:() => !identity?.local && !field.local && !AppHeader.isStandalone(window) ? identity?.context : null,
       read:(url,signal) => read(url,signal,{onlineOnly:true}),
       hydroUrl:() => catalogue.get("cours_eau")?.couche,
     });
@@ -386,7 +387,6 @@
         entry.layer?.remove();
         return null;
       }
-      if (field.local) return entry.layer;
       const activeSources = () => entry.sources.filter(source => key !== "masque" || territoryLayers[source].checkbox.checked);
       const sources = activeSources(), selection = sources.join(",");
       const requests = sources.map(territoryGeometry);
@@ -399,14 +399,17 @@
         entry.selection = selection;
       }
       if (!entry.layer) {
-        const features = dataSets[0]?.features ?? [];
+        const polygons = data => (data?.features ?? []).filter(({geometry}) =>
+          (geometry?.type === "MultiPolygon" ? geometry.coordinates : geometry?.type === "Polygon" ? [geometry.coordinates] : [])
+            .some(polygon => polygon[0]?.length >= 4));
+        const [features = [], boundary = []] = dataSets.map(polygons);
         const data = {type:"FeatureCollection",features};
         const fillStyle = {className:"territoire-aplat-"+key, stroke:false, fillColor:"#fff", fillRule:"evenodd"};
-        const boundary = dataSets[1]?.features;
         if (key === "masque") {
-          // L’extérieur d’une union est l’intersection des extérieurs. Sans contour, il couvre le monde.
-          entry.layer = entry.filled = exteriorLayer(features, {...fillStyle,className:"territoire-masque"});
-          if (boundary?.length) clipTerritoryFill(key, entry, boundary);
+          // L’extérieur d’une union est l’intersection des extérieurs.
+          if (!features.length && !boundary.length) return null;
+          entry.layer = entry.filled = exteriorLayer(features.length ? features : boundary, {...fillStyle,className:"territoire-masque"});
+          if (features.length && boundary.length) clipTerritoryFill(key, entry, boundary);
         } else {
           if (!features.length) return null;
           entry.filled = L.geoJSON(data, {pane:TERRITORY_FILL.name, interactive:false, style:fillStyle});
@@ -563,7 +566,7 @@
       history.replaceState(history.state,"",url);
     }
     $("#open-interface-settings").disabled = false;
-    const webNavigation = () => Boolean(identity && !identity.local && !field.local && !PwaGeolocation.isStandalone());
+    const webNavigation = () => Boolean(identity && !identity.local && !field.local && !AppHeader.isStandalone(window));
     map.on("moveend",() => { refresh(); syncUrl(); });
     $(".view-switcher").addEventListener("click",event => {
       if (!webNavigation()) { event.preventDefault(); return; }
@@ -767,35 +770,70 @@
       closePhoto(); photoIndex = index;
       const item = gallery[index]; if (!item) return;
       $("#photo-lightbox").hidden = false; $("#lightbox-title").textContent = item.libelle;
+      const fields = item.champs;
+      if (fields) $("#lightbox-caption").textContent = [DisplayDate.format(fields.date_photo),fields.commentaire]
+        .filter(Boolean).join(" · ");
       $("#lightbox-image").hidden = true; $("#lightbox-unavailable").hidden = true;
       $("#previous-photo").hidden = index === 0; $("#next-photo").hidden = index+1 >= gallery.length;
       const signal = begin("photo");
+      if (host.querySelector(`[data-photo-index="${index}"]`)) $("#close-lightbox").focus({preventScroll:true});
       try {
         const blob = await read(item.media || "/api/photos/"+item.id+"/content",signal,{binary:true});
         photoUrl = URL.createObjectURL(blob); const image = $("#lightbox-image");
         image.src = photoUrl; image.alt = item.libelle; image.hidden = false;
       } catch (err) { if (!signal.aborted) { $("#lightbox-unavailable").hidden = false; report(err); } }
     }
-    $("#close-lightbox").onclick = closePhoto;
+    $("#close-lightbox").onclick = () => {
+      closePhoto();
+      host.querySelector(`[data-photo-index="${photoIndex}"]`)?.focus({preventScroll:true});
+    };
     $("#previous-photo").onclick = () => void showPhoto(photoIndex-1);
     $("#next-photo").onclick = () => void showPhoto(photoIndex+1);
+    function followupPhoto(item, signal) {
+      const index = gallery.push(item)-1;
+      const preview = button(item.libelle || "Voir la photographie", () => void showPhoto(index));
+      preview.dataset.photoIndex = index;
+      preview.className = "terrain-sheet__photo";
+      const caption = document.createElement("span");
+      caption.textContent = item.libelle || "Photographie";
+      preview.replaceChildren(caption);
+      PwaFollowup.whenVisible(preview,signal,() => {
+        void read("/api/photos/"+item.id+"/content?variant=preview",signal,{binary:true}).then(blob => {
+          if (signal.aborted || !preview.isConnected) return;
+          const url = URL.createObjectURL(blob);
+          previewUrls.add(url);
+          const image = document.createElement("img");
+          image.src = url; image.alt = "";
+          preview.prepend(image);
+        }).catch(() => {
+          if (!signal.aborted) caption.textContent += " · Original indisponible";
+        });
+      });
+      return preview;
+    }
     function invalidateRelief(family) {
       if (["systemes","ah"].includes(family))
         dispatchEvent(new Event("gemapi:patrimoine-lidar"));
     }
     const formEditor=MapEditing.mount({map,host,panel:editor,api:editing,
-      onReturn:(key,id)=>{closeDetail();if(id)perform(inspect(key,id));},
+      onReturn:(key,id)=>{
+        const navigation = followupNavigation || undefined;
+        closeDetail();
+        if(id)perform(inspect(key,id,navigation));
+      },
       onSave:async (key,id,returnTo)=>{
         invalidateRelief(key);
+        const navigation = followupNavigation || undefined;
         closeDetail();
-        if (id) await perform(inspect(returnTo?.key || key,returnTo?.id || id));
+        if (id) await perform(inspect(returnTo?.key || key,returnTo?.id || id,navigation));
         void loadLayer(key);
+        if (key === "observations") void loadLayer("desordres");
         perform(heritage.invalidate());
         window.InterPageBus?.publish("edition-validee",{famille:key,id});
       }});
     function closeDetail(force=false) {
       if (!formEditor.discard(force===true)) return false;
-      closePhoto(); clearPhotoPreviews(); gallery = []; active = null; selectionGeometry = null; descendants = [];
+      closePhoto(); clearPhotoPreviews(); gallery = []; active = null; followupNavigation = null; selectionGeometry = null; descendants = [];
       selectedObject = null; revealSelection = false; heritage.focusResource(null,null);
       cancel("detail"); cancel("zoom"); highlight.clearLayers(); host.replaceChildren(); host.hidden = editor.hidden = true;
       main.classList.remove("editor-open"); map.invalidateSize(); syncUrl(); return true;
@@ -812,11 +850,17 @@
       await formEditor.open(family,null,null,{fixed:{[child.field]:data.id},
         parent:{key:data.famille,id:data.id},contextLabel:data.libelle});
     }
-    async function inspect(key,id,{focusDetail = false, announce = true, reveal = false} = {}) {
+    async function inspect(key,id,{focusDetail = false, announce = true, reveal = false, history = false, back} = {}) {
       if (!catalogue.has(key)) return false;
       const updating = active?.famille === key && active.id === id && !formEditor.isOpen();
+      if (updating && !announce) ({history,back} = followupNavigation || {});
       const changed = selectedObject?.resource !== key || selectedObject.item.id !== id;
       if (!updating && !closeDetail()) return false;
+      followupNavigation = {history,back};
+      const goBack = () => {
+        if (back) return back();
+        closeDetail();
+      };
       revealSelection = reveal || updating && revealSelection;
       const signal = begin("detail");
       const data = await read(catalogue.get(key).fiche+encodeURIComponent(id),signal);
@@ -845,7 +889,7 @@
         (fields[section] ||= []).push({name,kind:"output",label:validation || fieldLabel(name)});
       }
       const view = EntityFormView.create({descriptor:{family:key,fields},id:"map-read-detail",submitAction:false,
-        onClose:closeDetail,onCancel:closeDetail});
+        onClose:back ? goBack : closeDetail,onCancel:back ? goBack : closeDetail});
       view.sync({mode:"read",objectId:id}); view.setSubject({objectName:data.libelle});
       if (Object.hasOwn(data.champs,"valid")) {
         const validation = data.champs.valid === true ? "Validé" : data.champs.valid === false ? "À vérifier" : "Validation non renseignée";
@@ -861,6 +905,48 @@
             : typeof value === "number" || name === "quantite" ? EntityFormView.readNumber(value) : value) ?? "Non renseigné");
       }
       EntityGeometryDraft.mountReadDetail(view.extensions, data, () => active === data && view.element.isConnected);
+      let transfer;
+      if (HeritageTransfer.available(editing,key))
+        transfer = button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
+          window.InterPageBus?.publish("edition-validee",{famille:key,id});
+          perform(heritage.invalidate());
+          void loadLayer(key);
+          if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
+        }));
+      if (AppHeader.isStandalone(window) &&
+          (["desordres","prestations"].includes(key) || PwaFollowup.secondary.has(key))) {
+        const open = (family,identifier,chronology = false) => perform(inspect(family,identifier,{
+          history:chronology, focusDetail:true,
+          back:() => perform(inspect(key,id,{history,back,focusDetail:true})),
+        }));
+        const children = BusinessEditing.children(editing,key);
+        const permitted = family => children.some(child => child.family === family);
+        const canModify = editing.canEdit(key,data.champs);
+        const sheet = PwaFollowup.readEntity({data,view,signal,read,map,history,open,onBack:goBack,
+          familyLabel:EntityFormView.familyLabel,
+          readObservation:(identifier,abort) => read(catalogue.get("observations").fiche+encodeURIComponent(identifier),abort),
+          createBasemap:() => getBasemap()?.previewLayer(field.local || !navigator.onLine),
+          onModify:canModify ? () => perform(formEditor.open(key,id)) : null,
+          onAdd:permitted("observations") ? () => perform(openRelated("observations")) : null,
+          onPhoto:permitted("photos") ? () => perform(openRelated("photos")) : null,
+          onAssociate:canModify && key === "prestations"
+            ? () => perform(formEditor.open(key,id,null,{associates:true})) : null,
+          otherActions:children.filter(child => !["observations","photos"].includes(child.family)).map(child =>
+            button(EntityFormView.familyLabel(child.family),() => perform(openRelated(child.family)))),
+          photo:followupPhoto,
+        });
+        host.replaceChildren(sheet.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
+        if (!history) perform(BusinessEditing.relations(view.extensions,editing,key,id,open, target => {
+          perform(heritage.invalidate());
+          for (const family of [key,target,"prestations"]) void loadLayer(family);
+        },transfer));
+        sheet.start();
+        sheet.element.querySelector("[aria-label=Retour]").focus({preventScroll:true});
+        map.invalidateSize();
+        paintSelection();
+        heritage.focusResource(key,id);
+        return true;
+      }
       host.replaceChildren(view.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
       if (focusDetail) view.element.querySelector("[data-role=close]")?.focus({preventScroll:true});
       map.invalidateSize(); paintSelection(); if (announce && changed) publishSelection();
@@ -888,14 +974,6 @@
         }
         if (group.children.length > 1) view.extensions.prepend(group);
       }
-      let transfer;
-      if (HeritageTransfer.available(editing,key))
-        transfer = button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
-          window.InterPageBus?.publish("edition-validee",{famille:key,id});
-          perform(heritage.invalidate());
-          void loadLayer(key);
-          if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
-        }));
       void BusinessEditing.relations(view.extensions,editing,key,id,(f,i)=>perform(inspect(f,i)),target=>{
         perform(heritage.invalidate());
         for (const f of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(f);

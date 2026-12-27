@@ -171,11 +171,12 @@ def register_map_routes(app, auth):
 
     @app.get("/api/consultation/{famille}/{id}/relations")
     def carte_relations(
-        famille: str, id: UUID, offset: int = Query(0, ge=0), limite: int = Query(50, ge=1, le=200), db=read
+        famille: str, id: UUID, offset: int = Query(0, ge=0), limite: int = Query(50, ge=1, le=200),
+        chronologie: bool = False, db=read
     ):
         if famille not in FAMILIES:
             fail(404, "Famille inconnue.")
-        return db.relations(famille, id, offset, limite)
+        return db.relations(famille, id, offset, limite, chronological=chronologie)
 
     @app.get("/api/consultation/cartographie/{famille}")
     def carte_print_roots(famille: str, db=read):
