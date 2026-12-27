@@ -120,6 +120,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   const point = (await response.json()).champs.geometry;
   expect(point.type).toBe("Point");
   expect(point.coordinates[0]).toBeCloseTo(2.6, 5);
+  await page.locator("#map-read-detail").getByRole("button",{name:"Retour",exact:true}).click();
   await page.setViewportSize({ width: 1100, height: 850 });
   await page.locator("#toggle-create-menu").click();
   await page.locator('details:has([data-create-type=milieux_naturels]) > summary').click();

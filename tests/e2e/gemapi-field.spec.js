@@ -285,6 +285,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
     ),
   );
   await openRecord(page, "desordres", base.id);
+  await page.locator("#map-read-detail").getByRole("button",{name:"Retour",exact:true}).click();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await prepare(page,roots);
   const previous = await owner(page);
