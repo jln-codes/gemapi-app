@@ -62,7 +62,10 @@ async function searchNaturalEnvironments(page, available) {
   await search.locator('[name=family]').selectOption('milieux_naturels');
   await search.getByRole('button',{name:'Rechercher',exact:true}).tap();
   if (available) await expect(search.locator('#map-results button').first()).toBeVisible();
-  else await expect(search.locator('#map-results')).toHaveText('Aucun résultat.');
+  else {
+    await expect(search.locator('#map-results').getByText('Aucun résultat.',{exact:true})).toBeVisible();
+    await expect(search.getByText('Recherche limitée aux données du dossier terrain.',{exact:true})).toBeVisible();
+  }
   await page.locator('#toggle-map-search').tap();
 }
 

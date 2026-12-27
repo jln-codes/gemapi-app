@@ -4526,6 +4526,10 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
     right: auto;
     width: min(32rem, calc(100vw - 1.4rem));
   }
+  .map-page:has(main.editor-map-mode:not([data-layout="single-tool"]) #editor-panel:not([hidden]))
+    > .gps-geometry-tracking--floating {
+    width: min(32rem, calc(100vw - min(var(--side-panel-width), var(--side-panel-max-width)) - 1.4rem));
+  }
 }
 
 /* Le mode installé active les contrôles cartographiques de terrain. Les

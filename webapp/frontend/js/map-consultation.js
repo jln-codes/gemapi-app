@@ -1098,7 +1098,11 @@
         note.textContent = "Recherche limitée aux données du dossier terrain.";
         results.append(note);
       }
-      if (!page.items.length && !offset) results.append("Aucun résultat.");
+      if (!page.items.length && !offset) {
+        const empty = document.createElement("p");
+        empty.textContent = "Aucun résultat.";
+        results.append(empty);
+      }
       for (const row of page.items) {
         results.append(button(catalogue.get(row.famille).titre+" · "+row.libelle+FieldProximity.label(row.distance_m),() => {
           setSearchOpen(false, true);

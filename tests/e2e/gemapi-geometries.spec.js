@@ -240,6 +240,9 @@ for (const kind of ["LineString", "Polygon"])
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(form).toBeVisible();
     await expect(page.locator("#editor-panel")).toHaveJSProperty("inert", true);
+    const gpsBounds = await gps.boundingBox();
+    const editorBounds = await page.locator("#editor-panel").boundingBox();
+    expect(gpsBounds.x+gpsBounds.width).toBeLessThanOrEqual(editorBounds.x);
     await page.locator("#map").click({ position: { x: 120, y: 110 } });
     await draw.evaluate((button) => button.click());
     await expect(page.locator("#editor-map-interaction")).toBeHidden();
