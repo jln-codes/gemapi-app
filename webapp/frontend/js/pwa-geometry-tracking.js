@@ -538,7 +538,7 @@
         lockForm(false);
         map.off?.("editable:editing", edited);
         section.remove();
-        startButton.remove();
+        if (formManaged) startButton.remove();
       },
     };
   }
