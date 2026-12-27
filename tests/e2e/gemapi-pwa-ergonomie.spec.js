@@ -62,7 +62,10 @@ async function searchNaturalEnvironments(page, available) {
   await search.locator('[name=family]').selectOption('milieux_naturels');
   await search.getByRole('button',{name:'Rechercher',exact:true}).tap();
   if (available) await expect(search.locator('#map-results button').first()).toBeVisible();
-  else await expect(search.locator('#map-results')).toHaveText('Aucun résultat.');
+  else {
+    await expect(search.locator('#map-results').getByText('Aucun résultat.',{exact:true})).toBeVisible();
+    await expect(search.getByText('Recherche limitée aux données du dossier terrain.',{exact:true})).toBeVisible();
+  }
   await page.locator('#toggle-map-search').tap();
 }
 
@@ -188,9 +191,11 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await page.locator('[data-create-type="systemes"]').tap();
   const form=page.locator('#terrain-edition');
   await form.locator('[name=designation]').fill('Témoin PWA ergonomie');
-  await expect(form.locator('[name=geom]')).toHaveCount(0);
+  await expect(form.locator('[data-role=draw]')).toBeVisible();
   await form.getByRole('button',{name:'Enregistrer',exact:true}).tap();
   await expect(page.locator('#field-state')).toContainText('1 en attente');
+  await expect(detail).toContainText('Témoin PWA ergonomie',{timeout:30000});
+  await detail.getByRole('button',{name:'Retour',exact:true}).tap();
   await tools.tap();
   await page.getByRole('menuitem',{name:'Dossier terrain'}).tap();
   await expect(page.locator('[data-count=pending]')).toHaveText('1');
@@ -203,8 +208,7 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await page.screenshot({path:info.outputPath('dossier-terrain-synchronise.png')});
   await page.locator('#close-offline-consultation-modal').tap();
   await expect(tools).toBeFocused();
-  await expect(detail).toBeVisible();
-  await detail.locator('[data-role=close]').tap();
+  await expect(detail).toBeHidden();
   await searchNaturalEnvironments(page,true);
   await findDisorder(page);
   await page.unroute('**/api/ai/chat');

@@ -73,7 +73,9 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await sheet.getByRole("button",{name:"Retour"}).click();
   await expect(sheet.locator(".terrain-sheet__last")).toContainText("Suivi récent");
   await sheet.locator(".terrain-sheet__path button").last().click();
-  await page.locator("#map-read-detail").getByRole("button",{name:"Ajouter une observation",exact:true}).click();
+  const patrimony = page.locator("#map-read-detail");
+  await patrimony.getByText("Ajouter à cette fiche",{exact:true}).click();
+  await patrimony.locator(".terrain-sheet__addition-list").getByRole("button",{name:"Observation",exact:true}).click();
   await expect(form.locator(".terrain-sheet__urgent-field")).toBeHidden();
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await form.locator('input[aria-label="Galerie"]').setInputFiles(["demo/photos/photo_4x3.jpg","demo/photos/photo_16x9.jpg"]);
@@ -86,7 +88,7 @@ test("Montagny en consultation et Carte de bureau", async ({page,browser,baseURL
   test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
   await page.setViewportSize({width:430,height:768});
   await connect(page,detail(empty),"lecteur");
-  await expect(page.locator(".terrain-sheet__last")).toContainText("Sans observation");
+  await expect(page.locator(".terrain-sheet__last")).toContainText("Sans observation",{timeout:30000});
   await expect(page.locator(".terrain-sheet").getByRole("button",{name:/Ajouter une observation|Modifier/})).toHaveCount(0);
   await page.setViewportSize({width:844,height:390});
   await expect(page.getByRole("button",{name:"Retour"})).toBeVisible();
@@ -162,6 +164,7 @@ test("huit familles patrimoniales et prestations sur la présentation terrain co
   await sheet.getByRole("button",{name:"Annuler",exact:true}).click();
   await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
   const status = sheet.getByRole("group",{name:"Statut",exact:true});
+  await expect(status).toBeVisible({timeout:30000});
   for (const name of ["Planifié","En cours","Terminé","Annulé"])
     await expect(status.getByRole("button",{name,exact:true})).toBeEnabled();
 });
@@ -183,4 +186,58 @@ test("base neuve 3950, préférence de masque et fond restent utilisables", asyn
   await expect(page.locator("#map img.leaflet-tile-loaded").first()).toBeVisible();
   await expect(page.locator("#map .territoire-masque")).toHaveCount(0);
   await capture(info,page,"base-vierge");
+});
+
+test("recherche de terrain à proximité et choix du rattachement sans présélection", async ({page,context},info) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
+  await page.setViewportSize({width:360,height:800});
+  await connect(page,"/carte");
+  const point = await page.evaluate(async () => {
+    const rows = await GemapiEditing.send("/api/consultation/recherche?famille=digues&limite=1");
+    return (await GemapiEditing.loadForm("digues",rows.items[0].id)).objet.champs.geom.coordinates[0];
+  });
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({longitude:point[0],latitude:point[1],accuracy:8});
+  await page.locator("#toggle-map-search").click();
+  const search = page.locator("#map-search");
+  await expect(search.locator("#search-communes")).toBeHidden();
+  await search.locator('[name=family]').selectOption("digues");
+  await search.getByLabel("Autour de ma position").check();
+  await search.getByLabel("Rayon (km)").fill("0.5");
+  const nearby = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/consultation/recherche" && url.searchParams.get("rayon_m") === "500";
+  },{timeout:30000});
+  await search.getByRole("button",{name:"Rechercher",exact:true}).click();
+  expect((await nearby).status()).toBe(200);
+  const first = page.locator("#map-results button").first();
+  await expect(first).toContainText(/0 m$/,{timeout:15000});
+  await capture(info,page,"recherche-proximite");
+  await first.click();
+  const sheet = page.locator("#map-read-detail");
+  await expect(sheet.getByRole("heading",{level:1})).toBeVisible({timeout:30000});
+  await capture(info,page,"digue-360");
+  await sheet.getByText("Ajouter à cette fiche",{exact:true}).click();
+  const contextual = sheet.locator(".terrain-sheet__addition-list");
+  await expect(contextual.getByRole("button").first()).toBeVisible();
+  await expect(contextual.getByRole("button",{name:"Observation",exact:true})).toBeVisible();
+  await expect(sheet.locator(".terrain-sheet__footer")).toHaveCount(0);
+  await expect(contextual).not.toContainText("Créer ·");
+  await contextual.evaluate(list => list.scrollIntoView({block:"start"}));
+  await capture(info,page,"digue-ajouts-contextuels");
+  await page.setViewportSize({width:800,height:360});
+  await expect(sheet.getByRole("button",{name:"Retour"})).toBeInViewport();
+  await capture(info,page,"digue-paysage");
+  await sheet.getByRole("button",{name:"Retour"}).click();
+  await page.locator("#toggle-create-menu").click();
+  const create = page.locator("[data-create-type=desordres]");
+  await create.evaluate(button => button.closest("details").open = true);
+  await create.click();
+  const form = page.locator("#terrain-edition");
+  await form.locator("[name=famille_patrimoniale]").selectOption("digue_id");
+  const parent = form.locator("[name=digue_id]");
+  const parentField = form.locator(".entity-form__field").filter({has:page.locator("[name=digue_id]")}).first();
+  await parentField.getByLabel("Autour de ma position").check();
+  await expect(parent.locator("option").filter({hasText:/0 m$/}).first()).toBeAttached({timeout:30000});
+  await expect(parent).toHaveValue("");
 });

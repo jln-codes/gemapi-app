@@ -166,7 +166,12 @@
       </select></label><p data-gps="error" role="alert" hidden></p>
     <p data-gps="status" role="status" aria-live="polite"></p>`;
     container.append(section);
-    const button = (name) => section.querySelector(`[data-gps='${name}']`);
+    const startButton = section.querySelector("[data-gps=start]");
+    if (formManaged) {
+      container.insertBefore(startButton, section);
+      startButton.dataset.gpsOwner = ownerId;
+    }
+    const button = (name) => name === "start" ? startButton : section.querySelector(`[data-gps='${name}']`);
     const ownerForm = container.closest?.("form");
     let formLocked = false, previousFormInert = false;
     function lockForm(active) {
@@ -389,7 +394,8 @@
       lockForm(floating);
       section.classList.toggle("gps-geometry-tracking--floating", floating);
       section.hidden = !available && state.phase === "idle" && !savedDraft && !invalidDraft;
-      button("start").hidden = state.phase !== "idle";
+      button("start").hidden = !available || state.phase !== "idle";
+      if (formManaged && !floating) section.hidden = !savedDraft && !invalidDraft && !storageWarning;
       button("start").disabled = disabled || !canStart() || loadingDraft
         || Boolean(store && !context()) || Boolean(savedDraft || invalidDraft);
       section.dataset.gpsPhase = state.phase;
@@ -532,6 +538,7 @@
         lockForm(false);
         map.off?.("editable:editing", edited);
         section.remove();
+        if (formManaged) startButton.remove();
       },
     };
   }

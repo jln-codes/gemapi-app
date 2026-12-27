@@ -37,7 +37,7 @@
       const owner = api.owner();
       const {fixed = {}, parent: returnTo, contextLabel} = context;
       const mobile = key === "observations" && AppHeader.isStandalone(window);
-      const mobileEntity = AppHeader.isStandalone(window) && (key === "prestations" || PwaFollowup.secondary.has(key));
+      const mobileEntity = AppHeader.isStandalone(window) && !mobile;
       const presentation = mobile || mobileEntity ? new AbortController() : null;
       let state = held?.state || spec.objet,
         geometryEditor = null, boundary = null, follow = null, gallery = null,
@@ -46,7 +46,7 @@
       const creationId = held?.creationId || id || crypto.randomUUID();
       const draftId = held?.draftId || crypto.randomUUID();
       const columns = spec.champs;
-      const geom = (spec.terrain || PwaGeolocation.isStandalone()) && ["systemes","ah"].includes(key) ? null : columns.find((f) => f.types);
+      const geom = columns.find((f) => f.types);
       const types = geom ? [...new Set(geom.types.map((t) => t.replace("Multi", "")))] : [];
       const inputs = EntityFormView.contextualFields(columns.filter(f => !f.types && !(state && f.parent_unique && HeritageTransfer.available(api,key))),fixed);
       const { fields, parent } = EntityFormView.editingFields(api, inputs, key, state);
@@ -64,8 +64,7 @@
       const descriptor = { family: key, fields };
       if (geom) descriptor.geometry = {
         types, editable: true, required: geom.required, controls: "draft",
-        coordinates: geom.types.some(t => ["Point", "LineString"].includes(t)) &&
-          (key !== "desordres" || !PwaGeolocation.isStandalone()),
+        coordinates: types.some(t => ["Point", "LineString"].includes(t)),
         vertexCoordinates: Boolean(id),
       };
       if (descriptor.geometry?.coordinates && !PwaGeolocation.isStandalone() &&
@@ -124,7 +123,7 @@
         msg => view.setStatus(msg, true));
       view.setSubject({objectName: state?.libelle || state?.champs.designation});
       if (returnTo && !mobile) view.setSectionNotice("identification", "Rattachement · " + (contextLabel || EntityFormView.familyLabel(returnTo.key)));
-      if (id && !api.local) view.extensions.append(api.compareLink(key, id));
+      if (id && !api.local && !presentation) view.extensions.append(api.compareLink(key, id));
       view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
@@ -155,8 +154,7 @@
         }
       }
       if (state && api.capabilities.get(key)?.suppression && (!api.local || key === "troncons_virtuels")) {
-          view.extensions.append(
-            api.button("Supprimer la fiche", async () => {
+          const remove = api.button("Supprimer la fiche", async () => {
               if (editor.dirty || editor.pending || !confirm("Supprimer définitivement cette fiche ?"))
                 return;
               editor.pending = true;
@@ -184,8 +182,9 @@
               } finally {
                 editor.pending = false;
               }
-            }),
-          );
+            });
+          if (presentation) remove.classList.add("terrain-sheet__destructive");
+          view.extensions.append(remove);
       }
       const observationOwnAllowed = () => {
         if (key !== "observations") return true;

@@ -25,10 +25,9 @@ class Emprises(DisposableDemo, unittest.TestCase):
                 self.addCleanup(self.admin.execute, sql.SQL("DELETE FROM {} WHERE id=%s").format(sql.Identifier(family)), (uid,))
                 self.assertIsNone(item["champs"]["geom"])
                 url = path(family) + "/" + uid
-                for context in ("terrain", "bureau"):
-                    response = client.put(url, headers={"If-Match": '"'+item["revision"]+'"'},
-                                          json={"contexte": context, "champs": {"geom": SHAPE}})
-                    self.assertEqual(response.status_code, 422 if context == "terrain" else 200, response.text)
+                response = client.put(url, headers={"If-Match": '"'+item["revision"]+'"'},
+                                      json={"contexte": "terrain", "champs": {"geom": SHAPE}})
+                self.assertEqual(response.status_code, 200, response.text)
                 updated = response.json()
                 self.assertNotEqual(updated["revision"], item["revision"])
                 self.assertEqual(updated["champs"]["geom"]["type"], "MultiPolygon")
@@ -42,13 +41,44 @@ class Emprises(DisposableDemo, unittest.TestCase):
                     self.admin.execute(sql.SQL("UPDATE {} SET geom=ST_Multi(ST_MakeEnvelope(0,0,1,1,3947)) WHERE id=%s").format(sql.Identifier(family)), (uid,))
                 with self.login("lecture") as reader:
                     self.assertEqual(reader.put(url, headers={"If-Match": '"'+updated["revision"]+'"'},
-                                                json={"contexte":"bureau","champs":{"geom":None}}).status_code,403)
+                                                json={"contexte":"terrain","champs":{"geom":None}}).status_code,403)
                 self.assertEqual(client.put(url, headers={"If-Match": '"'+item["revision"]+'"'},
-                                            json={"contexte":"bureau","champs":{"geom":None}}).status_code,409)
+                                            json={"contexte":"terrain","champs":{"geom":None}}).status_code,409)
                 cleared = client.put(url, headers={"If-Match": '"'+updated["revision"]+'"'},
-                                     json={"contexte":"bureau","champs":{"geom":None}})
+                                     json={"contexte":"terrain","champs":{"geom":None}})
                 self.assertEqual(cleared.status_code,200,cleared.text)
                 self.assertIsNone(cleared.json()["champs"]["geom"])
+
+    def test_proximite_geometries_et_rattachements(self):
+        se, = self.admin.execute(
+            "INSERT INTO systemes(designation,date_debut) VALUES ('Proximité SE témoin','2026-01-01') RETURNING id"
+        ).fetchone()
+        self.addCleanup(self.admin.execute, "DELETE FROM systemes WHERE id=%s", (se,))
+        dike, = self.admin.execute(
+            """INSERT INTO digues(designation,date_debut,systeme_endiguement_id,geom)
+            VALUES ('Proximité digue témoin','2026-01-01',%s,
+                ST_Transform(ST_GeomFromText('LINESTRING(4.7 45.7,4.9 45.7)',4326),2154)) RETURNING id""", (se,)
+        ).fetchone()
+        self.addCleanup(self.admin.execute, "DELETE FROM digues WHERE id=%s", (dike,))
+        area, = self.admin.execute(
+            """INSERT INTO ah(designation,date_debut,geom) VALUES ('Proximité AH témoin','2026-01-01',
+               ST_Multi(ST_Transform(ST_MakeEnvelope(4.69,45.69,4.71,45.71,4326),2154))) RETURNING id"""
+        ).fetchone()
+        self.addCleanup(self.admin.execute, "DELETE FROM ah WHERE id=%s", (area,))
+        params = dict(q="Proximité", longitude=4.7, latitude=45.7, rayon_m=500)
+        with self.login("lecture") as reader:
+            route = "/api/consultation/recherche"
+            response = reader.get(route, params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            rows = {item["id"]: item["distance_m"] for item in response.json()["items"]}
+            self.assertEqual(set(rows), {str(se),str(dike),str(area)})
+            self.assertTrue(all(abs(value) < 0.1 for value in rows.values()))
+            self.assertEqual(reader.get(route, params={**params, "longitude": 5}).json()["items"], [])
+            self.assertEqual(reader.get(route, params={"longitude": 4.7}).status_code, 422)
+        with self.login("patrimoine") as editor:
+            response = editor.get("/api/edition/desordres/options/digue_id", params=params)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual([item["id"] for item in response.json()["items"]], [str(dike)])
 
     def test_lidar_et_localisation_independantes(self):
         roots = {}

@@ -24,6 +24,7 @@ from . import composition, reorganisation
 from .composition import Composition
 from . import axis_reference, editing, field_perimeter, field_scope, photo_records
 from .map_reads import FAMILIES, MapReader, fail
+from .map_routes import proximity_query
 from .protected_routes import PROTECTED_ROUTES
 
 
@@ -224,9 +225,10 @@ def register_edit_routes(app, auth):
         offset: int = Query(0, ge=0),
         id: str | None = Query(None, max_length=128),
         categorie: str | None = Query(None, max_length=128),
+        proximity=Depends(proximity_query),
     ):
         with access(request, True) as db:
-            items = editing.options(db, famille, champ, q, offset, id, category=categorie)
+            items = editing.options(db, famille, champ, q, offset, id, category=categorie, proximity=proximity)
             return {"items": items[:50], "suite": offset + 50 if len(items) > 50 else None}
 
     @app.get("/api/edition/digues/{identifier}/axe")

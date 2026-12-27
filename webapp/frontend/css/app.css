@@ -2002,18 +2002,15 @@ body:not(.show-uuid) .technical-identifier {
   color: #a32020;
 }
 
-.gps-geometry-tracking {
-  border: 2px solid #e87c16;
-  border-radius: 0.65rem;
-  background: #fff9ed;
-  padding: 0.7rem;
-}
-
 .gps-geometry-tracking[hidden] {
   display: none;
 }
 
 .gps-geometry-tracking--floating {
+  border: 2px solid #e87c16;
+  border-radius: .65rem;
+  background: var(--app-white);
+  padding: .7rem;
   position: fixed;
   z-index: 2900;
   left: max(0.7rem, env(safe-area-inset-left));
@@ -4529,6 +4526,10 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
     right: auto;
     width: min(32rem, calc(100vw - 1.4rem));
   }
+  .map-page:has(main.editor-map-mode:not([data-layout="single-tool"]) #editor-panel:not([hidden]))
+    > .gps-geometry-tracking--floating {
+    width: min(32rem, calc(100vw - min(var(--side-panel-width), var(--side-panel-max-width)) - 1.4rem));
+  }
 }
 
 /* Le mode installé active les contrôles cartographiques de terrain. Les
@@ -5092,3 +5093,28 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
     margin-block: .25rem;
   }
 }
+
+.charter-map-label--hovered { opacity: 0 !important; }
+
+.field-proximity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .6rem;
+  align-items: center;
+}
+.field-proximity label { display: flex; align-items: center; gap: .35rem; min-height: 2.75rem; }
+.field-proximity label[hidden] { display: none; }
+.field-proximity input[type=number] {
+  width: 5rem;
+  min-height: 2.25rem;
+  padding-inline: .4rem;
+  border: 1px solid var(--app-border-dark);
+  border-radius: .35rem;
+  background: var(--app-white);
+  color: var(--app-text);
+}
+body.pwa-standalone .map-read-filters :is(button,input[type=search],select) { min-height: 2.75rem; }
+#search-commune-choices { max-height: 9rem; }
+#search-commune-choices label { min-height: 2rem; }
+#map-commune-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+#map-commune-actions[hidden] { display: none; }

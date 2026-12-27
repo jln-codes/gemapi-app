@@ -197,9 +197,17 @@
       if (q.has("commune")) throw new Error("Le filtre communal nécessite une connexion.");
       if (path === "/api/consultation/recherche") {
         const text = (q.get("q") || "").toLocaleLowerCase();
-        return {items:rows.filter(r => (!q.get("famille") || q.get("famille")===r.family) &&
+        const near = q.has("rayon_m") && FieldProximity.local(data,q);
+        const limit = 40, offset = Number(q.get("offset") || 0);
+        const items = rows.filter(r => (!q.get("famille") || q.get("famille")===r.family) &&
           (r.family!=="desordres" || !r.state.champs.date_fin || q.has("archives")) &&
-          label(r).toLocaleLowerCase().includes(text)).map(link),suite:null};
+          (label(r).toLocaleLowerCase().includes(text) || r.state.id === text)).map(row => {
+          const item = link(row);
+          return near ? {...item,distance_m:near.distance(item.famille,item.id)} : item;
+        }).filter(item => !near || item.distance_m !== null);
+        items.sort((a,b) => (near ? a.distance_m-b.distance_m : 0) ||
+          a.libelle.localeCompare(b.libelle,"fr") || a.famille.localeCompare(b.famille) || a.id.localeCompare(b.id));
+        return {items:items.slice(offset,offset+limit),suite:items.length>offset+limit ? offset+limit : null,partiel:true};
       }
       if (path === "/api/consultation/emprise-initiale") return bounds(rows);
       if (path.startsWith("/api/photos/") && parts[4]==="content") {

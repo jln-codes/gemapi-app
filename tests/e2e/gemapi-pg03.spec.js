@@ -177,12 +177,16 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   const validation = form.locator("[name=valid]");
   await expect(validation).toHaveValue("false");
   await expect(validation).toBeDisabled();
+  await expect(validation).toBeHidden();
   const result = page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/api/systemes-endiguement"));
   await action(panel,"Enregistrer").click();
   const created = await (await result).json();
   expect(created.champs.valid).toBe(false);
   expect(created.champs.date_debut).toBe("2024-01-01");
   await expect(form).toHaveCount(0);
+  const terrainRecord = page.locator("#map-read-detail");
+  await expect(terrainRecord).toContainText("Création terrain");
+  await terrainRecord.getByRole("button",{name:"Retour",exact:true}).click();
   await page.locator("#toggle-header-more").click();
   await page.locator("#session-account").click();
   await expect(page).toHaveURL(/\/$/,{timeout:20000});
@@ -567,11 +571,11 @@ async function boundaryFixture(page) {
     return first.digue;
   });
 }
-async function openBoundaryForm(page,axisId) {
+async function openBoundaryForm(page,axisId,{terrain=false}={}) {
   await page.goto('/carte?entity=digues&id='+axisId);
   const detail = page.locator('#map-read-detail');
   await detail.getByText('Ajouter à cette fiche',{exact:true}).click();
-  await detail.getByRole('button',{name:'Créer · Tronçons',exact:true}).click();
+  await detail.getByRole('button',{name:terrain ? 'Tronçons' : 'Créer · Tronçons',exact:true}).click();
   const form = page.locator('#terrain-edition');
   await expect(form.locator('[name=debut_m]')).toBeVisible();
   return form;
@@ -661,13 +665,13 @@ test.describe('Bornage tactile du dossier terrain',()=>{
       window.matchMedia=q=>q==='(display-mode: standalone)'?
         {matches:true,addEventListener(){},removeEventListener(){}}:media(q);
     });
-    await page.goto('/carte?entity=digues&id='+axis.id);
+    await page.goto('/carte');
     await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
     const {prepare}=require('./fixtures/prepare-field');
     await prepare(page,['digues'],0,axis.id);
     await context.setOffline(true);
     try {
-      const form = await openBoundaryForm(page,axis.id);
+      const form = await openBoundaryForm(page,axis.id,{terrain:true});
       await form.locator('[name=designation]').fill('Tronçon tactile');
       await form.getByRole('button',{name:'Choisir la borne sur la carte'}).tap();
       await expect(page.locator('#editor-panel')).toBeHidden();

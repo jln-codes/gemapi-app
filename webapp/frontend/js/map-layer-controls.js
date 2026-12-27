@@ -94,6 +94,10 @@
       className:"charter-map-label"}).setContent(text);
     const maxScale = qualifiedPrint ? Infinity : Number(labels.scale_visibility?.scaleMax || Infinity);
     let target;
+    if (!forPrint) {
+      layer.on("mouseover", () => { tooltip.getElement()?.classList.add("charter-map-label--hovered"); });
+      layer.on("mouseout", () => { tooltip.getElement()?.classList.remove("charter-map-label--hovered"); });
+    }
     function update() {
       if (!target) return;
       const scale = 2*Math.PI*6378137/(256*2**target.getZoom()) * cartography.px*1000;

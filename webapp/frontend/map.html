@@ -38,12 +38,10 @@
             <input id="search-commune-query" type="search" maxlength="128" autocomplete="off">
           </label>
           <div id="search-commune-choices" class="territoire-choices"></div>
-          <button id="search-commune-apply" type="button">Appliquer le filtre à la carte</button>
-          <button id="search-commune-clear" type="button">Effacer le filtre</button>
-          <button id="search-commune-locate" type="button">Afficher et localiser les communes</button>
-          <button id="search-commune-hide" type="button" hidden>Masquer les communes</button>
+          <button id="search-commune-clear" type="button" class="secondary">Tout désélectionner</button>
           <button id="search-commune-next" type="button" hidden>Communes suivantes</button>
         </details>
+        <div id="search-proximity" hidden></div>
         <label><input type="checkbox" name="archives"> Inclure les désordres archivés</label>
         <button type="submit">Rechercher</button>
         <div id="map-results" aria-live="polite"></div>
@@ -62,6 +60,12 @@
             <details id="legend-territories" open>
               <summary></summary>
               <div id="legend-territory-controls">
+                <div id="map-commune-actions">
+                  <button id="map-commune-filter" class="secondary" type="button">Filtrer les couches selon la recherche</button>
+                  <button id="map-commune-clear" class="secondary" type="button">Retirer le filtre de la carte</button>
+                  <button id="search-commune-locate" class="secondary" type="button">Afficher les limites communales</button>
+                  <button id="search-commune-hide" class="secondary" type="button" hidden>Masquer les limites</button>
+                </div>
                 <div data-terr-layer="masque">
                   <label><input type="checkbox" data-terr-visible checked>Masque extérieur</label>
                   <label class="legend-opacity">Opacité
@@ -549,6 +553,7 @@
     <script src="/static/js/ai-panel.js"></script>
     <script src="/static/js/pwa-geolocation.js"></script>
     <script src="/static/js/pwa-settings.js"></script>
+    <script src="/static/js/field-proximity.js"></script>
     <script src="/static/js/pwa-geometry.js"></script>
     <script src="/static/js/pwa-geometry-tracking.js"></script>
     <script src="/static/js/pwa-map-position.js"></script>
