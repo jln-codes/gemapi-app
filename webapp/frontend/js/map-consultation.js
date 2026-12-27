@@ -159,6 +159,10 @@
       paintSelection();
     }
     let communes = new Map();
+    const standalone = AppHeader.isStandalone(window);
+    const proximity = standalone ? FieldProximity.mount($("#search-proximity")) : null;
+    $("#search-proximity").hidden = !standalone;
+    $("#map-commune-actions").hidden = standalone;
     const sigDialog = $("#sig-import");
     function setSearchOpen(open, restoreFocus = false) {
       form.hidden = !open;
@@ -477,7 +481,7 @@
         window.InterPageBus?.publish("territoire-modifie",area);
       }
       if (area === "communes") {
-        communes.clear(); searchCommunes.clear(); searchCount();
+        searchCommunes.clear(); communes.clear(); searchCount();
         if (searchPicker.open) perform(searchCommunePage());
         refresh();
       } else if (layers.has(key)) {
@@ -485,16 +489,16 @@
       }
       perform(heritage.invalidate());
     }
-    $("#search-commune-apply").onclick = () => {
+    $("#search-commune-clear").onclick = () => {
+      searchCommunes.clear(); searchCount(); results.replaceChildren();
+      if (searchPicker.open) perform(searchCommunePage());
+    };
+    $("#map-commune-filter").onclick = () => {
       if (searchCommunes.size > 100) { status.textContent = "Sélectionnez au plus 100 communes."; return; }
       communes = new Map(searchCommunes);
       refresh();
     };
-    $("#search-commune-clear").onclick = () => {
-      searchCommunes.clear(); communes.clear(); searchCount();
-      if (searchPicker.open) perform(searchCommunePage());
-      refresh();
-    };
+    $("#map-commune-clear").onclick = () => { communes.clear(); refresh(); };
     $("#search-commune-hide").onclick = hideCommunes;
     $("#search-commune-locate").onclick = () => perform((async () => {
       const camera = ++cameraRevision;
@@ -913,8 +917,7 @@
           void loadLayer(key);
           if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
         }));
-      if (AppHeader.isStandalone(window) &&
-          (["desordres","prestations"].includes(key) || PwaFollowup.secondary.has(key))) {
+      if (AppHeader.isStandalone(window) && !["observations","photos","communes"].includes(key)) {
         const open = (family,identifier,chronology = false) => perform(inspect(family,identifier,{
           history:chronology, focusDetail:true,
           back:() => perform(inspect(key,id,{history,back,focusDetail:true})),
@@ -923,7 +926,8 @@
         const permitted = family => children.some(child => child.family === family);
         const canModify = editing.canEdit(key,data.champs);
         const sheet = PwaFollowup.readEntity({data,view,signal,read,map,history,open,onBack:goBack,
-          familyLabel:EntityFormView.familyLabel,
+          familyLabel:family => EntityFormView.familyLabel(family) || catalogue.get(family)?.titre,
+          onLocate:data.localisable ? () => { closeDetail(); perform(zoom(key,id)); } : null,
           readObservation:(identifier,abort) => read(catalogue.get("observations").fiche+encodeURIComponent(identifier),abort),
           createBasemap:() => getBasemap()?.previewLayer(field.local || !navigator.onLine),
           onModify:canModify ? () => perform(formEditor.open(key,id)) : null,
@@ -1059,6 +1063,7 @@
       await relations(0);
       const technical = view.sections.get("technical");
       if (technical) view.extensions.append(technical);
+      if (AppHeader.isStandalone(window)) PwaFollowup.readStandard(view, data.libelle, signal, goBack);
       if (["systemes","digues","ah"].includes(key)) {
         descendants = (await read("/api/consultation/"+key+"/"+id+"/descendants",signal)).features;
         paintSelection();
@@ -1067,15 +1072,39 @@
       return true;
     }
     async function search(offset = 0) {
+      const signal = begin("recherche");
       const params = searchPicker.hidden ? new URLSearchParams() : filters(searchCommunes);
       if (!form.elements.archives.disabled && form.elements.archives.checked) params.set("archives","true");
       params.set("q",form.elements.q.value.trim()); params.set("offset",offset);
       if (form.elements.family.value) params.set("famille",form.elements.family.value);
       if (!offset) results.replaceChildren();
-      const page = await read("/api/consultation/recherche?"+params,begin("recherche"));
-      if (!page.items.length && !offset) results.textContent = "Aucun résultat.";
+      if (searchCommunes.size > 100 && !searchPicker.hidden) {
+        results.textContent = "Sélectionnez au plus 100 communes.";
+        return;
+      }
+      if (!offset && proximity?.enabled) results.textContent = "Recherche autour de la position…";
+      let page;
+      try {
+        for (const [key,value] of Object.entries(await proximity?.params(offset > 0) || {})) params.set(key,value);
+        if (signal.aborted) return;
+        page = await read("/api/consultation/recherche?"+params,signal);
+      } catch (error) {
+        if (!signal.aborted) results.textContent = error.message;
+        return;
+      }
+      if (!offset) results.replaceChildren();
+      if (!offset && page.partiel) {
+        const note = document.createElement("p");
+        note.textContent = "Recherche limitée aux données du dossier terrain.";
+        results.append(note);
+      }
+      if (!page.items.length && !offset) {
+        const empty = document.createElement("p");
+        empty.textContent = "Aucun résultat.";
+        results.append(empty);
+      }
       for (const row of page.items) {
-        results.append(button(catalogue.get(row.famille).titre+" · "+row.libelle,() => {
+        results.append(button(catalogue.get(row.famille).titre+" · "+row.libelle+FieldProximity.label(row.distance_m),() => {
           setSearchOpen(false, true);
           perform(inspect(row.famille,row.id,{focusDetail:true}));
         }));
@@ -1087,13 +1116,14 @@
     form.onsubmit = event => { event.preventDefault(); perform(search()); };
     function updateSearchFields() {
       const family = form.elements.family.value;
-      searchPicker.hidden = family === "communes";
+      searchPicker.hidden = standalone || family === "communes";
       if (searchPicker.hidden) searchPicker.open = false;
       const archives = form.elements.archives;
       archives.disabled = Boolean(family && family !== "desordres");
       archives.closest("label").hidden = archives.disabled;
     }
     form.elements.family.onchange = updateSearchFields;
+    updateSearchFields();
     form.addEventListener("input", () => { cancel("recherche"); results.replaceChildren(); });
     function reset() {
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:null}));
@@ -1110,7 +1140,8 @@
       hideCommunes();
       resetTerritories();
       catalogue.clear(); syncLegend(); loadTerritoryPreferences(); results.replaceChildren(); form.reset();
-      form.elements.family.options.length = 1; communes.clear(); sigImport.close();
+      form.elements.family.options.length = 1; searchCommunes.clear(); communes.clear(); searchCount();
+      proximity?.reset(); sigImport.close();
       searchCommunes.clear(); searchCount(); searchPicker.open = false;
       $("#search-commune-choices").replaceChildren(); updateSearchFields();
       if (status) status.textContent = "";

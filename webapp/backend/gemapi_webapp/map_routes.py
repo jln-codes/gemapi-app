@@ -19,6 +19,19 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from .map_reads import FAMILIES, LAYERS, HeritageScope, MapReader, bounds, fail
 
 
+def proximity_query(
+    longitude: float | None = Query(None, ge=-180, le=180),
+    latitude: float | None = Query(None, ge=-90, le=90),
+    rayon_m: float | None = Query(None, ge=500, le=50_000),
+):
+    scope = (longitude, latitude, rayon_m)
+    if all(value is None for value in scope):
+        return None
+    if any(value is None for value in scope):
+        fail(422, "Renseignez une position et un rayon de recherche.")
+    return scope
+
+
 PRIVATE = {"Cache-Control": "private, no-store"}
 # Le chemin historique /api/systemes-endiguement reste celui de l’arbre.
 # Les nouvelles couches racines utilisent les collections génériques de Carte.
@@ -141,11 +154,12 @@ def register_map_routes(app, auth):
         archives: bool = False,
         offset: int = Query(0, ge=0),
         limite: int = Query(40, ge=1, le=100),
+        proximity=Depends(proximity_query),
         db=read,
     ):
         if famille is not None and famille not in FAMILIES:
             fail(404, "Famille inconnue.")
-        return db.search([famille] if famille else FAMILIES, q, commune, archives, offset, limite)
+        return db.search([famille] if famille else FAMILIES, q, commune, archives, offset, limite, proximity)
 
     @app.get("/api/desordres/search")
     def carte_recherche_desordres(

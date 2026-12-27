@@ -171,8 +171,6 @@
   function intent(data, family, old, fields, extra, media, remove = false) {
     if (!compatible(data))
       throw new Error("Ce dossier antérieur reste consultable. Conservez ses saisies pour rapprochement.");
-    if (["systemes","ah"].includes(family) && "geom" in fields && extra.contexte !== "bureau")
-      throw new Error("La modification de l’emprise patrimoniale relève du bureau.");
     const rights = data.forms[family]?.droits;
     if (!rights?.[remove ? "suppression" : old ? "edition" : "creation"])
       throw new Error("Cette opération ne figure pas dans la préparation.");
@@ -377,13 +375,13 @@
       const id = u.searchParams.get("id"),
         q = (u.searchParams.get("q") || "").toLocaleLowerCase(),
         start = Number(u.searchParams.get("offset") || 0);
-      const rows = [...choices].filter(
-        ([value, name]) => (!id || id === value) && String(name).toLocaleLowerCase().includes(q),
-      );
-      return {
-        items: rows.slice(start, start + 50).map(([id, label]) => ({ id, label })),
-        suite: rows.length > start + 50 ? start + 50 : null,
-      };
+      const near = !id && u.searchParams.has("rayon_m") && FieldProximity.local(data,u.searchParams);
+      const rows = [...choices].filter(([value, name]) =>
+        (!id || id === value) && (value === q || String(name).toLocaleLowerCase().includes(q)))
+        .map(([id,label]) => near ? {id,label,distance_m:near.distance(target,id)} : {id,label})
+        .filter(row => !near || row.distance_m !== null);
+      if (near) rows.sort((a,b)=>a.distance_m-b.distance_m || a.label.localeCompare(b.label,"fr") || a.id.localeCompare(b.id));
+      return {items:rows.slice(start,start+50),suite:rows.length > start+50 ? start+50 : null,partiel:Boolean(near)};
     }
     function original(file, slot = "original") {
       if (!file.size || file.size > 16 * 1024 * 1024 || !["image/jpeg", "image/webp", "image/png"].includes(file.type))

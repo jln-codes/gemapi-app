@@ -17,6 +17,11 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
 - Carte découvre les familles et les routes dans `GET /api/consultation/catalogue-carte`.
   Les couches spatiales utilisent le GeoJSON en longitude et latitude. La recherche
   `GET /api/consultation/recherche` permet aussi d’ouvrir une fiche sans emprise.
+  La recherche et les sélecteurs de rattachement acceptent ensemble `longitude`, `latitude` et
+  `rayon_m` (500 à 50 000 m) pour trier les résultats à proximité. `distance_m` est mesurée sur la
+  géométrie effective dans le SCR métier. Pour un SE ou AH sans emprise, la distance minimale
+  est mesurée sur ses descendants patrimoniaux. Les filtres et droits de rattachement s’appliquent
+  avant de proposer un choix. Le dossier hors connexion applique le calcul sur ses seules données.
 - Les fiches de Carte et Base lisent les relations par
   `GET /api/consultation/{famille}/{id}/relations`. Le parcours suit les clés
   de filiation du modèle. La visibilité des couches relève de Carte. Base et Carte synchronisent la fiche consultée et le périmètre patrimonial ; la PWA conserve son dossier terrain distinct.

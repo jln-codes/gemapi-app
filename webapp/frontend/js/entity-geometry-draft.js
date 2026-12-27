@@ -88,62 +88,26 @@
       row.append(term, output); target.append(row);
       return output;
     };
-    function* vertices(coordinates, path = []) {
-      if (!Array.isArray(coordinates)) return;
-      if (coordinates.length && !Array.isArray(coordinates[0])) {
-        if (coordinates.length >= 2 && coordinates.every(Number.isFinite))
-          yield {coordinates, label:path.length ? "Sommet " + path.join(".") : "Position"};
-        return;
+    function* positions(shape, prefix = "") {
+      if (shape?.type === "Point") yield {coordinates:shape.coordinates,label:prefix + "Position"};
+      else if (shape?.type === "LineString" && shape.coordinates.length > 1) {
+        yield {coordinates:shape.coordinates[0],label:prefix + "Début"};
+        yield {coordinates:shape.coordinates.at(-1),label:prefix + "Fin"};
+      } else if (shape?.type === "MultiPoint" || shape?.type === "MultiLineString") {
+        const type = shape.type.slice(5);
+        for (const [i, coordinates] of shape.coordinates.entries())
+          yield* positions({type,coordinates},prefix + (i+1) + " · ");
+      } else if (shape?.type === "GeometryCollection") {
+        for (const [i, part] of shape.geometries.entries()) yield* positions(part,prefix + (i+1) + " · ");
       }
-      for (let i = 0; i < coordinates.length; i++)
-        yield* vertices(coordinates[i], [...path, i + 1]);
     }
-    function* members(shape, path = []) {
-      if (shape?.type === "GeometryCollection") {
-        for (const [i, child] of shape.geometries.entries()) yield* members(child, [...path, i + 1]);
-      } else yield* vertices(shape?.coordinates, path);
-    }
-    const sequence = members(geometry);
-    let next = sequence.next();
-    if (next.done) {
-      add("Coordonnées", geometry ? "Géométrie sans coordonnées affichables" : "Géométrie non renseignée");
-      return;
-    }
-    const rows = documentTarget.createElement("dl");
-    rows.className = fields.className;
-    container.append(rows);
-    const pages = [];
-    let page = 0, projection = crs, loading = crs === undefined;
-    const nav = documentTarget.createElement("div");
-    const control = (label, step) => {
-      const button = documentTarget.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.onclick = () => { if (isCurrent()) { page += step; display(); } };
-      nav.append(button);
-      return button;
-    };
-    const previous = control("Sommets précédents", -1);
-    const following = control("Sommets suivants", 1);
-    const range = documentTarget.createElement("span");
-    range.setAttribute("role","status");
-    nav.append(range);
-    container.append(nav);
-    const pageSize = 50;
+    const rows = [...positions(geometry)];
+    let projection = crs, loading = crs === undefined;
     function display() {
-      if (!pages[page]) {
-        const batch = [];
-        while (!next.done && batch.length < pageSize) {
-          batch.push(next.value);
-          next = sequence.next();
-        }
-        pages.push(batch);
-      }
-      rows.replaceChildren();
-      for (const {coordinates, label} of pages[page]) {
-        add(label + " — longitude (EPSG:4326)", coordinates[0], rows);
-        add(label + " — latitude (EPSG:4326)", coordinates[1], rows);
-        if (coordinates.length > 2) add(label + " — Z", coordinates[2], rows);
+      fields.replaceChildren();
+      for (const {coordinates, label} of rows) {
+        add(label + " — longitude (EPSG:4326)", coordinates[0]);
+        add(label + " — latitude (EPSG:4326)", coordinates[1]);
         let text = loading ? "Chargement…" : "Coordonnées projetées indisponibles";
         const definition = PROJECTED[projection?.srid];
         if (definition && typeof globalThis.proj4 === "function") {
@@ -151,14 +115,14 @@
             const xy = globalThis.proj4("EPSG:4326", definition, coordinates.slice(0, 2));
             if (xy.every(Number.isFinite))
               text = `X : ${xy[0].toFixed(3)} · Y : ${xy[1].toFixed(3)} (${projection.code})`;
-          } catch { /* La lecture WGS84 reste disponible hors domaine de projection. */ }
+          } catch { /* La lecture WGS84 reste disponible. */ }
         }
-        add(label + " — X/Y (CRS métier)", text, rows);
+        add(label + " · X/Y", text);
       }
-      previous.disabled = page === 0;
-      following.disabled = page === pages.length - 1 && next.done;
-      nav.hidden = previous.disabled && following.disabled;
-      range.textContent = `Sommets ${page * pageSize + 1} à ${page * pageSize + pages[page].length}`;
+    }
+    if (!rows.length) {
+      add("Coordonnées", geometry ? "Les sommets sont accessibles sur la carte." : "Géométrie non renseignée");
+      return;
     }
     display();
     if (loading) void (async () => {
@@ -172,7 +136,10 @@
   }
 
   function mountReadDetail(container, detail, isCurrent) {
-    if (!detail.spatialNotice && !detail.reperage_metrique?.length) return;
+    const readableType = shape => shape?.type === "GeometryCollection" ? shape.geometries.some(readableType)
+      : /^(Multi)?(Point|LineString)$/.test(shape?.type || "");
+    const coordinates = readableType(detail.geometry);
+    if (!coordinates && !detail.spatialNotice && !detail.reperage_metrique?.length) return;
     const doc = container.ownerDocument;
     const section = doc.createElement("section");
     section.dataset.spatialRead = "";
@@ -191,6 +158,18 @@
           metres(measure.depuis_debut_m) + " depuis le début · " +
           metres(measure.depuis_fin_m) + " depuis la fin · écart " + metres(measure.ecart_m);
       section.append(row);
+    }
+    if (coordinates) {
+      const disclosure = doc.createElement("details");
+      const summary = doc.createElement("summary");
+      summary.textContent = "Coordonnées";
+      const fields = doc.createElement("div");
+      disclosure.append(summary,fields);
+      disclosure.addEventListener("toggle", () => {
+        if (disclosure.open && !fields.childElementCount && isCurrent())
+          renderRead({container:fields,geometry:detail.geometry,crs:businessCRS(detail.srid),isCurrent});
+      });
+      section.append(disclosure);
     }
     container.append(section);
   }
@@ -323,9 +302,7 @@
       const labels = coordinateLabels(projected ? currentCRS()?.code : "EPSG:4326");
       const shape = getGeometry();
       if (activeMode === "vertices") {
-        const coords = shape?.type !== type.value ? [] : shape.type === "Point" ? [shape.coordinates]
-          : shape.type === "Polygon" ? shape.coordinates[0] : shape.coordinates;
-        entry.vertices.value = coords.map(point => point.join(" ")).join("\n");
+        entry.vertices.value = "";
         return;
       }
       const points = positions(shape);
@@ -739,7 +716,7 @@
     controls.setDrawingActive?.(drawing);
     if(!drawing && geometry?.coordinates?.length) controls.resolveGeometryError?.(geometry, controls.ownerState);
     controls.draw.hidden = drawing;
-    controls.draw.textContent = geometry ? "Modifier" : "Dessiner";
+    controls.draw.textContent = geometry ? "Redessiner" : "Dessiner";
     controls.confirm.textContent = "Terminer";
     controls.confirm.hidden = !drawing || type === "Point";
     controls.confirm.disabled = count < MIN_VERTICES[type];

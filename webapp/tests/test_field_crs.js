@@ -52,3 +52,15 @@ test("un dossier 909 conserve les intentions, brouillons et références d’ori
   }), /modèle du dossier a changé/);
   assert.equal(JSON.stringify(data),before);
 });
+
+test("la proximité utilise les segments et les surfaces, y compris les trous et les parties disjointes", () => {
+  const box = (low, high) => [[low,low],[high,low],[high,high],[low,high],[low,low]];
+  vm.runInNewContext(readFileSync(require.resolve("../frontend/js/field-proximity.js"),"utf8"),sandbox);
+  const measure = (origin,geometry) => sandbox.window.FieldProximity.metricDistance(origin,geometry,points=>points);
+  assert.equal(measure([3,4],{type:"Point",coordinates:[0,0]}),5);
+  assert.equal(measure([2,4],{type:"LineString",coordinates:[[0,0],[4,0],[8,0]]}),4);
+  const surface = {type:"MultiPolygon",coordinates:[[box(0,10),box(3,7)],[box(20,25)]]};
+  assert.equal(measure([1,1],surface),0);
+  assert.equal(measure([5,5],surface),2);
+  assert.equal(measure([24,24],surface),0);
+});

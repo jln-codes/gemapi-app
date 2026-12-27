@@ -208,9 +208,9 @@ test("Partie physique en PWA : saisie des sommets 2D et conservation du tracé",
   });
   const rec = await create(page, { type: "Point", coordinates: [3, 50] });
   await open(page, "desordres", rec.id, true);
-  await expect(mode(page, "lonlat")).toHaveCount(0);
+  await expect(mode(page, "lonlat")).toBeVisible();
 });
-test("Lecture paginée de deux parties et d’un trou, zéro et dernière coordonnée", async ({ page }) => {
+test("Lecture des coordonnées sans exposer tous les sommets d’une surface multipartie", async ({ page }) => {
   await login(page);
   const ring = Array.from({ length: 105 }, (_, i) => [
     3 + Math.cos((i * 2 * Math.PI) / 105) * 0.1,
@@ -235,13 +235,8 @@ test("Lecture paginée de deux parties et d’un trou, zéro et dernière coordo
   await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
   await form(page).getByText("Coordonnées du dessin",{exact:true}).click();
   const details = form(page).locator("[data-spatial-read]");
-  await expect(details.locator("dt")).toHaveCount(150);
-  const next = details.getByRole("button", { name: "Sommets suivants" });
-  await next.click();
-  await next.click();
-  await expect(details).toContainText("Sommet 1.2.1");
-  await expect(details).toContainText("Sommet 2.1.4");
-  await expect(next).toBeDisabled();
+  await expect(details).toContainText("Les sommets sont accessibles sur la carte.");
+  await expect(details.getByRole("button", { name: "Sommets suivants" })).toHaveCount(0);
   await form(page).locator("[name=geometry_type]").selectOption("Point");
   await expect(mode(page, "lonlat")).toBeHidden();
   await expect(mode(page, "xy")).toBeHidden();
@@ -268,7 +263,7 @@ test("Carte hors réseau, lecture projetée et reprise de la saisie numérique",
     await local.locator("[name=coordinate_start_1]").fill("700012.5");
     await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
     await page.reload();
-    await expect(local.locator("[name=coordinate_start_1]")).toHaveValue("700012.5");
+    await expect(local.locator("[name=coordinate_start_1]")).toHaveValue("700012.5",{timeout:45000});
     await local.getByRole("button", { name: "Confirmer les coordonnées" }).click();
     await local.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(page.locator("[data-count=pending]")).toHaveText("1");

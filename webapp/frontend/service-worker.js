@@ -95,6 +95,7 @@ const SHELL_URLS = [
   "/static/js/pwa-geolocation.js",
   "/static/js/pwa-map-position.js",
   "/static/js/pwa-settings.js",
+  "/static/js/field-proximity.js",
   "/static/js/pwa-geometry.js",
   "/static/js/pwa-geometry-drafts.js",
   "/static/js/pwa-geometry-tracking.js",

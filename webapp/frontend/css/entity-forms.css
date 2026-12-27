@@ -323,9 +323,6 @@ body.pwa-standalone .entity-form__geometry-methods > button:not([hidden]) { min-
 #map-read-detail .map-read-relation > button:hover { text-decoration: underline; }
 #map-read-detail .map-read-relation small { flex-basis: auto; }
 
-body.pwa-standalone .entity-form__geometry-methods.has-own-drawing { display: flex; flex-wrap: wrap; }
-body.pwa-standalone .entity-form__geometry-methods.has-own-drawing > .geometry-method-button { width: auto; }
-
 .first-observation {
   border-top: 1px solid var(--app-separator);
   padding-top: .75rem;

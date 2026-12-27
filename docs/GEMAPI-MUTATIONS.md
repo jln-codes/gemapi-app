@@ -129,4 +129,4 @@ Les tronçons virtuels sont des subdivisions métriques sans dates de suivi. Les
 
 À la création d'une fiche des quinze familles patrimoniales datées ou d'un désordre, le formulaire propose la date civile locale du terminal pour `date_debut`. Pour une observation, il la propose pour `date_observation`. Les dates de fin restent facultatives. La proposition appartient au brouillon, peut être modifiée et reste identique lors d'une réouverture ou d'un rejeu. Aucun défaut SQL ou serveur ne la reconstitue. Les prestations, photographies, cours d'eau et tronçons gardent leurs valeurs initiales.
 
-Les emprises `geom` des SE et AH sont facultatives et modifiables dans le contexte bureau. Leur retrait transmet explicitement NULL. Le contexte terrain permet toujours la création d’un SE ou AH sans emprise et ses autres modifications autorisées.
+Les emprises `geom` des SE et AH sont facultatives et modifiables au bureau et sur le terrain avec les habilitations existantes. Leur retrait transmet explicitement NULL. Le dossier hors connexion conserve le dessin et l’intention. Le rejeu vérifie la même identité, les droits courants et la révision canonique.

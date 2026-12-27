@@ -10,7 +10,7 @@ test.afterEach(async ({context,baseURL}) => {
   await closeTestSession({context,baseURL});
 });
 
-test('Emprise SE multiparti au bureau, consultation et collecte sans dessin dans la PWA', async ({page,context,baseURL}, info) => {
+test('Emprise SE multiparti au bureau, modification hors ligne et création facultative dans la PWA', async ({page,context,baseURL}, info) => {
   test.setTimeout(360000);
   await context.route('**/*',route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   page.on('pageerror',error=>console.log('Page error',error.message));
@@ -64,24 +64,46 @@ test('Emprise SE multiparti au bureau, consultation et collecte sans dessin dans
   expect(stored).toEqual(row.champs.geom);
   await mobile.locator('#map-read-detail').getByRole('button',{name:'Modifier',exact:true}).click();
   const compact = mobile.locator('#terrain-edition');
-  await expect(compact.locator('[name=geometry_type]')).toHaveCount(0);
+  await expect(compact.locator('[name=geometry_type]')).toHaveValue('Polygon');
   await expect(compact.locator('[name=designation]')).toHaveValue('SE témoin multiparti');
   await mobile.screenshot({path:info.outputPath('emprise-pwa-hors-ligne.png')});
-  await compact.getByRole('button',{name:'Annuler',exact:true}).click();
+  const mm = mobile.locator('#map');
+  await expect(compact.getByRole('button',{name:'Ajouter une partie'})).toBeVisible();
+  mobile.once('dialog',dialog=>dialog.accept());
+  await compact.locator('[data-role=draw]').click();
+  for (const [x,y] of [[85,210],[170,215],[140,285]]) await mm.click({position:{x,y}});
+  await mobile.locator('#finish-editor-map-interaction').click();
+  await compact.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await expect(mobile.locator('#map-read-detail')).toContainText('SE témoin multiparti');
+  await mobile.locator('#map-read-detail').getByRole('button',{name:'Retour',exact:true}).click();
+  const point = await mobile.evaluate(async id =>
+    (await FieldTerrain.editor.loadForm('systemes',id)).objet.champs.geom.coordinates[0][0][0], row.id);
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({longitude:point[0],latitude:point[1],accuracy:8});
+  await mobile.locator('#toggle-map-search').click();
+  const search = mobile.locator('#map-search');
+  await search.locator('[name=family]').selectOption('systemes');
+  await search.getByLabel('Autour de ma position').check();
+  await expect(search.getByLabel('Rayon (km)')).toHaveValue('5');
+  await search.getByRole('button',{name:'Rechercher',exact:true}).click();
+  await expect(mobile.locator('#map-results')).toContainText('Recherche limitée aux données du dossier terrain.',{timeout:30000});
+  await expect(mobile.locator('#map-results')).toContainText('SE témoin multiparti · 0 m');
+  await mobile.locator('#toggle-map-search').click();
   await open(mobile,'ah');
-  await expect(compact.locator('[name=geometry_type]')).toHaveCount(0);
+  await expect(compact.locator('[name=geometry_type]')).toHaveValue('Polygon');
   await compact.locator('[name=designation]').fill('AH témoin terrain sans emprise');
   await compact.locator('[name=date_debut]').fill('2026-01-01');
   await compact.getByRole('button',{name:'Enregistrer',exact:true}).click();
-  await expect(mobile.locator('[data-count=pending]')).toHaveText('1',{timeout:25000});
+  await expect(mobile.locator('[data-count=pending]')).toHaveText('2',{timeout:25000});
   await context.setOffline(false);
-  await expect(mobile.locator('[data-count=synced]')).toHaveText('1',{timeout:120000});
+  await expect(mobile.locator('[data-count=synced]')).toHaveText('2',{timeout:120000});
   const ah = await mobile.evaluate(async()=> {
     const result = await GemapiEditing.send('/api/consultation/recherche?famille=ah&q=AH%20témoin%20terrain%20sans%20emprise');
     return result;
   });
   expect(ah.items).toHaveLength(1);
   const ahId=ah.items[0].id;
+  expect(await mobile.evaluate(async id=>(await GemapiEditing.loadForm('systemes',id)).objet.champs.geom.coordinates.length,row.id)).toBe(1);
   expect(await mobile.evaluate(async id=>(await GemapiEditing.loadForm('ah',id)).objet.champs.geom,ahId)).toBeNull();
   await mobile.close();
   const base = await context.newPage();
