@@ -451,10 +451,10 @@ test("contour absent et trois fonds IGN sous le masque",async({page,context,base
   const mask = legend.getByRole("checkbox",{name:"Masque extérieur",exact:true});
   const point = {centre:[48.2,2.2]};
   await expect(page.locator(".territoire-masque")).toBeAttached();
-  const radios = legend.locator("input[name=basemap-choice]");
+  const radios = page.locator("#legend-basemaps input[name=basemap-choice]");
   await expect(radios).toHaveCount(3);
   for (const [index,{id}] of catalogue.basemaps.entries()) {
-    await legend.locator(`input[name=basemap-choice][value="${id}"]`).check();
+    await page.locator(`#legend-basemaps input[name=basemap-choice][value="${id}"]`).check();
     await expect(page.locator(`img.leaflet-tile-loaded[src*="${tilePrefix(id)}"]`).first()).toBeVisible();
     const basin = legend.getByRole("checkbox",{name:"Bassin versant",exact:true});
     await expect(page.locator("img.leaflet-tile:not(.leaflet-tile-loaded)")).toHaveCount(0);
@@ -466,7 +466,8 @@ test("contour absent et trois fonds IGN sous le masque",async({page,context,base
     const visible = await territoryPixels(page,point,true);
     const requests = calls.get(id);
     await basin.uncheck();
-    expect((await territoryPixels(page,point,true)).centre).toEqual([255,255,255]);
+    await expect(page.locator(".territoire-masque")).toHaveCount(0);
+    expect(await territoryPixels(page,point,true)).toEqual(visible);
     await mask.uncheck();
     expect(await territoryPixels(page,point,true)).toEqual(visible);
     await mask.check();
@@ -487,14 +488,13 @@ test("contour absent et trois fonds IGN sous le masque",async({page,context,base
   const foreground={metier:violet,gps:violet,saisie:violet};
   expect(await territoryPixels(page,samples,true,true)).toEqual({relief:[24,121,132],...foreground});
   await legend.getByRole("checkbox",{name:"Bassin versant",exact:true}).uncheck();
-  expect(await territoryPixels(page,samples,true,true)).toEqual({relief:[255,255,255],...foreground});
+  await expect(page.locator(".territoire-masque")).toHaveCount(0);
+  expect(await territoryPixels(page,samples,true,true)).toEqual({relief:[24,121,132],...foreground});
   await legend.getByRole("checkbox",{name:"Bassin versant",exact:true}).check();
-  for (contours of [["administratif"],[]]) {
-    await page.reload();
-    await expect(page.locator(".territoire-masque")).toBeAttached({timeout:30000});
-    const pixel = (await territoryPixels(page,point)).centre;
-    expect(pixel).toEqual(contours.length ? [0,80,160] : [255,255,255]);
-  }
+  contours = ["administratif"];
+  await page.reload();
+  await expect(page.locator(".territoire-masque")).toBeAttached({timeout:30000});
+  expect((await territoryPixels(page,point)).centre).toEqual([0,80,160]);
   const wrapped = await page.evaluate(() => {
     const map = window.qualificationMap;
     map.setView([0,400],2,{animate:false});
@@ -504,4 +504,9 @@ test("contour absent et trois fonds IGN sous le masque",async({page,context,base
   expect(wrapped[1]).toBeGreaterThan(180);
   await expect.poll(async () => (await territoryPixels(page,{copieDuMonde:wrapped})).copieDuMonde)
     .toEqual([255,255,255]);
+  contours = [];
+  await page.goto("/carte?lat=48.2&lon=2.2&zoom=11");
+  await expect(page.locator("#map img.leaflet-tile-loaded").first()).toBeVisible();
+  await expect(page.locator(".territoire-masque")).toHaveCount(0);
+  expect((await territoryPixels(page,point)).centre).toEqual([0,80,160]);
 });

@@ -74,7 +74,10 @@ class DisposableDemo:
             "-c",
             "CREATE SCHEMA extensions; CREATE EXTENSION postgis SCHEMA extensions",
         )
-        run("bash", "demo/data/importer_base_neuve.sh", "demo_carte", "--schema", SCHEMA)
+        if getattr(cls, "empty_model", False):
+            run("python3", "model/install.py", "install", "--database", "demo_carte", "--schema", SCHEMA, "--srid", "3950")
+        else:
+            run("bash", "demo/data/importer_base_neuve.sh", "demo_carte", "--schema", SCHEMA)
         cls.password = secrets.token_urlsafe(32)
         cls.admin = psycopg.connect(host=str(folder), dbname="demo_carte", user="postgres", autocommit=True)
         cls.addClassCleanup(cls.admin.close)

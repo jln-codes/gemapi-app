@@ -172,6 +172,9 @@
         champs.derniere_observation_id = latest?.state.id;
         champs.dernier_niveau_urgence_id = latest?.state.champs.urgence_id;
       }
+      if (["observations","prestations"].includes(row.family))
+        view.photos = (children.get(row) || []).filter(child => child.family === "photos").map(details);
+      if (data.pointer.scope?.historique === false) view.historique_partiel = true;
       return {...view,...link(row),libelle:row.family === "troncons_virtuels" ? label({...row,state:{...row.state,champs}}) : label(row),champs,localisable:!!view.geometry || children.has(row),
         parent:parents.has(row) ? link(parents.get(row)) : null};
     }
@@ -184,8 +187,11 @@
     async function read(url, body) {
       const {pathname:path,searchParams:q} = new URL(url,location.origin);
       const parts = path.split("/");
-      if (parts[2] === "territoires" && data.pointer.manifest.territoires?.[parts[3]])
-        return {...data.pointer.manifest.territoires[parts[3]],modifiable:false};
+      if (parts[2] === "territoires") {
+        const territory = data.pointer.manifest.territoires?.[parts[3]];
+        if (territory || ["bassin","administratif"].includes(parts[3]))
+          return {features:[],...territory,modifiable:false};
+      }
       if (path === "/api/consultation/catalogue-carte") return catalogue;
       if (path === "/api/systemes-endiguement") return hierarchy();
       if (q.has("commune")) throw new Error("Le filtre communal nécessite une connexion.");

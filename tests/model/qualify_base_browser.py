@@ -1,5 +1,6 @@
 """Recette Chromium sur boucle locale avec la base éphémère des tests HTTP."""
 from contextlib import closing, ExitStack
+import json
 import os
 from pathlib import Path
 import socket
@@ -17,7 +18,7 @@ from test_map_consultation import DisposableDemo, GROUPS, ROOT, install_photos
 
 
 class Fixture(DisposableDemo, unittest.TestCase):
-    pass
+    empty_model = os.getenv("GEMAPI_TEST_EMPTY") == "1"
 
 
 def prepare_camera_fixture():
@@ -133,8 +134,18 @@ def main():
             """)
         if os.getenv("GEMAPI_TEST_CADRAGE"):
             prepare_camera_fixture()
-        if os.getenv("GEMAPI_TEST_BASE_FICHES"):
+        followup = any(name.endswith("gemapi-pwa-suivi.spec.js") for name in sys.argv[1:]) and not Fixture.empty_model
+        if followup or os.getenv("GEMAPI_TEST_BASE_FICHES"):
             prepare_base_fiches_fixture()
+        if followup:
+            Fixture.admin.execute("""
+                INSERT INTO observations(id,desordre_id,date_observation,designation,urgence_id)
+                VALUES ('00000000-0000-4000-8000-000000000841','00000000-0000-4000-8000-000000000810',
+                        '2024-12-21','Départage après UUID','RefUrgence:4');
+                INSERT INTO desordres(id,digue_id,designation,date_debut)
+                SELECT '00000000-0000-4000-8000-000000000842',id,'Désordre sans observation','2024-01-01'
+                FROM digues ORDER BY id LIMIT 1
+            """)
         if os.getenv("GEMAPI_TEST_PATRIMOINE"):
             Fixture.admin.execute("""INSERT INTO cours_eau(id,designation,source,direction,geom)
                 SELECT w.id,w.nom,'Synthétique',true,r.geom
@@ -159,7 +170,7 @@ def main():
                 sources = sorted((ROOT / "demo" / "photos").glob("photo_*.jpg"))
                 for index in range(1,7):
                     copyfile(sources[(index-1) % len(sources)],media / "photos" / f"ui01c-{index}.jpg")
-            if os.getenv("GEMAPI_TEST_BASE_FICHES"):
+            if followup or os.getenv("GEMAPI_TEST_BASE_FICHES"):
                 source = sorted((ROOT / "demo" / "photos").glob("photo_*.jpg"))[0]
                 with Image.open(source) as picture:
                     for suffix, size in (("recent-a", (1600, 900)), ("recent-b", (900, 1600)),
@@ -168,6 +179,16 @@ def main():
             env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
                      GEMAPI_TEST_PASSWORD=Fixture.password,
                      ENVIRONMENT_CACHE_ROOT=str(Path(folder)/"environment"))
+            if followup:
+                families = ("parties_physiques", "structures_constitutives", "vegetation", "cheminements",
+                            "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements")
+                candidates = {name: str(Fixture.admin.execute(sql.SQL("SELECT id FROM {} ORDER BY id LIMIT 1")
+                              .format(sql.Identifier(name))).fetchone()[0]) for name in families}
+                candidates["prestations"] = str(Fixture.admin.execute(
+                    "SELECT p.id FROM prestations p JOIN prestations_objets l ON l.prestation_id=p.id "
+                    "GROUP BY p.id ORDER BY count(*) DESC,p.id LIMIT 1"
+                ).fetchone()[0])
+                env["GEMAPI_TEST_FAMILLES_PWA"] = json.dumps(candidates)
             if any(name.endswith("gemapi-fonds-terrain.spec.js") for name in sys.argv[1:]):
                 # Emprise de qualification bornée, sans modifier Montagny distribué.
                 Fixture.admin.execute("""UPDATE contour_administratif

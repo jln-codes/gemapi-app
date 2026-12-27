@@ -219,9 +219,7 @@
       render();
     }
 
-    function install(entry, descriptor, fallbackName = "OpenStreetMap (secours)", watchEpure = false) {
-      const center = map.getCenter();
-      const previousZoom = map.getZoom();
+    function tileLayer(entry, descriptor) {
       const layer = L.tileLayer(descriptor.url, { ...descriptor.options, pane: "tilePane" });
       if (entry && !offline && win.location.protocol === "http:") limitHttpTiles(layer, doc);
       if (offline && descriptor.tiles) {
@@ -250,6 +248,16 @@
           return tile;
         };
       }
+      return layer;
+    }
+
+    let activeDescriptor, activeEntry;
+    function install(entry, descriptor, fallbackName = "OpenStreetMap (secours)", watchEpure = false) {
+      const center = map.getCenter();
+      const previousZoom = map.getZoom();
+      const layer = tileLayer(entry, descriptor);
+      activeDescriptor = descriptor;
+      activeEntry = entry;
       const installedEpoch = selectionEpoch;
       let tileLoaded = false;
       let recoveryStarted = false;
@@ -477,6 +485,10 @@
       },
       select,
       getActive: () => active,
+      previewLayer(local) {
+        if (!activeLayer || !activeDescriptor || Boolean(activeDescriptor.tiles) !== local) return null;
+        return tileLayer(activeEntry, activeDescriptor);
+      },
       getAvailable: () => entries.map((entry) => ({ id: entry.id, name: entry.name,
         online: !offline, offlineReady: Boolean(packages[entry.id]) })),
       getPrintChoices: () => offline ? [] : entries.filter(entry => entry.capabilities?.browser_print),

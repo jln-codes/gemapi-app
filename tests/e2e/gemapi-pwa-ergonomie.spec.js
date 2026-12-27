@@ -209,6 +209,8 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await findDisorder(page);
   await page.unroute('**/api/ai/chat');
   await page.route('**/api/ai/chat',route=>route.fulfill({status:503,json:{detail:'L’assistant IA n’est pas configuré sur le serveur.'}}));
+  await expect(page.locator('#toggle-ai')).toBeHidden();
+  await detail.getByRole('button',{name:'Retour',exact:true}).tap();
   await page.locator('#toggle-ai').tap();
   await expect(detail).toBeHidden();
   await expect(page.locator('#field-state')).toBeVisible();
@@ -217,7 +219,9 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await expect(page.locator('#toggle-ai')).toBeDisabled();
   await expect(page.locator('#toggle-ai')).toHaveAttribute('title',/non configuré/);
   await page.locator('#close-ai').tap();
-  await expect(detail).toBeVisible();
+  await expect(detail).toBeHidden();
+  await findDisorder(page);
+  await detail.getByRole('button',{name:'Retour',exact:true}).tap();
   await more.tap(); await page.locator('#session-account').tap();
   await expectLoginOnly(page);
   await enterSession(page,'lecteur');
