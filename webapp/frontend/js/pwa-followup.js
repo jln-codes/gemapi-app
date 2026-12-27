@@ -13,9 +13,6 @@
     element.onclick = action;
     return element;
   }
-  const secondary = new Set(["parties_physiques","structures_constitutives","vegetation","cheminements",
-    "ouvrages_hydrauliques","ouvrages_particuliers","equipements_mesure","reseaux_equipements"]);
-
   function toolbar(title, back, signal, modify) {
     const header = node("header", "terrain-sheet__bar");
     back.textContent = "←";
@@ -122,31 +119,30 @@
     return block;
   }
   function readEntity({data, view, signal, read, readObservation, open, onBack, onModify, onAdd, onPhoto,
-    onAssociate, otherActions, photo, createBasemap, map, history, familyLabel}) {
+    onAssociate, otherActions, photo, createBasemap, map, history, familyLabel, onLocate}) {
     const key = data.famille;
     const prestation = key === "prestations";
     const disorder = key === "desordres";
-    const title = prestation ? "Prestation" : disorder ? "Désordre" : "Patrimoine";
+    const title = prestation ? "Prestation" : disorder ? "Désordre" : CartographicStyle.componentFamilies.has(key)
+      ? "Patrimoine" : familyLabel(key) || "Patrimoine";
     const sheet = node("article", "terrain-sheet");
     sheet.id = view.element.id;
     const scroll = node("div", "terrain-sheet__scroll");
     const header = toolbar(history ? "Historique" : title, button("Retour", onBack), signal,
       !history && onModify ? button("Modifier", onModify) : null);
+    header.querySelector("button").dataset.role = "close";
     sheet.append(header, scroll);
     const footer = node("footer", "terrain-sheet__footer");
-    if (onAdd) footer.append(button(disorder ? "＋ Ajouter une observation" : "＋ Observation", onAdd, "terrain-sheet__primary"));
+    if (onAdd) {
+      const addObservation = button(disorder ? "＋ Ajouter une observation" : "＋ Observation", onAdd, "terrain-sheet__primary");
+      addObservation.setAttribute("aria-label","Ajouter une observation");
+      footer.append(addObservation);
+    }
     if (onPhoto) footer.append(button("＋ Ajouter une photo", onPhoto, "terrain-sheet__primary"));
     if (onAssociate) footer.append(button("Associer",onAssociate,"terrain-sheet__outline"));
-    const additions = node("section","terrain-sheet__additions");
-    additions.hidden = true;
-    if (otherActions?.length && !history) {
-      footer.append(button("Autres ajouts",() => {
-        additions.hidden = !additions.hidden;
-        if (!additions.hidden) additions.focus();
-      },"terrain-sheet__outline"));
-      additions.tabIndex = -1;
-      additions.append(node("h3",null,"Ajouter au patrimoine"),...otherActions);
-    }
+    const additions = otherActions?.length && !history
+      ? disclosure("Ajouter à cette fiche", node("div","terrain-sheet__addition-list")) : null;
+    additions?.lastElementChild.append(...otherActions);
     if (footer.childElementCount) sheet.append(footer);
     if (!history) scroll.append(overview(data, createBasemap, map, signal));
     const content = node("div", "terrain-sheet__content");
@@ -155,7 +151,8 @@
     content.append(breadcrumb);
     if (!disorder) content.append(node("p","terrain-sheet__kind",
       prestation ? data.champs.type_prestation : familyLabel(key)));
-    content.append(node("h1", null, data.libelle),additions);
+    content.append(node("h1", null, data.libelle));
+    if (onLocate && !history) content.append(button("Localiser sur la carte", onLocate, "terrain-sheet__row"));
     scroll.append(content);
     const latest = data.derniere_observation;
     const partial = data.historique_partiel;
@@ -168,7 +165,7 @@
         partial ? "Urgence actuelle indisponible" : null));
       if (data.champs.date_debut) summary.append(node("span", null, "Depuis le " + DisplayDate.format(data.champs.date_debut)));
       if (data.champs.date_fin) summary.append(node("span", null, "Archivé le " + DisplayDate.format(data.champs.date_fin)));
-      if (typeof data.champs.valid === "boolean") summary.append(node("span", null, data.champs.valid ? "Validé" : "À vérifier"));
+      appendValidation(summary, data.champs);
       content.append(summary, observations);
     } else if (history) {
       content.append(observations);
@@ -187,7 +184,7 @@
       const facts = node("div","terrain-sheet__facts");
       const type = Object.keys(data.champs).find(name => name.startsWith("type_") && !name.endsWith("_id") && data.champs[name]);
       const rows = prestation ? [["date_debut","Début"],["date_fin","Fin"]]
-        : [[type,"Type"],["date_debut","Début"]];
+        : [[type,"Type"],["longueur_m","Longueur"],["date_debut","Début"],["date_fin","Fin"]];
       for (const [field,label] of rows) {
         const value = view.controls.get(field)?.textContent;
         if (!value || value === "Non renseigné") continue;
@@ -195,6 +192,7 @@
         fact.append(node("small",null,label),node("strong",null,value));
         facts.append(fact);
       }
+      appendValidation(summary, data.champs);
       if (summary.childElementCount) content.append(summary);
       if (facts.childElementCount) content.append(facts);
       if (data.champs.commentaire || data.champs.description)
@@ -243,22 +241,27 @@
     }
     const empty = node("p", "terrain-sheet__quiet", partial ? "Aucune observation disponible dans le dossier." : "Sans observation");
     const historyLink = button(disorder ? "Historique des observations" : "Observations directes", () => open(key, data.id, true), "terrain-sheet__row");
+    const linked = !disorder && !prestation ? disclosure("Objets liés",associated) : null;
+    if (linked) linked.hidden = true;
+    if (!disorder && !prestation && !history && !onAdd && !latest) observations.hidden = historyLink.hidden = true;
     if (!history) {
+      compactRead(view, data.champs);
       if (!prestation) {
         observations.append(node("h3", null, partial ? "Dernière observation disponible" : "Dernière observation"));
         if (latest) observation(observations, latest.id, false);
         else if (disorder) observations.append(empty);
         content.append(historyLink);
-        if (!disorder) content.append(disclosure("Désordres et prestations",associated));
+        if (linked) content.append(linked);
       }
       const remaining = node("div");
       for (const name of ["identification","classification","characteristics","geometry"]) {
         const section = view.sections.get(name);
         if (!section) continue;
-        for (const key of ["date_debut","date_fin","urgence_recente","valid","valide"]) view.fieldGroups.get(key)?.remove();
-        remaining.append(section);
+        for (const name of ["date_debut","date_fin","urgence_recente","valid","valide"]) view.fieldGroups.get(name)?.remove();
+        if (section.querySelector(".entity-form__field:not([hidden])")) remaining.append(section);
       }
-      content.append(disclosure(prestation ? "Intervenants et localisation" : "Caractéristiques",remaining));
+      if (remaining.childElementCount) content.append(disclosure(prestation ? "Intervenants et localisation" : "Caractéristiques",remaining));
+      if (additions) content.append(additions);
       if (!prestation) content.append(view.extensions);
       const technical = view.sections.get("technical");
       if (technical) {
@@ -279,13 +282,17 @@
           row.liens.some(link => link === "Enfant direct" || link === "Rattachement direct"))) {
         count++;
         if (history) observation(observations,item.id,true);
-        else if (count === 1 && !disorder && !prestation) observation(observations,item.id,false);
+        else if (count === 1 && !disorder && !prestation) {
+          observations.hidden = historyLink.hidden = false;
+          observation(observations,item.id,false);
+        }
       }
       if (!history && !offset && page.suite === null && !partial && count)
         historyLink.append(node("span", "terrain-sheet__count", String(count)));
       if (!history && !disorder) for (const item of page.items) {
-        if (prestation ? item.famille !== "photos" && !item.liens.includes("Parent direct") : ["desordres","prestations"].includes(item.famille))
-          associated.append(button(item.libelle,() => open(item.famille,item.id),"terrain-sheet__row"));
+        if (["photos","observations"].includes(item.famille) || item.liens.includes("Parent direct")) continue;
+        associated.append(button(item.libelle,() => open(item.famille,item.id),"terrain-sheet__row"));
+        if (linked) linked.hidden = false;
       }
       if (!history && (disorder || prestation)) return;
       if (page.suite !== null) {
@@ -295,6 +302,7 @@
           catch { more.disabled = false; more.textContent = "Réessayer le chargement"; }
         }, "terrain-sheet__row");
         (history ? observations : associated).append(more);
+        if (linked) linked.hidden = false;
       } else if (!count) observations.append(empty);
     }
     function start() {
@@ -304,6 +312,51 @@
     }
     return {element:sheet, start};
   }
+  function appendValidation(target, values) {
+    for (const name of ["valid","valide"]) {
+      if (!Object.hasOwn(values,name)) continue;
+      const value = values[name];
+      const label = value == null ? "Validation non renseignée" : value ? "Validé" : "À vérifier";
+      target.append(node("span",null,name === "valide" ? "Géométrie · " + label : label));
+    }
+  }
+
+  function compactRead(view, values) {
+    for (const [name, group] of view.fieldGroups) {
+      const value = values[name];
+      if ((value == null || value === "") && !["valid","valide","geometry"].includes(name) &&
+          view.controls.get(name)?.textContent === "Non renseigné") group.hidden = true;
+    }
+  }
+
+  function readStandard(view, title, signal, back) {
+    const element = view.element;
+    const old = element.querySelector(".entity-form__header");
+    const action = button("Retour",back);
+    const modify = view.context.querySelector(".entity-form__primary-action");
+    const toolbarElement = toolbar(title,action,signal,modify);
+    toolbarElement.querySelector("h2").id = element.getAttribute("aria-labelledby");
+    element.classList.add("terrain-sheet");
+    const scroll = node("div","terrain-sheet__scroll terrain-sheet__content");
+    old.remove();
+    scroll.append(...element.children);
+    element.append(toolbarElement,scroll);
+    if (view.context.childElementCount) {
+      const footer = node("footer","terrain-sheet__footer");
+      footer.append(view.context);
+      element.append(footer);
+    }
+    compactRead(view, {});
+    action.focus({preventScroll:true});
+  }
+
+  function hideLockedValidation(view) {
+    for (const name of ["valid","valide"]) {
+      if (view.controls.get(name)?.disabled || view.controls.get(name)?.readOnly)
+        view.fieldGroups.get(name).hidden = true;
+    }
+  }
+
   function editShell(view,title,signal) {
     const element = view.element;
     element.classList.add("terrain-sheet","terrain-sheet--edit");
@@ -390,6 +443,7 @@
       view.fieldGroups.get("valid").hidden = true;
       fields.append(node("p","terrain-sheet__quiet","Terrain · À vérifier après enregistrement"));
     } else add("valid");
+    hideLockedValidation(view);
     for (const section of view.sections.values()) {
       if (section !== view.actions && section !== attachments && section.matches(".entity-form__section") &&
           !section.querySelector(".entity-form__field,.geometry-entry")) section.hidden = true;
@@ -426,6 +480,7 @@
       add(["cote_id","position_id"],true);
       add(["commentaire"]);
     }
+    hideLockedValidation(view);
     view.fieldset.prepend(mainFields);
     for (const section of view.sections.values()) {
       if (section !== view.actions && section.matches(".entity-form__section") &&
@@ -478,5 +533,5 @@
     return group;
   }
 
-  window.PwaFollowup = {readEntity,editEntity,editObservation,secondary,whenVisible};
+  window.PwaFollowup = {readEntity,editEntity,editObservation,readStandard,whenVisible};
 })();

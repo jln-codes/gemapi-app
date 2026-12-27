@@ -649,9 +649,37 @@ class MapReader:
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None,
                 **({"chemin": self.management_path(family, identifier)} if offset == 0 else {})}
 
-    def search(self, families, q, communes, archives, offset, limit):
+    def proximity_join(self, family, origin_sql):
+        """Mesurer la géométrie effective dans le SCR métrique de l’instance."""
+        column = FAMILIES[family].geom
+        if family in ("observations", "photos"):
+            shapes = f"SELECT cible.geom FROM (VALUES (1)) anchor(n) {self.observation_location(family)}"
+        elif not column:
+            shapes = "SELECT NULL::geometry AS geom WHERE false"
+        else:
+            shapes = f"SELECT t.{column} AS geom"
+            if family in ("systemes", "ah"):
+                descendants = set(descendant_families(family)) & TREE_FAMILIES - {family}
+                ctes = descendant_ctes_for_selection(self, family, "id=t.id", descendants, prefix="nearby")
+                branches = [
+                    f"SELECT child.{FAMILIES[key].geom} AS geom FROM nearby_{key} n "
+                    f"JOIN {self.source(key)} child ON child.id=n.id"
+                    for key in sorted(descendants) if FAMILIES[key].geom
+                ]
+                shapes += (f" UNION ALL SELECT geom FROM (WITH {', '.join(ctes)} "
+                           + " UNION ALL ".join(branches) + f") parts WHERE t.{column} IS NULL")
+        return (f" CROSS JOIN (SELECT ST_Transform(ST_SetSRID(ST_MakePoint({origin_sql}),4326),{self.crs.srid}) AS geom) origin"
+                " JOIN LATERAL (SELECT min(ST_Distance(shapes.geom,origin.geom)) AS distance_m "
+                f"FROM ({shapes}) shapes WHERE ST_DWithin(shapes.geom,origin.geom,{{radius}})) near "
+                "ON near.distance_m IS NOT NULL")
+
+    def search(self, families, q, communes, archives, offset, limit, proximity=None):
         parts = []
         args = {"q": q, "limit": limit + 1, "offset": offset}
+        if proximity:
+            args.update(zip(("longitude", "latitude", "radius"), proximity))
+        distance = ", near.distance_m" if proximity else ""
+        order = "distance_m," if proximity else ""
         for family in families:
             where, params = self.filters(family, None, communes, archives, include_parent=True)
             args.update(params)
@@ -659,13 +687,13 @@ class MapReader:
             if family == "communes":
                 terms.append("t.insee=%(q)s")
             where.append("(" + " OR ".join(terms) + ")")
-            parts.append(
-                f"SELECT '{family}' AS famille,t.id,{display_name(family, 't')} AS libelle FROM {self.source(family)} t WHERE {' AND '.join(where)}"
-            )
+            near = self.proximity_join(family, "%(longitude)s,%(latitude)s").format(radius="%(radius)s") if proximity else ""
+            parts.append(f"SELECT '{family}' AS famille,t.id,{display_name(family, 't')} AS libelle{distance} "
+                         f"FROM {self.source(family)} t{near} WHERE {' AND '.join(where)}")
         rows = self.rows(
             "SELECT * FROM ("
             + " UNION ALL ".join(parts)
-            + ") found ORDER BY libelle,famille,id OFFSET %(offset)s LIMIT %(limit)s",
+            + f") found ORDER BY {order}libelle,famille,id OFFSET %(offset)s LIMIT %(limit)s",
             args,
         )
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None}

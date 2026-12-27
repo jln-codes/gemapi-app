@@ -191,7 +191,7 @@
       input.value = api.initialFieldValue(family, field, record, today) ?? "";
       initial.set(field.name, input.value);
       if (field.reference) api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
-        live, report, undefined, {...options, searchable: api.capabilities.has(field.reference), label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
+        live, report, undefined, {...options, searchable: api.capabilities.has(field.reference), proximity: api.capabilities.has(field.reference), label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
     }
     return initial;
   }
@@ -422,12 +422,14 @@
       type.name = spec.typeName || "geometry_type";
       type.id = `${id}-${type.name}`; typeLabel.htmlFor = type.id;
       type.setAttribute("aria-labelledby", typeLabel.id);
-      const fixedType = node("output", "geometry-fixed-type");
-      fixedType.setAttribute("aria-labelledby", typeLabel.id);
-      label.append(typeLabel, type, fixedType);
+      label.append(typeLabel, type);
       block.append(label);
       const requirement = node("p", "help");
       requirement.dataset.role = "geometry-requirement";
+      if (["systemes","ah"].includes(descriptor.family)) {
+        block.firstElementChild.textContent = "Emprise (facultative)";
+        requirement.hidden = true;
+      } else if (descriptor.family === "digues") block.firstElementChild.textContent = "Tracé de la digue";
       block.append(requirement);
 
       const modeSelector = node("fieldset", "geometry-modes");
@@ -448,7 +450,6 @@
         modeOptions.append(choice);
       }
       modeSelector.append(modeOptions);
-      if (modeChoices.size > 1) block.append(modeSelector);
       const availableModes = new Set(modeChoices.keys());
       const modeStates = new Map([...modeChoices.keys()].map(mode => [mode, { visible: true, enabled: true }]));
       function setModeAvailability(availability, { locked = false } = {}) {
@@ -579,6 +580,10 @@
       }
       entry.append(canvas, component);
       block.append(entry);
+      if (modeChoices.size > 1) {
+        canvas.after(modeSelector);
+        modeSelector.after(component);
+      }
 
       const geometryStatus = node("p", "help");
       geometryStatus.dataset.role = spec.controls === "draft" ? "geometry-status" : "point-status";
@@ -593,14 +598,12 @@
 
       function setTypes(types) {
         type.replaceChildren(...types.map(value => {
-          const option = node("option", null, value);
+          const option = node("option", null, {Point:"Point",LineString:"Ligne",Polygon:"Surface"}[value]);
           option.value = value;
           return option;
         }));
         type.hidden = types.length < 2;
-        fixedType.hidden = types.length !== 1;
-        fixedType.defaultValue = types.length === 1 ? types[0] : "";
-        label.hidden = types.length === 0;
+        label.hidden = types.length < 2;
       }
       function setRequirement(required, allowMissingWhenInvalid = false) {
         requirement.textContent = !required ? "Géométrie facultative"

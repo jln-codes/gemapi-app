@@ -209,7 +209,7 @@
     }
     return {field, bind};
   }
-  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, searchable = !compact, label} = {}) {
+  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, searchable = !compact, label, proximity = false} = {}) {
     const search = document.createElement("input");
     search.type = "search";
     search.className = "entity-form__control";
@@ -220,7 +220,17 @@
       if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
     });
     const more = button("Suite des choix", () => load(offset));
-    input.after(search, more);
+    const nearControls = document.createElement("div");
+    const near = proximity && globalThis.PwaGeolocation?.isStandalone() && globalThis.FieldProximity
+      ? FieldProximity.mount(nearControls, () => { void load(0); }) : null;
+    const coverage = document.createElement("small");
+    coverage.hidden = true;
+    if (near) {
+      coverage.setAttribute("role","status");
+      nearControls.append(coverage);
+      for (const event of ["input","change"]) nearControls.addEventListener(event,event=>event.stopPropagation());
+      input.after(search,nearControls,more);
+    } else input.after(search,more);
     more.hidden = true;
     let generation = 0,
       offset = 0,
@@ -228,17 +238,26 @@
     async function load(start) {
       const seq = ++generation;
       try {
-        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start, ...(input.dataset.categorie ? {categorie:input.dataset.categorie}: {}) }));
+        const position = await near?.params(start > 0);
+        if (!isCurrent() || seq !== generation) return;
+        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start,
+          ...(input.dataset.categorie ? {categorie:input.dataset.categorie}: {}), ...position }));
         if (!isCurrent() || seq !== generation) return;
         const selected = [...input.selectedOptions].filter((o) => o.value);
         if (!start) {
           const empty = [...input.options].find(option => option.value === "");
           input.replaceChildren(...(empty ? [empty, ...selected] : selected));
         }
+        coverage.textContent = [
+          near?.enabled && result.partiel ? "Recherche limitée aux données du dossier terrain." : "",
+          near?.enabled && !result.items.length && !start ? "Aucun choix dans ce rayon." : "",
+        ].filter(Boolean).join(" ");
+        coverage.hidden = !coverage.textContent;
         for (const item of result.items) {
+          const text = item.label + (near ? FieldProximity.label(item.distance_m) : "");
           const prior = [...input.options].find((o) => o.value === item.id);
-          if (prior) prior.textContent = item.label;
-          else input.add(new Option(item.label, item.id));
+          if (prior) prior.textContent = text;
+          else input.add(new Option(text, item.id));
         }
         offset = result.suite;
         if (result.suite !== null || search.value) search.hidden = false;

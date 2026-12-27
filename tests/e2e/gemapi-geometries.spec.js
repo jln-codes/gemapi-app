@@ -220,7 +220,7 @@ for (const kind of ["Point", "LineString", "Polygon"])
   });
 
 for (const kind of ["LineString", "Polygon"])
-  test("Dessin annulé et remplacement par tracking · " + kind, async ({ page }) => {
+  test("Dessin annulé et remplacement par tracking · " + kind, async ({ page }, info) => {
     const { form, type, draw, writes, save } = await start(page, true, {
       type: "Point",
       coordinates: [2.6, 48.2],
@@ -231,9 +231,9 @@ for (const kind of ["LineString", "Polygon"])
     await draw.click();
     await expect(page.locator("#editor-panel")).toBeHidden();
     await cancel(page).click();
-    const gps = page.locator("[data-gps-owner=desordres]");
-    await expect(gps.locator("[data-gps=start]")).toBeEnabled();
-    await gps.locator("[data-gps=start]").click();
+    const gps = page.locator(".gps-geometry-tracking[data-gps-owner=desordres]");
+    await expect(form.locator("[data-gps=start]")).toBeEnabled();
+    await form.locator("[data-gps=start]").click();
     await expect(page.locator("#editor-panel")).toBeHidden();
     await expect(page.locator("#map")).toHaveJSProperty("inert", false);
     await expect(page.locator(".app-header")).toHaveJSProperty("inert", true);
@@ -249,13 +249,15 @@ for (const kind of ["LineString", "Polygon"])
     await sample(page, "watches", 0, 2.61);
     if (kind === "Polygon") await sample(page, "watches", 0, 2.63);
     expect(await page.evaluate(() => window.watches.length)).toBe(1);
+    if (process.env.GEMAPI_BROWSER_RESULTS && kind === "LineString")
+      await page.screenshot({path:info.outputPath("tracking-gps-actif-paysage.png")});
     await gps.locator("[data-gps=pause]").click();
     await page.setViewportSize({ width: 390, height: 844 });
     await gps.locator("[data-gps=finish]").click();
     await gps.locator("[data-gps=confirm]").click();
     await expect(form).toBeVisible();
     // Annuler un deuxième relevé doit rendre le premier, entièrement validé.
-    await gps.locator("[data-gps=start]").click();
+    await form.locator("[data-gps=start]").click();
     await gps.locator("[data-gps=cancel]").click();
     const g = await save();
     expect(g.type).toBe(kind);
@@ -409,14 +411,14 @@ for (const [family, kind] of [
     if (["ah_ouvrage", "ah_stockage", "digues"].includes(family)) {
       await expect(type).toBeHidden();
       await expect(type.locator("option")).toHaveCount(1);
-      await expect(form.locator(".entity-form__geometry-fixed-type")).toBeVisible();
+      await expect(form.locator(".entity-form__geometry-fixed-type")).toHaveCount(0);
     } else {
       await type.selectOption(kind);
     }
     await expect(type).toHaveValue(kind);
     await expect(form.getByRole("button", { name: "Utiliser ma position" })).toBeHidden();
-    const gps = page.locator("[data-gps-owner=" + family + "]");
-    await gps.locator("[data-gps=start]").click();
+    const gps = page.locator(".gps-geometry-tracking[data-gps-owner=" + family + "]");
+    await form.locator("[data-gps=start]").click();
     await sample(page, "watches", 0, 2.6);
     await sample(page, "watches", 0, 2.61);
     if (kind === "Polygon") await sample(page, "watches", 0, 2.63);

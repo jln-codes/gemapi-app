@@ -153,8 +153,8 @@ test("filtre communal, tronçons, aménagements et archives depuis Carte", async
   expect((await lookup).status()).toBe(200);
   await expect(choices).toHaveCount(1);
   await choices.first().check();
-  const filtered = page.waitForRequest(r => r.method() === "GET" && r.url().includes("bbox=") && r.url().includes("commune="+code));
-  await form.locator("#search-commune-apply").click();
+  const filtered = page.waitForRequest(r => r.method() === "GET" && r.url().includes("/api/consultation/recherche?") && r.url().includes("commune="+code));
+  await form.getByRole("button",{name:"Rechercher",exact:true}).click();
   await filtered;
   await expect(page.locator("#sig-import")).toBeHidden();
   await expect(form.locator('input[type=file]')).toHaveCount(0);

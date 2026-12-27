@@ -68,7 +68,6 @@
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
-      controls.methods.classList.toggle("has-own-drawing",Boolean(effective()));
       adjust.hidden = !effective() || effective()?.type === "GeometryCollection" || !available();
       if (appendButton) {
         const type = controls.type.value;
@@ -149,7 +148,7 @@
     controls.block.append(ownGeometryActions);
     const adjust = button("Ajuster les sommets", () => editShape("adjust", effective(), adjust));
     adjust.classList.add("entity-form__button");
-    controls.draw.after(adjust);
+    ownGeometryActions.append(adjust);
     const draw = EntityGeometryDraft.create({
       map,
       L,
@@ -252,6 +251,7 @@
       erase = button(rootExtent ? "Effacer l’emprise déclarée" : "Effacer la géométrie propre", () => {
         if (effective() && mayErase() && confirm(rootExtent ? "Effacer l’emprise déclarée de cet objet ?" : "Effacer la géométrie propre de cet objet ?")) commit(null);
       });
+      erase.classList.add("terrain-sheet__destructive");
       ownGeometryActions.append(erase);
       if (["desordres","observations"].includes(key)) {
         originNotice = document.createElement("p");

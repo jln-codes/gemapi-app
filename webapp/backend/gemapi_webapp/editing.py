@@ -130,14 +130,14 @@ def describe(db, key):
     return result
 
 
-def options(db, key, field, query, offset, selected, *, descriptor=None, category=None):
+def options(db, key, field, query, offset, selected, *, descriptor=None, category=None, proximity=None):
     ref = next((c["reference"] for c in (descriptor if descriptor is not None else describe(db, key)) if c["name"] == field), None)
     if not ref:
         fail(404, "Sélecteur inconnu.")
-    return db.rows(*option_query(db, ref, query, offset, selected, proof=descriptor is not None, category=category))
+    return db.rows(*option_query(db, ref, query, offset, selected, proof=descriptor is not None, category=category, proximity=proximity))
 
 
-def option_query(db, ref, query, offset, selected, *, proof, category=None):
+def option_query(db, ref, query, offset, selected, *, proof, category=None, proximity=None):
     # Références validées par le DDL installé, sans accepter de table cliente.
     from .database import quote_identifier
 
@@ -168,12 +168,21 @@ def option_query(db, ref, query, offset, selected, *, proof, category=None):
     if proof:
         reference_join = f"JOIN {db.schema}.{quote_identifier(ref)} original ON original.id=t.id"
         projection += ", encode(sha256(record_send(original) || xidsend(original.xmin)), 'hex') AS revision"
+    nearby = distance_order = ""
+    if proximity and selected is None:
+        if ref not in FAMILIES:
+            fail(422, "La recherche par proximité est réservée aux objets cartographiques.")
+        nearby = db.proximity_join(ref, "%s,%s").format(radius="%s")
+        projection += ", near.distance_m"
+        distance_order = "near.distance_m,"
+    else:
+        proximity = ()
     return (
         f"""SELECT t.id::text AS id, coalesce({title},t.id::text) AS label {projection}
-        FROM {source} t {reference_join} WHERE (%s::text IS NULL OR t.id::text=%s)
+        FROM {source} t {reference_join}{nearby} WHERE (%s::text IS NULL OR t.id::text=%s)
         AND (strpos(lower(coalesce({title},'')),lower(%s))>0 OR t.id::text=%s) {condition}
-        ORDER BY 2,1 OFFSET %s LIMIT 51""",
-        (selected, selected, query, query, *params, offset),
+        ORDER BY {distance_order}2,1 OFFSET %s LIMIT 51""",
+        (*proximity, selected, selected, query, query, *params, offset),
     )
 
 
@@ -392,8 +401,6 @@ def validation(db, key, values, previous, context):
 
 def save(db, key, identifier, body, revision, *, evidence, native_copy=None):
     values = body.champs
-    if key in ("systemes", "ah") and "geom" in values and body.contexte != "bureau":
-        fail(422, "La modification de l’emprise patrimoniale relève du bureau.")
     heriter_parent = body.heriter_parent
     creation_id = body.creation_id
     revalider_decoupage = body.revalider_decoupage
