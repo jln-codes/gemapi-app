@@ -3,6 +3,8 @@ const {enterSession} = require("./fixtures/session-login");
 const {closeTestSession} = require("./fixtures/close-test-session");
 const {servePublicBasemaps} = require("./fixtures/public-basemaps");
 const {writeFile} = require("node:fs/promises");
+const groups = ["Suivi du patrimoine","Prestations","Composants du patrimoine","Digues et tronçons",
+  "Aménagements hydrauliques","Milieux naturels","Cours d’eau","Territoire","Fonds de carte"];
 
 // Centres et emprises projetées de reference/montagny/scenes.json, charte v0.1.0.
 const scenes = [
@@ -75,7 +77,21 @@ test("Cinq scènes communes, classification, fonds, thèmes et PWA", async ({pag
   const legend=page.locator("#map-legend");
   await expect(legend.getByText("Suivi du patrimoine",{exact:true})).toBeVisible();
   expect(await legend.locator("#legend-business-layers > details > summary").allTextContents()).toEqual(
-    ["Suivi du patrimoine","Prestations","Patrimoine secondaire","Patrimoine structurant"]);
+    groups);
+  await expect(legend.locator(".legend-external-group details > summary")).toHaveText(["Météorologie","Hydrométrie"]);
+  expect(await legend.locator("#legend-business-layers > details").evaluateAll(sections =>
+    sections.map(section=>Array.from(section.querySelectorAll("input[data-map-layer], input[data-terr-visible]"))
+      .map(input=>input.dataset.mapLayer || input.closest("[data-terr-layer]").dataset.terrLayer))))
+    .toEqual([["desordres","observations"],["prestations"],
+      ["vegetation","parties_physiques","structures_constitutives","ouvrages_particuliers","reseaux_equipements",
+        "ouvrages_hydrauliques","equipements_mesure","cheminements"],
+      ["digues","troncons_virtuels","systemes"],["ah_sections","ah_ouvrage","ah_stockage","ah"],["milieux_naturels"],
+      ["cours_eau"],["masque","administratif","communes","bassin"],[]]);
+  const componentHeading = legend.getByText("Composants du patrimoine",{exact:true});
+  await componentHeading.click();
+  await expect(legend.locator('[data-map-layer="vegetation"]')).toBeHidden();
+  await componentHeading.click();
+  await expect(legend.locator('[data-map-layer="vegetation"]')).toBeChecked();
   await expect(legend.locator('[data-map-layer="prestations"]')).not.toBeChecked();
   await legend.locator('[data-map-layer="prestations"]').check();
   await legend.getByRole("radio",{name:"PLANIGNV2 raster",exact:true}).check();
@@ -84,13 +100,24 @@ test("Cinq scènes communes, classification, fonds, thèmes et PWA", async ({pag
   await page.locator("#toggle-map-legend").click();
   for (const [id,extent] of scenes) {
     await frame(page,extent);
-    if (id === "se") {
-      const labels = page.locator("#map .charter-map-label:visible > span[style*='color']");
-      await expect(labels.first()).toBeVisible();
-      expect(await labels.first().evaluate(node=>parseFloat(getComputedStyle(node).fontSize))).toBeCloseTo(8*96/72);
-    }
+    await expect(page.locator("#map .charter-map-label > span[style*='color']")).toHaveCount(0);
     await page.screenshot({path:info.outputPath(id+".png")});
   }
+  await frame(page,scenes[1][1]);
+  await page.evaluate(() => {
+    const pane = layer => layer.options?.pane;
+    const trace = Object.values(charterMap._layers).find(layer =>
+      pane(layer) === LeafletLayerOrder.paneFor("digues","LineString") && layer.getBounds);
+    charterMap.setView(trace.getBounds().getCenter(),17,{animate:false});
+  });
+  await expect(page.locator("#map .charter-map-label [data-family='digues']").first()).toBeVisible();
+  await expect(page.locator("#map .charter-map-label [data-family='troncons_virtuels']").first()).toBeVisible();
+  await expect(page.locator("#map .charter-map-label > span[style*='color']")).toHaveCount(0);
+  await frame(page,scenes[3][1]);
+  const component = page.locator(".leaflet-gemapi-ouvrages_particuliers_point-pane .charter-point-marker").first();
+  await component.hover();
+  await expect(page.locator(".leaflet-tooltip-pane .leaflet-tooltip")).toBeVisible();
+  await page.screenshot({path:info.outputPath("infobulle.png")});
   await page.locator("#toggle-map-legend").click();
   await legend.getByRole("button",{name:"Afficher les catégories · Désordres"}).click();
   for (const choice of await legend.locator("#legend-categories-desordres input").all()) await choice.check();
@@ -151,6 +178,8 @@ test("Cinq scènes communes, classification, fonds, thèmes et PWA", async ({pag
   await frame(mobile,scenes[3][1]);
   await mobile.screenshot({path:info.outputPath("pwa-portrait.png")});
   await mobile.locator("#toggle-map-legend").click();
+  await expect(mobile.locator("#legend-business-layers > details > summary")).toHaveText(groups);
+  await expect(mobile.locator("#map .charter-map-label > span[style*='color']")).toHaveCount(0);
   await expect(mobile.locator(".legend-external-group")).toBeHidden();
   await mobile.screenshot({path:info.outputPath("pwa-legende.png")});
   await mobile.close();

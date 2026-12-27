@@ -59,7 +59,7 @@
                 <label data-legend-category="parties_physiques"><input type="checkbox" data-layer-toggle="parties_physiques" checked><i class="line troncon"></i>Parties physiques</label>
               </div>
             <details id="legend-territories" open>
-              <summary>Contexte territorial</summary>
+              <summary></summary>
               <div id="legend-territory-controls">
                 <div data-terr-layer="masque">
                   <label><input type="checkbox" data-terr-visible checked>Masque extérieur</label>
@@ -93,25 +93,26 @@
                 </div>
               </div>
             </details>
-              <details id="legend-basemaps" open><summary>Fonds cartographiques</summary><div id="basemap-selector" class="basemap-selector"></div></details>
+              <details id="legend-basemaps" open><summary></summary><div id="basemap-selector" class="basemap-selector"></div></details>
               <div class="legend-external-group" data-capability="external-map-layers">
-                <div class="legend-rain-item">
-                  <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
-                  <div id="rain-controls" hidden>
-                    <div class="rain-selectors">
-                      <label>Méthode <select id="rain-method" disabled>
-                        <option value="thiessen">Thiessen</option><option value="idw">Interpolation IDW</option>
-                      </select></label>
-                      <label>Période <select id="rain-duration" aria-label="Durée du cumul pluviométrique">
-                        <option value="1">1 j</option><option value="3">3 j</option><option value="7">7 j</option><option value="15">15 j</option>
-                      </select></label>
+                <details open>
+                  <summary></summary>
+                  <div class="legend-rain-item">
+                    <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
+                    <div id="rain-controls" hidden>
+                      <div class="rain-selectors">
+                        <label>Méthode <select id="rain-method" disabled>
+                          <option value="thiessen">Thiessen</option><option value="idw">Interpolation IDW</option>
+                        </select></label>
+                        <label>Période <select id="rain-duration" aria-label="Durée du cumul pluviométrique">
+                          <option value="1">1 j</option><option value="3">3 j</option><option value="7">7 j</option><option value="15">15 j</option>
+                        </select></label>
+                      </div>
+                      <small id="rain-period"></small>
                     </div>
-                    <small id="rain-period"></small>
+                    <div id="rain-scale" aria-live="polite"></div>
+                    <p id="rain-status" class="environment-status" role="status"></p>
                   </div>
-                  <div id="rain-scale" aria-live="polite"></div>
-                  <p id="rain-status" class="environment-status" role="status"></p>
-                </div>
-                <div class="legend-live-external-group">
                   <div class="legend-weather-item">
                     <div class="legend-weather-header">
                       <label><input type="checkbox" data-layer-toggle="precipitations"><i class="weather"></i>Prévisions Météo-France</label>
@@ -128,8 +129,11 @@
                     <p id="weather-status" class="environment-status" role="status"></p>
                     <div id="weather-legend" class="weather-legend" aria-label="Légende météo" hidden></div>
                   </div>
+                </details>
+                <details open>
+                  <summary></summary>
                   <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
-                </div>
+                </details>
 
               </div>
             </div>

@@ -365,8 +365,9 @@ def _label_context(canvas, parts, fit, font):
         xs, ys = zip(*_vertices([(kind, coords)]))
         x = ((min(xs) + max(xs) + fit.width) / 2) * scale
         y = ((min(ys) + max(ys) + fit.height) / 2) * scale
-        size = float(labels["font_size"])
-        halo = float(labels["buffer"]["bufferSize"]) * mm
+        # Conserver les dimensions imprimées qualifiées avant les essais typographiques QGIS.
+        size = 8
+        halo = mm
         if kind == "Point":
             y += style["parts"][0]["size"]["value"] * mm / 2 + halo
         half = canvas.stringWidth(designation, font, size) / 2

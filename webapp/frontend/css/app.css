@@ -921,8 +921,7 @@ button.header-action:focus-visible {
   display: none;
 }
 
-.legend-live-external-group { display: grid; }
-.legend-live-external-group[hidden] { display: none; }
+.legend-external-group summary { cursor: pointer; font-weight: 650; }
 
 .legend-external-group label:has(> input[type="checkbox"]),
 .legend-lidar-item > label {
@@ -4781,7 +4780,6 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .create-menu-list summary { cursor: pointer; font-weight: 650; padding: .55rem .75rem; }
 .create-menu-list details button { display: block; width: 100%; padding-left: 1.6rem; }
 
-.legend-external-group:has(> .legend-rain-item) { grid-template-columns: minmax(0, 1fr); }
 .legend-rain-item { container-type: inline-size; min-width: 0; }
 .legend-rain-item #rain-controls { margin: .25rem 0; }
 .legend-rain-item select { font: inherit; min-width: 0; max-width: 100%; }

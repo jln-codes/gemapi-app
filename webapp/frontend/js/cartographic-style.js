@@ -6,6 +6,8 @@
 })(globalThis, function (charter) {
   "use strict";
   const families = new Map(charter.families.map(family => [family.id, family]));
+  const componentFamilies = new Set(charter.legend.groups.find(group =>
+    group.label === "Composants du patrimoine").families);
   const px = charter.backgrounds.css_px_per_mm;
   // Motifs du prototype Leaflet qualifié avec la charte, exprimés en pixels CSS.
   const dashes = {solid:null, dash:"8 5", dot:"2 4", "dash dot":"8 4 2 4"};
@@ -69,5 +71,5 @@
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 20" width="100%" height="100%" aria-hidden="true"><g stroke="${style.color}" stroke-width="${Math.min(style.weight,3)}"${dash} fill="${style.fill ? style.fillColor : "none"}" fill-opacity="${style.fillOpacity}">${shape}</g></svg>`;
   }
   function darkBackground(basemap) { return basemap?.id === "ign-ortho"; }
-  return {charter,px,family,dimension,symbol,pathStyle,haloStyle,marker,legendSymbol,darkBackground};
+  return {charter,px,family,dimension,symbol,pathStyle,haloStyle,marker,legendSymbol,darkBackground,componentFamilies};
 });

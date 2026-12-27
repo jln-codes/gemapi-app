@@ -69,24 +69,30 @@
     return layout;
   }
 
-  function addLabel(L, layer, key, feature) {
+  // Suspension temporaire des étiquettes des composants dans Carte et PWA.
+  // L’impression conserve les paramètres qualifiés en 02D.
+  const interactiveComponentLabels = false;
+  function addLabel(L, layer, key, feature, forPrint) {
+    const component = cartography.componentFamilies.has(key);
+    if (component && !forPrint && !interactiveComponentLabels) return;
     const {style, parts} = cartography.symbol(key,feature.geometry.type,feature.properties);
     const labels = style.labels;
+    const qualifiedPrint = component && forPrint;
     const name = feature.properties?.[labels.field_or_expression] || feature.properties?.libelle;
     if (!labels.enabled || !name) return;
-    const text = document.createElement("span"); text.textContent = name;
-    text.style.fontSize = `${Number(labels.font_size)*96/72}px`;
+    const text = document.createElement("span"); text.textContent = name; text.dataset.family = key;
+    text.style.fontSize = `${Number(qualifiedPrint ? 8 : labels.font_size)*96/72}px`;
     if (labels.color) text.style.color = labels.color;
     if (labels.buffer?.bufferDraw === "1") {
       const rgba = labels.buffer.bufferColor.split(",").slice(0,4).map(Number);
-      text.style.webkitTextStroke = `${2*Number(labels.buffer.bufferSize)*cartography.px}px rgba(${rgba.slice(0,3).join(",")},${rgba[3]/255})`;
+      text.style.webkitTextStroke = `${2*Number(qualifiedPrint ? 1 : labels.buffer.bufferSize)*cartography.px}px rgba(${rgba.slice(0,3).join(",")},${rgba[3]/255})`;
       text.style.paintOrder = "stroke fill";
     }
     const aroundPoint = labels.placement === "around_point";
     const offset = aroundPoint ? [0,-cartography.marker(parts[0]).size/2-3] : [0,0];
     const tooltip = L.tooltip({permanent:true,interactive:false,direction:aroundPoint?"top":"center",offset,pane:"gemapi-labels",
       className:"charter-map-label"}).setContent(text);
-    const maxScale = Number(labels.scale_visibility?.scaleMax || Infinity);
+    const maxScale = qualifiedPrint ? Infinity : Number(labels.scale_visibility?.scaleMax || Infinity);
     let target;
     function update() {
       if (!target) return;
@@ -116,10 +122,10 @@
       target = null;
     });
   }
-  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = false, dark = false, labels = true, classify = true} = {}) {
+  function businessLayer(L, key, feature, {selected = false, interactive = true, onEachFeature, urgency = false, dark = false, labels = true, forPrint = false, classify = true} = {}) {
     if (feature.geometry.type === "GeometryCollection") {
       return L.featureGroup(feature.geometry.geometries.map(geometry =>
-        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency,dark,labels,classify})));
+        businessLayer(L,key,{...feature,geometry},{selected,interactive,onEachFeature,urgency,dark,labels,forPrint,classify})));
     }
     const type = feature.geometry.type;
     const pane = selected ? "gemapi-selection" : globalThis.LeafletLayerOrder.paneFor(key,type);
@@ -139,7 +145,7 @@
     const parts = background ? [background,main] : [main];
     if (key === "troncons_virtuels") parts.push(...tronconMarkers(L,feature,pane,interactive,onEachFeature));
     const group = L.featureGroup(parts);
-    if (labels && typeof document !== "undefined") addLabel(L,group,key,feature);
+    if (labels && typeof document !== "undefined") addLabel(L,group,key,feature,forPrint);
     return group;
   }
   function symbolsHtml(key,types,properties={},options={}) {

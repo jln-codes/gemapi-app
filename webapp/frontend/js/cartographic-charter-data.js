@@ -1,8 +1,8 @@
 /* Généré par scripts/check_cartographic_charter.py --write-js. */
 (function(root){
   const data = {
-  "version": "0.1.1",
-  "status": "validee",
+  "version": "0.1.2-draft.2",
+  "status": "provisoire",
   "families": [
     {
       "id": "desordres",
@@ -751,7 +751,7 @@
     {
       "id": "vegetation",
       "label": "Végétation",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -804,19 +804,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "8.5",
             "font_unit": "Point",
             "color": "#3D8751",
             "placement": "around_point",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.7",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -861,13 +869,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -910,19 +926,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "9",
             "font_unit": "Point",
             "color": "#3D8751",
             "placement": "polygon",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.8",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "20000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -956,7 +980,7 @@
     {
       "id": "parties_physiques",
       "label": "Parties physiques",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1005,13 +1029,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1054,19 +1086,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "9",
             "font_unit": "Point",
             "color": "#BC9769",
             "placement": "polygon",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.8",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "20000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1093,7 +1133,7 @@
     {
       "id": "structures_constitutives",
       "label": "Structures constitutives",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1142,13 +1182,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1191,19 +1239,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "9",
             "font_unit": "Point",
             "color": "#866F60",
             "placement": "polygon",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.8",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "20000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1230,7 +1286,7 @@
     {
       "id": "ouvrages_particuliers",
       "label": "Ouvrages particuliers",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1283,19 +1339,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "8.5",
             "font_unit": "Point",
             "color": "#D49529",
             "placement": "around_point",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.7",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1340,13 +1404,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1389,19 +1461,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "9",
             "font_unit": "Point",
             "color": "#D49529",
             "placement": "polygon",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.8",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "20000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1435,7 +1515,7 @@
     {
       "id": "reseaux_equipements",
       "label": "Réseaux et équipements",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1488,19 +1568,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "8.5",
             "font_unit": "Point",
             "color": "#007F70",
             "placement": "around_point",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.7",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1545,13 +1633,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1594,19 +1690,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "9",
             "font_unit": "Point",
             "color": "#007F70",
             "placement": "polygon",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.8",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "20000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1640,7 +1744,7 @@
     {
       "id": "ouvrages_hydrauliques",
       "label": "Ouvrages hydrauliques",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1693,19 +1797,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "8.5",
             "font_unit": "Point",
             "color": "#929292",
             "placement": "around_point",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.7",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1750,13 +1862,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1799,19 +1919,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "9",
             "font_unit": "Point",
             "color": "#929292",
             "placement": "polygon",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.8",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "20000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1845,7 +1973,7 @@
     {
       "id": "equipements_mesure",
       "label": "Équipements de mesure",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1896,19 +2024,27 @@
             "enabled": true,
             "field_or_expression": "designation",
             "expression": false,
-            "font_size": "8",
+            "font_size": "8.5",
             "font_unit": "Point",
             "color": "#C9529E",
             "placement": "around_point",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.7",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -1928,7 +2064,7 @@
     {
       "id": "cheminements",
       "label": "Cheminements",
-      "group": "Patrimoine secondaire",
+      "group": "Composants du patrimoine",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -1976,13 +2112,21 @@
             "placement": "line",
             "buffer": {
               "bufferDraw": "1",
-              "bufferSize": "1",
+              "bufferSize": "0.65",
               "bufferSizeUnits": "MM",
               "bufferColor": "255,255,255,255"
             },
             "scale_visibility": {
-              "scaleVisibility": "0"
-            }
+              "scaleVisibility": "1",
+              "scaleMax": "15000",
+              "scaleMin": "0"
+            },
+            "font_family": "Arial Black",
+            "font_weight": 75,
+            "font_fallbacks": [
+              "DejaVu Sans",
+              "Sans Serif"
+            ]
           },
           "scale_visibility": false,
           "min_scale": "100000000",
@@ -2002,7 +2146,7 @@
     {
       "id": "troncons_virtuels",
       "label": "Tronçons",
-      "group": "Patrimoine structurant",
+      "group": "Digues et tronçons",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2129,7 +2273,7 @@
     {
       "id": "digues",
       "label": "Digues",
-      "group": "Patrimoine structurant",
+      "group": "Digues et tronçons",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2223,7 +2367,7 @@
     {
       "id": "systemes",
       "label": "Emprises des systèmes d’endiguement",
-      "group": "Patrimoine structurant",
+      "group": "Digues et tronçons",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2286,7 +2430,7 @@
     {
       "id": "ah_sections",
       "label": "Cours d’eau AH",
-      "group": "Patrimoine structurant",
+      "group": "Aménagements hydrauliques",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2345,7 +2489,7 @@
     {
       "id": "ah_ouvrage",
       "label": "Ouvrages AH",
-      "group": "Patrimoine structurant",
+      "group": "Aménagements hydrauliques",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2404,7 +2548,7 @@
     {
       "id": "ah_stockage",
       "label": "Zones de stockage AH",
-      "group": "Patrimoine structurant",
+      "group": "Aménagements hydrauliques",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2467,7 +2611,7 @@
     {
       "id": "ah",
       "label": "Emprises des aménagements hydrauliques",
-      "group": "Patrimoine structurant",
+      "group": "Aménagements hydrauliques",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2527,7 +2671,7 @@
     {
       "id": "milieux_naturels",
       "label": "Milieux naturels",
-      "group": "Patrimoine structurant",
+      "group": "Milieux naturels",
       "editions": [
         "gemapi"
       ],
@@ -2622,7 +2766,7 @@
     {
       "id": "cours_eau",
       "label": "Cours d’eau",
-      "group": "Patrimoine structurant",
+      "group": "Cours d’eau",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2716,7 +2860,7 @@
     {
       "id": "contour_administratif",
       "label": "Contour administratif",
-      "group": "Contexte territorial",
+      "group": "Territoire",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2775,7 +2919,7 @@
     {
       "id": "bassin_hydrographique",
       "label": "Bassin hydrographique",
-      "group": "Contexte territorial",
+      "group": "Territoire",
       "editions": [
         "gemapi"
       ],
@@ -2831,7 +2975,7 @@
     {
       "id": "communes",
       "label": "Communes",
-      "group": "Contexte territorial",
+      "group": "Territoire",
       "editions": [
         "gemapi",
         "seah-suivi"
@@ -2909,7 +3053,7 @@
         ]
       },
       {
-        "label": "Patrimoine secondaire",
+        "label": "Composants du patrimoine",
         "families": [
           "vegetation",
           "parties_physiques",
@@ -2922,29 +3066,44 @@
         ]
       },
       {
-        "label": "Patrimoine structurant",
+        "label": "Digues et tronçons",
         "families": [
-          "troncons_virtuels",
           "digues",
-          "systemes",
+          "troncons_virtuels",
+          "systemes"
+        ]
+      },
+      {
+        "label": "Aménagements hydrauliques",
+        "families": [
           "ah_sections",
           "ah_ouvrage",
           "ah_stockage",
-          "ah",
-          "milieux_naturels",
+          "ah"
+        ]
+      },
+      {
+        "label": "Milieux naturels",
+        "families": [
+          "milieux_naturels"
+        ]
+      },
+      {
+        "label": "Cours d’eau",
+        "families": [
           "cours_eau"
         ]
       },
       {
-        "label": "Contexte territorial",
+        "label": "Territoire",
         "families": [
           "contour_administratif",
-          "bassin_hydrographique",
-          "communes"
+          "communes",
+          "bassin_hydrographique"
         ]
       },
       {
-        "label": "Fonds cartographiques",
+        "label": "Fonds de carte",
         "families": []
       }
     ],
@@ -3357,7 +3516,12 @@
         "ah_stockage"
       ]
     },
-    "css_px_per_mm": 3.7795275590551185
+    "css_px_per_mm": 3.7795275590551185,
+    "ign_epure_qgis": {
+      "native_max_zoom": 18,
+      "duplicate_distance_mm": 32,
+      "label_margin_mm": 0.7
+    }
   }
 };
   if(typeof module === 'object' && module.exports) module.exports = data;

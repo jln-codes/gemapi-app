@@ -393,7 +393,7 @@
       }
       for (const feature of [...rivers,...snapshot.features].sort((a,b) =>
         order.indexOf(a.properties.famille)-order.indexOf(b.properties.famille))) {
-        globalScope.MapLayerControls.businessLayer(L,feature.properties.famille,feature,{interactive:false,urgency:true,dark:globalScope.CartographicStyle.darkBackground(basemap)}).addTo(printMap);
+        globalScope.MapLayerControls.businessLayer(L,feature.properties.famille,feature,{interactive:false,forPrint:true,urgency:true,dark:globalScope.CartographicStyle.darkBackground(basemap)}).addTo(printMap);
       }
       info.insertBefore(createScaleBar(doc,printMap,mapContainer.clientWidth), attribution);
       if (basemap) {

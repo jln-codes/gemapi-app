@@ -1,9 +1,7 @@
 /* Raccordement en lecture de la Carte Leaflet au modèle commun. */
 (() => {
   "use strict";
-  const groups = Object.fromEntries(CartographicStyle.charter.legend.groups.filter(group => group.families.length)
-    .map(group => [group.label,Object.fromEntries(group.families.filter(key=> !["contour_administratif","bassin_hydrographique"].includes(key))
-      .map(key=>[key,CartographicStyle.family(key).label]))]));
+  const {groups, app_final:externalGroups} = CartographicStyle.charter.legend;
   const createGroups = {
     "Suivi":["desordres","observations","photos"],
     "Interventions":["prestations"],
@@ -228,7 +226,7 @@
     const toolsToggle = toolsMenu.querySelector("#toggle-tools-menu");
     const toolsList = toolsMenu.querySelector("#tools-menu-list");
     const printDialog = MapPrint.createDialog({
-      L, getBasemap, order:Object.values(groups).flatMap(Object.keys),
+      L, getBasemap, order:groups.flatMap(group => group.families),
       getContext:() => !identity?.local && !field.local && !PwaGeolocation.isStandalone() ? identity?.context : null,
       read:(url,signal) => read(url,signal,{onlineOnly:true}),
       hydroUrl:() => catalogue.get("cours_eau")?.couche,
@@ -663,23 +661,35 @@
     const legendHost = $("#legend-business-layers"), territoryControls = $("#legend-territory-controls");
     const tronconLabel = $('[data-legend-category="parties_physiques"]');
     function buildLegend() {
-      territoryControls.insertBefore(territoryControls.querySelector('[data-terr-layer="administratif"]'),territoryControls.querySelector('[data-terr-layer="bassin"]'));
-      for (const [title,entries] of Object.entries(groups)) {
-        const section = title === "Contexte territorial" ? territoryControls : document.createElement("details");
-        if (section !== territoryControls) {
-          const heading = document.createElement("summary");
-          section.open = true; heading.textContent = title; section.append(heading); legendHost.append(section);
-        }
-        for (const [key,label] of Object.entries(entries)) {
+      const terrainRows = {
+        contour_administratif: territoryControls.querySelector('[data-terr-layer="administratif"]'),
+        bassin_hydrographique: territoryControls.querySelector('[data-terr-layer="bassin"]'),
+      };
+      for (const {label:title,families} of groups) {
+        const territory = families.includes("communes");
+        const section = territory ? $("#legend-territories") : !families.length
+          ? $("#legend-basemaps") : document.createElement("details");
+        const heading = section.querySelector("summary") || document.createElement("summary");
+        heading.textContent = title;
+        section.open = true;
+        section.prepend(heading);
+        legendHost.append(section);
+        const rows = territory ? territoryControls : section;
+        for (const key of families) {
+          if (terrainRows[key]) {
+            rows.append(terrainRows[key]);
+            continue;
+          }
+          const label = CartographicStyle.family(key).label;
           const group = L.layerGroup();
           let row, toggle;
           if (key === "parties_physiques") {
-            section.append(tronconLabel);
+            rows.append(tronconLabel);
             toggle = tronconLabel.querySelector("input");
             toggle.checked = false;
           } else {
             ({label:row,toggle} = MapLayerControls.createBusinessLayerToggle({map,layer:group,label,
-              geometryTypes:shapes(key),category:key,symbolClass:"",checked:false,container:section}));
+              geometryTypes:shapes(key),category:key,symbolClass:"",checked:false,container:rows}));
           }
           toggle.dataset.mapLayer = key;
           toggle.onchange = () => {
@@ -701,6 +711,9 @@
             }
           }
         }
+      }
+      for (const [index,heading] of [...document.querySelectorAll(".legend-external-group details > summary")].entries()) {
+        heading.textContent = externalGroups[index];
       }
     }
     buildLegend();

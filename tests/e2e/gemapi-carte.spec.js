@@ -31,13 +31,13 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   await expect(layers).toHaveCount(21);
   await expect(page.locator('[data-map-layer="reseaux_equipements"]')).toHaveCount(1);
   const division = page.locator("#legend-business-layers > details")
-    .filter({has:page.getByText("Patrimoine structurant",{exact:true})});
+    .filter({has:page.getByText("Digues et tronçons",{exact:true})});
   expect(await division.locator("[data-map-layer]").evaluateAll(nodes=>nodes.map(n=>n.dataset.mapLayer)))
-    .toEqual(["troncons_virtuels","digues","systemes","ah_sections","ah_ouvrage","ah_stockage","ah","milieux_naturels","cours_eau"]);
+    .toEqual(["digues","troncons_virtuels","systemes"]);
   expect(await layers.evaluateAll(nodes => nodes.filter(n=>n.checked).map(n=>n.dataset.mapLayer).sort()))
     .toEqual(["ah","ah_ouvrage","ah_sections","ah_stockage","cheminements","cours_eau","desordres","digues","equipements_mesure","milieux_naturels","observations","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","systemes","troncons_virtuels","vegetation"]);
   const elements = page.locator("#legend-business-layers > details")
-    .filter({has:page.getByText("Patrimoine secondaire",{exact:true})});
+    .filter({has:page.getByText("Composants du patrimoine",{exact:true})});
   expect(await elements.locator("[data-map-layer]").evaluateAll(nodes => nodes.map(n=>n.dataset.mapLayer).sort()))
     .toEqual(["cheminements","equipements_mesure","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","vegetation"]);
   // La légende est interactive pendant le chargement des géométries.

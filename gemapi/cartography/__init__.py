@@ -1,4 +1,4 @@
-"""Référentiel cartographique 0.1.1 embarqué, commun aux supports App."""
+"""Référentiel cartographique 0.1.2-draft.2 embarqué, commun aux supports App."""
 import json
 from pathlib import Path
 
