@@ -305,11 +305,12 @@ test("PARCOURS-02 · constat complet hors connexion depuis une digue", async ({p
   const group = page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
   await expect(group.locator("summary")).toBeVisible({timeout:30000});
   await group.locator("summary").click();
-  await group.getByRole("button",{name:"Créer · Désordres",exact:true}).click();
+  await group.getByRole("button",{name:"Désordre",exact:true}).click();
   const form = page.locator("#terrain-edition");
   await expect(form.locator('[name=designation]')).toBeVisible();
   await expect(form.getByRole("combobox",{name:"Saisie",exact:true})).toHaveCount(0);
   await expect(form.locator('[name=valid]')).toHaveValue("false");
+  await expect(form.locator('[name=valid]')).toBeHidden();
   await form.locator('[name=designation]').fill("Constat parcours terrain");
   await form.getByLabel("Ajouter une première observation",{exact:true}).check();
   await form.locator('[name=first_designation]').fill("Première observation terrain");

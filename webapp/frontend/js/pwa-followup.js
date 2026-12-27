@@ -123,7 +123,9 @@
     const key = data.famille;
     const prestation = key === "prestations";
     const disorder = key === "desordres";
-    const title = prestation ? "Prestation" : disorder ? "Désordre" : CartographicStyle.componentFamilies.has(key)
+    const component = CartographicStyle.componentFamilies.has(key);
+    const existingFooter = disorder || prestation || component;
+    const title = prestation ? "Prestation" : disorder ? "Désordre" : component
       ? "Patrimoine" : familyLabel(key) || "Patrimoine";
     const sheet = node("article", "terrain-sheet");
     sheet.id = view.element.id;
@@ -133,16 +135,21 @@
     header.querySelector("button").dataset.role = "close";
     sheet.append(header, scroll);
     const footer = node("footer", "terrain-sheet__footer");
-    if (onAdd) {
+    if (onAdd && existingFooter) {
       const addObservation = button(disorder ? "＋ Ajouter une observation" : "＋ Observation", onAdd, "terrain-sheet__primary");
       addObservation.setAttribute("aria-label","Ajouter une observation");
       footer.append(addObservation);
     }
-    if (onPhoto) footer.append(button("＋ Ajouter une photo", onPhoto, "terrain-sheet__primary"));
+    if (onPhoto && existingFooter) footer.append(button("＋ Ajouter une photo", onPhoto, "terrain-sheet__primary"));
     if (onAssociate) footer.append(button("Associer",onAssociate,"terrain-sheet__outline"));
-    const additions = otherActions?.length && !history
+    const contextualActions = [...(otherActions || [])];
+    if (!existingFooter) {
+      if (onAdd) contextualActions.unshift(button("Observation",onAdd));
+      if (onPhoto) contextualActions.push(button("Photographie",onPhoto));
+    }
+    const additions = contextualActions.length && !history
       ? disclosure("Ajouter à cette fiche", node("div","terrain-sheet__addition-list")) : null;
-    additions?.lastElementChild.append(...otherActions);
+    additions?.lastElementChild.append(...contextualActions);
     if (footer.childElementCount) sheet.append(footer);
     if (!history) scroll.append(overview(data, createBasemap, map, signal));
     const content = node("div", "terrain-sheet__content");

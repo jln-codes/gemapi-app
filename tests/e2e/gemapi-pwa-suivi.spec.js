@@ -218,6 +218,8 @@ test("recherche de terrain à proximité et choix du rattachement sans préséle
   await sheet.getByText("Ajouter à cette fiche",{exact:true}).click();
   const contextual = sheet.locator(".terrain-sheet__addition-list");
   await expect(contextual.getByRole("button").first()).toBeVisible();
+  await expect(contextual.getByRole("button",{name:"Observation",exact:true})).toBeVisible();
+  await expect(sheet.locator(".terrain-sheet__footer")).toHaveCount(0);
   await expect(contextual).not.toContainText("Créer ·");
   await contextual.evaluate(list => list.scrollIntoView({block:"start"}));
   await capture(info,page,"digue-ajouts-contextuels");

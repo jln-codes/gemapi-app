@@ -204,6 +204,10 @@
 
 .terrain-sheet__addition-list { display: grid; }
 .terrain-sheet__addition-list > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
   min-height: 2.75rem;
   padding: .45rem .25rem;
   text-align: left;
@@ -212,5 +216,14 @@
   background: transparent;
   color: var(--app-green-dark);
 }
-.terrain-sheet__addition-list > button::after { content: "›"; float: right; }
+.terrain-sheet__addition-list > button::after {
+  content: "";
+  width: .38rem;
+  height: .38rem;
+  flex: none;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  margin-right: .25rem;
+  transform: rotate(45deg);
+}
 .terrain-sheet--edit button.terrain-sheet__destructive { color: var(--app-danger, #a62020); }
