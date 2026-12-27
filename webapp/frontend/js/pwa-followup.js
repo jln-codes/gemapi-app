@@ -19,6 +19,7 @@
   function toolbar(title, back, signal, modify) {
     const header = node("header", "terrain-sheet__bar");
     back.textContent = "←";
+    back.dataset.role = "close";
     back.setAttribute("aria-label", "Retour");
     const connection = node("span", "terrain-sheet__connection");
     const network = document.querySelector("#network-status");
