@@ -73,7 +73,9 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await sheet.getByRole("button",{name:"Retour"}).click();
   await expect(sheet.locator(".terrain-sheet__last")).toContainText("Suivi récent");
   await sheet.locator(".terrain-sheet__path button").last().click();
-  await page.locator("#map-read-detail").getByRole("button",{name:"Ajouter une observation",exact:true}).click();
+  const patrimony = page.locator("#map-read-detail");
+  await patrimony.getByText("Ajouter à cette fiche",{exact:true}).click();
+  await patrimony.locator(".terrain-sheet__addition-list").getByRole("button",{name:"Observation",exact:true}).click();
   await expect(form.locator(".terrain-sheet__urgent-field")).toBeHidden();
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await form.locator('input[aria-label="Galerie"]').setInputFiles(["demo/photos/photo_4x3.jpg","demo/photos/photo_16x9.jpg"]);
