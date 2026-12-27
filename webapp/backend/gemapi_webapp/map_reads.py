@@ -592,11 +592,13 @@ class MapReader:
             {"id": identifier},
         )
 
-    def relations(self, family, identifier, offset, limit):
+    def relations(self, family, identifier, offset, limit, chronological=False):
         parts = []
 
         def add(target, join, predicate, nature):
             order = "NULL::date"
+            if chronological and target == "observations" and nature == "Enfant direct":
+                order = "t.date_observation"
             if target == "photos":
                 order = (f"coalesce(t.date_photo, (SELECT date_observation FROM {self.schema}.observations WHERE id=t.observation_id),"
                          f" (SELECT date_fin FROM {self.schema}.prestations WHERE id=t.prestation_id))")
@@ -637,10 +639,11 @@ class MapReader:
                 add(target, "", predicate, "Rattachement indirect")
         if not parts:
             return {"items": [], "suite": None}
+        order = "CASE WHEN famille='observations' AND bool_or(nature='Enfant direct') THEN 0 ELSE 1 END," if chronological else ""
         rows = self.rows(
             "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens FROM ("
             + " UNION ALL ".join(parts)
-            + ") links GROUP BY famille,id,libelle,ordre ORDER BY famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
+            + f") links GROUP BY famille,id,libelle,ordre ORDER BY {order}famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
             {"id": identifier, "offset": offset, "limit": limit + 1},
         )
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None,

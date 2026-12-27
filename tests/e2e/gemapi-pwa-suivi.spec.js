@@ -1,0 +1,186 @@
+const {test, expect} = require("@playwright/test");
+const {closeTestSession} = require("./fixtures/close-test-session");
+const {prepare} = require("./fixtures/prepare-field");
+const {servePublicBasemaps} = require("./fixtures/public-basemaps");
+
+const disorder = "00000000-0000-4000-8000-000000000810";
+const empty = "00000000-0000-4000-8000-000000000842";
+const detail = id => "/carte?entity=desordres&id=" + id;
+test.skip(!process.env.GEMAPI_TEST_PASSWORD,"Base 911 jetable requise.");
+test.afterEach(closeTestSession);
+test.beforeEach(async ({page,context,baseURL}) => {
+  await servePublicBasemaps(page,context,baseURL);
+});
+async function connect(page, path, user = "gestion", pwa = true) {
+  if (pwa) await page.addInitScript(() => {
+    Object.defineProperty(navigator,"standalone",{value:true});
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = query => query === "(display-mode: standalone)"
+      ? {matches:true,addEventListener(){},removeEventListener(){}} : match(query);
+  });
+  await page.goto(path);
+  await page.getByLabel("Identifiant PostgreSQL").fill(user);
+  await page.getByLabel("Mot de passe").fill(process.env.GEMAPI_TEST_PASSWORD);
+  await page.getByRole("button",{name:"Se connecter"}).click();
+  await expect(page.locator("#toggle-map-search")).toBeEnabled({timeout:45000});
+}
+const capture = async (testInfo, page, name) => {
+  if (process.env.GEMAPI_BROWSER_RESULTS)
+    await page.screenshot({path:testInfo.outputPath(name+".png")});
+};
+
+test("Montagny, synthèse directe, historique canonique et saisie antidatée", async ({page},info) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
+  await page.setViewportSize({width:390,height:844});
+  await connect(page,detail(disorder));
+  const sheet = page.locator(".terrain-sheet");
+  await expect(sheet.getByRole("heading",{name:"Désordre de qualification"})).toBeVisible({timeout:30000});
+  await expect(sheet.getByRole("button",{name:"Suivi récent"})).toBeVisible();
+  await expect(sheet.locator(".terrain-sheet__photo img").first()).toBeVisible();
+  await capture(info,page,"desordre-clair");
+  await sheet.getByRole("button",{name:"Vue récente A"}).click();
+  await expect(page.locator("#lightbox-image")).toBeVisible();
+  await page.locator("#close-lightbox").click();
+  await sheet.getByRole("button",{name:/Historique des observations/}).click();
+  await expect(sheet.locator(".terrain-sheet__visit").first()).toContainText("Suivi récent",{timeout:30000});
+  await expect(sheet.locator(".terrain-sheet__visit").nth(1)).toContainText("Départage après UUID",{timeout:30000});
+  await capture(info,page,"historique");
+  await sheet.getByRole("button",{name:"Suivi récent"}).click();
+  await expect(page.locator("#map-read-detail")).toBeVisible();
+  await page.locator("#map-read-detail [data-role=close]").click();
+  await expect(sheet.getByRole("heading",{name:"Historique",exact:true})).toBeVisible();
+  await sheet.getByRole("button",{name:/Ajouter une observation/}).click();
+  const form = page.locator("#terrain-edition");
+  await expect(form.getByRole("heading",{name:"Nouvelle observation",exact:true})).toBeVisible();
+  await expect(form.getByRole("button",{name:"Indéfini"})).toHaveAttribute("aria-pressed","true");
+  await expect(form.locator(".entity-form__geometry")).toBeHidden();
+  await page.setViewportSize({width:320,height:680});
+  await page.locator("html").evaluate(html => {html.dataset.theme="dark";});
+  await capture(info,page,"observation-liee-320-sombre");
+  await form.locator("[name=commentaire]").focus();
+  await page.setViewportSize({width:320,height:430});
+  await expect(form.getByRole("button",{name:"Enregistrer",exact:true})).toBeInViewport();
+  await page.setViewportSize({width:320,height:680});
+  await form.locator("[name=date_observation]").fill("2023-12-31");
+  await form.getByRole("button",{name:"Élevée"}).click();
+  await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
+  await expect(form.locator("[data-role=status]")).toContainText(/précéder|antérieure|début/);
+  await form.locator("[name=date_observation]").fill("2024-12-18");
+  await form.locator("[name=designation]").fill("Observation antidatée");
+  await form.locator("[name=commentaire]").fill("Contrôle du formulaire terrain.");
+  await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
+  await expect(sheet.locator(".terrain-sheet__visit-link").first()).toHaveText("Suivi récent",{timeout:30000});
+  await sheet.getByRole("button",{name:"Retour"}).click();
+  await expect(sheet.locator(".terrain-sheet__last")).toContainText("Suivi récent");
+  await sheet.locator(".terrain-sheet__path button").last().click();
+  await page.locator("#map-read-detail").getByRole("button",{name:"Ajouter une observation",exact:true}).click();
+  await expect(form.locator(".terrain-sheet__urgent-field")).toBeHidden();
+  await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
+  await form.locator('input[aria-label="Galerie"]').setInputFiles(["demo/photos/photo_4x3.jpg","demo/photos/photo_16x9.jpg"]);
+  await expect(form.locator(".photo-editor details")).toHaveCount(2);
+  await page.setViewportSize({width:390,height:844});
+  await capture(info,page,"observation-directe");
+});
+
+test("Montagny en consultation et Carte de bureau", async ({page,browser,baseURL},info) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
+  await page.setViewportSize({width:430,height:768});
+  await connect(page,detail(empty),"lecteur");
+  await expect(page.locator(".terrain-sheet__last")).toContainText("Sans observation");
+  await expect(page.locator(".terrain-sheet").getByRole("button",{name:/Ajouter une observation|Modifier/})).toHaveCount(0);
+  await page.setViewportSize({width:844,height:390});
+  await expect(page.getByRole("button",{name:"Retour"})).toBeVisible();
+  await capture(info,page,"consultation-paysage");
+  const desktop = await browser.newContext({baseURL,viewport:{width:1280,height:850}});
+  try {
+    const web = await desktop.newPage();
+    await servePublicBasemaps(web,desktop,baseURL);
+    await connect(web,detail(empty),"lecteur",false);
+    await expect(web.locator("#map-read-detail")).toBeVisible({timeout:30000});
+    await expect(web.locator(".terrain-sheet")).toHaveCount(0);
+  } finally {await desktop.close();}
+});
+
+test("PWA, brouillon et observation liée enregistrés dans le dossier hors connexion", async ({page,context}) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
+  test.setTimeout(240000);
+  await page.setViewportSize({width:390,height:844});
+  await connect(page,detail(empty));
+  const parent = await page.evaluate(async id => (await GemapiEditing.loadForm("desordres",id)).objet.champs.digue_id,empty);
+  await page.locator(".terrain-sheet").getByRole("button",{name:"Retour"}).click();
+  await prepare(page,["digues"],0,parent);
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await context.setOffline(true);
+  try {
+    await page.goto(detail(empty));
+    const sheet = page.locator(".terrain-sheet");
+    await sheet.getByRole("button",{name:/Ajouter une observation/}).click();
+    const form = page.locator("#terrain-edition");
+    await form.getByRole("button",{name:"Faible"}).click();
+    await form.locator("[name=designation]").fill("Suivi conservé sans réseau");
+    await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
+    await page.reload();
+    await expect(form.locator("[name=designation]")).toHaveValue("Suivi conservé sans réseau",{timeout:45000});
+    await expect(form.getByRole("button",{name:"Faible"})).toHaveAttribute("aria-pressed","true");
+    await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
+    await expect(sheet.locator(".terrain-sheet__last")).toContainText("Suivi conservé sans réseau");
+    await expect(page.locator("[data-count=pending]")).toHaveText("1");
+  } finally {await context.setOffline(false);}
+});
+
+test("huit familles patrimoniales et prestations sur la présentation terrain commune", async ({page},info) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
+  test.setTimeout(240000);
+  const rows = JSON.parse(process.env.GEMAPI_TEST_FAMILLES_PWA);
+  const path = (key,id) => "/carte?entity="+key+"&id="+id;
+  await page.setViewportSize({width:390,height:844});
+  await connect(page,path("ouvrages_hydrauliques",rows.ouvrages_hydrauliques));
+  const sheet = page.locator(".terrain-sheet");
+  await expect(sheet.getByRole("heading",{name:"Patrimoine",exact:true})).toBeVisible({timeout:30000});
+  await capture(info,page,"patrimoine-portrait");
+  await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
+  await expect(sheet.getByRole("heading",{name:"Modifier le patrimoine"})).toBeVisible();
+  await expect(sheet.locator("[name=designation]")).toBeVisible();
+  await sheet.getByRole("button",{name:"Annuler",exact:true}).click();
+  for (const [family,id] of Object.entries(rows).filter(([family]) => family !== "prestations")) {
+    if (family === "ouvrages_hydrauliques") continue;
+    await page.goto(path(family,id));
+    await expect(sheet.getByRole("heading",{name:"Patrimoine",exact:true})).toBeVisible({timeout:30000});
+    await expect(sheet.locator("summary").filter({hasText:"Caractéristiques"})).toBeVisible();
+  }
+  await page.goto(path("prestations",rows.prestations));
+  await expect(sheet.getByRole("heading",{name:"Prestation",exact:true})).toBeVisible({timeout:30000});
+  await capture(info,page,"prestation-portrait");
+  await sheet.getByRole("button",{name:"Associer",exact:true}).click();
+  const modes = sheet.getByRole("group",{name:"Localisation de la prestation"});
+  await expect(modes.getByRole("button",{name:"Associations",exact:true})).toBeVisible({timeout:30000});
+  await expect(modes.getByRole("button",{name:"Parent",exact:true})).toBeVisible();
+  await expect(modes.getByRole("button",{name:"Dessin propre",exact:true})).toBeVisible();
+  await expect(sheet.getByRole("combobox",{name:"Rôle",exact:true}).first()).toBeVisible();
+  await page.setViewportSize({width:844,height:390});
+  await capture(info,page,"prestation-associations-paysage");
+  await sheet.getByRole("button",{name:"Annuler",exact:true}).click();
+  await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
+  const status = sheet.getByRole("group",{name:"Statut",exact:true});
+  for (const name of ["Planifié","En cours","Terminé","Annulé"])
+    await expect(status.getByRole("button",{name,exact:true})).toBeEnabled();
+});
+
+test("base neuve 3950, préférence de masque et fond restent utilisables", async ({page},info) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY !== "1","Base neuve 911 dédiée.");
+  await page.setViewportSize({width:390,height:844});
+  await connect(page,"/carte?lat=48&lon=2&zoom=13");
+  await expect(page.locator("#map img.leaflet-tile-loaded").first()).toBeVisible();
+  await page.getByRole("button",{name:"Légende",exact:true}).click();
+  const control = page.locator('[data-terr-layer="masque"] [data-terr-visible]');
+  const group = page.locator("#legend-territories > summary");
+  if (!(await control.isVisible())) await group.click();
+  await expect(control).toBeChecked();
+  await expect(page.locator("#map .territoire-masque")).toHaveCount(0);
+  await control.uncheck();
+  await control.check();
+  await page.reload();
+  await expect(page.locator("#map img.leaflet-tile-loaded").first()).toBeVisible();
+  await expect(page.locator("#map .territoire-masque")).toHaveCount(0);
+  await capture(info,page,"base-vierge");
+});

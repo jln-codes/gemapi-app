@@ -59,6 +59,10 @@ jobs:
         run: |
           python tests/model/qualify_base_browser.py gemapi-pwa-ergonomie.spec.js
           python tests/model/qualify_base_browser.py gemapi-fonds-terrain.spec.js
+      - name: Qualifier les fiches PWA et le masque extérieur sur base neuve
+        run: |
+          python tests/model/qualify_base_browser.py gemapi-pwa-suivi.spec.js
+          GEMAPI_TEST_EMPTY=1 python tests/model/qualify_base_browser.py gemapi-pwa-suivi.spec.js
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
           PYTHONPATH=tests/model python -m unittest test_emprises test_heritage_scope test_field_perimeter test_field_photo_estimate test_base_statistics test_vues test_editing.EditingTest.test_transfert_huit_familles_sous_revision

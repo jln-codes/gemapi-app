@@ -772,8 +772,15 @@
     pending(url) {
       if (!current) return false;
       const path = new URL(url,location.origin).pathname;
-      return current.operations.some(op => !["confirmee","remplacee"].includes(op.status) &&
-        (path.endsWith("/"+op.id) || path.includes("/"+op.id+"/")));
+      const disorder = path.match(/^\/api\/consultation\/desordres\/([0-9a-f-]+)(?:\/relations)?$/i)?.[1];
+      return current.operations.some(op => {
+        if (["confirmee","remplacee"].includes(op.status)) return false;
+        if (path.endsWith("/"+op.id) || path.includes("/"+op.id+"/")) return true;
+        if (!disorder) return false;
+        return [op.entity,...(op.membres || [])].some(entity => entity.startsWith("observations/") &&
+          (current.records[entity]?.state.champs.desordre_id === disorder ||
+           entity === op.entity && op.initial?.desordre_id === disorder));
+      });
     },
   };
 })();

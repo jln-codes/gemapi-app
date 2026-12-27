@@ -488,6 +488,7 @@
       }
     }
     return {
+      controls:group, associationMode:composition?.mode,
       committed:()=>composition?.acknowledge(),
       calculated:()=>associatedOffline || localParent?.checked || (composition && composition.mode.value!==own),
       ownGeometry:()=>{ if (composition) { composition.mode.value = own; composition.mode.onchange(); } },

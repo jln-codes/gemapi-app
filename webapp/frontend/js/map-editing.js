@@ -36,8 +36,11 @@
       if (seq !== generation || MapGeometryEditor.busy(map)) return;
       const owner = api.owner();
       const {fixed = {}, parent: returnTo, contextLabel} = context;
+      const mobile = key === "observations" && AppHeader.isStandalone(window);
+      const mobileEntity = AppHeader.isStandalone(window) && (key === "prestations" || PwaFollowup.secondary.has(key));
+      const presentation = mobile || mobileEntity ? new AbortController() : null;
       let state = held?.state || spec.objet,
-        geometryEditor = null, boundary = null, follow = null,
+        geometryEditor = null, boundary = null, follow = null, gallery = null,
         boundaryProof = held?.boundaryProof,
         restoring = Boolean(held);
       const creationId = held?.creationId || id || crypto.randomUUID();
@@ -98,6 +101,8 @@
         compositeIntent:held?.compositeIntent, compositeResult:held?.compositeResult,
         forget:() => api.forget(owner,"carte",{key,id,creationId,draftId}),
         dispose() {
+          presentation?.abort();
+          gallery?.dispose();
           follow?.dispose();
           geometryEditor?.dispose();
           boundary?.dispose();
@@ -118,12 +123,13 @@
       const initial = EntityFormView.bindEditingFields(api, inputs, key, state, held, view, live,
         msg => view.setStatus(msg, true));
       view.setSubject({objectName: state?.libelle || state?.champs.designation});
-      if (returnTo) view.setSectionNotice("identification", "Rattachement · " + (contextLabel || EntityFormView.familyLabel(returnTo.key)));
+      if (returnTo && !mobile) view.setSectionNotice("identification", "Rattachement · " + (contextLabel || EntityFormView.familyLabel(returnTo.key)));
       if (id && !api.local) view.extensions.append(api.compareLink(key, id));
       view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
-      const gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed);
+      gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed, {mobile});
+      let locationNotice;
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
           const detach = api.button(
@@ -276,7 +282,7 @@
       restoring = false;
       parent?.bind(view.controls, held && Object.hasOwn(held.values, parent.field.name));
       if (key === "observations" && geometryEditor) {
-        const notice = document.createElement("p");
+        const notice = locationNotice = document.createElement("p");
         notice.className = "help";
         updateObservationGeometry = () => {
           const allowed = observationOwnAllowed();
@@ -338,6 +344,18 @@
           geometryEditor.copy(state.geometry_effective,{famille:key,id:state.id,geometry:state.geometry_effective});
         }));
       }
+      if (mobile) {
+        PwaFollowup.editObservation(view, {title:id ? "Modifier l’observation" : "Nouvelle observation",
+          contextLabel, linked:() => Boolean(fixed.desordre_id || view.controls.get("desordre_id")?.value),
+          localNotice:locationNotice, gallery, signal:presentation.signal});
+        view.close.focus({preventScroll:true});
+      } else if (mobileEntity) {
+        const name = key === "prestations" ? "la prestation" : "le patrimoine";
+        PwaFollowup.editEntity(view,{title:id ? "Modifier " + name : EntityFormView.familyLabel(key),
+          signal:presentation.signal,key,gallery,business,associates:context.associates});
+        if (!context.associates) view.close.focus({preventScroll:true});
+      }
+
       async function save(event) {
         event.preventDefault();
         if (!live() || editor.pending || editor.uncertain && !editor.compositeIntent) return;
