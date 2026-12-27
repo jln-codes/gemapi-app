@@ -24,10 +24,10 @@ class DataGeoPackageFrontendTest(unittest.TestCase):
             self.assertIn(f'id="{identifier}"', self.page)
         self.assertIn('src="/static/js/data-gpkg-export.js"', self.page)
         self.assertIn("onDatasetChange:data => exports.forEach(e => e.setDataset(data))", self.data_script)
-        self.assertNotIn("leaflet", self.page.casefold())
-        self.assertNotIn("map.js", self.page)
+        self.assertNotIn('src="/static/js/map-consultation.js"', self.page)
+        self.assertNotIn('src="/static/js/map-print.js"', self.page)
 
-    def test_views_button_visibility_tracks_requested_geographic_classes(self):
+    def test_views_button_visibility_tracks_complete_result_format(self):
         node = shutil.which("node")
         if node is None:
             self.skipTest("Node.js indisponible")
@@ -38,18 +38,18 @@ const button = {{ disabled: false, hidden: false, listeners: {{}},
   closest() {{ return {{ hidden: false }}; }} }};
 const status = {{ textContent: "" }};
 const controller = Export.createController({{
-  button, status, hideWhenUnavailable: true,
+  button, status,
   fetchImpl: async () => {{ throw new Error("Ne doit pas être appelé"); }},
   documentTarget: {{}}, urlApi: {{}},
 }});
 const states = [button.hidden];
-controller.setDataset({{ root: "digues", fields: [{{table: "digues", field: "libelle"}}], entityClasses: ["digues"] }});
+controller.setDataset({{ root: "digues", exportFormat: "gpkg", fields: [{{table: "digues", field: "designation"}}], entityClasses: ["digues"] }});
 states.push(button.hidden);
-controller.setDataset({{ root: "desordres", fields: [{{table: "desordres", field: "designation"}}], entityClasses: ["desordres"] }});
+controller.setDataset({{ root: "desordres", exportFormat: "csv", fields: [{{table: "desordres", field: "designation"}}], entityClasses: ["desordres"] }});
 states.push(button.hidden);
 process.stdout.write(JSON.stringify({{ states, enabled: !button.disabled }}));'''
         result = json.loads(subprocess.check_output([node, "-e", program], text=True))
-        self.assertEqual(result, {"states": [True, True, False], "enabled": True})
+        self.assertEqual(result, {"states": [True, False, True], "enabled": False})
 
     def test_export_posts_the_view_definition_not_the_visible_page(self):
         node = shutil.which("node")
@@ -74,8 +74,9 @@ const controller = Export.createController({{
 }});
 const dataset = {{
   root: "desordres",
+  exportFormat: "gpkg",
   fields: [{{ table: "desordres", field: "designation" }}],
-  hiddenTronconIds: ["t2"],
+  selection: {{ axes: [] }},
   entityClasses: ["desordres"],
   rows: [{{ values: ["Cette page ne doit pas partir"] }}],
 }};
@@ -95,8 +96,8 @@ controller.setDataset(dataset);
         self.assertEqual(result["body"]["fields"], [
             {"table": "desordres", "field": "designation"},
         ])
-        self.assertEqual(result["body"]["hidden_troncon_ids"], ["t2"])
-        self.assertEqual(result["body"]["entity_classes"], ["desordres"])
+        self.assertEqual(result["body"]["axes"], [])
+        self.assertNotIn("entity_classes", result["body"])
         self.assertNotIn("rows", result["body"])
         self.assertEqual(result["download"], "vue.gpkg")
         self.assertEqual(result["clicks"], 1)
@@ -118,14 +119,14 @@ const controller = Export.createCsvController({{
   documentTarget: {{ createElement: () => link, body: {{ append() {{}} }} }},
   urlApi: {{ createObjectURL: () => "blob:test", revokeObjectURL() {{}} }},
 }});
-controller.setDataset({{ root: "photos", fields: [{{table: "photos", field: "date"}}], hiddenTronconIds: ["t1"], entityClasses: ["photos"] }});
+controller.setDataset({{ root: "prestations", exportFormat: "csv", fields: [{{table: "photos", field: "date"}}], selection: {{ axes: ["annee"] }} }});
 (async () => {{ await controller.exportDataset(); process.stdout.write(JSON.stringify({{url: requests[0].url, body: JSON.parse(requests[0].options.body), status: status.textContent}})); }})();'''
         result = json.loads(subprocess.check_output([node, "-e", program], text=True))
         self.assertEqual(result["url"], "/api/data/export-csv")
         self.assertEqual(result["body"], {
-            "root": "photos",
+            "root": "prestations",
             "fields": [{"table": "photos", "field": "date"}],
-            "hidden_troncon_ids": ["t1"],
+            "heritage_exclusions": {}, "axes": ["annee"],
         })
         self.assertEqual(result["status"], "CSV téléchargé.")
 

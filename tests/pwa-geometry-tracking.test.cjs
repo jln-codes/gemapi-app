@@ -211,7 +211,7 @@ test("Terminer signale durablement un polygone incomplet sans perdre ses points"
 test("un contour croisé atteint les sommets mais ne peut pas être accepté", async () => {
   const f = fixture();
   const points = [[0,0],[2,2],[0,2],[3,0]].map(([longitude,latitude],i)=>f.point(longitude,latitude,100000+i));
-  f.controller.restore({type:"Polygon",phase:"paused",points});
+  f.controller.restore({schemaVersion:2,type:"Polygon",phase:"paused",points});
   assert.equal(f.controller.finish(),true);
   assert.equal(f.controller.getState().phase,"adjusting");
   assert.match(f.controller.getState().validationError,/croise/);
@@ -230,7 +230,7 @@ test("correction active : une seule petite boucle propose un contour distinct et
     [2.001, 48.0021], [2.0011, 48.0021], [2.001, 48.002], [2, 48.002]]
     .map(([longitude, latitude], i) => f.point(longitude, latitude, 100000 + i, 7));
   assert.throws(() => Tracking.geometryFromPoints("Polygon", points), /croise/);
-  assert.equal(f.controller.restore({ type: "Polygon", phase: "paused", points }), true);
+  assert.equal(f.controller.restore({ schemaVersion: 2, type: "Polygon", phase: "paused", points }), true);
   assert.equal(f.controller.finish(), true);
   assert.match(f.controller.getState().correction, /boucle/);
   assert.ok(f.controller.getState().rawGeometry);
@@ -251,7 +251,7 @@ test("correction désactivée : la boucle brute est éditable, sans retrait de p
   const points = [[2, 48], [2.002, 48], [2.002, 48.002], [2.001, 48.002],
     [2.001, 48.0021], [2.0011, 48.0021], [2.001, 48.002], [2, 48.002]]
     .map(([longitude, latitude], i) => f.point(longitude, latitude, 100000 + i));
-  f.controller.restore({ type: "Polygon", phase: "paused", points });
+  f.controller.restore({ schemaVersion: 2, type: "Polygon", phase: "paused", points });
   assert.equal(f.controller.finish(), true);
   assert.match(f.controller.getState().validationError, /croise/);
   assert.deepEqual(f.controller.getState().points, points);
@@ -268,7 +268,7 @@ test("fermeture proche du départ : proposition réversible, brut conservé si d
   const points = [[2, 48], [2.001, 48], [2.001, 48.001], [2, 48.001],
     [2.00001, 48.00001]]
     .map(([longitude, latitude], i) => f.point(longitude, latitude, 100000 + i));
-  f.controller.restore({ type: "Polygon", phase: "paused", points });
+  f.controller.restore({ schemaVersion: 2, type: "Polygon", phase: "paused", points });
   assert.equal(f.controller.finish(), true);
   assert.match(f.controller.getState().correction, /Fermeture/);
   assert.ok(f.controller.getState().rawGeometry);
@@ -280,7 +280,7 @@ test("fermeture proche du départ : proposition réversible, brut conservé si d
   assert.equal(await f.controller.confirm(), true);
   assert.equal(f.accepted[0].coordinates[0].length, 6);
   const off = fixture({ smartPolygonCorrection: false });
-  off.controller.restore({ type: "Polygon", phase: "paused", points });
+  off.controller.restore({ schemaVersion: 2, type: "Polygon", phase: "paused", points });
   assert.equal(off.controller.finish(), true);
   assert.equal(off.controller.getState().correction, null);
   assert.equal(off.controller.getState().geometry.coordinates[0].length, 6);
@@ -292,7 +292,7 @@ test("plusieurs corrections possibles : aucune surface n'est choisie automatique
     [2.00151, 48.003086], [2.001511, 48.003009],
     [2.001486, 48.003028], [2, 48.003], [2.00001, 48.00001]]
     .map(([longitude, latitude], i) => f.point(longitude, latitude, 100000 + i, 7));
-  f.controller.restore({ type: "Polygon", phase: "paused", points });
+  f.controller.restore({ schemaVersion: 2, type: "Polygon", phase: "paused", points });
   assert.equal(f.controller.finish(), true);
   assert.equal(f.controller.getState().phase, "adjusting");
   assert.match(f.controller.getState().correctionWarning, /Plusieurs corrections/);
@@ -328,10 +328,10 @@ test("le relevé partage watchPosition avec le suivi GPS existant et libère son
   assert.deepEqual(native.cleared, [7]);
 });
 
-test("restauration en pause ou aperçu sans réactiver le GPS avant reprise explicite", async () => {
+test("restauration en pause et refus des anciens formats sans réactiver le GPS avant reprise explicite", async () => {
   const f = fixture();
   const points = [f.point(2, 48, 100000), f.point(2.001, 48, 106000)];
-  assert.equal(f.controller.restore({ type: "LineString", phase: "recording", points }), true);
+  assert.equal(f.controller.restore({ schemaVersion: 2, type: "LineString", phase: "recording", points }), true);
   assert.equal(f.controller.getState().phase, "paused");
   assert.equal(f.watches.length, 0);
   f.controller.resume();
@@ -340,12 +340,17 @@ test("restauration en pause ou aperçu sans réactiver le GPS avant reprise expl
   assert.equal(f.watches[0].stopped, true);
   assert.equal(f.controller.getState().phase, "paused");
   f.controller.cancel();
-  assert.equal(f.controller.restore({ type: "LineString", phase: "preview", points }), true);
+  assert.equal(f.controller.restore({ schemaVersion: 1, type: "LineString", phase: "paused", points }), false);
+  assert.equal(f.controller.restore({ schemaVersion: 2, type: "LineString", phase: "preview", points }), false);
+  assert.equal(f.controller.getState().phase, "idle");
+  assert.equal(f.controller.restore({ schemaVersion: 2, type: "LineString", phase: "paused", points }), true);
+  assert.equal(f.controller.finish(), true);
   assert.equal(f.controller.getState().phase, "adjusting");
   assert.equal(f.watches.length, 1);
   assert.equal(await f.controller.confirm(), true);
   assert.deepEqual(f.accepted[0].coordinates, [[2, 48], [2.001, 48]]);
-  assert.equal(f.controller.restore({ type: "Polygon", phase: "preview", points }), true);
+  assert.equal(f.controller.restore({ schemaVersion: 2, type: "Polygon", phase: "paused", points }), true);
+  assert.equal(f.controller.finish(), false);
   assert.equal(f.controller.getState().phase, "paused");
   assert.match(f.controller.getState().validationError, /Trois positions/);
 });
@@ -353,7 +358,7 @@ test("restauration en pause ou aperçu sans réactiver le GPS avant reprise expl
 test("refus, exception ou contexte changé pendant transfert conservent la candidate", async () => {
   for (const callback of [()=>false,()=>undefined,()=>{throw new Error("Refus de capacité");}]) {
     const controller=Tracking.createController({geolocation:{isStandalone:()=>true},settings:Settings,onConfirm:callback});
-    controller.restore({type:"LineString",phase:"paused",points:[{longitude:2,latitude:48},{longitude:2.001,latitude:48}]});
+    controller.restore({schemaVersion:2,type:"LineString",phase:"paused",points:[{longitude:2,latitude:48},{longitude:2.001,latitude:48}]});
     controller.finish();
     const candidate=controller.getState().geometry;
     assert.equal(await controller.confirm(),false);
@@ -363,7 +368,8 @@ test("refus, exception ou contexte changé pendant transfert conservent la candi
   let resolve;
   const controller=Tracking.createController({geolocation:{isStandalone:()=>true},settings:Settings,
     onConfirm:()=>new Promise(r=>{resolve=r;})});
-  controller.restore({type:"LineString",phase:"preview",points:[{longitude:2,latitude:48},{longitude:2.001,latitude:48}]});
+  controller.restore({schemaVersion:2,type:"LineString",phase:"paused",points:[{longitude:2,latitude:48},{longitude:2.001,latitude:48}]});
+  controller.finish();
   const confirmation=controller.confirm();
   assert.equal(await controller.confirm(),false);
   assert.equal(controller.cancel(),false);
@@ -376,7 +382,7 @@ test("rechargement ajustement : choix et éditions restent distincts, GPS jamais
   const f=fixture();
   const points=[[2,48],[2.001,48],[2.001,48.001],[2,48.001],[2.00001,48.00001]]
     .map(([longitude,latitude],i)=>f.point(longitude,latitude,100000+i));
-  f.controller.restore({type:"Polygon",phase:"paused",points});f.controller.finish();
+  f.controller.restore({schemaVersion:2,type:"Polygon",phase:"paused",points});f.controller.finish();
   const corrected=f.controller.getState().geometry;
   const edited=structuredClone(corrected);edited.coordinates[0][1][0]+=0.00001;
   f.controller.editGeometry(edited);

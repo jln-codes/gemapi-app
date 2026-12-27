@@ -64,7 +64,8 @@ test("Préparation en ligne, modification externe et coupures répétées", asyn
       };
       const creation_id=crypto.randomUUID();
       await FieldTerrain.editor.mutation("observations",null,{designation:"Perte REC-12",
-        date_observation:"2026-12-10",digue_id:digue,urgence_id:"RefUrgence:99"},{creation_id});
+        date_observation:"2026-12-10",digue_id:digue,urgence_id:"RefUrgence:99",
+        geometry:{type:"Point",coordinates:[4.8,45.6]}},{creation_id});
       return creation_id;
     },first.digue);
     await expect.poll(()=>page.evaluate(()=>attempts.length),{timeout:60000}).toBe(2);
@@ -81,13 +82,17 @@ test("Préparation en ligne, modification externe et coupures répétées", asyn
       await page.evaluate(async ({id,value})=>{
         const api=FieldTerrain.editor;
         const {objet}=await api.loadForm("observations",id);
-        await api.mutation("observations",objet,{designation:value},{});
+        await api.mutation("observations",objet,{designation:value,geometry:value==="Terrain 0" ? {type:"Point",coordinates:[4.81,45.61]} : null},{});
       },{id,value});
+      const local = await page.evaluate(async id=>(await FieldTerrain.editor.loadForm("observations",id)).objet.champs.geometry,id);
+      expect(local?.type ?? null).toBe(i===0 ? "Point" : null);
       const sync=Date.now();
       await context.setOffline(false);
       await expect(page.locator("[data-count=synced]")).toHaveText(String(i+2),{timeout:90000});
       metrics["sync"+i]=elapsed(sync);
-      expect(await office.evaluate(async id=>(await GemapiEditing.loadForm("observations",id)).objet.champs.designation,id)).toBe(value);
+      const confirmed = await office.evaluate(async id=>(await GemapiEditing.loadForm("observations",id)).objet.champs,id);
+      expect(confirmed.designation).toBe(value);
+      expect(confirmed.geometry?.type ?? null).toBe(i===0 ? "Point" : null);
     }
     // La suppression confirmée disparaît aussi de la génération téléchargée.
     await expect.poll(()=>page.evaluate(async id=>(await testStore.get("observations",id))?.champs.designation,id),
@@ -139,7 +144,7 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const data = await vault.read();
     const editor = FieldOperations.adapter(vault,()=>data);
     const id = crypto.randomUUID();
-    await editor.mutation("observations",null,{designation:"Reprise 905",digue_id:digue,
+    await editor.mutation("observations",null,{designation:"Reprise 907",digue_id:digue,
       urgence_id:"RefUrgence:99",date_observation:"2026-12-01"},{creation_id:id});
     await vault.close();
     return {code,id,digue};
@@ -164,12 +169,12 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const store = window.testStore = await FieldProjection.open(JSON.parse(localStorage.getItem("gemapi:projection-active")).identity);
     return [(await store.read()).operations.map(op => op.op),[prior.op],
       (await GemapiEditing.loadForm("observations",id)).objet.champs.designation];
-  },old).then(([ops,original,title])=>[ops.length,ops[0]===original[0],title])).toEqual([1,true,"Reprise 905"]);
+  },old).then(([ops,original,title])=>[ops.length,ops[0]===original[0],title])).toEqual([1,true,"Reprise 907"]);
   await context.setOffline(true);
   await expect(page.locator("#field-state")).toContainText("Hors connexion");
   const ids = await page.evaluate(async ({image,digue}) => {
     const editor = FieldTerrain.editor;
-    const disorder = await editor.mutation("desordres",null,{designation:"Visite hors connexion",digue_id:digue,
+    const disorder = await editor.mutation("desordres",null,{designation:"Visite hors connexion",date_debut:"2024-01-01",digue_id:digue,
       geometry:{type:"Point",coordinates:[2.6,50.2]}},{creation_id:crypto.randomUUID()});
     const ids = [];
     for (const n of [1,2]) {
@@ -177,14 +182,27 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
       const id = crypto.randomUUID();
       await editor.saveBundle("observations",null,{designation:"Visite "+n,desordre_id:disorder.id,
         urgence_id:"RefUrgence:99",date_observation:"2026-12-0"+n},{creation_id:id},[
-        {row:{id:crypto.randomUUID(),file},fields:{observation_id:id,ordre:1,designation:"Vue "+n}}]);
+        {row:{id:crypto.randomUUID(),file},fields:{observation_id:id,designation:"Vue "+n}}]);
       ids.push(id);
     }
     return ids;
   },{image:require("node:fs").readFileSync("demo/photos/photo_1x1.jpg").toString("base64"),digue:old.digue});
-  await expect(page.locator("[data-count=pending]")).toHaveText("7");
+  await expect(page.locator("[data-count=pending]")).toHaveText("5");
+  await page.evaluate(()=>{
+    const fetch = window.fetch;
+    window.mediaAttempts = {uploads:0,receipts:0};
+    window.fetch = async (url,options) => {
+      const response = await fetch(url,options);
+      if (String(url).includes("/medias/original/recu?")) mediaAttempts.receipts++;
+      if (options?.method === "PUT" && String(url).endsWith("/medias/original") && response.ok) {
+        if (++mediaAttempts.uploads === 1) throw new TypeError("Réponse photographique perdue après COMMIT");
+      }
+      return response;
+    };
+  });
   await context.setOffline(false);
-  await expect(confirmed).toHaveText("8",{timeout:90000});
+  await expect(confirmed).toHaveText("6",{timeout:90000});
+  expect(await page.evaluate(()=>mediaAttempts)).toEqual({uploads:2,receipts:1});
   for (const id of ids) {
     const photos = await page.evaluate(async id=>(await GemapiEditing.loadForm("observations",id)).objet.photos,id);
     expect(photos).toHaveLength(1);
@@ -194,4 +212,142 @@ test("Reprise unique d’un ancien dossier compatible puis chaîne désordre, ob
     const media = (await testStore.read()).operations.filter(op=>op.media);
     return (await Promise.all(media.map(op=>testStore.file(op.media)))).map(file=>file.size);
   })).toEqual(Array(2).fill(require("node:fs").statSync("demo/photos/photo_1x1.jpg").size));
+});
+
+test("Composition et découpage préparés hors ligne, confirmation après retour du réseau", async ({page,context}) => {
+  test.setTimeout(240000);
+  await page.goto("/");
+  await enterSession(page,"gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  const setup = await page.evaluate(async()=>{
+    const api=GemapiEditing;
+    const source=(await api.send("/api/prestations")).features[0].id;
+    const {objet}=await api.loadForm("prestations",source);
+    const fields={...objet.champs,designation:"Composition PG05"};
+    const work=await api.mutation("prestations",null,fields,{creation_id:crypto.randomUUID()});
+    const sourceDigue=(await api.send("/api/digues")).features[0].id;
+    const digue=(await api.loadForm("digues",sourceDigue)).objet;
+    const created=await api.mutation("digues",null,{...digue.champs,designation:"Découpage PG05"},{creation_id:crypto.randomUUID()});
+    return {work:work.id,digue:created.id};
+  });
+  await prepare(page,["systemes","ah","cours_eau","milieux_naturels"],0);
+  await context.setOffline(true);
+  await page.goto("/carte?entity=prestations&id="+setup.work);
+  await page.locator("#map-read-detail").getByRole("button",{name:"Modifier",exact:true}).click();
+  const form=page.locator("#terrain-edition");
+  await form.getByLabel("Origine de l’emprise").selectOption("ASSOCIATIONS");
+  const disorders=form.locator("details").filter({hasText:"Ajouter · Désordres"});
+  await disorders.locator("summary").click();
+  await disorders.getByLabel("Filtrer par date").uncheck();
+  const candidate=disorders.getByRole("button").filter({hasNotText:/Suivants|Précédents/}).first();
+  await candidate.click();
+  await expect(form.getByLabel("Rôle")).toHaveValue("part");
+  await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
+  await expect(page.locator("[data-count=pending]")).toHaveText("1");
+  const local=await page.evaluate(async id=>{
+    const {objet}=await FieldTerrain.editor.loadForm("prestations",id);
+    return {mode:objet.mode_geometrique,own:objet.champs.geom,count:objet.associations.liens.length};
+  },setup.work);
+  expect(local).toEqual({mode:"ASSOCIATIONS",own:null,count:1});
+  const linkId=await page.evaluate(async id=>{
+    const api=FieldTerrain.editor;
+    const {objet}=await api.loadForm("prestations",id);
+    const link=objet.associations.liens[0];
+    await api.mutation("prestations",objet,{}, {composition:{origine:"PARENT",revision:objet.associations.revision,
+      roles:{[link.id]:false},ajouts:[],retraits:[]}});
+    return link.id;
+  },setup.work);
+  await page.evaluate(async digue=>{
+    const api=FieldTerrain.editor;
+    const form=await api.loadForm("troncons_virtuels",null);
+    if (form.champs.some(field=>["date_debut","date_fin"].includes(field.name))) throw new Error("Dates de suivi des tronçons encore présentes.");
+    let lastId;
+    for (const debut_m of [0,20]) {
+      const fields={digue_id:digue,debut_m};
+      lastId=crypto.randomUUID();
+      await api.mutation("troncons_virtuels",null,fields,{creation_id:lastId,...await api.division(api,null,fields)});
+    }
+    const last=(await api.loadForm("troncons_virtuels",lastId)).objet;
+    const changes={debut_m:30,designation:"Subdivision terrain"};
+    await api.mutation("troncons_virtuels",last,changes,await api.division(api,last,changes));
+  },setup.digue);
+  await expect(page.locator("[data-count=pending]")).toHaveText("5");
+  await context.setOffline(false);
+  await expect(page.locator("[data-count=synced]")).toHaveText("5",{timeout:90000});
+  const confirmed=await page.evaluate(async id=>(await GemapiEditing.loadForm("prestations",id)).objet,setup.work);
+  expect(confirmed.mode_geometrique).toBe("PARENT");
+  expect(confirmed.champs.geom).toBeNull();
+  expect(confirmed.associations.liens).toHaveLength(1);
+  expect(confirmed.associations.liens[0]).toMatchObject({id:linkId,contribue_emprise:false});
+  const division=await page.evaluate(async id=>(await GemapiEditing.loadForm("digues",id)).objet.decoupage,setup.digue);
+  expect(division.troncons.map(t=>t.debut_m)).toEqual([0,30]);
+  expect(division.troncons[1].designation).toBe("Subdivision terrain");
+});
+
+test("PARCOURS-02 · constat complet hors connexion depuis une digue", async ({page,context}) => {
+  test.setTimeout(240000);
+  await context.addInitScript(() => {
+    const media = window.matchMedia.bind(window);
+    window.matchMedia = query => query === "(display-mode: standalone)"
+      ? {matches:true,addEventListener(){},removeEventListener(){}} : media(query);
+  });
+  await page.goto("/");
+  await enterSession(page,"gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout:45000});
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  const digue = await page.evaluate(async ()=>(await GemapiEditing.send("/api/consultation/recherche?famille=digues")).items.at(-1).id);
+  await prepare(page,["digues"],0,digue);
+  await page.goto("/carte?entity=digues&id="+digue);
+  await expect(page.locator("#map-read-detail")).toBeVisible({timeout:30000});
+  await context.setOffline(true);
+  await expect(page.locator("#field-state")).toContainText("Hors connexion");
+  const group = page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+  await expect(group.locator("summary")).toBeVisible({timeout:30000});
+  await group.locator("summary").click();
+  await group.getByRole("button",{name:"Créer · Désordres",exact:true}).click();
+  const form = page.locator("#terrain-edition");
+  await expect(form.locator('[name=designation]')).toBeVisible();
+  await expect(form.getByRole("combobox",{name:"Saisie",exact:true})).toHaveCount(0);
+  await expect(form.locator('[name=valid]')).toHaveValue("false");
+  await form.locator('[name=designation]').fill("Constat parcours terrain");
+  await form.getByLabel("Ajouter une première observation",{exact:true}).check();
+  await form.locator('[name=first_designation]').fill("Première observation terrain");
+  await form.getByRole("button",{name:"Ajouter une photographie",exact:true}).click();
+  await form.locator('.photo-editor [data-photo-field=designation]').fill("Original terrain");
+  await form.locator('.photo-editor input[type=file]').setInputFiles("demo/photos/photo_1x1.jpg");
+  await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
+  await page.reload();
+  await expect(form.locator('[name=first_designation]')).toHaveValue("Première observation terrain",{timeout:45000});
+  await expect(form.locator('.photo-editor [data-photo-field=designation]')).toHaveValue("Original terrain");
+  await page.setViewportSize({width:390,height:844});
+  await form.locator(".first-observation > strong").scrollIntoViewIfNeeded();
+  if (process.env.GEMAPI_PG_CAPTURES)
+    await page.screenshot({path:process.env.GEMAPI_PG_CAPTURES+"/parcours-composite-pwa.png"});
+  await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
+  await expect(page.locator("#map-read-detail")).toContainText("Constat parcours terrain",{timeout:30000});
+  const ids = await page.evaluate(async () => {
+    const {identity} = JSON.parse(localStorage.getItem("gemapi:projection-active"));
+    const store = await FieldProjection.open(identity);
+    const data = await store.read();
+    store.close();
+    const desordre = data.operations.find(op=>op.family==="desordres" && op.champs.designation==="Constat parcours terrain");
+    const observation = desordre.extra.observation_initiale;
+    const photo = desordre.extra.photographies[0];
+    const media = data.operations.find(op=>op.media && op.id===photo.creation_id);
+    return {desordre:desordre.id,observation:observation.creation_id,photo:photo.creation_id,
+      parent:data.records["observations/"+observation.creation_id].state.champs.desordre_id,
+      photoParent:data.records["photos/"+photo.creation_id].state.champs.observation_id,
+      dependencies:media.deps.includes(desordre.op) && desordre.membres.length===2 && data.operations.length===2,
+      geometry:desordre.champs.geometry ?? null,context:desordre.extra.contexte};
+  });
+  expect(ids).toMatchObject({parent:ids.desordre,photoParent:ids.observation,dependencies:true,geometry:null,context:"terrain"});
+  await context.setOffline(false);
+  await expect(page.locator('[data-count=synced]')).toHaveText("2",{timeout:90000});
+  const result = await page.evaluate(async ids => {
+    const read=async (family,id)=>(await GemapiEditing.loadForm(family,id)).objet;
+    const [d,o,p]=await Promise.all([read("desordres",ids.desordre),read("observations",ids.observation),read("photos",ids.photo)]);
+    return {geometry:d.champs.geometry,valid:[d.champs.valid,o.champs.valid,p.champs.valid],photos:o.photos.length,original:p.reference_fichier};
+  },ids);
+  expect(result).toEqual({geometry:null,valid:[false,false,false],photos:1,original:true});
 });

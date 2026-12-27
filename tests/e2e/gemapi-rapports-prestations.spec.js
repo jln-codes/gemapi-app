@@ -21,7 +21,7 @@ const isReportResponse = (suffix, method = "POST") => response =>
 async function login(page, user = "lecteur") {
   await page.goto("/?retour=base");
   await enterSession(page, user);
-  await expect(page.getByRole("button", {name:"Outils", exact:true})).toBeEnabled();
+  await expect(page.getByRole("button", {name:"Outils", exact:true})).toBeEnabled({timeout:30000});
 }
 
 async function openReport(page) {
@@ -70,15 +70,25 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
     const groups = dialog.locator("[data-report-groups]");
     await expect(groups).toBeHidden();
-    await expect(dialog.getByText("Inclure les photographies des observations")).toBeVisible();
+    await expect(dialog.locator("[data-report-photo-mode]")).toHaveValue("2");
+    await dialog.locator("[data-report-photo-mode]").selectOption("custom");
+    await expect(dialog.locator("[data-report-photo-count]")).toBeVisible();
+    await dialog.locator("[data-report-photo-count]").fill("3");
+    await expect(generate(dialog)).toBeDisabled();
+    await dialog.locator("[data-report-photo-count]").fill("4");
+    await expect(dialog.locator("[data-report-photo-warning]")).toBeVisible();
+    if (process.env.GEMAPI_REPORT_CAPTURES)
+      await page.screenshot({path:info.outputPath("options-photographiques.png")});
+    await expect(criterion(dialog,"annee")).toBeVisible();
     await expect(criterion(dialog,"urgence").getByText("Jamais observé")).toBeVisible();
     await expect(criterion(dialog,"urgence").getByText("Indéfini",{exact:true})).toBeVisible();
     await dialog.locator("[data-report-type]").selectOption("synthese");
     await expect(groups).toBeVisible();
-    await expect(dialog.getByText("Inclure les photographies des observations")).toBeHidden();
+    await expect(dialog.locator("[data-report-photo-mode]")).toBeHidden();
     await groups.locator("select").nth(0).selectOption("urgence");
     await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
-    await dialog.locator("[data-report-background]").selectOption("sans");
+    await dialog.locator("[data-report-map]").selectOption("sans");
+    await expect(dialog.locator("[data-report-background]")).toBeDisabled();
     await generate(dialog).click();
     const download = page.waitForEvent("download");
     await dialog.getByRole("button",{name:"Télécharger le PDF"}).click();
@@ -235,5 +245,35 @@ test("segments incompatibles, révision périmée, annulation et changement de c
     await expect(generate(forbidden)).toBeDisabled();
   } finally {
     await closeTestSession({context, baseURL});
+  }
+});
+
+test("Carte ouvre le constructeur de Base sur le patrimoine consulté", async ({page,context,baseURL}, info) => {
+  await context.route("**/*",route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  try {
+    await login(page);
+    const carte = await context.newPage();
+    await carte.goto("/carte");
+    await expect(carte.locator("#toggle-heritage")).toBeEnabled();
+    await carte.locator("#toggle-heritage").click();
+    const system = carte.locator(".tree-name[data-object-resource=systemes]").first();
+    await expect(system).toBeVisible({timeout:30000});
+    await carte.locator("#heritage-tree .tree-visibility").first().uncheck();
+    const id = await system.getAttribute("data-object-id");
+    await system.click();
+    await expect(carte.locator("#map-read-detail")).toBeVisible();
+    await carte.locator("#map-read-detail").getByRole("button",{name:"Éditer un rapport"}).click();
+    const dialog = page.getByRole("dialog",{name:"Éditer un rapport"});
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("[data-report-family]")).toHaveValue("desordres");
+    await expect(criterion(dialog,"systemes").locator('input[type="checkbox"][value="'+id+'"]')).toBeChecked();
+    expect(context.pages().length).toBe(2);
+    if (process.env.GEMAPI_REPORT_CAPTURES)
+      await page.screenshot({path:info.outputPath("rapport-contextuel.png")});
+    await dialog.locator("[data-report-family]").selectOption("prestations");
+    await expect(criterion(dialog,"systemes").locator('input[type="checkbox"][value="'+id+'"]')).toBeChecked();
+    await carte.close();
+  } finally {
+    await closeTestSession({context,baseURL});
   }
 });

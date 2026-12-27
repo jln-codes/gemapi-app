@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import os
+from pathlib import Path
 from statistics import median
 from time import perf_counter
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ from psycopg.rows import dict_row
 
 from gemapi_webapp.base_statistics import CONTEXT_FAMILIES, StatisticsRequest, statistics
 from gemapi_webapp.database import quote_identifier
+from gemapi_webapp.map_reads import MapReader
 from test_map_consultation import DisposableDemo, ROOT, SCHEMA
 
 
@@ -71,8 +73,7 @@ class BaseStatisticsTest(DisposableDemo, unittest.TestCase):
             with self.admin.transaction(force_rollback=True):
                 # La même connexion de test voit le témoin supprimé, sans affecter l’API.
                 self.admin.execute("DELETE FROM bassin_hydrographique")
-                witness = SimpleNamespace(schema=quote_identifier(SCHEMA), crs=SimpleNamespace(
-                    srid=2154, name="Lambert-93", code="EPSG:2154"))
+                witness = MapReader(SimpleNamespace(connection=self.admin, schema=SCHEMA))
                 def rows(query, args):
                     with self.admin.cursor(row_factory=dict_row) as cursor:
                         return cursor.execute(query, args).fetchall()
@@ -131,9 +132,9 @@ class BaseStatisticsTest(DisposableDemo, unittest.TestCase):
         scope = StatisticsRequest.model_validate(payload)
         plans = {}
 
-        class Capture:
-            schema = quote_identifier(SCHEMA)
-            crs = SimpleNamespace(srid=2154, name="Lambert-93", code="EPSG:2154")
+        class Capture(MapReader):
+            def __init__(_):
+                super().__init__(SimpleNamespace(connection=self.admin, schema=SCHEMA))
 
             def rows(_, query, args):
                 with self.admin.cursor(row_factory=dict_row) as cursor:
@@ -196,6 +197,6 @@ class BaseStatisticsTest(DisposableDemo, unittest.TestCase):
             self.admin.execute("ANALYZE observations")
             self.assertEqual(self.stats(reader, {})["effectifs"]["observations"], 10161)
             report["montagny_10000"] = workload(reader)
-        output = ROOT / "audits" / "statistiques-01" / "performances-sql-http.json"
+        output = Path(os.environ.get("GEMAPI_STATISTICS_PROOFS", ROOT / "audits" / "statistiques-01" / "performances-sql-http.json"))
         output.parent.mkdir(exist_ok=True, parents=True)
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

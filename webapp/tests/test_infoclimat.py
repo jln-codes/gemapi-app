@@ -2,14 +2,19 @@
 import csv
 import gzip
 import json
+import multiprocessing
+import os
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from gemapi_webapp import infoclimat as ic
-from gemapi_webapp.rain_cache import RainCache, structural
+from gemapi_webapp import rain_cache
+from gemapi_webapp.rain_cache import RainCache, structural, get, put
 
 END = date(2026,12,3)
 AUDIT = Path(__file__).resolve().parents[2]/"audits/infoclimat-01"
@@ -134,6 +139,149 @@ def test_cache_lifecycle(tmp_path,monkeypatch):
     clock.advance(86401)
     provider.failure=None
     assert read()["status"]=="ok" and len(provider.calls)>n
+
+
+@pytest.mark.parametrize("iteration", range(50))
+def test_concurrent_cache_connections(tmp_path, iteration):
+    """Un cache neuf par essai, puis une lecture WAL durant les écritures."""
+    cache = RainCache(tmp_path)
+
+    def write_batch(prefix):
+        start = threading.Barrier(8)
+
+        def write(number):
+            start.wait(timeout=10)
+            # Des instances distinctes doivent partager le même verrou local.
+            with closing(RainCache(tmp_path).connection()) as db, db:
+                assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+                put(db, f"{prefix}-{number}", number)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(write, range(8)))
+
+    write_batch("initial")
+    with closing(cache.connection()) as reader:
+        reader.execute("BEGIN")
+        snapshot = reader.execute("SELECT * FROM meta ORDER BY name").fetchall()
+        assert len(snapshot) == 8
+        write_batch("renouvellement")
+        assert reader.execute("SELECT * FROM meta ORDER BY name").fetchall() == snapshot
+        reader.rollback()
+        assert reader.execute("SELECT count(*) FROM meta").fetchone()[0] == 16
+        assert reader.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_existing_cache_open_does_not_write(tmp_path, monkeypatch):
+    cache = RainCache(tmp_path)
+    with closing(cache.connection()) as writer, writer:
+        put(writer, "saved", 42)
+
+    statements = []
+    connect = sqlite3.connect
+
+    def traced_connect(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.set_trace_callback(statements.append)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", traced_connect)
+    with closing(cache.connection()) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        put(writer, "saved", 43)
+        statements.clear()
+        with closing(RainCache(tmp_path).connection()) as reader:
+            assert get(reader, "saved") == 42
+        assert statements
+        assert all(sql.startswith(("PRAGMA journal_mode", "SELECT ")) for sql in statements)
+        assert "PRAGMA journal_mode=WAL" not in statements
+        writer.commit()
+    with closing(cache.connection()) as db:
+        assert get(db, "saved") == 43
+
+
+def _process_write(root, start, number, abort=False):
+    start.wait(timeout=15)
+    with closing(RainCache(root).connection()) as db, db:
+        put(db, f"process-{number}", number)
+        if abort:
+            # Coupure brutale pendant une transaction ouverte.
+            os._exit(0)
+
+
+def test_cache_processes_and_interrupted_transaction(tmp_path):
+    context = multiprocessing.get_context("spawn")
+    start = context.Barrier(4)
+    processes = [context.Process(target=_process_write,
+                                 args=(tmp_path, start, n, n == 3))
+                 for n in range(4)]
+    try:
+        for process in processes:
+            process.start()
+        for process in processes:
+            process.join(timeout=20)
+            assert process.exitcode == 0
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.terminate()
+                process.join()
+    with closing(RainCache(tmp_path).connection()) as db, db:
+        assert [get(db, f"process-{n}") for n in range(4)] == [0, 1, 2, None]
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        put(db, "process-3", 3)
+    with closing(RainCache(tmp_path).connection()) as db:
+        assert get(db, "process-3") == 3
+
+
+def test_initialization_locked_preserves_existing_data(tmp_path, monkeypatch):
+    path = tmp_path/"environment.sqlite3"
+    # Un cache existant en journal classique, verrouillé par une autre connexion.
+    with closing(sqlite3.connect(path)) as holder:
+        holder.executescript(rain_cache.SCHEMA)
+        with holder:
+            put(holder, "saved", 42)
+        holder.execute("BEGIN EXCLUSIVE")
+        monkeypatch.setattr(rain_cache, "SQLITE_TIMEOUT_SECONDS", 0.1)
+        opened = []
+        connect = sqlite3.connect
+
+        def track_connect(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            opened.append(db)
+            return db
+
+        monkeypatch.setattr(sqlite3, "connect", track_connect)
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+            RainCache(tmp_path).connection()
+        assert len(opened) == 1
+        with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+            opened[0].execute("SELECT 1")
+        holder.rollback()
+    with closing(RainCache(tmp_path).connection()) as db:
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert get(db, "saved") == 42
+
+
+def test_cache_expiration_after_reopening(tmp_path, monkeypatch):
+    clock = Clock()
+    provider = Provider(clock)
+    monkeypatch.setenv("INFOCLIMAT_API_KEY", "synthetic")
+    cache = RainCache(tmp_path, clock=clock, sleep=clock.advance, provider=provider)
+    cache.read(TERRITORY)
+    with closing(cache.connection()) as db, db:
+        for signature, day in (("expire", END - 30*ic.DAY), ("recent", END)):
+            db.execute("INSERT INTO product VALUES (?,?,?)", (signature, ic.midnight(day), b"test"))
+        db.execute("INSERT INTO sample VALUES (?,?,?,?,?,?)",
+                   ("infoclimat", "001", ic.midnight(END - 30*ic.DAY), "pluie_1h", "valide", 1))
+    clock.advance(86400)
+    reopened = RainCache(tmp_path, clock=clock, sleep=clock.advance, provider=provider)
+    assert reopened.read(TERRITORY)["status"] == "ok"
+    with closing(reopened.connection()) as db:
+        assert [row[0] for row in db.execute("SELECT signature FROM product")] == ["recent"]
+        assert db.execute("SELECT count(*) FROM sample WHERE end_utc<=?",
+                          (ic.midnight(END - 30*ic.DAY),)).fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM sample WHERE station='001' AND end_utc=?",
+                          (ic.midnight(END + ic.DAY),)).fetchone()[0] == 1
 
 
 def test_catalog_activity_and_license():

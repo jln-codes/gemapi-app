@@ -26,7 +26,7 @@ test("Fiches structurantes et périmètre des compteurs", async ({page},info) =>
   await page.locator("#toggle-heritage").click();
   await expect(page.locator("#heritage-tree .tree-name").first()).toBeVisible();
   const metrics = page.locator(".heritage-metrics");
-  for (const key of ["systemes","digues","sites_terrestres","ah"]) {
+  for (const key of ["systemes","digues","milieux_naturels","ah"]) {
     if (key === "digues") await familyRow(page,"systemes").locator("..").locator(".tree-toggle").click();
     const row = familyRow(page,key);
     const id = await row.getAttribute("data-object-id");
@@ -96,6 +96,7 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
   await page.screenshot({path:info.outputPath("transfert.png")});
   const update = page.waitForResponse(r=>r.request().method()==="PUT" && r.url().endsWith("/"+old.id));
   await dialog.locator("[data-confirm]").click();
+  await page.locator(".business-dialog").getByRole("button",{name:"Confirmer",exact:true}).click();
   const response = await update;
   expect(response.status()).toBe(200);
   expect(response.request().postDataJSON().champs).toEqual(Object.fromEntries(parents.map(k=>[k,k===target?id:null])));
@@ -108,16 +109,12 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
   }),{key,changed,old,original,target});
 });
 
-test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépendante", async ({page,context,baseURL},info) => {
+test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchronisée", async ({page,context,baseURL},info) => {
   await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   await base(page,"lecteur");
-  await page.locator("#open-interface-settings").click();
-  await page.locator("#open-interface-in-new-tab").uncheck();
-  await page.locator("#sync-heritage-selection").uncheck();
-  await page.keyboard.press("Escape");
   await page.locator("#toggle-heritage").click();
   await familyRow(page,"systemes").click();
-  const child = page.locator(".base-relation button").filter({hasText:/^Digues ·/}).first();
+  const child = page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:"Digues",exact:true})}).locator(".base-relation button").first();
   await child.click();
   const trail = page.getByRole("navigation",{name:"Fil d’Ariane patrimonial"});
   const current = trail.locator("[aria-current]");
@@ -129,14 +126,21 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépend
   await expect(child).toBeVisible();
   await page.locator("#data-entity-detail-back").click();
   await expect(current).toHaveText(name);
+  if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
+  const digue = page.locator('.tree-row').filter({has:page.locator('.tree-name[data-object-resource="digues"]').filter({hasText:name})}).first();
+  await digue.getByRole("checkbox").uncheck();
+  const popup = context.waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
-  await expect(page.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
-  await page.getByRole("button",{name:"Voir dans Base"}).click();
+  const map = await popup;
+  await expect(map.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
+  await expect(map.locator("#map .leaflet-gemapi-selection-pane path").first()).toBeAttached();
+  await expect(digue.getByRole("checkbox")).not.toBeChecked();
+  await page.locator("#data-entity-detail-map").click();
+  expect(context.pages().length).toBe(2);
+  await map.getByRole("button",{name:"Voir dans Base"}).click();
   await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
-  await page.goBack();
-  await expect(page.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
-  await page.goBack();
-  await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
+  expect(context.pages().length).toBe(2);
+  await map.close();
   await page.locator("#data-entity-detail-back").click();
   await expect(child).toBeVisible();
   await child.click();
@@ -149,6 +153,11 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation indépend
 });
 
 test("Deux onglets synchronisent la consultation dans les deux sens", async ({page,context,baseURL}) => {
+  await context.addInitScript(()=>{
+    localStorage.setItem("gemapi-dev:heritage-selection-sync-enabled","false");
+    localStorage.setItem("gemapi-dev:interface-open-new-tab-enabled","false");
+    localStorage.setItem("gemapi:base:vues:lecteur:url","object");
+  });
   await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   await base(page,"lecteur");
   const map = await context.newPage();
@@ -159,9 +168,157 @@ test("Deux onglets synchronisent la consultation dans les deux sens", async ({pa
   const id = await system.getAttribute("data-object-id");
   await system.click();
   await expect(map.locator("#map-read-detail")).toContainText(id,{timeout:15000});
-  await map.locator(".map-read-relation button").filter({hasText:/^Digues ·/}).first().click();
+  const zoom = map.waitForResponse(r=>r.url().endsWith("/"+id+"/emprise"));
+  await page.locator("#data-entity-detail-map").click();
+  expect((await zoom).ok()).toBe(true);
+  expect(context.pages().length).toBe(2);
+  await map.locator(".entity-relation-group").filter({has:map.getByRole("heading",{name:"Digues",exact:true})}).locator(".map-read-relation button").first().click();
   const name = map.locator(".heritage-path [aria-current]");
   await expect(name).toBeVisible();
   await expect(page.locator(".heritage-path [aria-current]")).toHaveText(await name.textContent());
+  await map.close();
+});
+
+test.describe("Intégrations", () => {
+  test.use({hasTouch:true, viewport:{width:1440,height:1000}});
+  test("menu Web commun, assistant existant et commande directe PWA", async ({page, baseURL}, info) => {
+    await page.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+    let chats = 0;
+    await page.route("**/api/ai/chat", route => {
+      expect(route.request().headers()["x-gemapi-context"]).toBeTruthy();
+      chats++;
+      return route.fulfill({json:{answer:"Deux digues fictives.",topics:["digues"],executed_queries:[]}});
+    });
+    await page.goto("/?retour=base");
+    await enterSession(page,"lecteur");
+    const trigger = page.getByRole("button",{name:"Intégrations",exact:true});
+    const menu = page.getByRole("menu",{name:"Intégrations"});
+    const dialog = page.locator("#integration-dialog");
+    const assistant = page.locator("#ai-panel");
+    const ai = page.locator("#toggle-ai");
+    for (const [screen, theme] of [["base","light"],["carte","dark"]]) {
+      await page.goto("/"+screen);
+      await expect(trigger).toBeEnabled({timeout:30000});
+      await expect(ai).toBeEnabled({timeout:30000});
+      await page.locator("#open-interface-settings").click();
+      await page.locator("#interface-theme").selectOption(theme);
+      const settings = page.locator("#interface-settings");
+      const closed = settings.evaluate(dialog => new Promise(resolve => dialog.addEventListener("close", () => resolve(true), {once:true})));
+      await page.locator("#interface-settings .app-modal-close").click();
+      await closed;
+      if (screen === "carte") await page.locator("#toggle-heritage").click();
+      await trigger.focus();
+      await trigger.press("ArrowDown");
+      await expect(menu.getByRole("menuitem")).toHaveText(["QGIS","Mistral AI","Kraaft"],{useInnerText:true});
+      await expect(menu.getByRole("menuitem",{name:"QGIS"})).toBeFocused();
+      for (const [i,name] of ["qgis","mistral","kraaft"].entries()) {
+        const image = menu.locator("img").nth(i);
+        await expect(image).toHaveAttribute("src","/branding/integrations/"+name+"_symbole.svg");
+        await expect.poll(()=>image.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+      }
+      await page.screenshot({path:info.outputPath(screen+"-"+theme+".png")});
+      await page.keyboard.press("End");
+      await expect(menu.getByRole("menuitem",{name:"Kraaft"})).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("heading")).toHaveText("Kraaft");
+      await expect(dialog).toContainText("Chantier en cours");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+      if (screen === "carte") {
+        await expect(page.locator("#toggle-heritage")).toHaveAttribute("aria-expanded","true");
+        await page.locator("#toggle-heritage").click();
+      }
+      await trigger.click();
+      await menu.getByRole("menuitem",{name:"QGIS"}).click();
+      await expect(dialog.getByRole("heading")).toHaveText("QGIS");
+      await expect(dialog).toContainText("Chantier en cours");
+      await page.screenshot({path:info.outputPath(screen+"-qgis.png")});
+      await dialog.getByRole("button",{name:"Fermer",exact:true}).click();
+      await expect(dialog).toBeHidden();
+      await trigger.click();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await trigger.click();
+      await page.locator("#toggle-tools-menu").click();
+      await expect(menu).toBeHidden();
+      await trigger.click();
+      await expect(page.locator("#tools-menu-list")).toBeHidden();
+      await menu.getByRole("menuitem",{name:"Mistral AI"}).click();
+      await expect(assistant).toBeVisible();
+      await expect(menu).toBeHidden();
+      await page.locator("#ai-message").fill("Combien de digues ?");
+      await page.locator("#ai-send").click();
+      await expect(assistant.locator(".ai-message-assistant")).toContainText("Deux digues fictives.");
+      await page.locator("#close-ai").click();
+      await expect(assistant).toBeHidden();
+    }
+    await page.addInitScript(()=>Object.defineProperty(navigator,"standalone",{value:true}));
+    await page.setViewportSize({width:390,height:844});
+    await page.goto("/carte");
+    await expect(trigger).toBeHidden();
+    await expect(menu).toBeHidden();
+    await expect(ai).toHaveText("IA",{useInnerText:true});
+    await expect(ai).toHaveAccessibleName("Mistral AI");
+    await expect(ai.locator("img")).toHaveCount(0);
+    await expect(ai).toHaveClass("menu-button");
+    await expect(page.getByRole("link",{name:"Base",exact:true})).toHaveCount(0);
+    await page.screenshot({path:info.outputPath("pwa.png")});
+    await ai.tap();
+    await expect(assistant).toBeVisible();
+    await expect(ai).toHaveAttribute("aria-expanded","true");
+    await ai.tap();
+    await expect(assistant).toBeHidden();
+    expect(chats).toBe(2);
+  });
+});
+
+test("Menu Outils commun, navigation contextuelle sans nouvel onglet et URL de position", async ({page,context,baseURL},info) => {
+  await context.route("**/*",route=>new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  await base(page,"gestion");
+  await page.locator("#toggle-heritage").click();
+  const system = familyRow(page,"systemes");
+  const id = await system.getAttribute("data-object-id");
+  await system.click();
+  const labels = ["Importer des données…","Éditer une carte…","Éditer un rapport…","Préparer un dossier terrain…"];
+  async function tools(tab) {
+    await tab.locator("#toggle-tools-menu").click();
+    await expect(tab.locator("#tools-menu-list [role=menuitem]:visible")).toHaveText(labels);
+  }
+  await tools(page);
+  await page.screenshot({path:info.outputPath("outils-base.png")});
+  const popup = context.waitForEvent("page");
+  await page.getByRole("menuitem",{name:labels[1]}).click();
+  const map = await popup;
+  const print = map.locator("#map-print-modal");
+  await expect(print).toBeVisible({timeout:45000});
+  await expect(print.locator('[name=patrimony]')).toHaveValue(id,{timeout:30000});
+  await print.getByRole("button",{name:"Annuler"}).click();
+  await map.locator("#toggle-create-menu").click();
+  await expect(map.locator("#create-menu-list > details > summary")).toHaveText([
+    "Suivi","Interventions","Patrimoines secondaires, ouvrages et équipements","Patrimoines structurants"
+  ]);
+  await map.screenshot({path:info.outputPath("creer-carte.png")});
+  await map.keyboard.press("Escape");
+  await expect.poll(()=>new URL(map.url()).searchParams.has("zoom")).toBe(true);
+  for (const key of ["lat","lon","zoom"]) expect(new URL(map.url()).searchParams.has(key)).toBe(true);
+  expect(new URL(map.url()).searchParams.has("entity")).toBe(false);
+  await tools(map);
+  await map.screenshot({path:info.outputPath("outils-carte.png")});
+  await map.getByRole("menuitem",{name:labels[2]}).click();
+  const report = page.locator("#prestation-report");
+  await expect(report).toBeVisible({timeout:30000});
+  await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
+  expect(context.pages().length).toBe(2);
+  await tools(page);
+  await page.getByRole("menuitem",{name:labels[3]}).click();
+  await expect(map.locator("#offline-consultation-modal")).toBeVisible({timeout:30000});
+  await map.locator("#close-offline-consultation-modal").click();
+  expect(context.pages().length).toBe(2);
+  await tools(page);
+  await page.getByRole("menuitem",{name:labels[0]}).click();
+  await expect(map.locator("#sig-import")).toBeVisible({timeout:30000});
+  expect(context.pages().length).toBe(2);
   await map.close();
 });

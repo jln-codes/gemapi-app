@@ -71,15 +71,37 @@ test("Carte et le shell PWA chargent le contrat avant ses consommateurs", () => 
     path.join(root, "webapp/backend/gemapi_webapp/lidar_prototype.html"), "utf8",
   );
   const worker = fs.readFileSync(path.join(root, "webapp/frontend/service-worker.js"), "utf8");
-  const mapSource = fs.readFileSync(path.join(root, "webapp/frontend/js/map.js"), "utf8");
+  const mapSource = fs.readFileSync(path.join(root, "webapp/frontend/js/technical-shell.js"), "utf8");
   const order = page.indexOf('/static/js/leaflet-layer-order.js');
 
   assert.ok(order >= 0);
   assert.ok(order < page.indexOf('/static/js/lidar-canvas.js'));
-  assert.ok(order < page.indexOf('/static/js/map.js'));
+  assert.ok(order < page.indexOf('/static/js/technical-shell.js'));
   assert.ok(prototype.indexOf('/static/js/leaflet-layer-order.js')
     < prototype.indexOf('/static/js/lidar-canvas.js'));
   assert.match(worker, /"\/static\/js\/leaflet-layer-order\.js"/);
-  assert.match(mapSource, /pane: HYDROMETRY_PANE/);
-  assert.match(mapSource, /window\.LeafletLayerOrder\.install\(map\)/);
+  const environment = fs.readFileSync(path.join(root, "webapp/frontend/js/environment-map.js"), "utf8");
+  assert.match(environment, /pane: LeafletLayerOrder\.PANES\.HYDROMETRY\.name/);
+  assert.match(mapSource, /LeafletLayerOrder\.install\(map\)/);
+});
+
+test("les dimensions suivent l’ordre de la charte y compris entre points et surfaces", () => {
+  const {layers, paneFor} = require("../webapp/frontend/js/leaflet-layer-order.js");
+  const charter = require("../webapp/frontend/js/cartographic-charter-data.js");
+  const map = fakeMap();
+  install(map);
+  let previous = 0;
+  let count = 0;
+  for (const level of charter.render_order.levels) {
+    for (const family of level.families || []) {
+      const current = Number(map.getPane(paneFor(family, level.geometry)).style.zIndex);
+      assert.ok(current > previous, `${family}/${level.geometry}`);
+      previous = current;
+      count++;
+    }
+  }
+  assert.equal(count,39);
+  assert.equal(layers.size,count);
+  assert.ok(previous < PANES.LABELS.zIndex);
+  assert.ok(PANES.LABELS.zIndex < PANES.SELECTION.zIndex);
 });

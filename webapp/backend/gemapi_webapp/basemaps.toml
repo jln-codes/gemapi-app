@@ -1,5 +1,4 @@
 contract_version = 1
-min_free_bytes = 3221225472
 
 [[basemaps]]
 id = "ign-epure"
@@ -21,21 +20,10 @@ server_pdf = true
 
 [basemaps.offline]
 required = true
-status = "planned"
-retention = "review-required"
+status = "available"
+retention = "authorized"
 min_zoom = 0
 max_zoom = 18
-
-[basemaps.cache]
-id = "ign-epure"
-policy = "persistent-reconstructible"
-http_max_age_seconds = 3600
-directory = "ign/epure"
-resources = true
-resource_max_age_seconds = 86400
-tile_max_age_seconds = 0
-eviction = "lru"
-retain_on_error = true
 
 [[basemaps]]
 id = "ign-plan"
@@ -72,21 +60,10 @@ server_pdf = false
 
 [basemaps.offline]
 required = true
-status = "planned"
-retention = "review-required"
+status = "available"
+retention = "authorized"
 min_zoom = 0
 max_zoom = 19
-
-[basemaps.cache]
-id = "ign-plan"
-policy = "persistent-reconstructible"
-http_max_age_seconds = 3600
-directory = "ign/plan"
-resources = false
-resource_max_age_seconds = 0
-tile_max_age_seconds = 86400
-eviction = "lru"
-retain_on_error = true
 
 [[basemaps]]
 id = "ign-ortho"
@@ -122,18 +99,7 @@ server_pdf = false
 
 [basemaps.offline]
 required = true
-status = "planned"
-retention = "review-required"
+status = "available"
+retention = "authorized"
 min_zoom = 6
 max_zoom = 19
-
-[basemaps.cache]
-id = "ign-ortho"
-policy = "persistent-reconstructible"
-http_max_age_seconds = 3600
-directory = "ign/ortho"
-resources = false
-resource_max_age_seconds = 0
-tile_max_age_seconds = 86400
-eviction = "lru"
-retain_on_error = true

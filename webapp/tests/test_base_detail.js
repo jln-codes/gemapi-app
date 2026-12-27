@@ -55,6 +55,15 @@ test("valeurs absentes, vides, nulles et décimaux précis sont distingués",()=
   assert.equal(View.format({format:"number",unit:"m"},{state:"value",value:"12345678901234567890.123456789"}),"12\u202f345\u202f678\u202f901\u202f234\u202f567\u202f890,123456789 m");
 });
 
+test("lecture des mesures et des modes sans réduire la précision métier",()=>{
+  const length = {state:"value",value:3795.7432902610403};
+  assert.equal(View.format({key:"longueur_m",format:"number"},length),"3\u202f796\u00a0m");
+  assert.equal(length.value,3795.7432902610403);
+  assert.equal(View.format({key:"quantite",format:"number"},{state:"value",value:"60.63439999949039"}),"60,63439999949039");
+  assert.equal(View.format({key:"mode_geometrique"},{state:"value",value:"PARENT"}),"Géométrie héritée du parent");
+  assert.notEqual(View.format({key:"capture_le"},{state:"value",value:"2026-01-02T03:04:05.123456Z"}),"2026-01-02T03:04:05.123456Z");
+});
+
 class Port {
   constructor(){this.hidden=false;this.textContent='';this.dataset={};this.scrollTop=0;this.listeners={};}
   replaceChildren(){} append(){} setAttribute(){} focus(){this.focused=true;}

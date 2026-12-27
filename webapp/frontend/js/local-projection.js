@@ -4,8 +4,6 @@
   else root.LocalProjection = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
   const BUSINESS_SRIDS = Object.freeze([2154, 3942, 3943, 3944, 3945, 3946, 3947, 3948, 3949, 3950]);
   const RESOURCES = Object.freeze(["systemes", "digues", "troncons", "desordres", "observations"]);
@@ -85,6 +83,12 @@
       payload: { ...structuredClone(operation.changes), parent: { ...operation.parentContext }, version: null,
         photos: [], photos_count: 0, localStatus: operation.status } };
   }
+  function requireCurrentPhotoDraft(operation) {
+    if (!Object.hasOwn(operation.changes, "date")) {
+      throw new Error("Format du brouillon Photo incompatible. Données conservées.");
+    }
+  }
+
   function canonicalPhotoCreate(input) {
     const allowed = ["id", "observation_id", "date", "libelle", "designation"];
     if (!input || Object.keys(input).some(key => !allowed.includes(key))
@@ -280,17 +284,16 @@
     function open() {
       runtime?.assertActive();
       if (opening) return opening;
-      opening = Promise.resolve().then(async () => {
+      opening = Promise.resolve().then(() => {
         const indexedDB = suppliedIndexedDB === undefined ? globalThis.indexedDB : suppliedIndexedDB;
         if (!indexedDB) throw new Error("IndexedDB indisponible");
-        const physicalName = await storageNames.databaseName(indexedDB, name);
-        return openDatabase(indexedDB, physicalName);
+        return openDatabase(indexedDB);
       }).catch(error => { opening = null; throw error; });
       return opening;
     }
-    function openDatabase(indexedDB, physicalName) {
+    function openDatabase(indexedDB) {
       return new Promise((resolve, reject) => {
-        const request = indexedDB.open(physicalName, SCHEMA_VERSION);
+        const request = indexedDB.open(name, SCHEMA_VERSION);
         let blocked = false, incompatibleUpgrade = false;
         request.onupgradeneeded = event => {
           if (event.oldVersion !== 0) {
@@ -708,6 +711,7 @@
           if (!old || old.resource !== "photos" || old.action !== "create" || old.immutableIntent || old.attempts !== 0 || old.status !== "pending") {
             throw new Error("Création Photo déjà tentée : intention figée.");
           }
+          requireCurrentPhotoDraft(old);
           if (changes.id !== old.resourceId || changes.observation_id !== old.dependsOn?.[0]?.id) {
             throw new Error("Rattachement et UUID Photo immuables.");
           }
@@ -731,6 +735,10 @@
               || operation.dependsOn?.length !== 1 || operation.dependsOn[0].resource !== "observations"
               || operation.dependsOn[0].id !== operation.changes.observation_id) {
             throw new Error("Intention Photo ou dépendance invalide.");
+          }
+          if (!Object.hasOwn(operation.changes, "date")) {
+            done({ eligible: false, reason: "incompatible", observationId: operation.changes.observation_id });
+            return;
           }
           const parentId = operation.dependsOn[0].id;
           const parent = rows.get(["observations", parentId]);
@@ -1048,6 +1056,7 @@
           const operation = request.result;
           if (!operation) { done(null); return; }
           if (operation.resource !== "photos" || !operation.mediaLocalRef) throw new Error("Photo sans média.");
+          requireCurrentPhotoDraft(operation);
           const mediaStore = tx.objectStore("photoMedia"), read = mediaStore.get(operation.mediaLocalRef);
           read.onsuccess = guard(() => {
             const media = read.result;
@@ -1104,6 +1113,7 @@
         request.onsuccess = guard(() => {
           const operation = request.result;
           if (!operation) return;
+          requireCurrentPhotoDraft(operation);
           const mediaStore = tx.objectStore("photoMedia"), read = mediaStore.get(operation.mediaLocalRef);
           read.onsuccess = guard(() => {
             const media = read.result;
@@ -1160,5 +1170,5 @@
   }
   return { createStore, RESOURCES, SCHEMA_VERSION, validCursor, validateRecord, canonicalCreate,
     canonicalPhotoQualityPolicy, photoQualityPolicyMetadata, photoQualityPolicyFromMetadata,
-    canonicalPhotoCreate, canonicalPhotoLocalisation, validateBusinessCRS, localCreation, localPhoto, photoObservationContext };
+    requireCurrentPhotoDraft, canonicalPhotoCreate, canonicalPhotoLocalisation, validateBusinessCRS, localCreation, localPhoto, photoObservationContext };
 });

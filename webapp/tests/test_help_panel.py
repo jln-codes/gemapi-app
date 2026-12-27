@@ -36,7 +36,7 @@ assert.throws(() => Help.validateInventory({ documents: [
 '''
         subprocess.run([node, "-e", program], cwd=PROJECT_ROOT, check=True)
 
-    def test_help_is_available_from_both_business_interfaces_and_pwa_shell(self):
+    def test_help_is_available_from_base_and_pwa_shell(self):
         header = (FRONTEND / "js" / "app-header.js").read_text(encoding="utf-8")
         map_page = (FRONTEND / "map.html").read_text(encoding="utf-8")
         data_page = (FRONTEND / "data.html").read_text(encoding="utf-8")
@@ -45,8 +45,10 @@ assert.throws(() => Help.validateInventory({ documents: [
 
         self.assertIn('id="toggle-help"', header)
         self.assertIn('aria-controls="help-modal"', header)
-        for page in (map_page, data_page):
-            self.assertEqual(page.count('data-business-src="/static/js/help-panel.js"'), 1)
+        self.assertEqual(data_page.count('src="/static/js/help-panel.js"'), 1)
+        self.assertIn('interfaceType === "map" ? "hidden"', header)
+        self.assertNotIn('src="/static/js/help-panel.js"', map_page)
+        self.assertIn('HelpPanel.mount(', (FRONTEND / 'js/data-view.js').read_text())
         self.assertIn('"/static/js/help-panel.js"', service_worker)
 
         responsive = styles.split("/* Responsive et container queries", 1)[1]

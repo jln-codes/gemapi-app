@@ -92,9 +92,12 @@
     button.title = pending ? "Vérification de la session" : connected ? "Se déconnecter" : "Se connecter";
     button.setAttribute("aria-label", pending ? button.title :
       connected ? "Connecté à PostgreSQL — Se déconnecter" : "Déconnecté de PostgreSQL — Se connecter");
-    for (const svg of button.querySelectorAll("[data-session-icon]"))
-      svg.toggleAttribute("hidden", svg.dataset.sessionIcon !== (connected ? "database" : "database-off"));
     button.disabled = pending || signingOut;
+    button.querySelector(".header-command-label").textContent = button.title;
+    dispatchEvent(new CustomEvent("gemapi:account-state", {detail:state}));
+    if (!pending) dispatchEvent(new CustomEvent("gemapi-dev:network-state", {
+      detail: {status: state === "offline" ? "offline" : "online"},
+    }));
     if (notice) notice.hidden = state !== "anonymous";
     void present(state);
   }
@@ -109,7 +112,6 @@
     identity = null;
     lastActivity = 0;
     showAccountAction(state);
-    window.BusinessRuntime?.stop();
     window.dispatchEvent(new CustomEvent("gemapi:session", {detail:null}));
   }
   async function unavailable() {
@@ -204,8 +206,10 @@
     }
     // Interroger les protections déjà enregistrées par les éditeurs
     // avant de révoquer la session. L’écran de connexion reste dans le même onglet.
-    if (!dispatchEvent(new Event("beforeunload", {cancelable:true})) &&
-        !confirm("Des modifications ne sont pas enregistrées. Se déconnecter ?")) return;
+    if (!dispatchEvent(new Event("beforeunload", {cancelable:true}))) {
+      alert("Enregistrez ou fermez la saisie avant de vous déconnecter.");
+      return;
+    }
     signingOut = true;
     button.disabled = true;
     generation++;
@@ -217,17 +221,16 @@
         rememberFieldSession(false);
         requestLocal = false;
         choice = "login";
-        clear("anonymous");
+        clear();
         channel.postMessage("changed");
-        history.replaceState(null, "", location.pathname);
+        location.replace("/");
+        return;
       } else {
         status.textContent = "La session a changé. Vérifiez la déconnexion.";
       }
     } catch { status.textContent = "Déconnexion non confirmée. Réessayez en ligne."; }
-    finally {
-      signingOut = false;
-      await refresh();
-    }
+    signingOut = false;
+    await refresh();
   });
   channel.onmessage = () => { choice = "auto"; clear(); void refresh(); };
   addEventListener("pagehide", () => {

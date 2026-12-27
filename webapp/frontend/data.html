@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="fr">
   <head>
-    <script src="/static/js/storage-names.js"></script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#23443D">
@@ -9,6 +8,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/branding/favicon-32x32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/branding/favicon-16x16.png">
     <title>Base — gemapi.app</title>
+    <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
     <link rel="stylesheet" href="/static/css/modal.css">
     <link rel="stylesheet" href="/static/css/app.css">
     <link rel="stylesheet" href="/static/css/entity-forms.css">
@@ -34,41 +34,38 @@
           <div id="family-statistics" aria-busy="false"></div>
         </section>
         <section id="data-view-builder-workspace" class="data-view-builder-workspace" aria-label="Constructeur de vues" hidden>
-          <section id="base-summary" class="base-summary" aria-labelledby="base-summary-title" hidden>
-            <h2 id="base-summary-title">Synthèse de la base</h2>
-            <dl class="base-summary-grid">
-              <div class="base-summary-item">
-                <dt>Système de coordonnées</dt>
-                <dd id="base-summary-crs"></dd>
-              </div>
-            </dl>
-          </section>
           <section class="data-view-builder" aria-label="Construire une vue">
-            <div class="data-view-builder-controls">
-              <label>
-                Famille principale
-                <select id="data-view-root"></select>
-              </label>
-              <label>
-                Table associée
-                <select id="data-view-table"></select>
-              </label>
-              <label>
-                Champ
-                <select id="data-view-field"></select>
-              </label>
-              <button id="data-view-add-field" type="button">Ajouter</button>
+            <div class="view-builder-top data-view-builder-controls">
+              <label>Famille principale <select id="data-view-root"></select></label>
+              <div id="view-mode" class="view-mode" role="group" aria-label="Présentation">
+                <button type="button" data-mode="detail" aria-pressed="true">Liste détaillée</button>
+                <button type="button" data-mode="summary" aria-pressed="false">Synthèse</button>
+              </div>
+              <span id="view-grain" class="field-help"></span>
             </div>
-            <div class="view-axes" id="view-axes" role="group" aria-label="Regroupements facultatifs">
-              <strong>Regrouper par</strong>
+            <div class="view-axes" id="view-axes" role="group" aria-label="Regroupements" hidden>
+              <strong>Regroupements</strong>
               <select aria-label="Regroupement 1"></select>
               <select aria-label="Regroupement 2"></select>
               <select aria-label="Regroupement 3"></select>
-              <span id="view-grain"></span>
             </div>
-            <div class="data-view-selected-fields" aria-label="Champs ajoutés">
-              <span>Champs sélectionnés</span>
-              <div id="data-view-field-list"></div>
+            <div class="view-builder-line">
+              <strong>Colonnes</strong>
+              <button id="data-view-add-field" type="button" class="view-add">+ Colonne</button>
+              <div id="data-view-field-list" aria-label="Colonnes sélectionnées"></div>
+            </div>
+            <div class="view-builder-line">
+              <strong>Filtres</strong>
+              <button type="button" id="view-add-filter" class="view-add">+ Filtre</button>
+              <div id="view-active" aria-label="Filtres actifs" aria-live="polite"></div>
+              <button type="button" id="view-clear-filters" class="view-quiet" hidden>Tout retirer</button>
+              <label id="view-filter-scope" hidden>Portée relationnelle
+                <select id="view-scope">
+                  <option value="associated">Filtrer les données associées</option>
+                  <option value="primary">Restreindre les objets principaux</option>
+                </select>
+              </label>
+              <span id="view-scope-help" class="field-help" hidden></span>
             </div>
           </section>
           <div
@@ -84,21 +81,15 @@
             <header class="data-view-result-header">
               <h2 id="data-view-result-title" tabindex="-1">Tableau résultant</h2>
               <p id="data-view-result-status" role="status"></p>
+              <p id="base-summary" class="view-crs" title="Système de coordonnées" hidden><span id="base-summary-crs"></span></p>
               <div id="data-view-perimeter" class="statistics-scope" hidden>
                 <p id="data-view-perimeter-label"></p>
                 <button type="button" id="data-view-perimeter-clear">Retirer le périmètre patrimonial</button>
               </div>
-              <form id="view-filters" class="data-view-builder-controls">
-                <label>Recherche dans le résultat <input name="search" maxlength="128" type="search"></label>
-                <label>Filtrer sur <select name="family"></select></label>
-                <label>Champ du filtre <select name="column"></select></label>
-                <label>Valeur exacte <input name="value" maxlength="128"></label>
-                <label>Commune (INSEE) <input name="commune" list="view-communes" maxlength="5" pattern="[0-9A-Za-z]{5}" autocomplete="off"></label>
-                <datalist id="view-communes"></datalist>
-                <label>État <select name="archive"><option value="tous">Tous</option><option value="actifs">Actifs</option><option value="archives">Archivés</option></select></label>
-                <button type="submit">Filtrer</button>
+              <form id="view-filters" class="view-result-search">
+                <label>Recherche dans le résultat <input name="search" maxlength="128" type="search" placeholder="Rechercher…"></label>
+                <button type="submit">Rechercher</button>
               </form>
-              <div id="view-active" aria-label="Filtres actifs" aria-live="polite"></div>
             </header>
             <div class="data-view-result-scroll data-grid-scroll">
               <table id="data-view-result-table" class="data-grid-table" hidden>
@@ -111,8 +102,8 @@
             </div>
             <footer id="data-view-export-bar" class="data-export-bar" hidden>
               <p id="data-view-export-status" role="status"></p>
-              <button id="data-view-export-csv" type="button">Exporter CSV</button>
-              <button id="data-view-export-gpkg" type="button">Exporter GPKG</button>
+              <button id="data-view-export-csv" type="button" hidden disabled>Exporter CSV</button>
+              <button id="data-view-export-gpkg" type="button" hidden disabled>Exporter GeoPackage</button>
             </footer>
           </section>
         </section>
@@ -130,57 +121,6 @@
           <div id="heritage-tree" class="heritage-tree" role="tree"></div>
         </section>
       </aside>
-      <section id="queries-view" class="queries-view tool-panel" aria-label="Requêtes SQL" hidden>
-        <button
-          id="close-queries"
-          class="icon-button tool-panel-close"
-          type="button"
-          aria-label="Fermer les requêtes SQL"
-        >×</button>
-        <div class="sql-tool tool-panel-body">
-          <form id="sql-query-form" class="sql-query-form">
-            <div class="sql-preset-control">
-              <label for="sql-preset-select">Requête prédéfinie</label>
-              <select id="sql-preset-select" disabled>
-                <option value="">Choisir une requête…</option>
-              </select>
-              <p id="sql-preset-description" class="field-help" role="status" hidden></p>
-            </div>
-            <label for="sql-query-editor">Requête</label>
-            <textarea
-              id="sql-query-editor"
-              name="sql"
-              rows="10"
-              maxlength="50000"
-              spellcheck="false"
-              placeholder="SELECT …"
-              required
-            ></textarea>
-            <div class="sql-query-actions">
-              <span id="sql-query-status" role="status"></span>
-              <div class="sql-query-buttons">
-                <button id="sql-query-submit" type="submit">Exécuter</button>
-              </div>
-            </div>
-          </form>
-          <section id="sql-results" class="sql-results" aria-live="polite">
-            <p id="sql-result-summary" class="sql-result-summary" hidden></p>
-            <p id="sql-result-error" class="sql-result-error" role="alert" hidden></p>
-            <p id="sql-result-empty" class="sql-result-empty" hidden>Aucune ligne retournée.</p>
-            <div id="sql-result-table-wrapper" class="sql-result-table-wrapper" hidden>
-              <table id="sql-result-table">
-                <thead></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-            <div id="sql-result-actions" class="sql-result-actions" hidden>
-              <button id="sql-export-csv" type="button">
-                Exporter CSV
-              </button>
-            </div>
-          </section>
-        </div>
-      </section>
       <aside id="ai-panel" class="ai-panel tool-panel" aria-label="Assistant IA" hidden>
         <button
           id="close-ai"
@@ -225,29 +165,23 @@
     </main>
     <section id="session-login" class="session-login" aria-label="Connexion" hidden></section>
     <script src="/static/vendor/marked/marked.umd.js"></script>
-    <div id="offline-consultation-modal" class="territoire-modal" role="dialog" aria-modal="true"
-      aria-labelledby="offline-consultation-modal-title" hidden>
-      <div class="territoire-dialog offline-consultation-dialog">
-        <div class="editor-title">
-          <strong id="offline-consultation-modal-title">Synchronisation locale</strong>
-          <button id="close-offline-consultation-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
-        </div>
-        <p id="offline-status" role="status">Aucun périmètre préparé</p>
-        <section id="offline-operations" class="offline-consultation-section" aria-labelledby="offline-sync-title">
-          <h2 id="offline-sync-title">Opérations conservées sur cet appareil</h2>
-          <div class="offline-sync-summary" data-summary role="status" aria-live="polite">
-            <span><strong data-count="pending">0</strong> en attente</span>
-            <span><strong data-count="syncing">0</strong> en cours</span>
-            <span><strong data-count="synced">0</strong> synchronisées pendant cette session</span>
-            <span><strong data-count="conflict">0</strong> conflits</span>
-            <span><strong data-count="failed">0</strong> erreurs</span>
-          </div>
-          <p class="field-help" data-summary-message></p>
-          <button type="button" data-synchronize-now>Synchroniser maintenant</button>
-          <div class="offline-intentions" data-intentions></div>
-        </section>
-      </div>
-    </div>
+    <dialog id="view-field-dialog" class="app-modal-dialog view-field-dialog" aria-labelledby="view-field-dialog-title">
+      <header class="view-picker-heading"><h2 id="view-field-dialog-title"></h2><button type="button" id="view-picker-cancel" class="icon-button" aria-label="Fermer">×</button></header>
+      <label id="view-picker-search-label">Rechercher une famille ou un champ <input id="view-picker-search" type="search" placeholder="Ex. désordre, surface, date…"></label>
+      <div id="view-picker-fields" class="view-picker-fields"></div>
+      <form id="view-filter-editor" hidden>
+        <p id="view-filter-subject"></p>
+        <button type="button" id="view-filter-change-field" class="view-quiet">Choisir un autre champ</button>
+        <label id="view-filter-condition">Condition <select disabled><option>Est égal à</option></select></label>
+        <label id="view-filter-value-label">Valeur <span id="view-filter-value"></span></label>
+        <p id="view-filter-error" role="status"></p>
+      </form>
+      <footer class="app-modal-actions view-picker-actions">
+        <button type="button" id="view-picker-back" class="secondary">Annuler</button>
+        <button type="button" id="view-picker-apply">Ajouter</button>
+      </footer>
+    </dialog>
+
     <dialog id="prestation-report" class="app-modal-dialog prestation-report" aria-labelledby="prestation-report-title">
       <header class="app-modal-header">
         <h2 id="prestation-report-title">Éditer un rapport</h2>
@@ -264,6 +198,9 @@
               <option value="synthese">Rapport synthétique</option>
             </select>
           </label>
+          <label data-report-map-option hidden>Cartographie
+            <select data-report-map><option value="avec">Avec carte</option><option value="sans">Sans carte</option></select>
+          </label>
           <label>Fond cartographique
             <select data-report-background>
               <option value="epure">IGN Plan Épuré</option>
@@ -272,7 +209,13 @@
             </select>
           </label>
         </div>
-        <label data-report-photos hidden><input type="checkbox" checked> Inclure les photographies des observations</label>
+        <div class="prestation-report-configuration" data-report-photos hidden>
+          <label>Photographies <select data-report-photo-mode></select></label>
+          <label data-report-photo-quantity hidden>Nombre par fiche
+            <input data-report-photo-count type="number" min="2" max="600" step="2" value="4" required>
+          </label>
+          <p data-report-photo-warning hidden>Plus de deux photographies peuvent produire une fiche sur plusieurs pages.</p>
+        </div>
         <fieldset class="prestation-report-groups" data-report-groups hidden>
           <legend>Regroupements</legend>
           <div class="prestation-report-configuration">
@@ -306,66 +249,40 @@
     <script data-session-scoped src="/static/js/inter-page-bus.js" data-source="data"></script>
     <script src="/static/js/top-navigation.js"></script>
     <script src="/static/js/help-panel.js" data-session-scoped></script>
-    <script type="application/x-business-script" data-business-src="/static/js/reference-data.js"></script>
     <script src="/static/js/relation-selector.js"></script>
     <script src="/static/js/display-date.js"></script>
     <script src="/static/js/entity-form-view.js"></script>
     <script src="/static/vendor/proj4/proj4.js"></script>
     <script src="/static/js/entity-geometry-draft.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/mobilier-form.js"></script>
     <script src="/static/js/entity-form-session.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/ouvrage-particulier-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/cheminement-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/vegetation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/amenagement-hydraulique-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/zone-stockage-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/prestation-form.js"></script>
     <script src="/static/js/heritage-panel.js"></script>
     <script src="/static/js/heritage-selection-sync.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/interface-coordination.js" data-interface="data"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-invalidation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-events.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-concurrency.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-mutation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/local-projection.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-view-default.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-consultation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-server-transport.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-operations.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-resource-invalidators.js"></script>
     <script src="/static/js/ai-panel.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/sql-tool.js"></script>
     <script src="/static/js/data-gpkg-export.js"></script>
     <script src="/static/js/data-view-builder.js"></script>
     <script src="/static/js/entity-navigation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/disorder-related-objects.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-parent-list.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-detail.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-characteristics.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/troncon-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/troncon-reperage.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-entity-detail.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-localisation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-file.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-offline.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-create.js"></script>
     <script src="/static/js/disorder-reports.js"></script>
     <script src="/static/js/base-detail-registry.js"></script>
     <script src="/static/js/base-detail-repository.js"></script>
     <script src="/static/js/base-detail-view.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/base-detail-editor.js"></script>
     <script src="/static/js/base-detail-controller.js"></script>
     <script src="/static/js/base-access.js"></script>
     <script src="/static/js/prestation-reports.js"></script>
     <script src="/static/js/editing.js"></script>
+    <script src="/static/js/diagnostic.js"></script>
+    <script src="/static/vendor/leaflet/leaflet.js"></script>
+    <script src="/static/js/basemap.js"></script>
+    <script src="/static/js/cartographic-charter-data.js"></script>
+    <script src="/static/js/cartographic-style.js"></script>
+    <script src="/static/js/leaflet-layer-order.js"></script>
+    <script src="/static/js/disorder-urgency-style.js"></script>
+    <script src="/static/js/map-layer-controls.js"></script>
+    <script src="/static/js/business-editing.js"></script>
     <script src="/static/js/photo-collection.js"></script>
     <script src="/static/js/heritage-transfer.js"></script>
     <script src="/static/js/base-followup.js"></script>
     <script src="/static/js/base-editing.js"></script>
+    <script src="/static/js/data-statistics.js"></script>
     <script src="/static/js/data-view.js"></script>
     <script src="/static/js/pwa.js"></script>
     <script src="/static/js/login.js"></script>

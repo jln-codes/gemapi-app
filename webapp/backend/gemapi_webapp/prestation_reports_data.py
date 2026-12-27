@@ -11,19 +11,12 @@ from .map_reads import FAMILIES, display_name, fail
 from .sector_contacts import sector_contacts_ctes
 
 
-from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, group_records, selection_revision, verify_access
+from .report_selection import Ids, MAX_REPORT_ROWS, MAX_REPORT_VERTICES, associations, distinct_records, group_records, scope_summary, selection_revision, verify_access
+from .composition import TARGET_KEYS
 
-STRUCTURAL = {
-    "cours_eau": "Cours d’eau",
-    "systemes": "Systèmes d’endiguement",
-    "digues": "Digues",
-    "troncons_virtuels": "Tronçons virtuels",
-    "ah": "Aménagements hydrauliques",
-    "ah_ouvrage": "Ouvrages constitutifs AH",
-    "ah_sections": "Sections AH",
-    "ah_stockage": "Stockages AH",
-    "sites_terrestres": "Sites terrestres",
-}
+STRUCTURAL = {key: FAMILIES[key].title for key in (
+    "cours_eau", "systemes", "digues", "troncons_virtuels", "ah", "ah_ouvrage", "ah_sections", "ah_stockage", "milieux_naturels",
+)}
 AXES = {
     "annee": "Année",
     "commune": "Commune",
@@ -50,7 +43,7 @@ REFERENCES = {
 # Toute modification d’une relation utilisée pour sélectionner, grouper ou
 # restituer les données invalide l’instantané, même si son effectif est stable.
 REPORT_TABLES = frozenset({
-    "prestations", "photos", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
+    "prestations", "prestations_objets", *TARGET_KEYS, "photos", "positions", "cotes", "rives", *STRUCTURAL, *MANAGEMENT_PARENTS["prestations"].values(),
     *(table for table, _, _ in REFERENCES.values()),
 })
 
@@ -72,7 +65,7 @@ class ReportFilters(BaseModel):
     ah_ouvrage: Ids = Field(default_factory=list)
     ah_sections: Ids = Field(default_factory=list)
     ah_stockage: Ids = Field(default_factory=list)
-    sites_terrestres: Ids = Field(default_factory=list)
+    milieux_naturels: Ids = Field(default_factory=list)
 
 
 class ReportQuery(BaseModel):
@@ -99,7 +92,7 @@ def options(db):
     reads = [
         f"""SELECT 'annee' AS critere, a.annee::text AS id, a.annee::text AS label,
             NULL::uuid AS digue_id, NULL::uuid AS systeme_id
-            FROM {schema}.prestations p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
+            FROM {schema}.prestations_effectives p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
             CROSS JOIN LATERAL generate_series(extract(year FROM p.date_debut)::int,
                 extract(year FROM CASE WHEN s.code='TERMINE' THEN p.date_fin ELSE p.date_debut END)::int) a(annee)
             WHERE a.annee BETWEEN 1 AND 9999 GROUP BY a.annee""",
@@ -109,7 +102,7 @@ def options(db):
     for key in STRUCTURAL:
         if key == "troncons_virtuels":
             reads.append(f"""SELECT '{key}', v.id::text, {display_name('troncons_virtuels','v')}, d.id, d.systeme_endiguement_id
-                FROM {schema}.troncons_virtuels v JOIN {schema}.digues d ON d.id=v.digue_id""")
+                FROM {schema}.troncons_virtuels_carte v JOIN {schema}.digues d ON d.id=v.digue_id""")
         else:
             reads.append(f"""SELECT '{key}', o.id::text, {display_name(key, 'o')}, NULL::uuid, NULL::uuid
                 FROM {schema}.{key} o""")
@@ -132,7 +125,7 @@ def _sector_ctes(db, *, subject, ancestry_prefix, restrict):
         WHERE {restrict} AND EXISTS (SELECT FROM {ancestry_prefix}_digues a WHERE a.id=v.digue_id)
     )"""]
     ctes.append(sector_contacts_ctes(
-        f"(SELECT p.id,p.geom FROM {schema}.prestations p JOIN {subject} c ON c.id=p.id)",
+        f"(SELECT p.id,p.geom FROM {schema}.prestations_effectives p JOIN {subject} c ON c.id=p.id)",
         membership=f"EXISTS (SELECT FROM {ancestry_prefix}_digues a WHERE a.id=s.digue_id AND a.subject_id=p.id)",
     ))
     return ctes
@@ -176,7 +169,7 @@ def _selection_ctes(db, filtres, args):
             db, family, f"id=ANY(%({key})s::uuid[])", ("prestations",), prefix=key))
         predicates.append(f"EXISTS (SELECT FROM {key}_prestations t WHERE t.id=p.id)")
     ctes.append(f"""candidates AS (
-        SELECT p.id FROM {schema}.prestations p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
+        SELECT p.id FROM {schema}.prestations_effectives p JOIN {schema}.statuts_prestations s ON s.id=p.statut_id
         WHERE {" AND ".join(predicates) or "TRUE"}
     )""")
     if filtres.troncons_virtuels:
@@ -204,9 +197,9 @@ def _select(db, query):
     return row, selection_revision(query, row)
 
 
-def _rows(db, identifiers, query):
+def _rows(db, identifiers, query, *, include_associations, photo_count):
     schema = db.schema
-    args = {"selected": identifiers}
+    args = {"selected": identifiers, "photo_count": photo_count}
     ctes = ["selected AS (SELECT unnest(%(selected)s::uuid[]) AS id)"]
     heritage, reached = ancestor_ctes(db, "prestations", "SELECT id AS subject_id,id FROM selected")
     ctes.extend(heritage)
@@ -222,7 +215,7 @@ def _rows(db, identifiers, query):
         parents.append(f"""SELECT m.subject_id, '{family}' AS famille, m.id, {display_name(family, 'o')} AS label,
             {direct_test} AS direct,{shape} AS geom
             FROM ancestor_{family} m JOIN {schema}.{family} o ON o.id=m.id
-            JOIN {schema}.prestations p ON p.id=m.subject_id""")
+            JOIN {schema}.prestations_effectives p ON p.id=m.subject_id""")
     ctes.append(f"parents AS ({' UNION ALL '.join(parents)})")
     ctes.append("""ancestry AS (
         SELECT subject_id,
@@ -252,7 +245,7 @@ def _rows(db, identifiers, query):
         contacts = "seg.secteurs"
     rows = db.rows(f"""WITH {', '.join(ctes)}
         SELECT p.id::text,p.designation,p.description,p.date_debut,p.date_fin,p.quantite::text,p.unite,
-            cote.libelle AS cote,pos.libelle AS position,rive.libelle AS rive,p.modifie_par,p.date_modification,p.origine_mesures,p.capture_le,
+            cote.libelle AS cote,pos.libelle AS position,rive.libelle AS rive,p.modifie_par,p.date_modification,p.mode_geometrique,p.origine_mesures,p.capture_le,
             p.nombre_points,p.longueur_m,p.surface_m2,p.surface_ha,ST_NumGeometries(p.geom) AS geometry_parts,
             t.libelle AS type,concat_ws(' ',ch.prenom,ch.nom) AS technicien,
             pr.nom AS prestataire,s.libelle AS statut,s.code AS statut_code,
@@ -261,9 +254,10 @@ def _rows(db, identifiers, query):
             ST_AsGeoJSON(ST_Transform(a.geom,3857))::jsonb AS support_geom,
             coalesce(a.parents,'[]'::jsonb) AS parents,coalesce(lieux.communes,'[]'::jsonb) AS communes,
             {contacts},
-            ARRAY(SELECT jsonb_build_object('storage_key', ph.storage_key, 'commentaire', ph.commentaire)
-                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY ph.ordre,ph.id LIMIT 2) AS photos
-        FROM selected z JOIN {schema}.prestations p USING (id)
+            ARRAY(SELECT jsonb_build_object('id',ph.id,'designation',ph.designation,'date_photo',ph.date_photo,
+                                           'storage_key',ph.storage_key,'commentaire',ph.commentaire)
+                  FROM {schema}.photos ph WHERE ph.prestation_id=p.id ORDER BY coalesce(ph.date_photo,p.date_fin) DESC,ph.id LIMIT %(photo_count)s) AS photos
+        FROM selected z JOIN {schema}.prestations_effectives p USING (id)
         JOIN {schema}.cotes cote ON cote.id=p.cote_id
         JOIN {schema}.positions pos ON pos.id=p.position_id
         JOIN {schema}.rives rive ON rive.id=p.rive_id
@@ -281,6 +275,8 @@ def _rows(db, identifiers, query):
     """, args)
     for row in rows:
         row["secteurs"] = row["secteurs"] or []
+    if include_associations:
+        associations(db, rows)
     return rows
 
 
@@ -295,7 +291,7 @@ def _decimal_sum(numbers):
 
 
 def report_totals(records):
-    records = list({row["id"]: row for row in records}.values())
+    records = distinct_records(records)
     quantities = {}
     non_finite = 0
     for row in records:
@@ -308,7 +304,7 @@ def report_totals(records):
             non_finite += 1
     return {
         "count": len(records),
-        **{key: sum(row.get(key) or 0 for row in records)
+        **{key: sum(values) if (values := [row[key] for row in records if row.get(key) is not None]) else None
            for key in ("nombre_points", "longueur_m", "surface_m2", "geometry_parts")},
         "quantites": {key: _decimal_sum(values) for key, values in sorted(quantities.items())},
         "quantites_non_finies": non_finite,
@@ -333,23 +329,7 @@ def _groups(rows, criteria):
     return group_records(rows, criteria, _values, report_totals)
 
 
-def _scope_label(query, count):
-    selected = query.filtres
-    parts = []
-    if selected.annee:
-        parts.append("Années : " + ", ".join(map(str, sorted(set(selected.annee)))))
-    if len(set(selected.achevement)) == 1:
-        parts.append(COMPLETION[selected.achevement[0]])
-    for key, label in AXES.items():
-        if key == "annee":
-            continue
-        values = getattr(selected, key)
-        if values:
-            parts.append(f"{label} ({len(set(values))})")
-    return " · ".join(parts or ["Toutes les prestations"]) + f" — {count} prestation" + ("s" if count != 1 else "")
-
-
-def prepare(db, query, *, detail=False, metrics=None):
+def prepare(db, query, *, detail=False, kind="fiches", photo_count=2, metrics=None):
     """Calculer la sélection puis lire ses données depuis la même transaction de session."""
     started = perf_counter()
     verify_access(db, REPORT_TABLES | {"troncons_virtuels_carte"})
@@ -366,12 +346,21 @@ def prepare(db, query, *, detail=False, metrics=None):
     ids = summary["ids"]
     if ids:
         geometry, = db.rows(
-            f"SELECT coalesce(sum(ST_NPoints(geom)),0) AS vertices FROM {db.schema}.prestations WHERE id=ANY(%s)",
+            f"SELECT coalesce(sum(ST_NPoints(geom)),0) AS vertices FROM {db.schema}.prestations_effectives WHERE id=ANY(%s)",
             (ids,),
         )
         if geometry["vertices"] > MAX_REPORT_VERTICES:
             fail(413, "La sélection comporte trop de sommets à cartographier. Précisez le périmètre.")
-    rows = _rows(db, ids, query) if ids else []
+    # Limiter aussi l'album complet avant de matérialiser son instantané.
+    limit = (601 if photo_count is None else min(photo_count,601)) if kind == "fiches" else 0
+    if limit and ids:
+        albums, = db.rows(f"""SELECT coalesce(sum(least(n,%(limit)s)),0) AS total FROM (
+            SELECT count(*) AS n FROM {db.schema}.photos
+            WHERE prestation_id=ANY(%(ids)s::uuid[]) GROUP BY prestation_id
+        ) albums""", {"limit": limit, "ids": ids})
+        if albums["total"] > 600:
+            fail(413, "Le rapport contient trop de photos. Réduisez le périmètre ou limitez les photographies.")
+    rows = _rows(db, ids, query, include_associations=kind == "fiches", photo_count=limit) if ids else []
     loaded_at = perf_counter()
     groups = _groups(rows, query.regroupements)
     totals = report_totals(rows)
@@ -388,5 +377,7 @@ def prepare(db, query, *, detail=False, metrics=None):
     if query.filtres.annee or "annee" in query.regroupements:
         warnings.append("Le classement annuel utilise l’année de début. Les mesures ne sont pas ventilées entre les années.")
     return {**result, "rows": rows, "groups": groups, "totals": totals, "warnings": warnings,
-            "scope_label": _scope_label(query, count),
+            "scope_label": scope_summary(db, query.filtres, rows, axes=AXES, references=REFERENCES,
+                                         structural=STRUCTURAL, states=COMPLETION, state_key="achevement",
+                                         family="Toutes les prestations"), "photo_count": photo_count,
             "grouping_label": " → ".join(AXES[axis] for axis in query.regroupements) or "Sans regroupement"}

@@ -135,7 +135,7 @@ export function usefulResolutionLevel(mask) {
   return Number.isFinite(width) ? Math.min(30,Math.max(0,Math.floor(Math.log2(width / 4 / .5)))) : 0;
 }
 
-export function planLidarBlocks(mask, viewBbox, definition = LIDAR_GRID_V1) {
+export function planLidarBlocks(mask, viewBbox, definition = LIDAR_GRID_V1, { includeArea = false } = {}) {
   const g = grid(definition);
   if (mask?.crs !== g.crs || viewBbox?.crs !== g.crs) {
     throw new Error('LiDAR mask and view must declare EPSG:2154');
@@ -149,12 +149,12 @@ export function planLidarBlocks(mask, viewBbox, definition = LIDAR_GRID_V1) {
     if ((clippedPoints += ring.length) > MAX_CLIPPED_POINTS) throw new Error('LiDAR clipping work limit exceeded');
     return clipRing(ring, rect);
   }
-  function add(ix, iy, window) {
+  function add(ix, iy, window, area) {
     const full = window.every((n, i) => n === [0, 0, 512, 512][i]);
     const block = { ix, iy, ...(g.level ? { level: g.level } : {}), ...(!full ? {window} : {}) };
     const geometry = blockGeometry(block, g);
     planned.set(`${ix}:${iy}:${window}`, { ...block, bbox: geometry.bbox,
-      width: geometry.width, height: geometry.height });
+      width: geometry.width, height: geometry.height, ...(includeArea ? { useful_area_m2: area } : {}) });
     estimated_bytes += geometry.width * geometry.height * 4;
     if (planned.size > MAX_PLANNED_BLOCKS) throw new Error('LiDAR planned block limit exceeded');
     if (estimated_bytes > MAX_VIEW_BYTES) throw new Error('LiDAR decoded byte limit exceeded');
@@ -197,7 +197,7 @@ export function planLidarBlocks(mask, viewBbox, definition = LIDAR_GRID_V1) {
         visibleArea += ringArea(clippedRing(polygon.rings[0], visible), visible);
         for (const hole of polygon.rings.slice(1)) visibleArea -= ringArea(clippedRing(hole, visible), visible);
       }
-      if (visibleArea > 0) add(ix, iy, window);
+      if (visibleArea > 0) add(ix, iy, window, visibleArea);
     }
   }
   for (const polygon of polygons) {

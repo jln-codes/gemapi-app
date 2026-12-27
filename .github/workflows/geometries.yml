@@ -14,6 +14,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Vérifier le contenu publiable
+        run: |
+          python3 scripts/check_public_content.py --revision "$GITHUB_SHA"
+          python3 -m unittest discover -s tests -p test_public_content.py
       - name: Préparer PostgreSQL, GDAL et Chromium
         run: |
           sudo apt-get update -q
@@ -24,9 +28,14 @@ jobs:
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
           npm ci
+          npm ci --prefix services/plan-ign-raster --ignore-scripts
           npx playwright install --with-deps chromium
+      - name: Vérifier le budget et la reconstruction des photographies de Montagny
+        run: PYTHONPATH=tests/model python -m unittest test_install_demo.DemoInstallTests.test_photo_budget test_install_demo.DemoInstallTests.test_media_is_additive_and_reports_conflicts
       - name: Vérifier les unités et le contrat du bornage métrique
         run: |
+          python scripts/check_cartographic_charter.py
+          python -m pytest -q webapp/tests/test_map_ui_contract.py
           node --test tests/*.test.cjs
           python -m unittest discover -s tests/model -p test_axis_reference.py
       - name: Vérifier la suite frontend étendue
@@ -37,22 +46,50 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-session-recovery.spec.js
       - name: Vérifier les services environnementaux et le shell versionné
         run: |
-          python -m pytest -q webapp/tests/test_pwa.py webapp/tests/test_rain_surface.py webapp/tests/test_infoclimat.py webapp/tests/test_weather.py webapp/tests/test_hydrometric_stations.py
-          python tests/model/qualify_base_browser.py gemapi-environnement.spec.js
+          python -m pytest -q webapp/tests/test_pwa.py webapp/tests/test_basemap_catalog.py webapp/tests/test_rain_surface.py webapp/tests/test_infoclimat.py webapp/tests/test_weather.py webapp/tests/test_hydrometric_stations.py
+          python tests/model/qualify_base_browser.py gemapi-environnement.spec.js gemapi-rename.spec.js gemapi-photo-offline-date.spec.js
+      - name: Qualifier le diagnostic et le préchargement natif LiDAR
+        run: |
+          mkdir -p audits
+          node --test services/plan-ign-raster/lidar-*.test.mjs services/plan-ign-raster/cache-{admin,settings}.test.mjs services/plan-ign-raster/{file-cache,storage-observation}.test.mjs
+          python -m pytest -q webapp/tests/test_diagnostic_external.py webapp/tests/test_app_header.py
+          PYTHONPATH=tests/model python -m unittest test_diagnostic
+          python tests/model/qualify_base_browser.py gemapi-diagnostic.spec.js
+      - name: Qualifier la navigation et les menus terrain
+        run: |
+          python tests/model/qualify_base_browser.py gemapi-pwa-ergonomie.spec.js
+          python tests/model/qualify_base_browser.py gemapi-fonds-terrain.spec.js
       - name: Vérifier les périmètres patrimoniaux et les statistiques PostgreSQL
         run: |
-          PYTHONPATH=tests/model python -m unittest test_heritage_scope test_field_perimeter test_field_photo_estimate test_base_statistics test_vues test_editing.EditingTest.test_transfert_sept_familles_sous_revision
-          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
-      - name: Qualifier la traçabilité et l’import SIG
+          PYTHONPATH=tests/model python -m unittest test_emprises test_heritage_scope test_field_perimeter test_field_photo_estimate test_base_statistics test_vues test_editing.EditingTest.test_transfert_huit_familles_sous_revision
+          python tests/model/qualify_base_browser.py gemapi-statistiques.spec.js gemapi-navigation.spec.js gemapi-perimetre.spec.js gemapi-legendes.spec.js gemapi-vues.spec.js gemapi-field-projection.spec.js
+      - name: Qualifier la charte cartographique commune
+        run: python tests/model/qualify_base_browser.py gemapi-cartographie-charte.spec.js
+      - name: Qualifier les opérations transactionnelles, la traçabilité et l’import SIG
         run: |
-          PYTHONPATH=tests/model python -m unittest test_trace_905 test_import_sig
+          PYTHONPATH=tests/model python -m unittest test_pg907 test_pg02 test_trace_907 test_import_sig test_editing.EditingTest.test_observation_geometrie_propre_et_heritee test_editing.EditingTest.test_heritage_et_changement_de_mode test_editing.EditingTest.test_composite_creation_receipt_rollback_and_permissions
           python tests/model/qualify_base_browser.py gemapi-import-sig.spec.js
       - name: Qualifier les rapports métier et leur accès privé
         run: |
+          python -m pytest -q webapp/tests/test_desordre_catalog.py webapp/tests/test_disorder_reports_frontend.py
           PYTHONPATH=tests/model python -m unittest test_prestation_reports_data test_prestation_report_http test_prestation_pdf test_disorder_reports
-          python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js
+          PYTHONPATH=tests/model python -m unittest \
+            test_map_consultation.ConsultationTest.test_closed_inventory \
+            test_map_consultation.ConsultationTest.test_cartographie_patrimoniale_complete \
+            test_map_consultation.ConsultationTest.test_only_rivers_with_actual_references_are_in_the_tree \
+            test_base_consultation.BaseConsultationTest.test_invalid_view_filters_never_widen_queries_or_exports \
+            test_base_consultation.BaseConsultationTest.test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial \
+            test_base_consultation.BaseConsultationTest.test_exports_selection_geometry_and_media \
+            test_base_consultation.BaseConsultationTest.test_patrimonial_photo_galleries \
+            test_base_consultation.BaseConsultationTest.test_reports_scopes_and_individual \
+            test_web_media_901.WebMedia904.test_network_photo_keeps_branch_after_reclassification \
+            test_web_media_901.WebMedia904.test_milieux_naturels_conservent_les_chemins_enregistres \
+            test_web_media_901.WebMedia904.test_visit_original_preview_pdf_concurrent_replace_and_detach
+          python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js gemapi-cartographie.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
-        run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js
+        run: python tests/model/qualify_base_browser.py gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js gemapi-emprises.spec.js
+      - name: Interfaces transactionnelles du modèle 911
+        run: python tests/model/qualify_base_browser.py gemapi-pg03.spec.js
       - name: Vérifier les actualisations SSE et le replay sur une grande branche isolée
         run: python tests/model/qualify_base_browser.py gemapi-field-live.spec.js
       - name: Qualifier la saisie et la consultation dans les deux projections

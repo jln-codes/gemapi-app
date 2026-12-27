@@ -3,16 +3,18 @@
 from .map_reads import display_name, fail
 
 PARENT_COLUMNS = {"prestations": "prestation_id", "observations": "observation_id"}
-PHOTO_FIELDS = "designation date_photo commentaire valid ordre"
+PHOTO_FIELDS = "designation date_photo commentaire valid"
 
 
 def children(db, family, identifier):
     parent = PARENT_COLUMNS[family]
+    date = "date_fin" if family == "prestations" else "date_observation"
     columns = ", ".join(f"'{name}',p.{name}" for name in (*PHOTO_FIELDS.split(), *PARENT_COLUMNS.values()))
     return db.rows(f"""SELECT p.id, encode(sha256(record_send(p) || xidsend(p.xmin)),'hex') AS revision,
                   {display_name('photos','p')} AS libelle,
                   p.storage_key IS NOT NULL AS reference_fichier, jsonb_build_object({columns}) AS champs
-        FROM {db.schema}.photos p WHERE p.{parent}=%s ORDER BY p.ordre,p.id""", (identifier,))
+        FROM {db.schema}.photos p WHERE p.{parent}=%s ORDER BY coalesce(p.date_photo,
+        (SELECT {date} FROM {db.schema}.{family} WHERE id=p.{parent})) DESC NULLS LAST,p.id""", (identifier,))
 
 
 def parent_permissions(db):

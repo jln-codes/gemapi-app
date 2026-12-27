@@ -12,10 +12,11 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from .cartographic_cache_catalog import load_cache_products
+
 
 DEFAULT_CATALOG_PATH = Path(__file__).with_name("basemaps.toml")
 BASEMAP_ID_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
-CACHE_ID_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
 
 
 class BasemapCatalogError(RuntimeError):
@@ -70,22 +71,6 @@ class BasemapOffline(StrictModel):
         return self
 
 
-class BasemapCache(StrictModel):
-    id: str = Field(pattern=CACHE_ID_PATTERN)
-    policy: Literal["persistent-reconstructible", "planned-reconstructible"]
-    http_max_age_seconds: int = Field(ge=0, le=31_536_000)
-    directory: str = Field(pattern=r"^[a-z][a-z0-9-]*(?:/[a-z][a-z0-9-]*)*$")
-    resources: bool
-    resource_max_age_seconds: int = Field(ge=0, le=31_536_000)
-    tile_max_age_seconds: int = Field(default=0, ge=0, le=31_536_000)
-    eviction: Literal["lru"]
-    retain_on_error: bool
-
-    @model_validator(mode="after")
-    def validate_capacity(self) -> "BasemapCache":
-        return self
-
-
 class BasemapDefinition(StrictModel):
     id: str = Field(pattern=BASEMAP_ID_PATTERN)
     display_name: str = Field(min_length=1, max_length=100)
@@ -108,7 +93,6 @@ class BasemapDefinition(StrictModel):
     tile_format: Literal["webp", "png", "jpeg"]
     capabilities: BasemapCapabilities
     offline: BasemapOffline
-    cache: BasemapCache
 
     @model_validator(mode="after")
     def validate_contract(self) -> "BasemapDefinition":
@@ -158,10 +142,6 @@ class BasemapDefinition(StrictModel):
             for z, min_row, max_row, min_col, max_col in limits:
                 if not (0 <= min_row <= max_row < 2**z and 0 <= min_col <= max_col < 2**z):
                     raise ValueError("WMTS matrix limits exceed the XYZ matrix")
-            if self.cache.tile_max_age_seconds == 0:
-                raise ValueError("WMTS tile freshness must be positive")
-            if self.cache.http_max_age_seconds > self.cache.tile_max_age_seconds:
-                raise ValueError("browser freshness cannot exceed WMTS tile freshness")
             if self.enabled and not self.public_tilejson_url:
                 raise ValueError("an enabled WMTS basemap requires a public TileJSON URL")
             if self.enabled and self.wmts_publication != "authorized":
@@ -195,26 +175,18 @@ class BasemapDefinition(StrictModel):
 
 class BasemapCatalog(StrictModel):
     contract_version: Literal[1]
-    min_free_bytes: int = Field(gt=0, le=9_007_199_254_740_991)
     basemaps: tuple[BasemapDefinition, ...] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_catalog(self) -> "BasemapCatalog":
         _require_unique((item.id for item in self.basemaps), "basemap id")
         _require_unique((item.order for item in self.basemaps), "presentation order")
-        _require_unique((item.cache.id for item in self.basemaps), "cache id")
-        directories = [item.cache.directory for item in self.basemaps]
-        _require_unique(directories, "cache directory")
-        if any(a.startswith(f"{b}/") for a in directories for b in directories if a != b):
-            raise ValueError("cache directories must not overlap")
         if sum(item.default for item in self.basemaps) > 1:
             raise ValueError("at most one basemap may be marked as default")
         for item in self.basemaps:
             adapter = ADAPTER_REGISTRY[item.adapter]
             if item.enabled and not adapter.discovery_ready:
                 raise ValueError(f"adapter {item.adapter!r} is not ready for discovery")
-            if item.enabled and item.cache.policy == "planned-reconstructible":
-                raise ValueError(f"cache {item.cache.id!r} is not operational")
         return self
 
     def available(self) -> tuple[BasemapDefinition, ...]:
@@ -288,7 +260,20 @@ def load_basemap_catalog(path: Path | str | None = None) -> BasemapCatalog:
         raise BasemapCatalogError(
             f"Cannot load basemap catalogue {catalog_path}: {exc}"
         ) from exc
-    return parse_basemap_catalog(data)
+    catalog = parse_basemap_catalog(data)
+    try:
+        products = {p.id: p for p in load_cache_products().products}
+    except (OSError, ValueError) as exc:
+        raise BasemapCatalogError("Invalid cartographic cache registry") from exc
+    for item in catalog.basemaps:
+        product = products.get(item.id)
+        if not product or (item.enabled and product.policy != "persistent-reconstructible"):
+            raise BasemapCatalogError(f"Missing or unavailable cache for {item.id}")
+        if max(product.resource_max_age_seconds, product.tile_max_age_seconds) > 31_536_000:
+            raise BasemapCatalogError(f"Excessive cache lifetime for {item.id}")
+        if item.adapter == "wmts_raster" and not product.tile_max_age_seconds:
+            raise BasemapCatalogError(f"Missing WMTS tile lifetime for {item.id}")
+    return catalog
 
 
 def basemap_catalog_payload(path: Path | str | None = None) -> dict[str, Any]:

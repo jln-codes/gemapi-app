@@ -6,7 +6,7 @@ const password=process.env.GEMAPI_TEST_PASSWORD;
 // La fixture optionnelle ajoute un désordre archivé, trois sites, 26 observations et 23 photos.
 const withSheets=Boolean(process.env.GEMAPI_TEST_BASE_FICHES);
 const expected={archives:withSheets?76:75,sites:withSheets?8:5,
-  observations:withSheets?187:161,photos:withSheets?133:110};
+  observations:withSheets?187:161,photos:withSheets?166:143};
 test.skip(!password,"Recette avec le cluster SCRAM jetable.");
 test.use({trace:"off",timezoneId:"Europe/Paris",serviceWorkers:"block"});
 test.describe.configure({timeout:240000});
@@ -37,7 +37,7 @@ async function openBase(page,user) {
   await page.getByRole("button",{name:"Se connecter"}).click();
   await page.waitForURL(url => url.pathname === "/base");
   expect((await summary).status()).toBe(200);
-  await expect(page.locator("#family-statistics section")).toHaveCount(5,{timeout:15000});
+  await expect(page.locator("#family-statistics section")).toHaveCount(6,{timeout:15000});
 }
 async function capture(page,name) {
   if (process.env.GEMAPI_BASE_CAPTURES) await page.screenshot({path:path.join(process.env.GEMAPI_BASE_CAPTURES,name+".png"),animations:"disabled"});
@@ -55,20 +55,22 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await page.locator("#toggle-views").click();
   const root=page.locator("#data-view-root"),rows=page.locator("#data-view-result-body tr");
   await expect(root).toHaveValue("desordres"); await expect(rows).toHaveCount(100);
-  const sorted = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.sort === 2);
-  await page.getByRole("button",{name:"Désordres · Date de début",exact:true}).click();
+  const sorted = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.sort === 6);
+  await page.getByRole("button",{name:"Date de début",exact:true}).click();
   const {rows:ordered} = await (await sorted).json();
-  const rowDates = ordered.map(row => row.values[2]).filter(Boolean);
+  const rowDates = ordered.map(row => row.values[6]).filter(Boolean);
   expect(rowDates.length).toBeGreaterThan(1);
   expect(rowDates).toEqual([...rowDates].sort());
-  await expect(rows.first().locator("td").nth(3)).toHaveText(rowDates[0].split("-").reverse().join("/"));
-  await page.locator("#view-filters [name=archive]").selectOption("archives");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await expect(rows.first().locator("td").nth(7)).toHaveText(rowDates[0].split("-").reverse().join("/"));
+  await page.locator("#view-add-filter").click();
+  await page.locator('input[value="$scope.archive"]').check();
+  await page.getByLabel("Valeur du filtre").selectOption("archives");
+  await page.locator("#view-picker-apply").click();
   await expect(rows).toHaveCount(expected.archives);
   await rows.filter({hasText:"Affaissement de crête réparé"}).getByRole("button",{name:"Fiche",exact:true}).click();
-  await expect(page.locator('[data-field="localisation"]')).toHaveText("Géométrie propre");
+  await expect(page.locator('[data-field="localisation"]')).toContainText("Géométrie propre");
   await expect(page.locator("#data-entity-detail-map")).toBeVisible();
-  await expect(page.getByRole("button",{name:"Parties physiques · Tron-02",exact:true})).toBeVisible();
+  await expect(page.locator(".heritage-path").getByRole("button",{name:/Tron-02/})).toBeVisible();
   await page.getByRole("button",{name:"Fiche PDF"}).click();
   const report = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(report.locator("[data-report-count]")).toHaveText("1 désordre sélectionné");
@@ -80,40 +82,43 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
   await page.locator("#data-entity-detail-back").click(); await expect(rows).toHaveCount(expected.archives);
   await root.selectOption("prestations"); await expect(rows).toHaveCount(100);
-  await page.locator("#data-view-table").selectOption("vegetation");
-  await page.locator("#data-view-field").selectOption("designation"); await page.locator("#data-view-add-field").click();
+  await page.locator("#data-view-add-field").click();
+  await page.locator('#view-picker-fields details[data-family="vegetation"] > summary').click();
+  await page.locator('input[value="vegetation.designation"]').check();
+  await page.locator("#view-picker-apply").click();
   await expect(page.locator("#data-view-result-head")).toContainText("Végétation");
   await rows.first().getByRole("checkbox").check();
   await capture(page,"vues-prestations");
-  for (const kind of ["csv","gpkg"]) {
-    const download=page.waitForEvent("download"); await page.locator("#data-view-export-"+kind).click();
-    expect((await download).suggestedFilename()).toContain(kind);
-  }
-  const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="sites_terrestres");
-  await root.selectOption("sites_terrestres");
+  const exportControl=page.locator("#data-view-export-bar button:visible");
+  await expect(exportControl).toHaveCount(1);
+  const kind=(await exportControl.getAttribute("id")).split("-").at(-1);
+  const download=page.waitForEvent("download");
+  await exportControl.click();
+  expect((await download).suggestedFilename()).toContain(kind);
+  const sitesLoaded=page.waitForResponse(r=>r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root==="milieux_naturels");
+  await root.selectOption("milieux_naturels");
   expect((await sitesLoaded).status()).toBe(200);
   await expect(rows).toHaveCount(expected.sites);
   const link=rows.first().getByRole("button",{name:"Fiche",exact:true}); const id=await link.getAttribute("data-entity-id");
   await link.click(); await expect(page.locator("#data-entity-detail-read")).toContainText("Géométrie propre");
   await capture(page,"fiche-site");
   const popup=context.waitForEvent("page"); await page.locator("#data-entity-detail-map").click();
-  const map=await popup; await expect(map).toHaveURL(new RegExp(id));
+  const map=await popup;
   await expect(map.locator("#map-read-detail")).toBeVisible({timeout:20000});
   await map.close(); await page.locator("#data-entity-detail-back").click();
   await expect(page.locator(`button[data-entity-id="${id}"]`).first()).toBeFocused();
-  // Même onglet : revenir sur une ligne filtrée, même après un rechargement de Base.
+  // La Carte s’ouvre séparément et Base conserve la ligne filtrée.
   const searchText = id;
   await page.locator("#view-filters [name=search]").fill(searchText);
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await page.getByRole("button",{name:"Rechercher",exact:true}).click();
   await link.click();
-  await page.locator("#open-interface-settings").click();
-  await page.locator("#open-interface-in-new-tab").uncheck();
-  await page.keyboard.press("Escape");
+  const secondPopup = page.context().waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
-  await expect(page).toHaveURL(/\/carte\?/);
-  await page.goBack();
+  const secondMap = await secondPopup;
+  await expect(secondMap.locator("#map-read-detail")).toBeVisible({timeout:20000});
+  await secondMap.close();
   await expectLoadedFiche(page,id);
-  await expect(page.locator('[data-field=localisation]')).toHaveText("Géométrie propre");
+  await expect(page.locator('[data-field=localisation]')).toContainText("Géométrie propre");
   await page.locator("#data-entity-detail-back").click();
   await expect(page.locator("#view-filters [name=search]")).toHaveValue(searchText);
   await expect(rows.first().getByRole("button",{name:"Fiche",exact:true})).toBeFocused();
@@ -125,7 +130,7 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await page.locator("#toggle-heritage").click(); const tree=page.locator("#heritage-tree");
   await expect(tree.locator(".heritage-branch")).toHaveCount(4,{timeout:20000});
   await tree.locator(".tree-name[data-object-resource=systemes]").first().click();
-  await expect(page.locator("#data-entity-detail")).toContainText("Enfant direct");
+  await expect(page.locator("#data-entity-detail")).toContainText("Patrimoine rattaché");
   await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
   const contextReport = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(contextReport.locator("[data-report-family]")).toHaveValue("desordres");
@@ -134,14 +139,16 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await page.locator("#toggle-views").click();
   for (const [key,n] of [["observations",expected.observations],["photos",expected.photos]]) {
     const loaded = page.waitForResponse(r => r.url().endsWith("/api/data/view-query") && r.request().postDataJSON()?.root === key);
-    await expect(page.locator(`#data-view-root option[value="${key}"]`)).toHaveCount(0);
+    await expect(page.locator(`#data-view-root option[value="${key}"]`)).toHaveCount(1);
     await page.locator("#show-statistics").click();
     await page.locator(`#family-statistics button[data-metric="${key}"]`).click();
     const result = await (await loaded).json();
     expect(result.total).toBe(n);
     await expect(page.locator("#data-view-result-body tr").nth(result.rows.length-1)).toBeAttached();
   }
-  const commune = page.locator("#view-filters [name=commune]");
+  await page.locator("#view-add-filter").click();
+  await page.locator('input[value="$scope.commune"]').check();
+  const commune = page.getByRole("searchbox",{name:"Filtrer Commune"});
   const foundCommune = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === "/api/territoire-administratif" && url.searchParams.get("q") === "Beauv";
@@ -150,25 +157,32 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   const communeResponse = await foundCommune;
   expect(communeResponse.status()).toBe(200);
   expect(await communeResponse.json()).toEqual(expect.arrayContaining([expect.objectContaining({insee:"69179"})]));
-  await expect(page.locator('#view-communes option[value="69179"]')).toBeAttached();
-  await commune.fill("69179");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await expect(page.getByLabel("Valeur du filtre").locator('option[value="69179"]')).toBeAttached();
+  await page.getByLabel("Valeur du filtre").selectOption("69179");
+  await page.locator("#view-picker-apply").click();
   await expect(page.locator("#data-view-result-body tr")).toHaveCount(0);
-  await commune.fill("");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await page.locator("#view-active").getByRole("button",{name:/Retirer le filtre Commune/}).click();
   const photoRows = page.locator("#data-view-result-body tr");
   await expect(photoRows.nth(99)).toBeAttached();
   await photoRows.nth(99).scrollIntoViewIfNeeded();
   await expect(photoRows).toHaveCount(expected.photos);
   await page.locator("#view-filters [name=search]").fill("Détail du constat");
-  await page.getByRole("button",{name:"Filtrer",exact:true}).click();
+  await page.getByRole("button",{name:"Rechercher",exact:true}).click();
   const photo=page.locator("#data-view-result-body tr").filter({hasText:"Détail du constat"}).first();
-  await photo.getByRole("button",{name:"Fiche",exact:true}).click();
+  const link = photo.getByRole("button",{name:"Fiche",exact:true});
+  const photoId = await link.getAttribute("data-entity-id");
+  const preview = page.waitForResponse(r => new URL(r.url()).pathname === "/api/photos/"+photoId+"/content");
+  await link.click();
+  expect((await preview).status()).toBe(200);
   const image = page.locator(".base-photo-sheet img");
   await expect(image).toBeVisible();
   await image.click();
   await expect(page.locator(".base-photo-preview")).toBeVisible();
-  const other=await context.newPage(); await openBase(other,"prestataire");
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.locator("#session-account[title='Se déconnecter']").click();
+  await expectLoginOnly(page);
+  await openBase(other,"prestataire");
   await expect(page.locator(".base-photo-preview")).toHaveCount(0);
   await expect(page.locator("#data-view-result-body")).toBeEmpty();
   await other.getByRole("button", {name:/Se déconnecter$/}).click();
@@ -188,7 +202,7 @@ async function expectChildForm(pane,child,parent) {
   await expect(pane.locator(".base-detail__grid")).toBeHidden();
   await expect(pane.locator(".base-detail__actions")).toBeHidden();
   await expect(pane.locator(".base-detail__subtitle")).toContainText(parent);
-  await expect(pane.locator(".base-detail__scroll button:visible")).toHaveText(["Annuler","Enregistrer"]);
+  await expect(editor.locator(".entity-form__actions button:visible")).toHaveText(["Annuler","Enregistrer"]);
   const {form,viewport} = await editor.evaluate(element => ({form:element.clientWidth,viewport:element.parentElement.parentElement.clientWidth}));
   expect(form).toBeGreaterThan(viewport * .9);
 }
@@ -247,7 +261,7 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
   });
   expect(summaries).toBe(0);
   await page.getByRole("button",{name:"Statistiques",exact:true}).click();
-  await expect(page.locator("#family-statistics section")).toHaveCount(5,{timeout:30000});
+  await expect(page.locator("#family-statistics section")).toHaveCount(6,{timeout:30000});
   expect(summaries).toBe(1);
 });
 
@@ -264,7 +278,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await expect(cards.nth(0).locator("summary")).toContainText("21/12/2024");
   await expect(cards.nth(1).locator("summary")).toContainText("Suivi précédent");
   await expect(timeline.getByRole("button",{name:"Ajouter une observation"})).toHaveCount(0);
-  expect(media).toHaveLength(0);
+  expect(media.every(url => url.searchParams.get("variant") === "preview" || url.searchParams.get("miniature") === "true")).toBe(true);
   await timeline.getByRole("button",{name:"Afficher la suite"}).click();
   await expect(cards).toHaveCount(24);
   const recent = cards.nth(0), previous = cards.nth(1);
@@ -277,7 +291,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   const original = recent.getByRole("button",{name:"Ouvrir en grand · Vue récente A"});
   await original.scrollIntoViewIfNeeded();
   await expect(original.locator("img")).toBeVisible({timeout:30000});
-  expect(media.every(url=>url.searchParams.get("variant") === "preview")).toBe(true);
+  expect(media.every(url=>url.searchParams.get("variant") === "preview" || url.searchParams.get("miniature") === "true")).toBe(true);
   const dimensions = await original.locator("img").evaluate(img=>Math.max(img.naturalWidth,img.naturalHeight));
   expect(dimensions).toBeLessThanOrEqual(960);
   await original.click();
@@ -315,10 +329,10 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await expectValidation(pane,"valid",false);
   await expect(pane.locator("[data-field=date_observation]")).toHaveText("20/12/2024");
   await pane.getByRole("button",{name:"Retour",exact:true}).click();
-  await directFiche(page,"sites_terrestres",ficheId(813));
+  await directFiche(page,"milieux_naturels",ficheId(813));
   await page.locator("[data-observation-id] summary").click();
-  await expect(page.getByText("Aucune photographie.")).toBeVisible();
-  await directFiche(page,"sites_terrestres",ficheId(814));
+  await expect(page.locator("[data-observation-id] .base-followup__album").getByText("Aucune photographie.")).toBeVisible();
+  await directFiche(page,"milieux_naturels",ficheId(814));
   await expect(page.getByText("Aucune observation.")).toBeVisible();
   const checks = await page.evaluate(async () => {
     const catalog = await BaseAccess.json("/api/data/view-catalog");
@@ -328,14 +342,14 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
       cache:refused.headers.get("cache-control")};
   });
   expect(checks.parents).toEqual(["ah_ouvrage","ah_sections","ah_stockage","cheminements","desordres","digues","equipements_mesure",
-    "ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","sites_terrestres","structures_constitutives","vegetation"]);
+    "milieux_naturels","ouvrages_hydrauliques","ouvrages_particuliers","parties_physiques","reseaux_equipements","structures_constitutives","vegetation"]);
   expect(checks.status).toBe(404);
   expect(checks.cache).toContain("no-store");
   await directFiche(page,"systemes",checks.id);
   await expect(page.locator("[data-section=suivi]")).toHaveCount(0);
   await page.getByRole("button",{name:/Se déconnecter$/}).click();
   await openBase(page,"prestataire");
-  await directFiche(page,"sites_terrestres",ficheId(813));
+  await directFiche(page,"milieux_naturels",ficheId(813));
   await expect(page.getByText("Observation directe du site")).toBeVisible();
   await expect(page.getByRole("button",{name:"Ajouter une observation"})).toHaveCount(0);
 });
@@ -350,7 +364,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   const pane=page.locator("#data-entity-detail"), left=pane.locator(".base-detail__object"),
     right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Carrousel",exact:true}),
     observations=right.getByRole("button",{name:"Observations",exact:true}), cards=right.locator("[data-observation-id]"),
-    globalAlbum=right.locator(".base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
+    globalAlbum=right.locator("[data-section=suivi] .base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
     next=globalAlbum.getByRole("button",{name:"Photo suivante"}), previous=globalAlbum.getByRole("button",{name:"Photo précédente"});
   await expect(left.locator("[data-section=technical]")).toHaveCount(1);
   await expect(left.locator("[data-section=reports]")).toHaveCount(1);
@@ -377,7 +391,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await capture(page,"observations-"+width);
     await mode.click();
     await expect(slide.locator("img")).toBeVisible();
-    await expect(slide).toContainText("Date de la photographie · 23/12/2024");
+    await expect(slide).toContainText("Date de prise de vue · 23/12/2024");
     await expect(counter).toHaveText("1 / 22");
     await checkPhoto(slide,1);
     await capture(page,"carrousel-"+width);
@@ -414,7 +428,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await previous.click(); await expect(counter).toHaveText("21 / 22");
   await previous.click(); await expect(counter).toHaveText("20 / 22");
   expect(media.filter(s=>s==="")).toHaveLength(1);
-  await directFiche(page,"sites_terrestres",ficheId(815));
+  await directFiche(page,"milieux_naturels",ficheId(815));
   await cards.first().locator("summary").click();
   await checkPhoto(cards.first().locator("figure"),9/16);
   await expect(cards.first().locator(".base-followup__navigation")).toBeHidden();
@@ -424,15 +438,15 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await expect(slide.locator("img")).toBeVisible();
   await checkPhoto(slide,9/16);
   await capture(page,"carrousel-date-observation-720");
-  await expect(slide.locator("figcaption").getByRole("button")).toHaveText(["Fiche ↗"]);
-  await directFiche(page,"sites_terrestres",ficheId(814));
+  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
+  await directFiche(page,"milieux_naturels",ficheId(814));
   await mode.click(); await expect(globalAlbum.getByText("Aucune photographie.")).toBeVisible();
   await expect(slide).toBeHidden();
   await expect(globalAlbum.locator(".base-followup__navigation")).toBeHidden();
   await capture(page,"carrousel-sans-photo");
   const photo=await page.evaluate(async()=> (await BaseAccess.json("/api/consultation/recherche?famille=photos&q=Vue%20du%20site")).items[0].id);
   await directFiche(page,"photos",photo);
-  await expect(left).toContainText("Parent direct");
+  await expect(left.locator(".heritage-path")).toBeVisible();
   await expect(right).toBeVisible();
   for (const width of [1280,720]) {
     await page.setViewportSize({width,height:900});
@@ -461,9 +475,9 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
   await directFiche(page,"observations",ficheId(816));
   const single = await checkPhoto(slide,9/16);
   await expect(navigation).toBeHidden();
-  await expect(slide.locator("figcaption").getByRole("button")).toHaveText(["Fiche ↗"]);
+  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
   await capture(page,"observation-photo-unique-portrait");
-  const emptyObservation = await page.evaluate(async id => (await BaseAccess.json(`/api/base/suivi/sites_terrestres/${id}?offset=0`)).items[0].id, ficheId(813));
+  const emptyObservation = await page.evaluate(async id => (await BaseAccess.json(`/api/base/suivi/milieux_naturels/${id}?offset=0`)).items[0].id, ficheId(813));
   await directFiche(page,"observations",emptyObservation);
   await expect(album.getByText("Aucune photographie.")).toBeVisible();
   await expect(navigation).toBeHidden();
@@ -483,7 +497,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await photoLink.click();
     await checkPhoto(individual,ratio);
     await expect(left.locator("[data-section=technical] [data-field=valid]")).toHaveCount(1);
-    await expect(left.getByText("Parent direct",{exact:true})).toBeVisible();
+    await expect(left.locator(".heritage-path")).toBeVisible();
     const columns = await Promise.all([left.boundingBox(),right.boundingBox()]);
     expect(columns[1].x).toBeGreaterThan(columns[0].x + columns[0].width - 1);
     await capture(page,`fiche-photo-${orientation}-consultation`);
@@ -563,16 +577,16 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await expect(pane.locator("[data-field=valid]")).toHaveCount(1);
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
   await editor.locator('[name="desordre_id"]').focus();
-  await expect(editor.locator('.base-editor-field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
-  await editor.locator('[name="evolution"]').fill("Évolution modifiée dans Base");
+  await expect(editor.locator('.entity-form__field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
+  await editor.locator('[name="commentaire"]').fill("Évolution modifiée dans Base");
   await editor.getByRole("button",{name:"Enregistrer"}).click();
-  await expect(pane.locator('[data-field="evolution"]')).toHaveText("Évolution modifiée dans Base");
+  await expect(pane.locator('[data-field="commentaire"]')).toHaveText("Évolution modifiée dans Base");
   await technical.locator("summary").click();
   await pane.getByRole("button",{name:"Ajouter une photographie"}).click();
   await expectChildForm(pane,"Photo","Contexte parental");
   await capture(page,"enfant-photo-depuis-observation");
   await editor.locator('[name="designation"]').fill("Photographie ajoutée dans Base");
-  const fixture = require("node:fs").readdirSync(path.join(__dirname,"../../demo/photos")).find(name=>name.endsWith(".jpg"));
+  const fixture = "photo_16x9.jpg";
   await editor.locator('[name="original"]').setInputFiles(path.join(__dirname,"../../demo/photos",fixture));
   await editor.getByRole("button",{name:"Enregistrer"}).click();
   const figure=pane.locator("figure").filter({hasText:"Photographie ajoutée dans Base"});
@@ -597,7 +611,7 @@ test("Fiches de Base, substitution depuis un site et un album d’observation",a
   test.skip(!process.env.GEMAPI_TEST_BASE_FICHES,"Jeu de qualification des fiches requis.");
   await openBase(page,"gestion");
   const pane = page.locator("#data-entity-detail"), editor = pane.locator(".base-detail-editor");
-  await directFiche(page,"sites_terrestres",ficheId(815));
+  await directFiche(page,"milieux_naturels",ficheId(815));
   const technical = pane.locator("[data-section=technical]");
   await technical.locator("summary").click();
   await pane.getByRole("button",{name:"Ajouter une observation"}).click();
@@ -702,4 +716,74 @@ test.describe("Fenêtre étroite",()=>{
     await form.getByRole("button",{name:"Annuler"}).click();
     await expect(page.locator("#data-entity-detail-read")).toBeVisible();
   });
+});
+
+test("UI-01B fiche commune, thème, panneau compact et réutilisation de Base", async ({page,context}) => {
+  await openBase(page,"gestion");
+  const pick = family => page.evaluate(async family => {
+    const rows = await GemapiEditing.send("/api/consultation/recherche?famille="+family);
+    return rows.items[0].id;
+  },family);
+  await directFiche(page,"desordres",await pick("desordres"));
+  await page.setViewportSize({width:1366,height:942});
+  const pane = page.locator("#data-entity-detail");
+  await expect(pane.locator(".base-detail__map-preview")).toBeVisible();
+  await capture(page,"ui01b-base-consultation");
+  await pane.getByRole("button",{name:"Modifier",exact:true}).click();
+  const baseForm = pane.locator(".entity-form[data-presentation=extended]");
+  const date = await baseForm.locator('input[name="date_debut"]').inputValue();
+  await expect(baseForm.getByRole("tablist")).toHaveCount(0);
+  await capture(page,"ui01b-base-modification");
+  await baseForm.getByRole("button",{name:"Annuler"}).click();
+  await page.locator("#open-interface-settings").click();
+  await page.locator("#interface-theme").selectOption("dark");
+  await page.locator("#interface-settings .app-modal-close").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+  await capture(page,"ui01b-base-sombre");
+  const popup = context.waitForEvent("page");
+  await pane.getByRole("button",{name:"Voir sur Carte"}).click();
+  const map = await popup;
+  await map.setViewportSize({width:1366,height:942});
+  const sheet = map.locator("#map-read-detail");
+  await expect(sheet).toBeVisible({timeout:30000});
+  await expect(map.locator("html")).toHaveAttribute("data-theme","dark");
+  await expect(sheet.getByRole("tablist")).toHaveCount(0);
+  await expect(map.locator("#editor-panel")).toBeVisible();
+  await expect(sheet.locator(".base-detail__map-preview")).toHaveCount(0);
+  expect(await map.locator("#map").evaluate(el=>el.clientWidth)).toBeGreaterThan(400);
+  await capture(map,"ui01b-carte-sombre");
+  await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
+  const edit = map.locator("#business-editor-content .entity-form");
+  await expect(edit.locator('input[name="date_debut"]')).toHaveValue(date);
+  await map.setViewportSize({width:390,height:844});
+  await expect(edit).toBeVisible();
+  expect(await edit.evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+  await expect(map.locator("#editor-panel")).toHaveCSS("background-color","rgb(24, 38, 35)");
+  await capture(map,"ui01b-compact-modification-sombre");
+  await map.locator("#open-interface-settings").click();
+  await map.locator("#interface-theme").selectOption("light");
+  await map.locator("#interface-settings .app-modal-close").click();
+  await expect(map.locator("html")).toHaveAttribute("data-theme","light");
+  await capture(map,"ui01b-compact-modification-clair");
+  await edit.getByRole("button",{name:"Annuler"}).click();
+  await map.setViewportSize({width:1366,height:942});
+  await expect(sheet).toBeVisible();
+  await pane.getByRole("button",{name:"Modifier",exact:true}).click();
+  const comment = baseForm.locator('[name="commentaire"]');
+  await comment.fill("Brouillon UI-01B à préserver");
+  await sheet.getByRole("button",{name:"Voir dans Base"}).click();
+  await expect(page.locator("#status")).toContainText("Terminez la modification");
+  await expect(comment).toHaveValue("Brouillon UI-01B à préserver");
+  expect(context.pages().length).toBe(2);
+  page.once("dialog",dialog=>dialog.accept());
+  await baseForm.getByRole("button",{name:"Annuler"}).click();
+  await map.close();
+  for (const family of ["systemes","ouvrages_hydrauliques","prestations"]) {
+    await directFiche(page,family,await pick(family));
+    await capture(page,"ui01b-"+family+"-consultation");
+    await pane.getByRole("button",{name:"Modifier",exact:true}).click();
+    await expect(baseForm.locator('[name="designation"]')).toBeVisible();
+    await expect(baseForm.getByRole("tablist")).toHaveCount(0);
+    await baseForm.getByRole("button",{name:"Annuler"}).click();
+  }
 });

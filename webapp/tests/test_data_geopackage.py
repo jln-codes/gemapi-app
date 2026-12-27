@@ -11,8 +11,7 @@ from pydantic import ValidationError
 from gemapi.crs import EPSG_3950
 from gemapi_webapp.base_reads import ViewRequest
 from gemapi_webapp.base_routes import register_base_routes
-from gemapi_webapp.geopackage import DataGeoPackageError, build_geopackage
-from gemapi_webapp.models import DataGeoPackageExportRequest
+from gemapi_webapp.geopackage import build_geopackage
 
 
 class DataGeoPackageTest(unittest.TestCase):
@@ -24,11 +23,11 @@ class DataGeoPackageTest(unittest.TestCase):
             raise unittest.SkipTest("GDAL/OGR indisponible") from exc
         cls.ogr = ogr
 
-    @staticmethod
-    def entity(entity_class, identifier, geometry, **attributes):
+    def entity(self, entity_class, identifier, geometry, **attributes):
         return {
             "class": entity_class, "id": identifier,
-            "geometry": geometry, "attributes": attributes,
+            "wkb": self.ogr.CreateGeometryFromJson(json.dumps(geometry)).ExportToWkb() if geometry else None,
+            "origine_localisation": "propre", "attributes": attributes,
         }
 
     @staticmethod
@@ -59,8 +58,11 @@ class DataGeoPackageTest(unittest.TestCase):
                 item = {
                     "count": layer.GetFeatureCount(),
                     "type": layer.GetGeomType(),
+                    "shapes": [f.GetGeometryRef().GetGeometryType() for f in layer if f.GetGeometryRef()],
+
                     "fields": fields,
                 }
+                layer.ResetReading()
                 if include_features:
                     item["features"] = [
                         {field: feature.GetField(field) for field in fields}
@@ -72,14 +74,14 @@ class DataGeoPackageTest(unittest.TestCase):
     def build(self, rows, columns=None, entity_classes=None, **metadata):
         return build_geopackage(
             self.result(rows, columns, **metadata),
-            entity_classes or ["desordres"],
+            entity_classes or ["desordres"], srid=3950,
         )
 
     def test_exports_each_geometry_family_and_exact_view_rows(self):
         fixtures = {
-            "Point": ([2.35, 48.86], "desordres_points", self.ogr.wkbMultiPoint),
-            "LineString": ([[2.3, 48.8], [2.4, 48.9]], "desordres_lignes", self.ogr.wkbMultiLineString),
-            "Polygon": ([[[2.3, 48.8], [2.4, 48.8], [2.4, 48.9], [2.3, 48.8]]], "desordres_polygones", self.ogr.wkbMultiPolygon),
+            "Point": ([2.35, 48.86], "desordres_points", self.ogr.wkbPoint),
+            "LineString": ([[2.3, 48.8], [2.4, 48.9]], "desordres_lignes", self.ogr.wkbLineString),
+            "Polygon": ([[[2.3, 48.8], [2.4, 48.8], [2.4, 48.9], [2.3, 48.8]]], "desordres_polygones", self.ogr.wkbPolygon),
         }
         for geometry_type, (coordinates, layer_name, layer_type) in fixtures.items():
             with self.subTest(geometry_type=geometry_type):
@@ -92,12 +94,12 @@ class DataGeoPackageTest(unittest.TestCase):
                     {"values": [geometry_type], "entities": [entity]},
                 ]))
                 self.assertEqual(set(layers), {layer_name, "vue_resultats"})
-                self.assertEqual(layers[layer_name]["type"], layer_type)
+                self.assertEqual(layers[layer_name]["shapes"], [layer_type])
                 self.assertEqual(layers["vue_resultats"]["count"], 1)
 
     def test_entities_are_reduced_to_requested_classes_and_deduplicated(self):
         troncon = self.entity(
-            "troncons", "t1",
+            "digues", "t1",
             {"type": "LineString", "coordinates": [[2, 48], [3, 49]]},
             designation="T1",
         )
@@ -106,15 +108,15 @@ class DataGeoPackageTest(unittest.TestCase):
             designation="D1",
         )
         columns = [{
-            "key": "troncons.designation", "label": "Tronçon",
-            "source_class": "troncons", "source_field": "designation",
+            "key": "digues.designation", "label": "Digue",
+            "source_class": "digues", "source_field": "designation",
         }]
         layers = self.inspect(self.build([
             {"values": ["T1"], "entities": [troncon, point]},
             {"values": ["T1"], "entities": [troncon, point]},
-        ], columns, ["troncons"]))
-        self.assertEqual(set(layers), {"troncons_lignes", "vue_resultats"})
-        self.assertEqual(layers["troncons_lignes"]["count"], 1)
+        ], columns, ["digues"]))
+        self.assertEqual(set(layers), {"digues_lignes", "vue_resultats"})
+        self.assertEqual(layers["digues_lignes"]["count"], 1)
         self.assertEqual(layers["vue_resultats"]["count"], 2)
 
     def test_more_than_40_entities_and_24_attributes_are_legitimate(self):
@@ -154,34 +156,31 @@ class DataGeoPackageTest(unittest.TestCase):
                 ],
             })
         layers = self.inspect(self.build(
-            rows, columns, ["photos"], root="troncons", granularity="photos"
+            rows, columns, ["desordres", "observations", "photos"], root="desordres", granularity="desordres"
         ), include_features=True)
         exported = layers["vue_resultats"]["features"]
         self.assertEqual([json.loads(row["desordres_ids"]) for row in exported], [["d1"], ["d2"]])
         self.assertEqual([json.loads(row["observations_ids"]) for row in exported], [["o1"], ["o2"]])
         self.assertEqual([json.loads(row["photos_ids"]) for row in exported], [["p1"], ["p2"]])
-        self.assertTrue(all(row["racine"] == "troncons" for row in exported))
-        self.assertTrue(all(row["granularite"] == "photos" for row in exported))
+        self.assertTrue(all(row["racine"] == "desordres" for row in exported))
+        self.assertTrue(all(row["granularite"] == "desordres" for row in exported))
 
-    def test_null_or_invalid_only_result_is_rejected_cleanly(self):
+    def test_unlocated_object_preserves_row_without_inventing_geometry(self):
         rows = [{"values": ["Sans géométrie"], "entities": [
             self.entity("desordres", "d1", None, designation="Sans géométrie"),
         ]}]
-        with self.assertRaisesRegex(DataGeoPackageError, "aucune géométrie exploitable"):
-            self.build(rows)
+        layers = self.inspect(self.build(rows))
+        self.assertEqual(set(layers), {"vue_resultats"})
+        self.assertEqual(layers["vue_resultats"]["count"], 1)
 
-    def test_definition_contract_no_longer_accepts_browser_rows_or_columns(self):
-        request = DataGeoPackageExportRequest(
-            root="photos",
-            fields=[{"table": "photos", "field": "date"}],
-            entity_classes=["photos"],
-        )
+    def test_definition_contract_rejects_browser_rows_or_columns(self):
+        request = ViewRequest(root="digues", fields=[{"table": "digues", "field": "designation"}])
         for legacy_field in ("rows", "columns"):
             with self.subTest(legacy_field=legacy_field):
                 payload = request.model_dump(mode="json")
                 payload[legacy_field] = []
                 with self.assertRaises(ValidationError):
-                    DataGeoPackageExportRequest(**payload)
+                    ViewRequest(**payload)
 
     def test_http_endpoint_replays_complete_view_and_returns_named_download(self):
         request = ViewRequest(root="desordres", fields=[{"table": "desordres", "field": "designation"}])
@@ -197,7 +196,7 @@ class DataGeoPackageTest(unittest.TestCase):
         ):
             response = endpoint(request, object())
         execute.assert_called_once_with(database, request, export=True, spatial=True)
-        build.assert_called_once_with(complete_result, ["desordres"], srid=3950, include_unlocated=True)
+        build.assert_called_once_with(complete_result, ["desordres"], srid=3950)
         self.assertEqual(response.body, b"gpkg")
         self.assertEqual(response.media_type, "application/geopackage+sqlite3")
         self.assertEqual(response.headers["content-disposition"],

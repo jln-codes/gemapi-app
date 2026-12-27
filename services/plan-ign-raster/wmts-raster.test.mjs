@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
-import { parseCachePolicies } from './cache-policy.mjs';
+import { parseBasemapCatalog } from './basemap-catalog.mjs';
 import { parseCacheProducts } from './cache-products.mjs';
 import { createCacheRegistry } from './cache-registry.mjs';
 import { closeServer, createRequestHandler, listen } from './server.mjs';
@@ -40,10 +40,10 @@ async function context(t) {
   t.after(() => closeServer(provider));
   // Exercise the shipped catalogue, without enabling hidden funds in a test copy.
   const text = await readFile(TOML, 'utf8');
-  const catalogue = parseCachePolicies(text);
   const productDocument = JSON.parse(await readFile(PRODUCTS, 'utf8'));
   const products = parseCacheProducts(productDocument);
-  for (const def of catalogue.definitions.values()) {
+  const catalogue = parseBasemapCatalog(text, products.products);
+  for (const def of catalogue.values()) {
     if (def.adapter === 'wmts_raster') def.provider_endpoint = `http://127.0.0.1:${address.port}/wmts`;
   }
   const caches = createCacheRegistry(root, products, { freeBytes: async () => 10 ** 12 });
@@ -239,15 +239,14 @@ test('a configured third WMTS basemap uses the same adapter and its own cache', 
     .replace('public_tilejson_url = "/basemap/ign-plan.json"',
       'public_tilejson_url = "/basemap/third.json"')
     .replace('provider_layer = "GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2"',
-      'provider_layer = "THIRD.LAYER"')
-    .replace('directory = "ign/plan"', 'directory = "third"');
-  const catalogue = parseCachePolicies(source + extra);
-  catalogue.definitions.get('third').provider_endpoint =
-    ctx.catalogue.definitions.get('ign-plan').provider_endpoint;
+      'provider_layer = "THIRD.LAYER"');
   const productDocument = JSON.parse(await readFile(PRODUCTS, 'utf8'));
   productDocument.products.push({ ...productDocument.products[1], id: 'third',
     display_name: 'Third raster', directory: 'third', policy: 'persistent-reconstructible' });
-  const caches = createCacheRegistry(ctx.root, parseCacheProducts(productDocument),
+  const products = parseCacheProducts(productDocument);
+  const catalogue = parseBasemapCatalog(source + extra, products.products);
+  catalogue.get('third').provider_endpoint = ctx.catalogue.get('ign-plan').provider_endpoint;
+  const caches = createCacheRegistry(ctx.root, products,
     { freeBytes: async () => 10 ** 12 });
   const services = createWmtsServices(catalogue, caches,
     { allowInsecureProvider: true, timeoutMs: 150, retries: 1 });
@@ -260,7 +259,7 @@ test('a configured third WMTS basemap uses the same adapter and its own cache', 
 
 test('an explicitly disabled WMTS stays unpublished without affecting the other funds', async (t) => {
   const ctx = await context(t);
-  ctx.catalogue.definitions.get('ign-plan').enabled = false;
+  ctx.catalogue.get('ign-plan').enabled = false;
   const services = createWmtsServices(ctx.catalogue, ctx.caches, { allowInsecureProvider: true });
   t.after(() => Promise.all([...services.values()].map(service => service.close())));
   const handler = createRequestHandler({ renderer: { cacheVersion: 'epure-test' } },
@@ -273,7 +272,7 @@ test('an explicitly disabled WMTS stays unpublished without affecting the other 
 
 test('publication lock rejects an unauthorized configured fond', async (t) => {
   const ctx = await context(t);
-  ctx.catalogue.definitions.get('ign-plan').wmts_publication = 'review-required';
+  ctx.catalogue.get('ign-plan').wmts_publication = 'review-required';
   assert.throws(() => createWmtsServices(ctx.catalogue, ctx.caches,
     { allowInsecureProvider: true }), /not authorized/);
   await assert.rejects(() => ctx.services.get('ign-ortho').getTile({ z: 20, x: 0, y: 0 }),

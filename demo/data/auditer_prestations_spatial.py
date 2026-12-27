@@ -31,14 +31,14 @@ SUPPORTS = (
     ("ah_section", "ah_sections", "coalesce(nullif(btrim(designation),''),'Section '||left(id::text,8))", "geom_reference", ("ah_id",)),
     ("ah_stockage", "ah_stockage", "designation", "geom", ("ah_id",)),
     ("ah_ouvrage", "ah_ouvrage", "designation", "geom", ("ah_id",)),
-    ("site_terrestre", "sites_terrestres", "designation", "geom", ()),
+    ("milieu_naturel", "milieux_naturels", "designation", "geom", ()),
     ("partie_physique", "parties_physiques", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_section_id")),
     ("structure", "structures_constitutives", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
     ("ouvrage_hydraulique", "ouvrages_hydrauliques", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
-    ("ouvrage_particulier", "ouvrages_particuliers", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","site_terrestre_id")),
+    ("ouvrage_particulier", "ouvrages_particuliers", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","milieu_naturel_id")),
     ("equipement_mesure", "equipements_mesure", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id")),
-    ("cheminement", "cheminements", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","site_terrestre_id")),
-    ("vegetation", "vegetation", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","site_terrestre_id")),
+    ("cheminement", "cheminements", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","milieu_naturel_id")),
+    ("vegetation", "vegetation", "designation", "geometry", ("digue_id","ah_ouvrage_id","ah_stockage_id","ah_section_id","milieu_naturel_id")),
 )
 CANDIDATES = []
 for key, table, label, geom, parents in SUPPORTS:

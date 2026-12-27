@@ -52,7 +52,7 @@ class AssistantTests(unittest.TestCase):
                     (" La catégorie est " + changes["categorie"] + "." if changes.get("categorie") else ""))
         return draft
 
-    def test_key_path_migration_and_standard_priority(self):
+    def test_only_current_profile_setting_and_standard_priority(self):
         class Settings:
             def __init__(self, values): self.values = values
             def value(self, key, default): return self.values.get(key, default)
@@ -62,9 +62,10 @@ class AssistantTests(unittest.TestCase):
             key = Path(folder) / "private.txt"
             key.write_text("test-key")
             settings = Settings({old: str(key)})
-            self.assertEqual(configured_key_path(settings), str(key))
-            self.assertEqual(settings.values[KEY_PATH_SETTING], str(key))
-            self.assertEqual(configured_key_path(Settings({"sig_prestations_dystopic/mistral_key_path": str(key)})), str(key))
+            settings.values["sig_prestations_dystopic/mistral_key_path"] = str(key)
+            original = settings.values.copy()
+            self.assertEqual(configured_key_path(settings), "")
+            self.assertEqual(settings.values, original)
             settings.values[KEY_PATH_SETTING] = "explicit-choice.txt"
             self.assertEqual(configured_key_path(settings), "explicit-choice.txt")
             missing = Settings({old: str(key.with_name("removed-checkout.txt"))})
@@ -593,8 +594,10 @@ class AssistantTests(unittest.TestCase):
             local.write_text("fake-test-key\n", encoding="utf-8")
             self.assertEqual(read_api_key(repository_root=root), "fake-test-key")
             self.assertEqual(read_api_key(str(local)), "fake-test-key")
-            with patch.dict(os.environ, {"DYSTOPIC_MISTRAL_KEY_PATH": str(local)}):
-                self.assertEqual(read_api_key(repository_root=root / "installed"), "fake-test-key")
+            with patch.dict(os.environ, {"DYSTOPIC_MISTRAL_KEY_PATH": str(local),
+                                         "SIG_PRESTATIONS_MISTRAL_KEY_PATH": str(local)}):
+                with self.assertRaisesRegex(ValueError, "absente"):
+                    read_api_key(repository_root=root / "installed")
             for content in ('MISTRAL_API_KEY=fake-test-key', 'MISTRAL_API_KEY="fake-test-key"',
                             "export MISTRAL_API_KEY='fake-test-key'", '"fake-test-key"'):
                 local.write_text(content, encoding='utf-8')

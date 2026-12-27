@@ -148,7 +148,7 @@ def open_private_file(path: Path) -> int:
             )
             os.close(directory)
             directory = child
-        return os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory)
+        return os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     finally:
         os.close(directory)
 

@@ -22,12 +22,12 @@ from test_map_consultation import DisposableDemo, SCHEMA
 # Inventaire des objets dont la FK constitue un lien de gestion.
 FAMILIES = (
     "cours_eau", "systemes", "digues", "ah", "ah_ouvrage", "ah_sections",
-    "ah_stockage", "sites_terrestres", "parties_physiques", "structures_constitutives",
+    "ah_stockage", "milieux_naturels", "parties_physiques", "structures_constitutives",
     "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure",
     "cheminements", "vegetation", "prestations",
 )
 FILTERS = ("cours_eau", "systemes", "digues", "ah", "ah_ouvrage", "ah_sections",
-           "ah_stockage", "sites_terrestres")
+           "ah_stockage", "milieux_naturels")
 
 
 class ReportDataTest(DisposableDemo, unittest.TestCase):
@@ -95,7 +95,11 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                     result = prepare(db, query, detail=True)
                     self.assertEqual({row["id"] for row in result["rows"]}, expected, (family, identifier))
             for option in choices["troncons_virtuels"]:
-                self.assertRegex(option["label"], r"^\d+(?:\.\d+)? – \d+(?:\.\d+)? m$")
+                designation, start, end = self.admin.execute(
+                    "SELECT designation,round(debut_m::numeric),round(fin_m::numeric) FROM troncons_virtuels_carte WHERE id=%s",
+                    (option["id"],)).fetchone()
+                metric = " – ".join(format(int(value),",d").replace(",","\u202f") for value in (start,end)) + " m"
+                self.assertEqual(option["label"],(designation or "").strip() or metric)
                 self.assertIsNotNone(option["digue_id"])
                 self.assertIsNotNone(option["systeme_id"])
             rows = all_rows["rows"]
@@ -103,21 +107,63 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
                        for row in rows for parent in row["parents"]}
             self.assertEqual(by_case, {(key, parent) for key, path in paths.items() for parent in path})
 
+    def test_neuf_familles_associees_et_revision(self):
+        from gemapi_webapp.composition import TARGET_KEYS
+        ids, links = [], []
+        expected = {}
+        for family,fk in TARGET_KEYS.items():
+            obj, support = self.admin.execute(f"SELECT id,support(to_jsonb(t)) FROM {family} t LIMIT 1").fetchone()
+            parent, identifier = next(iter(support.items()))
+            p, = self.admin.execute(sql.SQL("""INSERT INTO prestations({},type_prestation_id,prestataire_id,
+                technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT %s,type_prestation_id,prestataire_id,technicien_id,statut_id,date_debut,date_fin,
+                    ST_PointOnSurface(geom),'Prestation' FROM prestations WHERE GeometryType(geom)<>'GEOMETRYCOLLECTION'
+                    LIMIT 1 RETURNING id""").format(sql.Identifier(parent)),(identifier,)).fetchone()
+            ids.append(p)
+            self.addCleanup(self.admin.execute,"DELETE FROM prestations WHERE id=%s",(p,))
+            link, = self.admin.execute(sql.SQL("INSERT INTO prestations_objets(prestation_id,{},contribue_emprise) VALUES (%s,%s,false) RETURNING id").format(sql.Identifier(fk)),(p,obj)).fetchone()
+            links.append(link)
+            self.addCleanup(self.admin.execute,"DELETE FROM prestations_objets WHERE id=%s",(link,))
+            expected[str(p)] = (family,str(obj),str(link))
+        query = {"objet":[str(p) for p in ids]}
+        report = self.report(query)
+        self.assertEqual(report["effectif"],9)
+        with self.reader() as db:
+            synthetic = prepare(db,ReportQuery(filtres=query),detail=True,kind="synthese")
+            self.assertEqual(synthetic["totals"],report["totals"])
+            self.assertTrue(all("associations" not in row for row in synthetic["rows"]))
+        for row in report["rows"]:
+            link, = row["associations"]
+            self.assertEqual((link["famille"],link["id"],link["lien"]),expected[row["id"]])
+            self.assertFalse(link["contribue_emprise"])
+        self.admin.execute("DELETE FROM prestations_objets WHERE id=%s",(links[0],))
+        after = self.report(query)
+        self.assertNotEqual(report["revision"],after["revision"])
+        self.assertEqual(report["totals"],after["totals"])
+
     def test_ordre_photos_et_revision_du_rapport(self):
         parent, = self.admin.execute("""
             SELECT id FROM prestations p WHERE NOT EXISTS
             (SELECT FROM photos ph WHERE ph.prestation_id = p.id) ORDER BY id LIMIT 1
         """).fetchone()
         rows = self.admin.execute("""
-            INSERT INTO photos(prestation_id,ordre,commentaire)
-            SELECT %s,n,txt FROM (VALUES (3,'Dernière'),(1,'A'),(1,'B'),(1,'C')) AS v(n,txt)
-            RETURNING ordre,id,commentaire
+            INSERT INTO photos(prestation_id,date_photo,commentaire)
+            SELECT %s,CURRENT_DATE-n,txt FROM (VALUES (3,'Dernière'),(1,'A'),(1,'B'),(1,'C')) AS v(n,txt)
+            RETURNING CURRENT_DATE-date_photo,id,commentaire
         """,(parent,)).fetchall()
         self.addCleanup(self.admin.execute, "DELETE FROM photos WHERE id=ANY(%s::uuid[])", ([r[1] for r in rows],))
         first = self.report()
         photo_list = next(r["photos"] for r in first["rows"] if r["id"] == str(parent))
-        self.assertEqual(photo_list,[{"storage_key":None,"commentaire":r[2]} for r in sorted(rows)[:2]])
-        self.admin.execute("UPDATE photos SET ordre=4 WHERE id=%s", (min(rows)[1],))
+        self.assertEqual([(ph["id"],ph["storage_key"],ph["commentaire"]) for ph in photo_list],
+                         [(str(r[1]),None,r[2]) for r in sorted(rows)[:2]])
+        self.assertTrue(all(ph["date_photo"] and ph["designation"] is None for ph in photo_list))
+        with self.reader() as db:
+            query = ReportQuery(filtres={"objet":[parent]})
+            for count in (2, 4, None):
+                snapshot = prepare(db, query, detail=True, photo_count=count)
+                self.assertEqual([photo["id"] for photo in snapshot["rows"][0]["photos"]],
+                                 [str(row[1]) for row in sorted(rows)[:count]])
+        self.admin.execute("UPDATE photos SET date_photo=CURRENT_DATE-4 WHERE id=%s", (min(rows)[1],))
         changed = self.report()
         self.assertNotEqual(first["revision"],changed["revision"])
         self.assertEqual(first["effectif"],changed["effectif"])
@@ -183,14 +229,14 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
     def test_secondaires_de_deux_racines_gardent_leur_veritable_rattachement(self):
         zone, ah = self.admin.execute("SELECT id,ah_id FROM ah_stockage ORDER BY id LIMIT 1").fetchone()
         secondary = self.admin.execute("""
-            INSERT INTO equipements_mesure(ah_stockage_id,type_id,geometry,designation)
-            SELECT s.id,(SELECT id FROM types_equipement_mesure LIMIT 1),
+            INSERT INTO equipements_mesure(date_debut,ah_stockage_id,type_id,geometry,designation)
+            SELECT '2024-01-01',s.id,(SELECT id FROM types_equipement_mesure LIMIT 1),
                    ST_PointOnSurface(s.geom),'Mesure sous un stockage'
             FROM ah_stockage s WHERE s.id=%s RETURNING id
         """, (zone,)).fetchone()[0]
         levee_equipment = self.admin.execute("""
-            INSERT INTO equipements_mesure(type_id,geometry,designation,digue_id)
-            SELECT type_id,geometry,'Mesure sur digue',(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s RETURNING id
+            INSERT INTO equipements_mesure(date_debut,type_id,geometry,designation,digue_id)
+            SELECT '2024-01-01',type_id,geometry,'Mesure sur digue',(SELECT id FROM digues ORDER BY id LIMIT 1) FROM equipements_mesure WHERE id=%s RETURNING id
         """, (secondary,)).fetchone()[0]
         attached = self._prestation("equipement_mesure_id", secondary, "POINT(850220 6570000)")
         outside = self._prestation("equipement_mesure_id", levee_equipment, "POINT(850220 6570000)")
@@ -211,16 +257,16 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
         self.admin.execute("DELETE FROM equipements_mesure WHERE id=ANY(%s)", ([secondary, levee_equipment],))
 
     def test_troncons_recouvrements_geometrie_historique_et_decimales(self):
-        systems = [self.admin.execute("INSERT INTO systemes(designation) VALUES ('Homonyme') RETURNING id").fetchone()[0]
+        systems = [self.admin.execute("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','Homonyme') RETURNING id").fetchone()[0]
                    for _ in range(2)]
         levees = [self.admin.execute("""
-            INSERT INTO digues(systeme_endiguement_id,designation,geom)
-            VALUES (%s,'Digue des segments',ST_GeomFromText('LINESTRING(850000 6570000,850500 6570000)',2154))
+            INSERT INTO digues(date_debut,systeme_endiguement_id,designation,geom)
+            VALUES ('2024-01-01',%s,'Digue des segments',ST_GeomFromText('LINESTRING(850000 6570000,850500 6570000)',2154))
             RETURNING id
         """, (system,)).fetchone()[0] for system in systems]
         segments = [self.admin.execute("""
-            INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m) VALUES (%s,%s,%s) RETURNING id::text
-        """, (levees[0], lower, upper)).fetchone()[0] for lower, upper in [(0, 250), (250, 500)]]
+            INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,%s) RETURNING id::text
+        """, (levees[0], lower)).fetchone()[0] for lower in [0, 250]]
 
         line = "LINESTRING(850200 6570000,850500 6570000)"
         crossing = self._prestation("digue_id", levees[0], line)
@@ -283,7 +329,7 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
             for _ in range(7):
                 start = perf_counter()
                 timing = {}
-                result = prepare(reader, query, detail=detail, metrics=timing)
+                result = prepare(reader, query, detail=detail, kind="synthese", metrics=timing)
                 samples.append(round((perf_counter() - start) * 1000, 3))
                 phases.append(timing)
             return {"effectif": result["effectif"], "mediane_ms": median(samples[1:]), "mesures_ms": samples,
@@ -301,9 +347,9 @@ class ReportDataTest(DisposableDemo, unittest.TestCase):
             INSERT INTO prestations (digue_id, designation, type_prestation_id, prestataire_id,
                 statut_id, date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le,quantite,unite)
             SELECT p.digue_id,p.designation,p.type_prestation_id,p.prestataire_id,p.statut_id,p.date_debut,
-                p.date_fin,p.geom,p.technicien_id,'Prestation',p.capture_le,p.quantite,p.unite
+                p.date_fin,ST_LineSubstring(d.geom,0.2,0.4),p.technicien_id,'Prestation',statement_timestamp(),17,'m'
             FROM (SELECT * FROM prestations WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1) p
-            CROSS JOIN generate_series(1,500)
+            JOIN digues d ON d.id=p.digue_id CROSS JOIN generate_series(1,500)
         """)
         with self.reader() as db:
             metrics["+500"] = {

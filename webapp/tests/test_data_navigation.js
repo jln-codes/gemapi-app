@@ -38,7 +38,6 @@ function page(search="", {hasCatalogue=true}={}) {
       ? element("[data-tool-action=disorder-catalogue]") : null;
   element("#data-entity-detail").ownerDocument=doc;
   element("#data-entity-detail").hidden=true;
-  element("#url-content-mode").value="object";
   const roots=["systemes",key].map(id=>({id,label:id,group:"Patrimoine"}));
   const mapCatalog=roots.map(r=>({famille:r.id,titre:r.label,fiche:pathFor(r.id)}));
   const catalog={roots,tables:roots.map(r=>({...r,fields:[]})),dependances_arbre:[key,"systemes","prestations"],
@@ -51,6 +50,7 @@ function page(search="", {hasCatalogue=true}={}) {
     history:{state:{},replaceState(state,_title,url){this.state=state;bindings.location=new URL(url,bindings.location);}},
     CustomEvent,ResizeObserver:class {observe(){}},innerHeight:900,
     addEventListener:(...args)=>events.addEventListener(...args),
+    removeEventListener:(...args)=>events.removeEventListener(...args),
     dispatchEvent:event=>events.dispatchEvent(event),
     CSS:{escape:String},
     AppHeader:{bindPreferences:()=>({refresh(){},newTab:new Port()})},
@@ -72,16 +72,17 @@ function page(search="", {hasCatalogue=true}={}) {
     BaseEditing:{create:()=>({close:()=>state.canLeave, hasDraft:()=>false,getState:()=>({}),isBlocked:()=>false})},
     BaseFollowup:{create:()=>({clear(){},open(){}})},
     DataGeoPackage:{createController:()=>({}),createCsvController:()=>({})},
+    DataStatistics:moduleFor("data-statistics"),
     DataViewBuilder:{createController(options){builder=options;return {reset(){},setOpen(open){
       element("#data-view-builder-workspace").hidden=!open;
     },snapshot:()=>({root:key,fields:[]})};}},
-    HeritageSelectionSync:{bindScope(){}},
+    HeritageSelectionSync:{bindScope(){return {close(){},publish(){}};}},
     HeritagePanel:{createController:()=>({panel:element("#heritage-panel"),toggleButton:element("#toggle-heritage"),
       closeButton:element("#close-heritage"),setOpen(){},reset(){},focusResource(){},invalidate(){},getSelection:()=>({excluded:{}})})},
     TopNavigation:{createController(options){navigation=moduleFor("top-navigation").createController({...options,documentTarget:doc});return navigation;}},
     BaseDetailRegistry:moduleFor("base-detail-registry"),BaseDetailRepository:moduleFor("base-detail-repository"),
     BaseDetailView:moduleFor("base-detail-view"),DisplayDate:moduleFor("display-date"),EntityFormView:moduleFor("entity-form-view"),
-    EntityNavigation:moduleFor("entity-navigation"),DisorderReports:{createCatalogueController(){}},
+    EntityNavigation:moduleFor("entity-navigation"),
     BaseDetailController:{createController(options){
       const view=Object.fromEntries(["title","subtitle","status","error","grid","extensions","back","edit","scroll","editorHost"].map(k=>[k,new Port()]));
       Object.assign(view,{slots:new Map(),render(){},sync(){}});
@@ -118,7 +119,7 @@ test("l'accueil de la session lit le catalogue et les statistiques, les Vues res
 test("une fiche ouverte par son URL canonique revient aux statistiques",async()=>{
   const p=page("?entity="+key+"&id="+id);p.session(p.state.context);await settle();p.mode("detail");
   assert.equal(p.detail.getState().id,id);
-  assert.equal(p.bindings.location.searchParams.get("entity"),key);
+  assert.equal(p.bindings.location.search,"");
   await p.detail.back();p.mode("statistics");
   assert.equal(p.bindings.location.search,"");
 });
@@ -144,7 +145,7 @@ test("la sélection d'une ligne, le retour, le veto et la fin de session gardent
   p.click("toggle-views");p.builder.onOpenEntity(key,id);await settle();p.mode("detail");
   assert.equal(p.detail.getSource(),"views");
   p.state.canLeave=false;p.click("show-statistics");p.mode("detail");
-  assert.equal(p.bindings.location.searchParams.get("id"),id);
+  assert.equal(p.bindings.location.search,"");
   p.state.canLeave=true;await p.detail.back();p.mode("views");
   p.session(null);p.mode("statistics");
   assert.equal(p.element("#app-workspace").hidden,true);
@@ -166,10 +167,11 @@ test("les statistiques masquées restent différées après invalidation et reco
   assert.deepEqual(p.ready,["session-un"]);assert.equal(count(),0);
   invalidate("session-un");await settle();assert.equal(count(),0);
   p.session(null);
-  p.session({context:"session-deux",login:"lecteur"});await settle();p.mode("detail");
-  assert.deepEqual(p.ready,["session-un","session-deux"]);assert.equal(count(),0);
-  invalidate("session-un");invalidate("session-deux");await settle();assert.equal(count(),0);
-  p.click("show-statistics");await settle();p.mode("statistics");assert.equal(count(),1);
-  invalidate("session-un");await settle();assert.equal(count(),1);
-  invalidate("session-deux");await settle();assert.equal(count(),2);
+  p.session({context:"session-deux",login:"lecteur"});await settle();p.mode("statistics");
+  assert.deepEqual(p.ready,["session-un","session-deux"]);assert.equal(count(),1);
+  await p.detail.open(key,id);p.mode("detail");
+  invalidate("session-un");invalidate("session-deux");await settle();assert.equal(count(),1);
+  p.click("show-statistics");await settle();p.mode("statistics");assert.equal(count(),2);
+  invalidate("session-un");await settle();assert.equal(count(),2);
+  invalidate("session-deux");await settle();assert.equal(count(),3);
 });

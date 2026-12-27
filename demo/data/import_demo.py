@@ -14,13 +14,13 @@ from install import execute, identifier, install, literal, render
 SQL = DIRECTORY.parent / "sql"
 # Chaque lot est figé avant tout traitement de restauration propriétaire.
 FILES = {
-    "03_communes.sql": "d9368c3a099a9364a91c5731adf6094549f249dcdda20f9102098cd81bcbe74f",
-    "06_contour_administratif.sql": "c8f67d457b9a1f74012987d2434ca68343b63762232883d708c9bcaf7c74827e",
-    "07_bassin_hydrographique.sql": "087dfcc3bbddf18f9cccf0fb5893870f93f723da16f6aceeea07e6c05f8d7986",
-    "11_cours_eau.sql": "ef70c9f22a2078f2413ca7f8194e8e42f67bcf20bc7538aca204fd082aba6729",
-    "14_patrimoine.sql": "2188dbf19ce00ef9826a33e59c737296265af298035642a3f823176b794670b3",
-    "15_prestations.sql": "180e04b731097d863823dd1d89afec714cba6766182139e4a79262dc32149b03",
-    "16_suivi.sql": "55c1d7ff797c13aa346adbb961202b5e8146942a4fd275dc079315909778d6a7",
+    "03_communes.sql": "e23835cf1f9064e0bc3e70c88461688969d79bd2e5253fdddcc742c36ba6552c",
+    "06_contour_administratif.sql": "51927b7d9f9c68a60573f1dacf42a6182f4c144246d8b51ad21dfb0aa3ce813c",
+    "07_bassin_hydrographique.sql": "6c52369d4c83a8aa6c48500de2e4c9655b6b106884f024e7b8b370143f3c3129",
+    "11_cours_eau.sql": "b1771e893cb45ee1bb6913db4a7d2508c8e4755a19754c06884652d985de21ce",
+    "14_patrimoine.sql": "8506981aefa753df659179c75d40724c7dc946d142a549e949f21bc42f4e3653",
+    "15_prestations.sql": "c1f9e1077490efd1638b2d3ada047ab2a98912f3a727c9370899fb6338617159",
+    "16_suivi.sql": "8683f49f6f916f104c56681366ce15f92a8337fe10442de9899d0fe137229f34",
 }
 
 
@@ -59,15 +59,15 @@ END $guard$;
 def check_media_sql(schema, plan):
     """Confronter chaque clé photographique aux associations du scénario livré."""
     declared = ", ".join(literal(key) for key in sorted(plan))
-    if len(plan) != 110 or sum(source is not None for source in plan.values()) != 90:
+    if len(plan) != 143 or sum(source is not None for source in plan.values()) != 123:
         raise ValueError("Inventaire photographique de Montagny incomplet")
     return f"SELECT set_config('gemapi_demo.photos', ARRAY[{declared}]::text[]::text, true);\n" + render("""
 DO $medias$
 BEGIN
     IF (SELECT array_agg(storage_key ORDER BY storage_key COLLATE "C") FROM gemapi.photos)
         IS DISTINCT FROM current_setting('gemapi_demo.photos')::text[] OR
-       (SELECT count(prestation_id) FROM gemapi.photos) <> 105 OR
-       (SELECT count(observation_id) FROM gemapi.photos) <> 5
+       (SELECT count(prestation_id) FROM gemapi.photos) <> 113 OR
+       (SELECT count(observation_id) FROM gemapi.photos) <> 30
     THEN RAISE EXCEPTION 'Inventaire photographique de Montagny incohérent'; END IF;
 END $medias$;
 """, schema)
@@ -93,7 +93,7 @@ BEGIN
     FOR t IN SELECT tab.relname, tr.tgname FROM pg_trigger tr
         JOIN pg_class tab ON tab.oid=tr.tgrelid
         WHERE tab.relnamespace=to_regnamespace(format('%I',current_setting('gemapi_install.destination')))
-          AND (tr.tgname IN ('tr_stamp','tr_version') OR (tab.relname='prestations' AND tr.tgname='tr_capture'))
+          AND (tr.tgname IN ('tr_stamp','tr_version') OR (tab.relname IN ('prestations','prestations_objets') AND tr.tgname='tr_capture'))
           AND NOT tr.tgisinternal
         ORDER BY tab.relname, tr.tgname
     LOOP
@@ -102,13 +102,7 @@ BEGIN
     END LOOP;
 END $restauration$;
 """
-    # Ces deux référentiels sont installés avec la signature du propriétaire.
-    # Les treize lignes du produit SQLite ont des métadonnées d'édition NULL.
-    initial_references = [
-        f"UPDATE {identifier(schema)}.{name} SET cree_le=NULL, cree_par=NULL, modifie_par=NULL, date_modification=NULL;"
-        for name in ("types_prestations", "statuts_prestations")
-    ]
-    return "\n".join([triggers(False), *initial_references, *statements,
+    return "\n".join([triggers(False), *statements,
                       "SET CONSTRAINTS ALL IMMEDIATE;", triggers(True)])
 
 

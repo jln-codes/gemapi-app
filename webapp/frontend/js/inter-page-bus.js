@@ -5,16 +5,7 @@
     return;
   }
 
-  if (root.document?.currentScript?.hasAttribute("data-session-scoped")) {
-    root.InterPageBusFactory = api;
-    return;
-  }
-
-  const source = root.document?.currentScript?.dataset.source;
-  root.InterPageBus = api.createBus(source, {
-    BroadcastChannelClass: root.BroadcastChannel,
-    channelName: root.BusinessRuntime?.coordinationKey("inter-page") || "gemapi-dev:inter-page",
-  });
+  root.InterPageBusFactory = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 

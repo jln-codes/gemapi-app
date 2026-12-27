@@ -61,7 +61,7 @@ test("Deux agents, rattrapage SSE, brouillon et rejeu terrain après perte de la
       const vault = window.testTerrain901;
       await vault.update(data => FieldOperations.install(data, pack));
       const model = await vault.read();
-      await FieldOperations.adapter(vault, () => model).mutation("systemes", null, {designation: label}, {creation_id: id});
+      await FieldOperations.adapter(vault, () => model).mutation("systemes", null, {designation: label, date_debut:"2024-01-01"}, {creation_id: id});
       try { await FieldOperations.synchronize(vault, live); } catch { /* réponse interrompue */ }
       return (await vault.read()).operations.map(op => op.status);
     }, {id, label});

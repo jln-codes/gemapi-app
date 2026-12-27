@@ -35,16 +35,16 @@ def timed(call, *args, **kwargs):
 
 
 def seed_contacts(db):
-    se = db.execute("INSERT INTO systemes(designation) VALUES ('SE fictif') RETURNING id").fetchone()[0]
+    se = db.execute("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','SE fictif') RETURNING id").fetchone()[0]
     axis = "LINESTRING(700000 6600000,701000 6600000)"
     ids = []
     for name in ("Digue fictive", "Autre digue"):
-        ids.append(db.execute("""INSERT INTO digues(systeme_endiguement_id,designation,geom)
-            VALUES (%s,%s,ST_GeomFromText(%s,2154)) RETURNING id""", (se,name,axis)).fetchone()[0])
+        ids.append(db.execute("""INSERT INTO digues(date_debut,systeme_endiguement_id,designation,geom)
+            VALUES ('2024-01-01',%s,%s,ST_GeomFromText(%s,2154)) RETURNING id""", (se,name,axis)).fetchone()[0])
     digue, other = ids
-    sectors = [db.execute("""INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m)
-        VALUES (%s,%s,%s) RETURNING id""", (digue,a,b)).fetchone()[0]
-        for a,b in ((0,400),(400,700),(700,1000))]
+    sectors = [db.execute("""INSERT INTO troncons_virtuels(digue_id,debut_m)
+        VALUES (%s,%s) RETURNING id""", (digue,a)).fetchone()[0]
+        for a in (0,400,700)]
     shapes = (
         "POINT(700200 6600000)", "POINT(700400 6600000)", "POINT(701000 6600000)",
         "LINESTRING(700350 6600000,700650 6600000)",
@@ -62,12 +62,12 @@ def seed_contacts(db):
 
 
 def seed_gallery(db):
-    site = db.execute("""INSERT INTO sites_terrestres(designation,geom)
-        SELECT 'Site fictif des photographies',geom FROM sites_terrestres ORDER BY id LIMIT 1
+    site = db.execute("""INSERT INTO milieux_naturels(date_debut,designation,geom)
+        SELECT '2024-01-01','Site fictif des photographies',geom FROM milieux_naturels ORDER BY id LIMIT 1
         RETURNING id""").fetchone()[0]
-    originals = sorted(p.name for p in (ROOT / "demo/photos").glob("*.jpg"))
+    originals = sorted(p.name for p in (ROOT / "demo/photos").glob("photo_*.jpg"))
     for number, total in enumerate((0, 1, 2, 3, 4, 2)):
-        pid = db.execute("""INSERT INTO prestations(site_terrestre_id,geom,origine_mesures,capture_le,date_debut,date_fin,
+        pid = db.execute("""INSERT INTO prestations(milieu_naturel_id,geom,origine_mesures,capture_le,date_debut,date_fin,
                designation,description,type_prestation_id,prestataire_id,technicien_id,statut_id)
            SELECT %s,ST_PointOnSurface(geom),'Prestation',CURRENT_TIMESTAMP,'2026-03-15','2026-03-15',
                %s, %s,type_prestation_id,prestataire_id,technicien_id,statut_id FROM prestations ORDER BY id LIMIT 1 RETURNING id""",
@@ -78,10 +78,10 @@ def seed_gallery(db):
         name = originals[number-1]
         location = "photos/recette-" + name
         (Path(os.environ["MEDIA_ROOT"]) / location).write_bytes((ROOT / "demo/photos" / name).read_bytes())
-        db.execute("""INSERT INTO photos(prestation_id,ordre,storage_key,commentaire)
-                      VALUES (%s,1,%s,%s)""", (pid,location,f"Original au format {name[6:-4]}"))
+        db.execute("""INSERT INTO photos(prestation_id,date_photo,storage_key,commentaire)
+                      VALUES (%s,CURRENT_DATE,%s,%s)""", (pid,location,f"Original au format {name[6:-4]}"))
         for order in range(2, total + 1):
-            db.execute("INSERT INTO photos(prestation_id,ordre,storage_key,commentaire) VALUES (%s,%s,%s,%s)",
+            db.execute("INSERT INTO photos(prestation_id,date_photo,storage_key,commentaire) VALUES (%s,CURRENT_DATE-%s,%s,%s)",
                        (pid,order, f"photos/absente-{pid}.jpg" if order == 2 else None,
                         "Référence absente volontairement." if order == 2 else "Hors des deux premières photos"))
     return str(site)
@@ -101,7 +101,7 @@ def produce(output, fixture):
     db = fixture.admin
     se = str(db.execute("SELECT id FROM systemes WHERE designation='SE de l’Yzeron'").fetchone()[0])
     ah = str(db.execute("SELECT id FROM ah WHERE designation='Prairie d’expansion de la Chalandraise'").fetchone()[0])
-    sector = str(db.execute("""SELECT t.id FROM troncons_virtuels t JOIN digues d ON d.id=t.digue_id
+    sector = str(db.execute("""SELECT t.id FROM troncons_virtuels_carte t JOIN digues d ON d.id=t.digue_id
                    WHERE d.designation='Digue des Prés' AND t.debut_m=0 AND t.fin_m=550""").fetchone()[0])
     sectors, digue = seed_contacts(db)
     gallery = seed_gallery(db)
@@ -114,7 +114,7 @@ def produce(output, fixture):
         ("synthese-troncons_virtuels","synthese",{"troncons_virtuels":[sector]},["systemes","digues","troncons_virtuels"]),
         ("synthese-plusieurs-troncons","synthese",{"troncons_virtuels":sectors},["systemes","digues","troncons_virtuels"]),
         ("synthese-axes-metier","synthese",{"ah":[ah]},["annee","statut","prestataire"]),
-        ("fiches-photographies","fiches",{"sites_terrestres":[gallery]},[]),
+        ("fiches-photographies","fiches",{"milieux_naturels":[gallery]},[]),
     )
     metrics = {}
     logo = (ROOT / "webapp/frontend/branding/cartouche.png").read_bytes()

@@ -11,13 +11,14 @@
     historical: "Informations historiques complémentaires", technical: "Informations techniques", actions: "Actions" });
   const FAMILIES = Object.freeze({
     communes: ["Commune", "Nouvelle"], cours_eau: ["Cours d’eau", "Nouveau"],
-    ah: ["Aménagement hydraulique", "Nouvel"], ah_stockage: ["Zone de stockage", "Nouvelle"],
-    ah_ouvrage: ["Ouvrage d’aménagement", "Nouvel"], ah_sections: ["Section AH", "Nouvelle"],
-    sites_terrestres: ["Site terrestre", "Nouveau"],
+    ah: ["Aménagement hydraulique", "Nouvel"], ah_stockage: ["Zone de stockage AH", "Nouvelle"],
+    ah_ouvrage: ["Ouvrage AH", "Nouvel"], ah_sections: ["Cours d’eau AH", "Nouveau"],
+    milieux_naturels: ["Milieu naturel", "Nouveau"],
     ouvrages_hydrauliques: ["Ouvrage hydraulique", "Nouvel"],
     systemes: ["Système d’endiguement", "Nouveau"], digues: ["Digue", "Nouvelle"],
     parties_physiques: ["Partie physique", "Nouvelle"], structures_constitutives: ["Structure constitutive", "Nouvelle"],
-    troncons_virtuels: ["Tronçons virtuels", ""], desordres: ["Désordre", "Nouveau"],
+    troncons_virtuels: ["Tronçons", ""], desordres: ["Désordre", "Nouveau"],
+    reseaux_equipements: ["Réseau ou équipement", "Nouveau"],
     equipements_mesure: ["Équipement de mesure", "Nouvel"], ouvrages_particuliers: ["Ouvrage particulier", "Nouvel"],
     cheminements: ["Cheminement", "Nouveau"], vegetation: ["Végétation", "Nouvelle"],
     prestations: ["Prestation", "Nouvelle"], observations: ["Observation", "Nouvelle"], photos: ["Photo", "Nouvelle"],
@@ -32,9 +33,25 @@
     ah_id: "ah", ah_ouvrage_id: "ah_ouvrage", ah_section_id: "ah_sections", ah_stockage_id: "ah_stockage",
     partie_physique_id: "parties_physiques", structure_id: "structures_constitutives",
     ouvrage_hydraulique_id: "ouvrages_hydrauliques", ouvrage_particulier_id: "ouvrages_particuliers",
-    site_terrestre_id: "sites_terrestres", equipement_mesure_id: "equipements_mesure",
+    milieu_naturel_id: "milieux_naturels", equipement_mesure_id: "equipements_mesure",
+    reseau_equipement_id: "reseaux_equipements",
     cheminement_id: "cheminements", vegetation_id: "vegetation", desordre_id: "desordres", observation_id: "observations",
   });
+  const measureUnits = {debut_m:"m",fin_m:"m",longueur_m:"m", surface_m2:"m²", surface_ha:"ha", surface_km2:"km²"};
+  const geometryModes = {PROPRE:"Géométrie propre", PARENT:"Géométrie héritée du parent", ASSOCIATIONS:"Géométrie issue des objets associés"};
+  function readMeasure(name, value) {
+    if (!Object.hasOwn(measureUnits,name) || value == null || !Number.isFinite(Number(value))) return undefined;
+    return Number(value).toLocaleString("fr-FR",{maximumFractionDigits:0}) + "\u00a0" + measureUnits[name];
+  }
+  function readNumber(value) {
+    if (!/^[+-]?\d+(\.\d+)?$/.test(String(value))) return value;
+    const [integer, decimal] = String(value).split(".");
+    return integer.replace(/\B(?=(\d{3})+(?!\d))/g,"\u202f") + (decimal === undefined ? "" : `,${decimal}`);
+  }
+  function readMode(name,value) {
+    return name === "mode_geometrique" ? geometryModes[value] || value : value;
+  }
+  const longText = name => ["commentaire","description","source"].includes(name);
   function geometryStatus({ drawing = false, geometry = null, count = 0, minimum = 1 } = {}) {
     if (drawing) return `${count} sommet(s) — ${minimum} minimum.`;
     return "";
@@ -146,8 +163,40 @@
     return validate({ family: profile.classId, fields, geometry, children,
       ...(observations ? { observations: { resource: observations, read: true, create: true } } : {}) });
   }
+  function contextualFields(inputs, fixed) {
+    const lockedParent = inputs.some(f => f.parent_unique && Object.hasOwn(fixed,f.name));
+    return inputs.filter(f => !Object.hasOwn(fixed,f.name) && !(lockedParent && f.parent_unique));
+  }
+  function editingFields(api, inputs, family, record) {
+    const fields = { identification: [], classification: [], characteristics: [], attachments: [] };
+    const parent = api.parentSelector(inputs, family, api.capabilities.get(family), !!record);
+    for (const field of inputs) {
+      const section = field.parent_unique ? "attachments"
+        : ["designation", "nom", "libelle"].includes(field.name) ? "identification"
+        : field.reference || field.choices ? "classification" : "characteristics";
+      const definition = api.descriptor(field, record?.champs[field.name]);
+      if (field.parent_unique) {
+        if (!fields.attachments.includes(parent.field)) fields.attachments.push(parent.field);
+        definition.label = family === "photos" ? "Fiche de rattachement" : "Objet patrimonial";
+      }
+      fields[section].push(definition);
+    }
+    return { fields, parent };
+  }
+  function bindEditingFields(api, inputs, family, record, held, view, live, report, options) {
+    const initial = new Map();
+    const today = !record && !held ? api.localCivilDate() : undefined;
+    for (const field of inputs) {
+      const input = view.controls.get(field.name);
+      input.value = api.initialFieldValue(family, field, record, today) ?? "";
+      initial.set(field.name, input.value);
+      if (field.reference) api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
+        live, report, undefined, {...options, searchable: api.capabilities.has(field.reference), label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
+    }
+    return initial;
+  }
   function create({ root = globalThis, document = root.document, descriptor, id, titleId = `${id}-title`,
-    contextActions = [], submitAction = true,
+    contextActions = [], submitAction = true, presentation = "compact",
     onSubmit = () => {}, onCancel = () => {}, onClose = onCancel,
     canOpenRelation = (resource, identifier) => root.MapEntityNavigation?.canOpen(resource, identifier),
     onOpenRelation = (resource, identifier) => root.MapEntityNavigation.open(resource, identifier),
@@ -166,23 +215,24 @@
       if (handler) result.addEventListener("click", handler);
       return result;
     };
-    const element = node("div"); element.className = "entity-form"; element.id = id;
+    const element = node("div"); element.className = "entity-form"; element.id = id; element.dataset.presentation = presentation;
     const header = node("header", "header");
     const identity = node("div", "identity");
-    const title = node("strong", "title"); title.id = titleId;
+    const title = node("h2", "title"); title.id = titleId;
+    const kind = node("span", "kind");
     const subtitle = node("span", "subtitle");
-    identity.append(title, subtitle);
+    identity.append(kind, title, subtitle);
     const close = button("close", "×", onClose); close.setAttribute("aria-label", "Fermer");
     header.append(identity, close); element.append(header);
     element.setAttribute("aria-labelledby", title.id);
     const tabs = node("nav", "tabs"); tabs.setAttribute("role", "tablist");
-    const generalTab = button("general-tab", "Général", () => show("general"));
+    const generalTab = button("general-tab", "Fiche", () => show("general"));
     const observationsTab = descriptor.observations?.read
       ? button("observations-tab", "Observations", () => show("observations")) : null;
     const general = node("section", "body"); general.dataset.role = "general-section";
     const observations = observationsTab ? node("section", "body") : null;
     for (const [name, tab, panel] of [["general", generalTab, general], ["observations", observationsTab, observations]]) {
-      if (!tab) continue;
+      if (!tab || !observationsTab) continue;
       tab.id = `${id}-${name}-tab`; panel.id = `${id}-${name}`;
       tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", panel.id);
       panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", tab.id);
@@ -201,8 +251,9 @@
     const fieldset = node("fieldset", "fields");
     const controls = new Map(); const sections = new Map(); const groups = new Map();
     function section(key) {
-      const block = node("section", "section"); block.dataset.section = key;
-      const heading = node("h2", "section-title", LABELS[key]); heading.id = `${id}-${key}-title`;
+      const folded = key === "technical" && descriptor.fields.technical?.every(field => field.kind === "output");
+      const block = node(folded ? "details" : "section", "section"); block.dataset.section = key;
+      const heading = node(folded ? "summary" : "h2", "section-title", LABELS[key]); heading.id = `${id}-${key}-title`;
       block.setAttribute("aria-labelledby", heading.id); block.append(heading);
       sections.set(key, block); return block;
     }
@@ -254,6 +305,7 @@
         if (field.readOnly) input.readOnly = true;
         if (field.hidden || field.kind === "hidden") label.hidden = true;
         if (field.technical) label.classList.add("technical-identifier");
+        if (longText(field.name)) label.classList.add("entity-form__field--wide");
         if (field.context) label.dataset.context = field.context;
         if (field.contexts) label.dataset.createTypes = field.contexts.join(" ");
         for (const [value, text] of field.options || []) {
@@ -606,6 +658,9 @@
     setFormId(form.id);
     const extensions = node("div", "extensions");
     general.append(extensions);
+    form.addEventListener("keydown", event => {
+      if (event.key === "Enter" && event.target.matches('input[type="search"]')) event.preventDefault();
+    });
     form.addEventListener("submit", onSubmit);
     let observationList = null, createObservation = null;
     if (observations) {
@@ -620,9 +675,10 @@
       const content = node("div"); content.dataset.role = name; block.append(content);
       extensions.append(block); children.set(name, content);
     }
-    general.append(actions);
-    element.append(tabs, context, messages, general);
+    if (observationsTab) element.append(tabs);
+    element.append(context, messages, general);
     if (observations) element.append(observations);
+    element.append(actions);
     let state = { mode: "read", objectId: null, pending: false, loading: false };
     let selected = "general";
     const can = permission => !root.BusinessRuntime || root.BusinessRuntime.can(permission);
@@ -632,7 +688,7 @@
       const changed = selected !== name;
       if(changed && notify && !canSelectTab(name))return false;
       selected = name;
-      general.hidden = name !== "general"; if (observations) observations.hidden = name !== "observations";
+      general.hidden = name !== "general"; actions.hidden = name !== "general"; if (observations) observations.hidden = name !== "observations";
       for (const [tab, active] of [[generalTab, name === "general"], [observationsTab, name === "observations"]]) {
         if (!tab) continue;
         tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
@@ -658,8 +714,10 @@
       if (Object.hasOwn(next, "objectName")) objectName = String(next.objectName || "").trim();
       const [label, article] = FAMILIES[family];
       const subject = CONTEXTS[descriptor.context] || label;
+      kind.textContent = objectName && objectName !== label ? subject : "";
+      kind.hidden = !kind.textContent;
       title.textContent = state.mode === "create" ? `${article} ${label.toLocaleLowerCase("fr")}`
-        : objectName && objectName !== label ? `${subject} — ${objectName}` : subject;
+        : objectName || subject;
       tabs.setAttribute("aria-label", `Rubriques ${subject}`);
     }
     function sync(next = {}) {
@@ -677,6 +735,7 @@
         : state.uncertain ? "uncertain" : state.forbidden ? "forbidden" : state.conflict ? "conflict"
         : state.error ? "error" : !writable ? "readonly" : state.dirty ? "dirty" : "ready";
       element.dataset.state = phase;
+      element.dataset.mode = state.mode;
       element.setAttribute("aria-busy", String(busy)); fieldset.disabled = busy || state.uncertain || !writable;
       save.hidden = !writable || !submitAction;
       saveBlocked = save.hidden || busy || blocked;
@@ -753,5 +812,5 @@
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { create, validate, fromFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
+  return { create, validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

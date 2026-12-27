@@ -1,16 +1,7 @@
-"""Adaptation des fiches PDF historiques aux rattachements explicites du modèle commun."""
+"""Bilan analytique des prestations par tronçon virtuel."""
 
-from gemapi.reports.disorder_pdf import render_disorder_report
-
-from . import disorder_reports_data
-from .heritage import MANAGEMENT_PARENTS, descendant_ctes_for_selection
-from .map_reads import PARENTS, display_name, fail
-from .prestation_reports_routes import report_photo
-from .resources import frontend_directory
+from .map_reads import PARENTS, fail
 from .sector_contacts import sector_contacts_ctes
-
-SCOPES = {"systemes": ("systemes-endiguement", "systeme_id"), "digues": ("digues", "digue_id"),
-          "parties_physiques": ("parties-physiques", "identifier"), "ah": ("amenagements-hydrauliques", "amenagement_id")}
 
 
 def sector_balance(db, identifier):
@@ -49,40 +40,3 @@ def sector_balance(db, identifier):
     if not rows:
         fail(404, "Digue introuvable.")
     return rows[0]
-
-
-def catalog(db, family, identifier):
-    scope = db.rows(f"SELECT t.id, {display_name(family, 't')} AS libelle FROM {db.schema}.{family} t WHERE t.id=%s", (identifier,))
-    if not scope:
-        fail(404, "Périmètre introuvable.")
-    chain = descendant_ctes_for_selection(db, family, "id=%(id)s", ("desordres",), prefix="catalogue")
-    direct = next((fk for fk, parent in MANAGEMENT_PARENTS["desordres"].items() if parent == family), None)
-    is_direct = f"d.{direct}=%(id)s" if direct else "false"
-    items = db.rows(f"""WITH {', '.join(chain)}
-        SELECT d.id,d.designation,ARRAY[CASE WHEN {is_direct} THEN 'Rattachement direct'
-                                      ELSE 'Rattachement par un descendant' END] AS chemins
-        FROM catalogue_desordres JOIN {db.schema}.desordres d USING(id)
-        ORDER BY d.designation,d.id LIMIT 501""", {"id": identifier})
-    if len(items) > 500:
-        fail(413, "Catalogue limité à 500 désordres. Sélectionnez un périmètre plus précis.")
-    return {"scope": scope[0], "entry_count": len(items), "items": items, "warnings": []}
-
-
-def sheets(db, items):
-    """Adaptateur des anciens liens de téléchargement."""
-    if not items:
-        fail(404, "Aucun désordre dans ce périmètre.")
-    ids = [item["id"] for item in items]
-    query = disorder_reports_data.ReportQuery(filtres={"objet": ids, "etat": []})
-    snapshot = disorder_reports_data.prepare(db, query, detail=True)
-    if len(snapshot["rows"]) != len(ids):
-        fail(404, "Désordre introuvable.")
-    reasons = {str(item["id"]): item.get("chemins", ()) for item in items}
-    for row in snapshot["rows"]:
-        row["chemins"] = reasons[row["id"]]
-    return snapshot
-
-
-def render(snapshot):
-    logo = (frontend_directory() / "branding" / "cartouche.png").read_bytes()
-    return render_disorder_report(snapshot, kind="fiches", basemap="epure", photo_loader=report_photo, logo=logo)

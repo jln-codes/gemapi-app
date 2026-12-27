@@ -1,11 +1,11 @@
-"""Frontière monobase tant que l'identité n'est pas arbitrée."""
+"""Frontière monobase, session et refus explicites."""
 from unittest import TestCase
 from unittest.mock import patch
 import re
 
 from fastapi.testclient import TestClient
 
-from gemapi_webapp.app import create_app
+from gemapi_webapp.app import create_app, OPEN_ASSISTANT, OPEN_ENVIRONMENT, OPEN_LIDAR
 from gemapi_webapp.edit_routes import OPEN_WRITES
 from gemapi_webapp.base_routes import OPEN_BASE
 from gemapi_webapp.map_routes import OPEN_HISTORICAL
@@ -26,16 +26,16 @@ class InstanceAccessTest(TestCase):
 
     def test_each_protected_method_denies_even_with_client_provided_context(self):
         with patch("psycopg.connect", side_effect=AssertionError("appel PostgreSQL")):
-            for method, template in PROTECTED_ROUTES:
+            for method, template in PROTECTED_ROUTES.keys() | OPEN_HISTORICAL:
                 path = re.sub(r"\{[^}]+\}", "50bfe115-8e16-4899-bbf4-5917c03e18f9", template)
                 with self.subTest(method=method, path=path):
                     response = self.client.request(method, path, params={
                         "base": "autre", "context_user_id": "autre", "context_instance_id": "autre",
                     }, headers={"X-Gemapi-CSRF": "1", "Cookie": "session=fictive"})
-                    opened = (method,template) in OPEN_HISTORICAL | OPEN_BASE | OPEN_WRITES
+                    opened = (method,template) in OPEN_HISTORICAL | OPEN_BASE | OPEN_WRITES | OPEN_ASSISTANT | OPEN_ENVIRONMENT | OPEN_LIDAR
                     self.assertEqual(response.status_code, 401 if opened and method == "GET" else 403)
                     self.assertEqual(response.headers["Cache-Control"], "private, no-store" if opened else "no-store")
-        self.assertLessEqual(OPEN_HISTORICAL,PROTECTED_ROUTES.keys())
+
 
     def test_login_requires_a_valid_origin(self):
         response = self.client.post("/api/auth/login", json={})

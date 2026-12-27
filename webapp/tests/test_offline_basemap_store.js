@@ -43,6 +43,7 @@ function fakeCaches() {
         async put(url, response) { items.set(url, response.clone()); },
         async match(url) { return items.get(url)?.clone(); },
         async delete(url) { return items.delete(url); },
+        async keys() { return [...items.keys()]; },
       };
     },
     async delete(name) { return all.delete(name); },
@@ -167,4 +168,24 @@ test("a new generation never displaces the ready pointer before verification", a
   assert.equal(await store.activePointer(CONTEXT_KEY, "ign-plan", TERRITORY_ID), next.id);
   await store.remove(old.id, CONTEXT_KEY);
   assert.equal((await store.resolve(next.id, CONTEXT_KEY, "1/1/0")).status, 200);
+});
+
+test("several manifests share one generation and interrupted valid tiles survive restart", async () => {
+  const h=harness(), store=h.create();
+  const first=await store.create(spec()), second=await store.create(spec({expectedKeys:["1/1/0"]}));
+  await store.putTile(first.id,CONTEXT_KEY,"0/0/0",pngResponse());
+  await store.setState(first.id,CONTEXT_KEY,"interrupted");
+  await store.putTile(second.id,CONTEXT_KEY,"1/1/0",pngResponse());
+  await store.inspect(second.id,CONTEXT_KEY,{activate:true});
+  assert.equal(await store.resolve(first.id,CONTEXT_KEY,"0/0/0"),null);
+  const reopened=h.create();
+  const tiles=await reopened.inventory(CONTEXT_KEY,"ign-plan","generation-1",null,true);
+  assert.equal(tiles.size,2);
+  assert.equal(tiles.get("0/0/0").id,first.id);
+  assert.equal(tiles.get("0/0/0").size,PNG.length);
+  assert.equal((await reopened.inventory("other","ign-plan","generation-1")).size,0);
+  assert.equal((await reopened.inventory(CONTEXT_KEY,"ign-plan","generation-2")).size,0);
+  await reopened.saveCatalogue(CONTEXT_KEY,{offline_generations:{"ign-plan":"generation-1"}});
+  assert.equal((await reopened.resolve(first.id,CONTEXT_KEY,"0/0/0")).status,200);
+  assert.equal(await reopened.resolve(first.id,CONTEXT_KEY,"1/1/0"),null);
 });

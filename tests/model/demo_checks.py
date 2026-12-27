@@ -3,7 +3,7 @@ def check_captures(cursor):
     cursor.execute("""
         SELECT origine_mesures, count(*) FROM prestations GROUP BY 1
     """)
-    assert dict(cursor) == {"Prestation": 88, "Patrimoine de rattachement": 12}
+    assert dict(cursor) == {"Objets associés": 5, "Prestation": 83, "Patrimoine de rattachement": 12}
     cursor.execute("""
         SELECT p.id FROM prestations p JOIN cheminements c ON p.cheminement_id=c.id
          WHERE ST_Dimension(c.geometry)=1 AND ST_Dimension(p.geom)=2

@@ -21,7 +21,7 @@ from gemapi_webapp.ai_memory import (
     compact_tool_result,
     json_size,
 )
-from gemapi_webapp.models import AiChatRequest
+from gemapi_webapp.assistant_routes import Question
 
 
 def mistral_response(message):
@@ -49,29 +49,11 @@ class AiLongMemoryTest(unittest.TestCase):
         self.assertEqual(first_result.answer, long_answer.strip())
         self.assertEqual(first_result.recent_messages[-1]["content"], long_answer.strip())
 
-        request = AiChatRequest.model_validate({
-            "conversation_summary": "",
-            "recent_messages": list(first_result.recent_messages),
-            "message": "Question suivante",
-        })
-        self.assertEqual(request.recent_messages[-1].content, long_answer.strip())
-
-        with self.assertRaises(ValidationError):
-            AiChatRequest.model_validate({
-                "messages": [
-                    {"role": "user", "content": "Question précédente"},
-                    {"role": "assistant", "content": long_answer},
-                    {"role": "user", "content": "Question suivante"},
-                ]
-            })
-
-    def test_user_message_limit_remains_independent(self):
-        with self.assertRaises(ValidationError):
-            AiChatRequest(message="u" * 8_001)
-        AiChatRequest(
-            message="suite",
-            recent_messages=[{"role": "assistant", "content": "a" * 9_000}],
-        )
+    def test_current_question_rejects_browser_history_and_oversized_input(self):
+        Question(message="u" * 1800)
+        for extra in ({"message": "u" * 1801}, {"recent_messages": []}, {"messages": []}):
+            with self.assertRaises(ValidationError):
+                Question.model_validate({"message": "suite"} | extra)
 
     def test_long_conversation_is_summarized_and_latest_turns_are_kept(self):
         messages = [

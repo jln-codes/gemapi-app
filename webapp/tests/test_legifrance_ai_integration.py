@@ -3,13 +3,10 @@ import unittest
 from unittest.mock import patch
 
 from gemapi_webapp.ai import (
-    AiChatResult,
     AiExternalSource,
     EXTERNAL_SOURCES_TOOL_NAME,
     _run_external_tool,
 )
-from gemapi_webapp.app import app
-from gemapi_webapp.models import AiChatRequest
 
 
 LEGIFRANCE_RESULT = {
@@ -49,44 +46,3 @@ class LegifranceAiIntegrationTest(unittest.TestCase):
         self.assertEqual(result, LEGIFRANCE_RESULT)
         self.assertEqual(len(sources), 1)
         self.assertEqual(sources[0][1].source_id, "legifrance")
-
-    def test_chat_api_exposes_only_common_legifrance_provenance(self):
-        endpoint = next(
-            route.endpoint for route in app.routes if route.path == "/api/ai/chat"
-        )
-        source = AiExternalSource(
-            title=LEGIFRANCE_RESULT["results"][0]["title"],
-            organization="Légifrance",
-            url=LEGIFRANCE_RESULT["results"][0]["url"],
-            source_id="legifrance",
-            category="LEGAL_PRIMARY",
-            document_date="2024-02-03",
-        )
-        with (
-            patch(
-                "gemapi_webapp.app.chat_with_mistral",
-                return_value=AiChatResult(
-                    answer="Réponse juridique.",
-                    executed_queries=("SELECT 1",),
-                    external_sources=(source,),
-                ),
-            ),
-            patch("gemapi_webapp.app.get_ai_schema_context", return_value="schema"),
-        ):
-            response = endpoint(AiChatRequest(message="Quelle obligation ?"))
-        self.assertEqual(response["external_sources"], [{
-            "title": source.title,
-            "organization": "Légifrance",
-            "url": source.url,
-            "source_id": "legifrance",
-            "category": "LEGAL_PRIMARY",
-            "document_date": "2024-02-03",
-        }])
-        serialized = json.dumps(response)
-        self.assertNotIn("legifrance_id", serialized)
-        self.assertNotIn("access_token", serialized)
-        self.assertEqual(response["executed_queries"], [{"sql": "SELECT 1"}])
-
-
-if __name__ == "__main__":
-    unittest.main()

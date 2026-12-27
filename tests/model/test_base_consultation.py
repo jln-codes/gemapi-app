@@ -10,10 +10,9 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from psycopg import sql
-from pypdf import PdfReader
+from test_disorder_reports import DisorderReportClient, REPORT
 
 from gemapi_webapp.app import create_app
-from gemapi_webapp.base_reports import SCOPES
 from test_map_consultation import DisposableDemo, ORIGIN
 
 
@@ -21,7 +20,7 @@ def payload(root, *columns, **options):
     return {"root": root, "fields": [{"table": t, "field": f} for t, f in columns], **options}
 
 
-class BaseConsultationTest(DisposableDemo, unittest.TestCase):
+class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCase):
     def test_photo_carousel_uses_each_direct_observation_parent(self):
         # Déduire les parents du DDL installé, indépendamment du registre HTTP.
         parents = self.admin.execute("""SELECT parent.relname, col.attname
@@ -29,7 +28,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             JOIN pg_attribute col ON col.attrelid=c.conrelid AND col.attnum=c.conkey[1]
             WHERE c.conrelid='observations'::regclass AND c.contype='f' AND col.atttypid='uuid'::regtype
             ORDER BY parent.relname""").fetchall()
-        self.assertEqual(len(parents), 13)
+        self.assertEqual(len(parents), 14)
         with self.login("lecture") as c:
             self.assertEqual(c.get("/api/data/view-catalog").json()["observation_parents"], dict(parents))
             for family, fk in parents:
@@ -61,6 +60,77 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                         self.admin.execute("DELETE FROM photos WHERE id=%s", (photo,))
                         self.admin.execute("DELETE FROM observations WHERE id=%s", (obs,))
             self.assertEqual(c.get(f"/api/base/suivi/prestations/{uuid4()}?photographies=true").json()["items"], [])
+
+    def test_patrimonial_photo_galleries(self):
+        component, digue = self.admin.execute(
+            "SELECT id,digue_id FROM parties_physiques WHERE digue_id IS NOT NULL ORDER BY id LIMIT 1"
+        ).fetchone()
+        disorder, direct_obs, disorder_obs, direct_service, linked_service = [uuid4() for _ in range(5)]
+        self.admin.execute("""INSERT INTO desordres(id,partie_physique_id,date_debut)
+            VALUES (%s,%s,'2024-01-01')""",(disorder,component))
+        self.admin.execute("""INSERT INTO observations(id,partie_physique_id,date_observation)
+            VALUES (%s,%s,'2024-12-01')""",(direct_obs,component))
+        self.admin.execute("""INSERT INTO observations(id,desordre_id,date_observation)
+            VALUES (%s,%s,'2024-12-02')""",(disorder_obs,disorder))
+        for fk, parent, service in (("partie_physique_id",component,direct_service),("digue_id",digue,linked_service)):
+            self.admin.execute(sql.SQL("""INSERT INTO prestations(id,{},designation,type_prestation_id,
+                prestataire_id,technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT %s,%s,'Galerie témoin',type_prestation_id,prestataire_id,technicien_id,statut_id,
+                date_debut,date_fin,ST_PointOnSurface(geom),'Prestation' FROM prestations
+                WHERE geom IS NOT NULL ORDER BY id LIMIT 1""").format(sql.Identifier(fk)),(service,parent))
+        self.admin.execute("""INSERT INTO prestations_objets(prestation_id,partie_physique_id,contribue_emprise)
+            VALUES (%s,%s,false)""",(linked_service,component))
+        self.admin.execute("""INSERT INTO prestations_objets(prestation_id,desordre_id,contribue_emprise)
+            VALUES (%s,%s,true)""",(linked_service,disorder))
+        expected = {}
+        for category, fk, parents in (("desordres","observation_id",[disorder_obs]),
+                                      ("observations","observation_id",[direct_obs]),
+                                      ("prestations","prestation_id",[direct_service,linked_service])):
+            ids = [uuid4() for _ in parents]
+            expected[category] = set(map(str,ids))
+            for parent, photo in zip(parents,ids):
+                self.admin.execute(sql.SQL("INSERT INTO photos(id,{},date_photo) VALUES (%s,%s,'2099-12-31')")
+                    .format(sql.Identifier(fk)),(photo,parent))
+        try:
+            for user in ("lecture","prestation","patrimoine"):
+                with self.login(user) as client:
+                    seen = set()
+                    for category, ids in expected.items():
+                        path = f"/api/base/suivi/parties_physiques/{component}?galerie={category}"
+                        response = client.get(path)
+                        self.assertEqual(response.status_code,200,response.text)
+                        rows = response.json()["items"]
+                        actual = {r["id"] for r in rows}
+                        self.assertEqual(len(actual),len(rows))
+                        self.assertTrue(ids <= actual)
+                        self.assertFalse(actual & seen)
+                        self.assertFalse(any("storage_key" in r for r in rows))
+                        seen.update(actual)
+                        ancestor = client.get(f"/api/base/suivi/digues/{digue}?galerie={category}").json()
+                        ancestor_ids = {r["id"] for r in ancestor["items"]}
+                        if category == "prestations":
+                            direct = {r["id"] for r in rows if r["prestation_id"] == str(direct_service)}
+                            self.assertFalse(direct & ancestor_ids)
+                        else:
+                            self.assertFalse(ids & ancestor_ids)
+                    local = client.get(f"/api/base/suivi/desordres/{disorder}?photographies=true").json()
+                    self.assertEqual({r["id"] for r in local["items"]},expected["desordres"])
+                    self.assertEqual(local["items"][0]["desordre_id"],str(disorder))
+                    self.assertEqual(client.get(f"/api/base/suivi/parties_physiques/{component}?galerie=prestations&offset=100000").json()["items"],[])
+            with self.login("lecture") as client:
+                self.admin.execute("REVOKE SELECT ON photos FROM milieux_consultation")
+                try:
+                    denied = client.get(f"/api/base/suivi/parties_physiques/{component}?galerie=prestations")
+                    self.assertIn(denied.status_code,(401,403))
+                finally:
+                    self.admin.execute("GRANT SELECT ON photos TO milieux_consultation")
+        finally:
+            self.admin.execute("DELETE FROM photos WHERE observation_id=ANY(%s) OR prestation_id=ANY(%s)",
+                               ([direct_obs,disorder_obs],[direct_service,linked_service]))
+            self.admin.execute("DELETE FROM prestations_objets WHERE prestation_id=%s",(linked_service,))
+            self.admin.execute("DELETE FROM prestations WHERE id=ANY(%s)",([direct_service,linked_service],))
+            self.admin.execute("DELETE FROM observations WHERE id=ANY(%s)",([direct_obs,disorder_obs],))
+            self.admin.execute("DELETE FROM desordres WHERE id=%s",(disorder,))
 
     def test_photo_variants_keep_the_original_and_bound_the_preview(self):
         from PIL import Image
@@ -94,7 +164,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             links = cat["dependances_vue"]
             self.assertIn("digues", links["troncons_virtuels"]["troncons_virtuels"])
             self.assertNotIn("photos", links["digues"]["digues"])
-            self.assertIn("cheminements", links["sites_terrestres"]["prestations"])
+            self.assertIn("cheminements", links["milieux_naturels"]["prestations"])
             self.assertIn("ah_sections", links["ah"]["prestations"])
             self.assertIn("types_structure", links["structures_constitutives"]["structures_constitutives"])
             self.assertIn("observations", cat["dependances_selection"]["photos"]["digues"])
@@ -107,10 +177,16 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             with self.login(user) as c:
                 cat = c.get("/api/data/view-catalog").json()
                 stats = c.get("/api/base-summary").json()["effectifs"]
-                self.assertEqual((len(cat["roots"]), cat["default_root"]), (20, "desordres"))
+                self.assertEqual((len(cat["roots"]), cat["default_root"]), (21, "desordres"))
                 self.assertEqual((stats["desordres_actifs"], stats["desordres_archives"]), (25, 75))
+                root_ids = {r["id"] for r in cat["roots"]}
                 for t in cat["tables"]:
                     root = t["id"]
+                    if root not in root_ids:
+                        # Une relation d'association n'est pas une nouvelle famille principale.
+                        self.assertEqual(c.post("/api/data/view-query",json=payload(root,(root,"designation"))).status_code,422)
+                        self.assertTrue(t["compatible_roots"])
+                        continue
                     with self.subTest(user=user, root=root):
                         fields = [(root, f["id"]) for f in t["fields"]]
                         fields += [(k["id"], k["fields"][0]["id"]) for k in cat["tables"]
@@ -195,7 +271,7 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             req = payload("prestations",("prestations","designation"),("prestations","statut"),sort=0,descending=True)
             rows = c.post("/api/data/view-query",json=req).json()["rows"]
             status = rows[0]["values"][1]
-            req.update(filter_column=1, filter_value=status, selected_ids=[r["id"] for r in rows[:12]])
+            req.update(filters=[{"table":"prestations","field":"statut","value":status}], selected_ids=[r["id"] for r in rows[:12]])
             wanted = [r for r in rows[:12] if r["values"][1] == status]
             res = c.post("/api/data/export-csv",json=req)
             self.assertEqual(res.headers["Cache-Control"],"private, no-store")
@@ -203,8 +279,9 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(csvrows[1:], [[r["id"],*r["values"]] for r in wanted])
             photo_query = payload("photos", ("photos", "designation"))
             for root, definition, count, spatial in [
-                    ("prestations", req, len(wanted), True), ("photos", photo_query, 110, True),
-                    ("systemes", payload("systemes", ("systemes","designation")), 4, False)]:
+                    ("prestations", req, len(wanted), True), ("photos", photo_query, 143, True),
+                    ("systemes", payload("systemes", ("systemes","designation")), 4, True),
+                    ("ah", payload("ah", ("ah","designation")), 5, True)]:
                 res = c.post("/api/data/export-gpkg",json=definition)
                 self.assertEqual(res.status_code,200)
                 with tempfile.TemporaryDirectory() as folder:
@@ -216,10 +293,11 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                         self.assertEqual(srids, [(2154,)] if spatial else [])
                         if not spatial:
                             self.assertEqual(db.execute("SELECT DISTINCT origine_localisation FROM vue_resultats").fetchall(),[("aucune",)])
-                        if root == "prestations":
-                            import json
-                            self.assertEqual([json.loads(r[0])[0] for r in db.execute("SELECT prestations_ids FROM vue_resultats ORDER BY ligne")],
-                                             [r["id"] for r in wanted])
+                        if root in ("prestations", "systemes", "ah"):
+                            if root == "prestations":
+                                import json
+                                self.assertEqual([json.loads(r[0])[0] for r in db.execute("SELECT prestations_ids FROM vue_resultats ORDER BY ligne")],
+                                                 [r["id"] for r in wanted])
                             from osgeo import ogr
                             dataset = ogr.Open(str(path))
                             exported = {}
@@ -227,41 +305,81 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                                 if layer.GetName() != "vue_resultats":
                                     for feature in layer:
                                         exported[feature.GetField("id_objet")] = bytes(feature.GetGeometryRef().ExportToWkb(ogr.wkbNDR))
-                            expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations WHERE id=ANY(%s::uuid[])",
-                                                          ([r["id"] for r in wanted],)).fetchall()
+                            if root == "prestations":
+                                expected = self.admin.execute("SELECT id::text, ST_AsBinary(geom,'NDR') FROM prestations WHERE id=ANY(%s::uuid[])",
+                                                              ([r["id"] for r in wanted],)).fetchall()
+                            else:
+                                expected = self.admin.execute(sql.SQL("SELECT id::text, ST_AsBinary(geom,'NDR') FROM {} WHERE geom IS NOT NULL").format(sql.Identifier(root))).fetchall()
                             self.assertEqual(exported, dict(expected))
+
+    def test_invalid_view_filters_never_widen_queries_or_exports(self):
+        field = {"table": "prestations", "field": "designation", "value": "Témoin"}
+        body = payload("prestations", ("prestations", "designation"), filters=[field])
+        with self.login("lecture") as client:
+            for operation in ("view-query", "export-csv", "export-gpkg"):
+                url = "/api/data/" + operation
+                for extra in ({"filter_column": 0}, {"filter_value": "x"}, {"invalid": True},
+                              {"filters": [field | {"operator": "like"}]}, {"filters": [field | {"value": ""}]},
+                              {"filters": [field | {"field": "geom"}]}, {"filters": [field | {"table":"desordres"}]},
+                              {"filters": [field | {"field": "id;--"}]}, {"patrimoine": {"id": str(uuid4())}}):
+                    with self.subTest(operation=operation, extra=extra):
+                        self.assertEqual(client.post(url, json=body | extra).status_code, 422)
+                self.assertEqual(client.post(url + "?unknown=1", json=body).status_code, 422)
+            body["filters"][0]["value"] = "' OR true --"
+            self.assertEqual(client.post("/api/data/view-query", json=body).json()["rows"], [])
 
     def test_reports_scopes_and_individual(self):
         with self.login("lecture") as c:
             entry = self.admin.execute("SELECT id FROM desordres ORDER BY id LIMIT 1").fetchone()[0]
-            pdf = c.get(f"/api/desordres/{entry}/pdf")
-            self.assertIn("FICHE DE SUIVI",PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text())
-            # Le rendu CPU/média ne doit pas immobiliser la transaction de la session.
+            query = {"filtres": {"objet": [str(entry)], "etat": []}}
             from unittest.mock import patch
-            from gemapi_webapp import base_reports
-            render = base_reports.render
-            def observe(sheets):
-                states = self.admin.execute("SELECT state FROM pg_stat_activity WHERE usename='lecture'").fetchall()
-                self.assertEqual(states,[("idle",)])
-                return render(sheets)
-            with patch.object(base_reports, "render", observe):
-                self.assertEqual(c.get(f"/api/desordres/{entry}/pdf").status_code,200)
-            for family,(path,_) in SCOPES.items():
+            from gemapi_webapp import prestation_reports_routes as routes
+            render = routes.render_disorder_report
+            from threading import Event
+            started = Event()
+            states = []
+
+            def observe(snapshot, **settings):
+                states.extend(self.admin.execute("SELECT state FROM pg_stat_activity WHERE usename='prestation'"))
+                started.set()
+                return render(snapshot, **settings)
+
+            # Lancer le rendu avant toute interrogation de progression par le client.
+            with patch.object(routes, "render_disorder_report", observe), self.login("prestation") as other:
+                job = self.generate(other, query, "fiches")
+                self.assertTrue(started.wait(10))
+                task = REPORT + "/taches/" + job["id"]
+                self.assertEqual(c.get(task + "/pdf").status_code, 404)
+                pdf = self.document(other, job, filename="fiche-desordre.pdf")
+                text = pdf.pages[0].extract_text()
+                self.assertIn("Fiches de désordres", text)
+                self.assertIn("HISTORIQUE DES OBSERVATIONS", text)
+            self.assertEqual(states, [("idle",)])
+            for family in ("systemes", "digues", "ah", "parties_physiques"):
                 for (ident,) in self.admin.execute(sql.SQL("SELECT id FROM {}").format(sql.Identifier(family))):
-                    with self.subTest(family=family,id=ident):
-                        uri = f"/api/{path}/{ident}/desordres/catalogue"
-                        result = c.get(uri).json()
-                        self.assertEqual(len({r["id"] for r in result["items"]}),result["entry_count"])
-                        pdf = c.get(uri+"/pdf")
-                        if result["items"]:
-                            reader = PdfReader(io.BytesIO(pdf.content))
-                            content = " ".join(page.extract_text() for page in reader.pages)
-                            for item in result["items"]:
-                                self.assertIn(item["designation"],content)
-                                self.assertIn(item["chemins"][0],content)
+                    with self.subTest(family=family, id=ident):
+                        query = {"filtres": {family: [str(ident)], "etat": []}}
+                        response = c.post(REPORT + "/catalogue", json=query)
+                        self.assertEqual(response.status_code, 200, response.text)
+                        result = response.json()
+                        self.assertEqual(result["patrimoine"]["id"], str(ident))
+                        self.assertEqual(len({r["id"] for r in result["objets"]}), result["effectif"])
+                        self.assertEqual(self.count(c, query), {k:result[k] for k in ("revision","effectif")})
+                        if result["objets"]:
+                            job = self.generate(c, query, "fiches", revision=result["revision"])
+                            reader = self.document(c, job, filename="catalogue-desordres.pdf")
+                            content = " ".join(" ".join(page.extract_text() for page in reader.pages).split())
+                            for item in result["objets"]:
+                                self.assertIn(" ".join(item["designation"].split()), content)
+                                self.assertIn(item["lien_perimetre"], content)
                         else:
-                            self.assertEqual(pdf.status_code,404)
-            self.assertEqual(c.get(f"/api/parties-physiques/{uuid4()}/desordres/catalogue").status_code,404)
+                            self.generate(c, query, "fiches", 422)
+            absent = {"filtres": {"parties_physiques": [str(uuid4())]}}
+            self.assertEqual(c.post(REPORT + "/catalogue", json=absent).status_code, 404)
+            self.assertEqual(c.post(REPORT + "/catalogue", json={}).status_code, 422)
+            unknown = {"filtres": {"objet": [str(uuid4())], "etat": []}}
+            self.assertEqual(self.count(c, unknown)["effectif"], 0)
+            self.generate(c, unknown, "fiches", 422)
 
     def test_relations_multiples_filtre_et_catalogue_sans_rapprochement_spatial(self):
         system, digues = self.admin.execute("""
@@ -269,8 +387,8 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             GROUP BY systeme_endiguement_id HAVING count(*)>1 LIMIT 1""").fetchone()
         unrelated = uuid4()
         self.admin.execute("""
-            INSERT INTO desordres(id,site_terrestre_id,designation,geometry)
-            SELECT %s,(SELECT id FROM sites_terrestres LIMIT 1),'Intersection sans relation',ST_PointOnSurface(geom)
+            INSERT INTO desordres(date_debut,id,milieu_naturel_id,designation,geometry)
+            SELECT '2024-01-01',%s,(SELECT id FROM milieux_naturels LIMIT 1),'Intersection sans relation',ST_PointOnSurface(geom)
             FROM digues WHERE id=ANY(%s) LIMIT 1""", (unrelated,digues))
         self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=%s",(unrelated,))
         self.assertTrue(self.admin.execute("SELECT geometry IS NOT NULL FROM desordres WHERE id=%s",(unrelated,)).fetchone()[0])
@@ -279,25 +397,27 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             expected = self.admin.execute("SELECT p.id::text FROM prestations p JOIN communes c ON ST_Intersects(p.geom,c.geom) WHERE c.insee=%s ORDER BY p.id",(code,)).fetchall()
             result = c.post("/api/data/view-query",json=payload("prestations",("prestations","designation"),commune=code)).json()
             self.assertEqual([r["id"] for r in result["rows"]],[r[0] for r in expected])
-            req = payload("systemes",("digues","id"),("digues","designation"), filter_column=0,filter_value=str(digues[0]))
+            req = payload("systemes",("digues","id"),("digues","designation"),
+                          filters=[{"table":"digues","field":"id","value":str(digues[0])}])
             rows=c.post("/api/data/view-query",json=req).json()["rows"]
             self.assertEqual(len(rows), self.admin.execute("SELECT count(*) FROM systemes").fetchone()[0])
             self.assertEqual([(r["id"],r["values"][0]) for r in rows if r["values"][0]],
                              [(str(system),str(digues[0]))])
             self.assertEqual([o["id"] for r in rows for o in r["entities"] if o["class"]=="digues"],[str(digues[0])])
-            unfiltered = c.post("/api/data/view-query",json={**req,"filter_value":""}).json()["rows"]
+            unfiltered = c.post("/api/data/view-query",json={**req,"filters":[]}).json()["rows"]
             parent = next(r for r in unfiltered if r["id"] == str(system))
             self.assertEqual(parent["values"][0].split(" · "), list(map(str,digues)))
             self.assertEqual({r["id"] for r in parent["entities"] if r["class"]=="digues"},set(map(str,digues)))
-            catalogue=c.get(f"/api/systemes-endiguement/{system}/desordres/catalogue").json()["items"]
+            catalogue = c.post(REPORT + "/catalogue", json={"filtres": {"systemes":[str(system)], "etat":[]}}).json()["objets"]
             self.assertNotIn(str(unrelated),{r["id"] for r in catalogue})
-            query=payload("desordres",("systemes","id"),filter_column=0,filter_value=str(system))
+            query=payload("desordres",("systemes","id"),
+                          filters=[{"table":"systemes","field":"id","value":str(system)}])
             rows=c.post("/api/data/view-query",json=query).json()["rows"]
             self.assertEqual({r["id"] for r in rows},{r["id"] for r in catalogue})
 
     def test_mesures_historiques_et_bornes_communes(self):
-        digue = self.admin.execute("""INSERT INTO digues(designation,systeme_endiguement_id,geom)
-            SELECT 'Bilan de recette',id,ST_GeomFromText('LINESTRING(0 0,10 0)',2154)
+        digue = self.admin.execute("""INSERT INTO digues(date_debut,designation,systeme_endiguement_id,geom)
+            SELECT '2024-01-01','Bilan de recette',id,ST_GeomFromText('LINESTRING(0 0,10 0)',2154)
             FROM systemes LIMIT 1 RETURNING id""").fetchone()[0]
         self.addCleanup(self.admin.execute,"DELETE FROM digues WHERE id=%s",(digue,))
         self.addCleanup(self.admin.execute,"DELETE FROM prestations WHERE digue_id=%s",(digue,))
@@ -313,8 +433,8 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                 with self.admin.transaction():
                     self.admin.execute("DELETE FROM troncons_virtuels WHERE digue_id=%s",(digue,))
                     for first,last in intervals:
-                        self.admin.execute("INSERT INTO troncons_virtuels(digue_id,debut_m,fin_m) VALUES (%s,%s,%s)",
-                                           (digue,first,last))
+                        self.admin.execute("INSERT INTO troncons_virtuels(digue_id,debut_m) VALUES (%s,%s)",
+                                           (digue,first))
                 result = client.get(f"/api/base/digues/{digue}/bilan-troncons-virtuels")
                 self.assertEqual(result.status_code,200,result.text)
                 totals = result.json()
@@ -328,9 +448,9 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
             self.assertEqual(other,baseline)
             self.assertEqual(sum(s["longueur"] for s in sectors),20)
             self.assertEqual(sum(s["points"] for s in sectors),2)
-            other,sectors = decoupe([(0,5)])
+            other,sectors = decoupe([(0,10)])
             self.assertEqual(other,baseline)
-            self.assertEqual(sectors[0]["points"],1)
+            self.assertEqual(sectors[0]["points"],2)
 
     def test_frontiere_et_revocation(self):
         with TestClient(create_app(),base_url=ORIGIN) as anonymous:
@@ -351,12 +471,12 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
 
     def test_volume_et_performances(self):
         with self.login("lecture") as c:
-            q = payload("sites_terrestres", ("sites_terrestres","designation"),("vegetation","designation"),page_size=100)
-            obj = self.admin.execute("SELECT id FROM sites_terrestres ORDER BY id LIMIT 1").fetchone()[0]
+            q = payload("milieux_naturels", ("milieux_naturels","designation"),("vegetation","designation"),page_size=100)
+            obj = self.admin.execute("SELECT id FROM milieux_naturels ORDER BY id LIMIT 1").fetchone()[0]
             calls = {"statistiques": lambda:c.get("/api/base-summary"),
                      "vue": lambda:c.post("/api/data/view-query",json=q),
-                     "fiche": lambda:c.get(f"/api/consultation/sites_terrestres/{obj}"),
-                     "relations": lambda:c.get(f"/api/consultation/sites_terrestres/{obj}/relations"),
+                     "fiche": lambda:c.get(f"/api/consultation/milieux_naturels/{obj}"),
+                     "relations": lambda:c.get(f"/api/consultation/milieux_naturels/{obj}/relations"),
                      "csv": lambda:c.post("/api/data/export-csv",json=q),
                      "gpkg": lambda:c.post("/api/data/export-gpkg",json=q)}
             for op, run in calls.items():
@@ -366,11 +486,11 @@ class BaseConsultationTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(run().status_code,200)
                     durations.append((time.perf_counter()-start)*1000)
                 print("Base",op,"médiane ms",round(sorted(durations)[2],1))
-            self.admin.execute("INSERT INTO sites_terrestres(designation,geom) SELECT 'volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s")
+            self.admin.execute("INSERT INTO milieux_naturels(date_debut,designation,geom) SELECT '2024-01-01','volume-07c-'||n,s.geom FROM generate_series(1,4000)n CROSS JOIN (SELECT geom FROM milieux_naturels LIMIT 1)s")
             try:
                 start=time.perf_counter()
                 page = c.post("/api/data/view-query",json={**q,"offset":3900,"sort":0}).json()
                 self.assertEqual((page["total"],len(page["rows"])),(4005,100))
                 print("Base 4005 sites, page 40 avec végétation, ms",round((time.perf_counter()-start)*1000,1))
             finally:
-                self.admin.execute("DELETE FROM sites_terrestres WHERE designation LIKE 'volume-07c-%'")
+                self.admin.execute("DELETE FROM milieux_naturels WHERE designation LIKE 'volume-07c-%'")

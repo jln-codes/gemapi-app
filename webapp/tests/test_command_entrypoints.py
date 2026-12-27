@@ -1,14 +1,11 @@
 """Contrat déclaratif des commandes installées, sans opération métier réelle."""
 
-from contextlib import redirect_stdout
-import io
 import os
 from pathlib import Path
 import tomllib
 import unittest
 from unittest.mock import patch
 
-from gemapi_webapp import media_storage
 from gemapi_webapp.knowledge import indexer
 
 
@@ -21,30 +18,9 @@ class CommandEntrypointTest(unittest.TestCase):
         self.assertIn("gemapi-app==0.1.0", config["project"]["dependencies"])
         self.assertNotIn("packages", config["tool"]["setuptools"])
 
-    def test_only_canonical_entrypoints_are_installed(self):
-        scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
-        self.assertEqual(
-            scripts["gemapi-webapp-clean-media"],
-            "gemapi_webapp.media_storage:main",
-        )
-        self.assertEqual(
-            scripts["gemapi-webapp-index-knowledge"],
-            "gemapi_webapp.knowledge.indexer:main",
-        )
-        self.assertEqual(set(scripts), {
-            "gemapi-webapp-clean-media",
-            "gemapi-webapp-index-knowledge",
-        })
-
-    def test_media_help_has_no_business_side_effect(self):
-        output = io.StringIO()
-        with patch("sys.argv", ["gemapi-webapp-clean-media", "--help"]), \
-                patch.object(media_storage, "clean_prepared") as clean, \
-                redirect_stdout(output), self.assertRaises(SystemExit) as stopped:
-            media_storage.main()
-        self.assertEqual(stopped.exception.code, 0)
-        self.assertIn("--business-database-id", output.getvalue())
-        clean.assert_not_called()
+    def test_no_multibase_cleanup_command_is_installed(self):
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+        self.assertNotIn("gemapi-webapp-clean-media", project.get("scripts", {}))
 
     def test_indexer_reads_the_canonical_repository_root_without_indexing_real_data(self):
         report = indexer.IndexReport(0, 0, 0, 0)

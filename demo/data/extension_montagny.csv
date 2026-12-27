@@ -18,9 +18,9 @@ A5,ah,661107a3-827a-5f71-b8ad-18f92ee88503
 A5.ST,ah_stockage,d6bf8bf6-76fa-5129-b1a3-7481a9e24e35
 A5.OU,ah_ouvrage,e053c031-6b97-5f5f-88d2-4ba1ecbbd6d9
 A5.SEC,ah_sections,be15a86e-82e1-5483-acfc-52e0c0b8fb87
-S4,sites_terrestres,ec87701e-6235-5da1-9746-e6eed04e75ce
+S4,milieux_naturels,ec87701e-6235-5da1-9746-e6eed04e75ce
 S4.CH,cheminements,dc95b5df-9145-5194-ad01-66893797742c
 S4.MO,mobilier,c4fc5819-82b0-55ff-8412-180a9058b014
-S5,sites_terrestres,8a96c5b0-2f90-5e4a-823e-0b2649ef1367
+S5,milieux_naturels,8a96c5b0-2f90-5e4a-823e-0b2649ef1367
 S5.CH,cheminements,7bf6c489-f67b-5913-9a1e-dffdd257948a
 S5.VE,vegetation,39cf18f2-fbf9-5fd4-ad45-83d2ad328460

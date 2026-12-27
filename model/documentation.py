@@ -1,5 +1,6 @@
 """Générer le dictionnaire PDF depuis une installation de référence et le diagramme depuis PostgreSQL."""
 import argparse
+import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -12,8 +13,8 @@ from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, 
 
 
 MODEL = Path(__file__).resolve().parent
-VERSION = "0.9.5"
-TECHNIQUES = {"_verrous_traces", "web_revisions", "web_recus", "web_imports"}
+VERSION = "0.9.11"
+TECHNIQUES = {"_verrous_traces", "_verrous_chronologie", "_reclassement", "_compositions", "web_revisions", "web_recus", "web_imports"}
 STYLES = getSampleStyleSheet()
 STYLES.add(ParagraphStyle("Cell", fontSize=8, leading=10, splitLongWords=1))
 STYLES.add(ParagraphStyle("SmallTitle", parent=STYLES["Heading3"], spaceBefore=9))
@@ -58,6 +59,10 @@ def catalogue(cur, schema):
         WHERE n.nspname=%s ORDER BY c.relname,k.contype,k.conname
     """, (schema,))
     for name, kind, definition in cur:
+        # Le moteur renvoie les blancs Unicode littéraux ; les rendre lisibles dans le PDF.
+        if name == "photos" and "btrim(storage_key" in definition:
+            definition = re.sub(r"'([\s]+)'", lambda match: "U&'" + "".join(
+                f"\\{ord(character):04X}" for character in match[1]) + "'", definition)
         objects[name]["constraints"].append((kind, definition))
     return objects
 
@@ -112,13 +117,13 @@ def build(database, schema, output, diagram=None):
     fks = sum(k == "f" for o in tables for k, _ in o["constraints"])
     views = len(objects) - len(tables)
     counts = (len(tables), fields, fks, views)
-    if counts != (45, 475, 118, 4):
+    if counts != (49, 502, 137, 7):
         raise ValueError(f"Installation incompatible avec la référence v{VERSION} : {counts}")
     flow = [paragraph("Modèle patrimonial GEMAPI", "Title"),
             paragraph(f"Dictionnaire PostgreSQL/PostGIS · version {VERSION}", "Heading2"),
             paragraph("Systèmes d’endiguement, digues et tronçons virtuels", "Heading1"),
             paragraph("Chaque digue appartient à un seul système. Un système peut regrouper plusieurs "
-                      "digues. Sa suppression est refusée tant qu’une digue y est rattachée. Chaque digue porte son tracé orienté. Les tronçons virtuels utilisent des bornes métriques sur ce tracé."),
+                      "digues. Sa suppression est refusée tant qu’une digue y est rattachée. Chaque digue porte son tracé orienté. Les débuts des tronçons sont stockés en mètres. Chaque fin est déduite du début suivant ou de la longueur totale."),
             Spacer(1, 5*mm),
             grid(("Tables", "Colonnes", "Clés étrangères internes", "Vues"),
                  [counts], (42, 42, 50, 42)),

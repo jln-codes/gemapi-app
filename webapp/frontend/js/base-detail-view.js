@@ -2,24 +2,25 @@
 (function (root, factory) {
   const common = typeof module === "object" && module.exports;
   const api = factory(common ? require("./base-detail-repository.js") : root.BaseDetailRepository,
-    common ? require("./display-date.js") : root.DisplayDate);
+    common ? require("./display-date.js") : root.DisplayDate,
+    common ? require("./entity-form-view.js") : root.EntityFormView);
   if (common) module.exports = api;
   root.BaseDetailView = api;
-})(globalThis, function (Repository, DisplayDate) {
+})(globalThis, function (Repository, DisplayDate, EntityFormView) {
   "use strict";
   const states = { notLoaded: "Non chargé", unset: "Non renseigné", empty: "Vide", unresolved: "Valeur non résolue", error: "Indisponible" };
-  const longText = /^(commentaire|description|evolution|suite|photo_[12]_commentaire)$/;
+
   const labels = {urgence_id:"Urgence", suite_apporter_id:"Suite à apporter", type_id:"Type", cote_id:"Côté",
-    position_id:"Position", source_id:"Source", prestataire_id:"Prestataire", technicien_id:"Technicien",
+    position_id:"Position", source:"Origine de la donnée", prestataire_id:"Prestataire", technicien_id:"Technicien",
     systeme_endiguement_id:"Système d’endiguement", date_observation:"Date d’observation", date_photo:"Date de prise de vue",
-    evolution:"Évolution", nombre_desordres:"Nombre de désordres", suite_apporter:"Suite à apporter",
+    suite_apporter:"Suite à apporter",
     type_rive:"Type de rive", cote:"Côté", materiau:"Matériau", materiau_haut:"Matériau haut", materiau_bas:"Matériau bas"};
   function fieldLabel(name, fallback) {
     return labels[name] || (fallback?.match(/(?:\bid\b|^Identifiant du |^Identifiant de )/i) ? undefined : fallback)
       || name.replace(/_id$/, "").replaceAll("_", " ").replace(/^./, char => char.toLocaleUpperCase("fr"));
   }
   function fieldSize(name, kind, reference = false) {
-    if (kind === "textarea" || kind === "relations" || kind === "file" || longText.test(name)) return "wide";
+    if (kind === "textarea" || kind === "relations" || kind === "file" || EntityFormView.longText(name)) return "wide";
     if (kind === "boolean" || kind === "date" || kind === "number") return "short";
     if (reference || kind === "reference") return "reference";
     return "text";
@@ -27,14 +28,13 @@
   function format(spec, result) {
     if (result.state !== "value") return states[result.state] || "Non renseigné";
     let value = result.value;
-    if (spec.measure) return Number(value).toLocaleString("fr-FR", {maximumFractionDigits: 3});
+    const measure = EntityFormView.readMeasure(spec.key,value);
+    if (measure !== undefined) return measure;
+    value = EntityFormView.readMode(spec.key,value);
     if (spec.format === "boolean") value = value ? "Oui" : "Non";
     else if (spec.format === "date" || DisplayDate.isField(spec.key)) value = DisplayDate.format(value);
-    else if (spec.format === "number" && /^[+-]?\d+(\.\d+)?$/.test(String(value))) {
-      // Format decimal strings without an IEEE-754 round trip (PR/numeric).
-      const [integer, decimal] = String(value).split(".");
-      value = integer.replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f") + (decimal === undefined ? "" : `,${decimal}`);
-    } else if (Array.isArray(value)) value = value.join(" · ");
+    else if (spec.format === "number") value = EntityFormView.readNumber(value);
+    else if (Array.isArray(value)) value = value.join(" · ");
     return `${value}${spec.unit ? ` ${spec.unit}` : ""}`;
   }
   function create({ panel, document: doc = panel.ownerDocument, onBack, onClose, onEdit, onMap }) {
@@ -79,7 +79,7 @@
     scroll.append(grid);
     panel.replaceChildren(header, status, error, scroll);
     const slots = new Map(), properties = new Map();
-    let contextualSubtitle = "Consultation", childEditor = false;
+    let contextualSubtitle = "Consultation", childEditor = false, releasePreview = null;
     function section(key, titleText, parent = extensions, collapsed = false) {
       const element = node(collapsed ? "details" : "section", "base-detail__section");
       element.dataset.section = key;
@@ -94,13 +94,25 @@
     function updateProperties(detail) {
       for (const { output, spec } of properties.values()) renderValue(output, detail, spec);
       title.textContent = `${detail.definition.label} — ${detail.title}`;
-      contextualSubtitle = detail.subtitle; subtitle.textContent = contextualSubtitle;
+      const validation = Object.hasOwn(detail.values,"valid")
+        ? detail.values.valid === true ? "Validé" : detail.values.valid === false ? "À vérifier" : "Validation non renseignée" : "";
+      contextualSubtitle = [detail.subtitle,validation].filter(Boolean).join(" · ");
+      subtitle.textContent = contextualSubtitle;
+    }
+    function clearPreview() {
+      releasePreview?.();
+      releasePreview = null;
+    }
+    function preview(geometry, isCurrent) {
+      if (!geometry || !globalThis.BusinessEditing || !globalThis.L || !isCurrent()) return;
+      clearPreview();
+      const block = slot("geometry", "Géométrie et repérage");
+      releasePreview = globalThis.BusinessEditing.previewShape(block,geometry,{basemap:true,isCurrent});
     }
     function render(detail) {
+      clearPreview();
       primary.replaceChildren(); context.replaceChildren(); extensions.replaceChildren();
-      context.hidden = detail.resource !== "photos" && !(detail.definition.hasChildren ??
-        (detail.definition.observationParent || detail.resource === "observations" ||
-          detail.links?.items.some(row => row.liens.includes("Enfant direct"))));
+      context.hidden = !(detail.definition.observationParent || ["prestations","observations","photos"].includes(detail.resource) || detail.resource === "cours_eau");
       slots.clear(); properties.clear();
       const fields = detail.fields;
       for (const group of detail.definition.sections) {
@@ -141,7 +153,7 @@
       map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
       primary.hidden = editing; editorHost.hidden = !editing;
     }
-    return { node, button, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, editorHost, slots, slot, render, updateProperties, sync };
+    return { node, button, preview, clearPreview, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, editorHost, slots, slot, render, updateProperties, sync };
   }
   return { create, format, fieldSize, fieldLabel };
 });

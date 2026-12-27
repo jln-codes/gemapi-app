@@ -169,7 +169,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
 
     def test_only_rivers_with_actual_references_are_in_the_tree(self):
         db = self.admin
-        rivers = [uuid4(), uuid4()]
+        rivers = [uuid4() for _ in range(24)]
+        prestations = [uuid4() for _ in range(12)]
         digue, previous = db.execute("SELECT id,cours_eau_id FROM digues ORDER BY id LIMIT 1").fetchone()
         ah, old = db.execute("SELECT id,cours_eau_id FROM ah ORDER BY id LIMIT 1").fetchone()
         before = db.execute("SELECT ST_AsBinary(geom) FROM digues WHERE id=%s", (digue,)).fetchone()
@@ -184,8 +185,12 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     items = [row["id"] for row in result.json()["cours_eau"] if row["id"] in set(map(str,rivers))]
                     self.assertCountEqual(items, map(str, expected))
                 in_tree()
-                features = client.get("/api/consultation/couches/cours_eau").json()["features"]
+                features = client.get("/api/consultation/couches/cours_eau",params={"limite":2000}).json()["features"]
                 self.assertTrue(set(map(str,rivers)).issubset(feature["id"] for feature in features))
+                filtered = client.post("/api/consultation/couches/cours_eau",params={"limite":2000},
+                                       json={"heritage_exclusions":{"cours_eau":list(map(str,rivers))}})
+                self.assertEqual(filtered.status_code,200)
+                self.assertCountEqual([f["id"] for f in features],[f["id"] for f in filtered.json()["features"]])
                 self.assertEqual(client.get("/api/edition/prestations/options/cours_eau_id", params={"id": rivers[0]})
                                  .json()["items"][0]["id"], str(rivers[0]))
                 data = client.post("/api/data/view-query", json={"root":"cours_eau", "search":"Cours témoin",
@@ -194,21 +199,39 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 db.execute("UPDATE digues SET cours_eau_id=%s WHERE id=%s", (rivers[0], digue))
                 in_tree(rivers[0])
                 db.execute("UPDATE ah SET cours_eau_id=%s WHERE id=%s", (rivers[1], ah))
-                in_tree(*rivers)
+                in_tree(*rivers[:2])
+                db.execute("UPDATE ah SET cours_eau_id=%s WHERE id=%s", (old, ah))
+                in_tree(rivers[0])
+                for prestation, river in zip(prestations,rivers[2:14]):
+                    db.execute("""INSERT INTO prestations(id,cours_eau_id,designation,type_prestation_id,
+                                prestataire_id,statut_id,date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le)
+                                SELECT %s,%s,'Prestation hydrographique témoin',type_prestation_id,
+                                prestataire_id,statut_id,date_debut,date_fin,geom,technicien_id,origine_mesures,capture_le
+                                FROM prestations WHERE mode_geometrique='PROPRE' ORDER BY id LIMIT 1""",(prestation,river))
+                in_tree(rivers[0],*rivers[2:14])
+                followed = client.get("/api/systemes-endiguement").json()["cours_eau"]
+                self.assertTrue(all("prestations_directes" not in row for row in followed))
+                scope = {"heritage_exclusions":{"cours_eau":list(map(str,rivers[2:14]))}}
+                filtered_prestations = client.post("/api/consultation/couches/prestations",json=scope).json()["features"]
+                self.assertFalse(set(map(str,prestations)).intersection(f["id"] for f in filtered_prestations))
                 db.execute("UPDATE cours_eau SET geom=ST_Translate(geom,100,100) WHERE id=%s", (rivers[0],))
                 self.assertEqual(before, db.execute("SELECT ST_AsBinary(geom) FROM digues WHERE id=%s",(digue,)).fetchone())
         finally:
             db.execute("UPDATE digues SET cours_eau_id=%s WHERE id=%s", (previous, digue))
             db.execute("UPDATE ah SET cours_eau_id=%s WHERE id=%s", (old, ah))
+            db.execute("DELETE FROM prestations WHERE id=ANY(%s)", (prestations,))
             db.execute("DELETE FROM cours_eau WHERE id=ANY(%s)", (rivers,))
 
     def test_profiles_catalogue_layers_and_details(self):
         for user in ("lecture", "prestation", "patrimoine"):
             with self.subTest(user=user), self.login(user) as c:
                 catalogue = c.get("/api/consultation/catalogue-carte").json()
-                self.assertEqual(len(catalogue), 21)
-                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 17)
-                self.assertEqual(sum(f["initial"] for f in catalogue), 6)
+                self.assertEqual(len(catalogue), 22)
+                self.assertEqual(sum(bool(f["couche"]) for f in catalogue), 21)
+                self.assertEqual(
+                    {f["famille"] for f in catalogue if f["initial"]},
+                    {f["famille"] for f in catalogue if f["couche"]} - {"communes", "prestations"},
+                )
                 for family in catalogue:
                     key = family["famille"]
                     with self.subTest(key=key):
@@ -231,13 +254,157 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     409,
                 )
 
+    def test_cartographie_patrimoniale_complete(self):
+        from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
+        from gemapi_webapp.heritage import MANAGEMENT_PARENTS
+        from gemapi_webapp.map_reads import LAYERS, FAMILIES
+
+        signature, readable = self.admin.execute(MODEL_STRUCTURE, (SCHEMA,)).fetchone()
+        self.assertEqual(signature, MODEL_SIGNATURE)
+        self.assertEqual(signature, "78417fb6d342d616acd9513bd9f630dd")
+        self.assertTrue(readable)
+        # Reconstituer la filiation indépendamment des CTE de l'API.
+        def expected(root, identifier):
+            ids = {root:{identifier}}
+            expected = {(root,str(identifier))} if self.admin.execute(sql.SQL(
+                "SELECT geom IS NOT NULL AND date_fin IS NULL FROM {} WHERE id=%s").format(sql.Identifier(root)),
+                (identifier,)).fetchone()[0] else set()
+            excluded = {"troncons_virtuels","prestations","observations","photos"}
+            for family, parents in MANAGEMENT_PARENTS.items():
+                if family == root or family in excluded:
+                    continue
+                members = set()
+                for fk, parent in parents.items():
+                    if ids.get(parent):
+                        members.update(row[0] for row in self.admin.execute(
+                            sql.SQL("SELECT id FROM {} WHERE {}=ANY(%s)").format(
+                                sql.Identifier(family),sql.Identifier(fk)), (list(ids[parent]),)))
+                if not members:
+                    continue
+                ids[family] = members
+                if family in LAYERS:
+                    source = "desordres_effectifs" if family == "desordres" else family
+                    rows = self.admin.execute(sql.SQL("SELECT id FROM {} WHERE id=ANY(%s) AND date_fin IS NULL "
+                        "AND {} IS NOT NULL AND NOT ST_IsEmpty({})").format(sql.Identifier(source),
+                        sql.Identifier(FAMILIES[family].geom),sql.Identifier(FAMILIES[family].geom)), (list(members),))
+                    expected.update((family,str(row[0])) for row in rows)
+            return expected
+
+        root, digue = self.admin.execute("SELECT systeme_endiguement_id,id FROM digues ORDER BY id LIMIT 1").fetchone()
+        inherited = self.admin.execute("""INSERT INTO desordres(digue_id,date_debut,designation)
+            VALUES (%s,'2025-01-01','Témoin héritage cartographique') RETURNING id""",(digue,)).fetchone()[0]
+        archived = self.admin.execute("""INSERT INTO desordres(digue_id,date_debut,date_fin,designation)
+            VALUES (%s,'2024-01-01','2024-12-31','Témoin archive cartographique') RETURNING id""",(digue,)).fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM desordres WHERE id=ANY(%s)",([inherited,archived],))
+        archived_component = self.admin.execute("""INSERT INTO cheminements(digue_id,date_debut,date_fin,
+            designation,geometry,type_cheminement_id)
+            SELECT id,'2024-01-01','2024-12-31','Composant archivé',geom,
+                (SELECT id FROM types_cheminement ORDER BY id LIMIT 1) FROM digues WHERE id=%s RETURNING id""",
+            (digue,)).fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM cheminements WHERE id=%s",(archived_component,))
+        empty = self.admin.execute("INSERT INTO systemes(date_debut,designation) VALUES ('2024-01-01','SE sans carte') RETURNING id").fetchone()[0]
+        self.addCleanup(self.admin.execute,"DELETE FROM systemes WHERE id=%s",(empty,))
+        url = "/api/consultation/cartographie"
+        with self.login("lecture") as client:
+            for family, identifier in (("systemes",root),("ah",self.admin.execute(
+                    "SELECT ah_id FROM ah_ouvrage ORDER BY id LIMIT 1").fetchone()[0])):
+                with self.subTest(family=family):
+                    response = client.get(f"{url}/{family}/{identifier}")
+                    self.assertEqual(response.status_code,200,response.text[:500])
+                    self.assertEqual(response.headers["cache-control"],"private, no-store")
+                    features = response.json()["features"]
+                    actual = {(feature["properties"]["famille"],feature["id"]) for feature in features}
+                    self.assertEqual(len(actual),len(features))
+                    self.assertEqual(actual,expected(family,identifier))
+                    self.assertNotIn(("desordres",str(archived)),actual)
+                    self.assertNotIn(("cheminements",str(archived_component)),actual)
+                    if family == "systemes":
+                        witness = next(f for f in features if f["id"] == str(inherited))
+                        self.assertEqual(witness["properties"]["origine"],"rattachement")
+                        original = self.admin.execute("SELECT ST_AsGeoJSON(ST_Transform(geometry,4326))::json "
+                            "FROM desordres_effectifs WHERE id=%s",(inherited,)).fetchone()[0]
+                        self.assertEqual(witness["geometry"],original)
+            self.assertEqual(client.get(f"{url}/systemes/{empty}").status_code,422)
+            self.admin.execute("UPDATE systemes SET date_fin='2025-01-01' WHERE id=%s",(empty,))
+            self.assertEqual(client.get(f"{url}/systemes/{empty}").status_code,404)
+            self.assertEqual(client.get(f"{url}/digues/{digue}").status_code,404)
+            self.assertEqual(client.get(f"{url}/systemes/{root}",headers={"X-Gemapi-Context":"invalide"}).status_code,409)
+        # Refus explicite d'une sélection trop volumineuse.
+        with self.login("lecture") as client, patch("gemapi_webapp.map_reads.MAX_PRINT_FEATURES",1):
+            self.assertEqual(client.get(f"{url}/systemes/{root}").status_code,413)
+        with self.login("lecture") as client:
+            self.admin.execute("REVOKE SELECT ON vegetation FROM milieux_consultation")
+            try:
+                self.assertEqual(client.get(f"{url}/systemes/{root}").status_code,403)
+            finally:
+                self.admin.execute("GRANT SELECT ON vegetation TO milieux_consultation")
+        with TestClient(create_app(),base_url=ORIGIN) as client:
+            self.assertEqual(client.get(f"{url}/systemes/{root}").status_code,401)
+
     def test_closed_inventory(self):
-        self.assertEqual(len(PROTECTED_ROUTES), 144)
-        self.assertTrue({("GET", "/api/troncons"), ("POST", "/api/mobilier"),
-                         ("GET", "/api/resource-events")} <= PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_WRITES)
+        self.assertEqual(len(PROTECTED_ROUTES), 90)
         self.assertFalse(OPEN_HISTORICAL & OPEN_BASE)
+        closed = PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_BASE - OPEN_WRITES - OPEN_ENVIRONMENT - OPEN_LIDAR - OPEN_ASSISTANT
+        self.assertEqual(len(closed), 26)
+        self.assertTrue({("GET", "/api/admin/diagnostics"), ("GET", "/api/admin/basemap-caches"),
+                         ("GET", "/api/desordres/{desordre_id}/objets-associes")} <= closed)
+        # Ces familles et outils n’ont plus de gestionnaire, même sous session valide.
+        removed = {
+            ('GET', '/api/data/desordres'),
+            ('GET', '/api/elements-morphologiques-lit'),
+            ('GET', '/api/elements-morphologiques-lit/{element_id}'),
+            ('GET', '/api/geometry-capabilities/{resource}'),
+            ('GET', '/api/mobilier'),
+            ('GET', '/api/mobilier/{mobilier_id}'),
+            ('GET', '/api/mobilier/{mobilier_id}/observations'),
+            ('GET', '/api/offline-scope'),
+            ('GET', '/api/offline-scope/pinned/{resource}/{identifier}'),
+            ('GET', '/api/photo-uploads/{photo_id}/{sha256}'),
+            ('GET', '/api/reseaux-techniques'),
+            ('GET', '/api/reseaux-techniques/{identifier}'),
+            ('GET', '/api/reseaux-techniques/{identifier}/observations'),
+            ('GET', '/api/resource-events'),
+            ('GET', '/api/resource-events/head'),
+            ('GET', '/api/resource-events/stream'),
+            ('GET', '/api/sql/presets'),
+            ('GET', '/api/troncons'),
+            ('GET', '/api/troncons-lit'),
+            ('GET', '/api/troncons-lit/options'),
+            ('GET', '/api/troncons-lit/{troncon_lit_id}'),
+            ('GET', '/api/troncons/options'),
+            ('GET', '/api/troncons/{troncon_id}'),
+            ('GET', '/api/troncons/{troncon_id}/geometrie-bornage'),
+            ('GET', '/api/troncons/{troncon_id}/observations'),
+            ('GET', '/api/troncons/{troncon_id}/position-reperage'),
+            ('GET', '/api/troncons/{troncon_id}/reperage'),
+            ('GET', '/api/troncons/{troncon_id}/reperage-options'),
+            ('POST', '/api/data/desordres/query'),
+            ('POST', '/api/elements-morphologiques-lit'),
+            ('POST', '/api/mobilier'),
+            ('POST', '/api/reseaux-techniques'),
+            ('POST', '/api/sql/query'),
+            ('POST', '/api/territoire-administratif/import'),
+            ('POST', '/api/troncons'),
+            ('POST', '/api/troncons-lit'),
+            ('POST', '/api/troncons-lit/{troncon_lit_id}/caracteristiques/{famille}'),
+            ('POST', '/api/troncons/{troncon_id}/reperage/calcul'),
+            ('PUT', '/api/elements-morphologiques-lit/{element_id}'),
+            ('PUT', '/api/mobilier/{mobilier_id}'),
+            ('PUT', '/api/photo-uploads/{photo_id}/{sha256}'),
+            ('PUT', '/api/reseaux-techniques/{identifier}'),
+            ('PUT', '/api/troncons-lit/{troncon_lit_id}'),
+            ('PUT', '/api/troncons-lit/{troncon_lit_id}/caracteristiques/{famille}/{component_id}'),
+            ('PUT', '/api/troncons/{troncon_id}'),
+            ('PUT', '/api/troncons/{troncon_id}/reperage'),
+        }
         with self.login("lecture") as c:
-            for method, template in PROTECTED_ROUTES.keys() - OPEN_HISTORICAL - OPEN_BASE - OPEN_WRITES - OPEN_ENVIRONMENT - OPEN_LIDAR - OPEN_ASSISTANT:
+            registered = {(method, route.path) for route in c.app.routes
+                          for method in getattr(route, "methods", ())}
+            self.assertFalse(removed & registered)
+            for method, template in removed:
+                path = re.sub(r"\{[^}]+\}", str(uuid4()), template)
+                self.assertEqual(c.request(method, path).status_code, 404, (method, path))
+            for method, template in closed:
                 path = re.sub(r"\{[^}]+\}", str(uuid4()), template)
                 self.assertEqual(c.request(method, path).status_code, 403, (method, path))
             for path in (
@@ -251,11 +418,11 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         with self.login("lecture") as c:
             features = c.get("/api/prestations").json()["features"]
             self.assertEqual(
-                Counter(f["properties"]["origine"] for f in features), {"propre": 88, "rattachement": 12}
+                Counter(f["properties"]["origine"] for f in features), {"propre": 100}
             )
             self.assertEqual(
                 {f["geometry"]["type"].removeprefix("Multi") for f in features},
-                {"Point", "LineString", "Polygon"},
+                {"Point", "LineString", "Polygon", "GeometryCollection"},
             )
             page = c.get("/api/prestations?limite=3").json()
             next_page = c.get("/api/prestations", params={"curseur": page["suite"], "limite": 3}).json()
@@ -277,13 +444,15 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             }).json()["items"]
             self.assertCountEqual([row["id"] for row in matches], [row[0] for row in truth])
             self.assertEqual({f["geometry"]["type"].removeprefix("Multi") for f in result},
-                             {"Point", "LineString", "Polygon"})
-            self.assertIn("rattachement", {f["properties"]["origine"] for f in result})
+                             {r[0].removeprefix("ST_").removeprefix("Multi") for r in self.admin.execute(
+                                "SELECT DISTINCT ST_GeometryType(geom) FROM prestations WHERE id=ANY(%s::uuid[])",
+                                ([f["id"] for f in result],)).fetchall()})
+            self.assertIn("propre", {f["properties"]["origine"] for f in result})
             parent, code = self.admin.execute(
-                "SELECT s.id,c.insee FROM sites_terrestres s JOIN communes c ON ST_Intersects(s.geom,c.geom) LIMIT 1"
+                "SELECT s.id,c.insee FROM milieux_naturels s JOIN communes c ON ST_Intersects(s.geom,c.geom) LIMIT 1"
             ).fetchone()
             witness = uuid4()
-            self.admin.execute("INSERT INTO desordres(id,designation,site_terrestre_id,geometry) SELECT %s,'Témoin',id,geom FROM sites_terrestres WHERE id=%s",
+            self.admin.execute("INSERT INTO desordres(date_debut,id,designation,milieu_naturel_id,geometry) SELECT '2024-01-01',%s,'Témoin',id,geom FROM milieux_naturels WHERE id=%s",
                                (witness, parent))
             self.addCleanup(self.admin.execute, "DELETE FROM desordres WHERE id=%s", (witness,))
             for commune, expected in ((code, 1), ("00000", 0)):
@@ -294,7 +463,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             tree = c.get("/api/systemes-endiguement").json()
             self.assertEqual(sorted(len(s["digues"]) for s in tree["systemes"]), [1, 1, 1, 2])
             for s in tree["systemes"]:
-                self.assertIsNone(c.get("/api/systemes-endiguement/" + s["id"]).json()["geometry"])
+                declared = self.admin.execute("SELECT ST_AsGeoJSON(ST_Transform(geom,4326),15,0)::jsonb FROM systemes WHERE id=%s",
+                                              (s["id"],)).fetchone()[0]
+                self.assertEqual(c.get("/api/systemes-endiguement/" + s["id"]).json()["geometry"], declared)
                 children = c.get("/api/consultation/systemes/" + s["id"] + "/descendants").json()[
                     "features"
                 ]
@@ -324,11 +495,11 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
         keys = {
             "systemes": "systemes", "digues": "digues", "parties_physiques": "parties_physiques", "troncons_virtuels": "troncons_virtuels",
             "amenagements_hydrauliques": "ah", "ouvrages": "ah_ouvrage", "zones_stockage": "ah_stockage",
-            "sections": "ah_sections", "cours_eau": "cours_eau", "sites_terrestres": "sites_terrestres",
+            "sections": "ah_sections", "cours_eau": "cours_eau", "milieux_naturels": "milieux_naturels",
             "vegetation": "vegetation", "structures_constitutives": "structures_constitutives", "cheminements": "cheminements",
         }
         # Un regroupement vide reste sélectionnable dans le même arbre.
-        empty = self.admin.execute("INSERT INTO systemes (designation) VALUES ('Groupe vide') RETURNING id").fetchone()[0]
+        empty = self.admin.execute("INSERT INTO systemes (date_debut,designation) VALUES ('2024-01-01','Groupe vide') RETURNING id").fetchone()[0]
         self.addCleanup(self.admin.execute, "DELETE FROM systemes WHERE id=%s", (empty,))
         checked = set()
         with self.login("lecture") as client:
@@ -356,7 +527,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             "cheminements": ("type_cheminement_id", "types_cheminement"),
         }
         parents = {
-            "site_terrestre_id": "sites_terrestres",
+            "milieu_naturel_id": "milieux_naturels",
             "digue_id": "digues",
             "ah_ouvrage_id": "ah_ouvrage",
             "ah_stockage_id": "ah_stockage",
@@ -371,9 +542,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
 
         def insert(family, fks, identifier):
             type_column, reference = families[family]
-            columns = ("id", "designation", type_column, "geometry", *fks)
+            columns = ("date_debut", "id", "designation", type_column, "geometry", *fks)
             statement = sql.SQL(
-                "INSERT INTO {} ({}) VALUES (%s,%s,(SELECT id FROM {} ORDER BY id LIMIT 1),"
+                "INSERT INTO {} ({}) VALUES ('2024-01-01',%s,%s,(SELECT id FROM {} ORDER BY id LIMIT 1),"
                 "ST_GeomFromText('LINESTRING(834000 6507000,834010 6507010)',2154){})"
             ).format(
                 sql.Identifier(family), sql.SQL(",").join(map(sql.Identifier, columns)),
@@ -444,7 +615,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             code = self.admin.execute("SELECT insee FROM communes ORDER BY insee LIMIT 1").fetchone()[0]
             self.assertEqual(c.get("/api/consultation/recherche", params={"commune": code}).status_code, 200)
             photo, pid, key = next((photo, parent, key) for photo, parent, key in self.admin.execute(
-                "SELECT id,prestation_id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY ordre,id")
+                "SELECT id,prestation_id,storage_key FROM photos WHERE prestation_id IS NOT NULL ORDER BY date_photo DESC NULLS LAST,id")
                 if (self.media / key).is_file())
             record = c.get("/api/prestations/" + str(pid)).json()
             self.assertTrue(next(p["reference_fichier"] for p in record["photos"] if p["id"] == str(photo)))
@@ -457,7 +628,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
     def test_recent_urgency_and_archives(self):
         id = uuid4()
         self.admin.execute(
-            "INSERT INTO desordres(id,digue_id,designation,geometry,date_fin) VALUES (%s,(SELECT id FROM digues LIMIT 1),'Témoin',ST_SetSRID(ST_MakePoint(810000,6400000),2154),current_date)",
+            "INSERT INTO desordres(date_debut,id,digue_id,designation,geometry,date_fin) VALUES ('2024-01-01',%s,(SELECT id FROM digues LIMIT 1),'Témoin',ST_SetSRID(ST_MakePoint(810000,6400000),2154),current_date)",
             (id,),
         )
         try:
@@ -474,8 +645,8 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                         (f"00000000-0000-0000-0000-{number:012d}", id, day, f"RefUrgence:{level}"),
                     )
                 recent = c.get(uri).json()["champs"]
-                self.assertEqual(recent["dernier_niveau_urgence_id"], "RefUrgence:99")
-                self.assertTrue(recent["derniere_observation_id"].endswith("003"))
+                self.assertEqual(recent["dernier_niveau_urgence_id"], "RefUrgence:3")
+                self.assertTrue(recent["derniere_observation_id"].endswith("002"))
                 self.assertNotIn(str(id), {f["id"] for f in c.get("/api/desordres").json()["features"]})
                 self.assertIn(str(id), {f["id"] for f in c.get("/api/desordres?archives=true").json()["features"]})
 
@@ -486,9 +657,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 with self.assertRaises(psycopg.errors.NotNullViolation):
                     self.admin.execute("UPDATE observations SET urgence_id=NULL WHERE id=%s",
                                        (recent["derniere_observation_id"],))
-                self.assertEqual(layer_properties()["urgence_recente"], "Indéfini")
+                self.assertEqual(layer_properties()["urgence_recente"], "Intermédiaire")
                 self.admin.execute("DELETE FROM observations WHERE id=%s", (recent["derniere_observation_id"],))
-                self.assertEqual(layer_properties()["dernier_niveau_urgence_id"], "RefUrgence:3")
+                self.assertEqual(layer_properties()["dernier_niveau_urgence_id"], "RefUrgence:99")
                 self.admin.execute("DELETE FROM observations WHERE desordre_id=%s", (id,))
                 self.assertEqual(layer_properties()["urgence_recente"], "Sans observation")
         finally:
@@ -522,14 +693,14 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 print(path, "médiane ms", sorted(times)[3], "max", max(times))
             # Les données synthétiques vivent uniquement dans ce cluster privé.
             self.admin.execute(
-                "INSERT INTO sites_terrestres(designation,geom) SELECT 'volume-07b-'||n,s.geom FROM generate_series(1,4000) n CROSS JOIN (SELECT geom FROM sites_terrestres LIMIT 1)s"
+                "INSERT INTO milieux_naturels(date_debut,designation,geom) SELECT '2024-01-01','volume-07b-'||n,s.geom FROM generate_series(1,4000) n CROSS JOIN (SELECT geom FROM milieux_naturels LIMIT 1)s"
             )
             try:
                 start = time.perf_counter()
-                first = c.get("/api/consultation/couches/sites_terrestres?limite=500").json()
+                first = c.get("/api/consultation/couches/milieux_naturels?limite=500").json()
                 self.assertEqual(len(first["features"]), 500)
                 second = c.get(
-                    "/api/consultation/couches/sites_terrestres",
+                    "/api/consultation/couches/milieux_naturels",
                     params={"curseur": first["suite"], "limite": 500},
                 ).json()
                 self.assertFalse(
@@ -537,4 +708,4 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                 )
                 print("4003 sites, deux pages de 500, ms", round((time.perf_counter() - start) * 1000, 1))
             finally:
-                self.admin.execute("DELETE FROM sites_terrestres WHERE designation LIKE 'volume-07b-%'")
+                self.admin.execute("DELETE FROM milieux_naturels WHERE designation LIKE 'volume-07b-%'")

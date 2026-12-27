@@ -61,13 +61,13 @@ assert.throws(() => capabilities({ interfaceType: "other", width: 1200, standalo
 assert.throws(() => capabilities({ interfaceType: "admin", width: 1200, standalone: false }), /Interface inconnue/);
 '''], check=True)
 
-    def test_both_interfaces_expose_the_disorder_catalogue_tool(self):
+    def test_report_tools_and_sessions_by_interface(self):
         subprocess.run(["node", "-e", r'''
 const assert = require("node:assert/strict");
 const Header = require("./webapp/frontend/js/app-header.js");
 const header = { innerHTML: "" };
 Header.render(header, "data");
-assert.match(header.innerHTML, /data-tool-action="disorder-catalogue"/);
+assert.match(header.innerHTML, /data-tool-action="prestation-report"/);
 assert.match(header.innerHTML, />Outils</);
 assert.match(header.innerHTML, /aria-controls="tools-menu-list"/);
 assert.match(header.innerHTML, /id="toggle-heritage"/);
@@ -126,8 +126,9 @@ for (const name of ["network", "network-off"]) {
   assert.doesNotMatch(svg, /<circle\b/);
 }
 const actionIcons = [...actions.matchAll(/<svg\b[^>]*>/g)];
-assert.equal(actionIcons.length, 5); // Paramètres et quatre états réseau.
+assert.equal(actionIcons.length, 6); // Paramètres, connexion et quatre états réseau.
 for (const [icon] of actionIcons) {
+  if (icon.includes("icon-tabler-power")) continue;
   assert.match(icon, /stroke="currentColor"/);
   if (icon.includes("icon-tabler-settings")) assert.match(actions, /<span aria-hidden="true" class="header-glyph"><svg/);
   else assert.match(icon, /aria-hidden="true"/);
@@ -139,8 +140,12 @@ Header.render(header, "map");
 assert.match(header.innerHTML, /class="app-brand view-switcher" href="\/base"/);
 assert.match(header.innerHTML, /href="\/base"[^>]*aria-label="Base"[^>]*title="Ouvrir Base de données"/);
 assert.doesNotMatch(header.innerHTML, /show-statistics/);
-assert.match(header.innerHTML, /data-tool-action="disorder-catalogue"/);
-assert.match(header.innerHTML, /data-tool-action="print-map"/);
+assert.doesNotMatch(header.innerHTML, /data-tool-action="disorder-catalogue"/);
+assert.match(header.innerHTML, /data-tool-action="print-map"\s+data-capability="desktop-map-tools"/);
+assert.match(header.innerHTML, /data-tool-action="import-sig" data-capability="desktop-map-tools"/);
+assert.doesNotMatch(header.innerHTML, /data-tool-action="offline-basemaps"/);
+assert.match(header.innerHTML, /id="toggle-header-more"[^>]*aria-label="Plus de commandes"/);
+assert.match(header.innerHTML, /id="header-more-list"[^>]*hidden/);
 assert.match(header.innerHTML, /class="header-actions"/);
 assert.throws(() => Header.render(header, "admin"), /Interface inconnue/);
 assert.throws(() => Header.createController({ header, interfaceType: "admin" }), /Header invalide/);
@@ -152,20 +157,21 @@ for (const page of ["map", "data"]) {
   const account = header.innerHTML.match(/<button id="session-account"[\s\S]*?<\/button>/)[0];
   assert.match(account, /class="header-action"/);
   assert.match(account, /title="Vérification de la session"/);
-  assert.match(account, /<ellipse cx="12" cy="6" rx="8" ry="3"\/>/);
+  assert.match(account, /icon-tabler-power/);
   assert.ok(header.innerHTML.indexOf("Paramètres, compte et état du serveur") < header.innerHTML.indexOf(account));
-  assert.ok(header.innerHTML.indexOf(account) < header.innerHTML.indexOf('id="network-status"'));
+  assert.ok(header.innerHTML.indexOf(account) > header.innerHTML.indexOf('id="network-status"'));
   assert.doesNotMatch(header.innerHTML, /open-business-session|href="\/diagnostics"/);
-  assert.match(header.innerHTML, /data-tool-action="disorder-catalogue"/);
+  if (page === "data") assert.match(header.innerHTML, /data-tool-action="prestation-report"/);
+  else assert.doesNotMatch(header.innerHTML, /data-tool-action="disorder-catalogue"/);
   if (page === "map") assert.doesNotMatch(header.innerHTML, /data-create-type="reseau-technique"/);
   if (page === "data") assert.match(header.innerHTML, /class="base-commands">/);
   const tabs = header.innerHTML.match(/<div class="navigation-tabs"[\s\S]*?<\/div>/)[0];
   assert.match(tabs, /id="toggle-heritage"/);
   if (page === "map") {
-    assert.match(tabs, /id="toggle-map-legend"[\s\S]*?aria-controls="map-legend"[\s\S]*?id="toggle-heritage"/);
+    assert.match(tabs, /id="toggle-heritage"[\s\S]*?id="toggle-map-legend"[\s\S]*?aria-controls="map-legend"/);
   } else assert.doesNotMatch(tabs, /toggle-map-legend/);
   const mapPage = require("node:fs").readFileSync("webapp/frontend/map.html","utf8");
-  assert.match(mapPage, /<aside id="map-legend"[\s\S]*?id="basemap-selector"[\s\S]*?id="legend-business-layers"/);
+  assert.match(mapPage, /<aside id="map-legend"[\s\S]*?id="legend-business-layers"[\s\S]*?id="legend-territories"[\s\S]*?id="basemap-selector"/);
   assert.doesNotMatch(mapPage, /id="open-technical-basemaps"|id="toggle-map-legend"/);
 }
 '''], check=True)

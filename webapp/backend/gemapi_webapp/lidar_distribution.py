@@ -79,12 +79,13 @@ async def read_lidar_distribution_request(request: Request, model):
         raise HTTPException(422, 'Demande LiDAR invalide.') from None
 
 
-def authorized_masks(db, selection, radius_m):
+def authorized_masks(db, selection, radius_m, *, deadline_ns=None):
     connection = db.db
     result = calculate_lidar_masks(
         connection, schema=db.schema_name, radius_m=radius_m,
         systeme_ids=[row.id for row in selection.ensembles if row.type == 'SE'],
         amenagement_ids=[row.id for row in selection.ensembles if row.type == 'AH'],
+        deadline_ns=deadline_ns,
     )
     if any(any(item['code'] == 'ENSEMBLE_INTROUVABLE' for item in mask['diagnostics'])
            for mask in result['masks']):

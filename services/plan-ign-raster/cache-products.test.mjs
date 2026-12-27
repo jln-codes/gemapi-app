@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile, mkdtemp, mkdir, rm, writeFile, utimes, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { parseCacheProducts, assertBasemapProductCompatibility } from './cache-products.mjs';
-import { parseCachePolicies } from './cache-policy.mjs';
+import { parseCacheProducts } from './cache-products.mjs';
+import { parseBasemapCatalog } from './basemap-catalog.mjs';
 import { createCacheRegistry } from './cache-registry.mjs';
 const document = JSON.parse(await readFile(new URL('../../webapp/backend/gemapi_webapp/cartographic_caches.json', import.meta.url)));
 export async function fixture(t, capacity = 12, freeBytes = async () => 1e12) {
@@ -13,11 +13,15 @@ export async function fixture(t, capacity = 12, freeBytes = async () => 1e12) {
   const catalogue = parseCacheProducts({ ...document, capacity_bytes: capacity, min_free_bytes: 1 });
   return { root, catalogue, registry: createCacheRegistry(root, catalogue, { freeBytes }) };
 }
-test('four public products, disjoint roots, matching freshness declarations; no base identity in catalogue', async t => {
+test('four public products, disjoint roots, one policy per product; no base identity in catalogue', async t => {
   const catalogue = parseCacheProducts(document);
-  const basemaps = parseCachePolicies(await readFile(new URL('../../webapp/backend/gemapi_webapp/basemaps.toml', import.meta.url), 'utf8'));
-  assertBasemapProductCompatibility(basemaps.basemaps, catalogue, basemaps.minFreeBytes);
-  assert.equal(catalogue.products.size, 4); assert.equal(basemaps.definitions.size, 3);
+  const source = await readFile(new URL('../../webapp/backend/gemapi_webapp/basemaps.toml', import.meta.url), 'utf8');
+  const basemaps = parseBasemapCatalog(source, catalogue.products);
+  assert.equal(catalogue.products.size, 4);
+  assert.equal(basemaps.size, 3);
+  assert.throws(() => parseBasemapCatalog(source, new Map()), /cache product/);
+  assert.throws(() => parseBasemapCatalog(source + '\n[basemaps.cache]\n', catalogue.products), /section/);
+  assert.throws(() => parseBasemapCatalog('min_free_bytes = 1\n' + source, catalogue.products), /header/);
   for (const scope of ['business_database', 'user']) assert.throws(() => parseCacheProducts({ ...document,
     products: [{ ...document.products[0], scope }] }));
   assert.throws(() => parseCacheProducts({ ...document, products: [...document.products,

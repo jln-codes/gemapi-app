@@ -61,7 +61,7 @@ La DSI configure le service et l’accès à une seule destination PostgreSQL/Po
 
 ## Modèle, démonstration et QGIS
 
-La branche `development` installe le modèle PostgreSQL 905 (v0.9.5) dans un schéma neuf. La reconstruction locale de Montagny charge les sources PostgreSQL et produit 90 fichiers indépendants à partir des cinq JPEG du clone pour 110 fiches photo dont 20 absences volontaires. La webapp vérifie le catalogue à la connexion. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
+La branche `development` installe le modèle PostgreSQL 911 (v0.9.11) dans un schéma neuf. La reconstruction locale de Montagny charge les sources PostgreSQL et produit 123 fichiers indépendants à partir des 36 JPEG du clone pour 143 fiches photo dont 20 absences volontaires. La webapp vérifie le catalogue à la connexion. [Installation et permissions](model/README.md) · [Démonstration](demo/README.md) · [Contrat de saisie](docs/GEMAPI-MUTATIONS.md) · [Dossier terrain](docs/GEMAPI-TERRAIN.md)
 
 L’extension QGIS PostgreSQL intégrée est un client complémentaire qui s’adapte au modèle de gemapi-app. Le téléchargement du kit depuis Base est temporairement suspendu. Les connexions PostgreSQL directes autorisées restent possibles.
 
@@ -71,4 +71,4 @@ gemapi-qgis est un projet indépendant qui repose sur SQLite/SpatiaLite et QGIS.
 
 Le socle web dérivé de Digues App relève de la licence Apache 2.0. L’extension QGIS GEMAPI-App est diffusée sous GPL-2.0-or-later pour ses apports originaux. Les composants tiers conservent leurs licences et attributions. [Licence du socle](LICENSE) · [Mentions](NOTICE) · [Licence incluse dans le ZIP du plugin](plugin/gemapi_app/LICENSE)
 
-[Packages Python, stockages et mise à jour d’une installation](docs/GEMAPI-NOMENCLATURE.md)
+[Backend Python et contrat de consultation](webapp/README.md)

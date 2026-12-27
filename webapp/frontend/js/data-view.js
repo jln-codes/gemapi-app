@@ -10,15 +10,15 @@
   const statsButton = $("#show-statistics"), viewsButton = $("#toggle-views");
   const toolsButton = $("#toggle-tools-menu"), toolsMenu = $("#tools-menu-list");
   const qgisDownload = $('[data-tool-action=qgis-download]');
-  const status = $("#status"), selectionSync = $("#sync-heritage-selection");
-  const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help"),$("#url-content-mode")];
+  const status = $("#status");
+  const privateControls = [$("#show-statistics"),$("#toggle-views"),$("#toggle-tools-menu"),$("#toggle-heritage"),$("#toggle-help")];
   const definitions = Object.create(null);
-  const statisticsRoots = new Set(["systemes", "digues", "ah", "sites_terrestres"]);
-  const statisticNumber = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 3});
+  const statisticsRoots = new Set(["systemes", "digues", "ah", "milieux_naturels"]);
+  const statisticNumber = new Intl.NumberFormat("fr-FR", {maximumFractionDigits: 0});
   let statisticsDirty = false;
   let statisticsScope = null, statisticsScopeLabel = "", statisticsSources = null;
   const subscriptions = [];
-  let account, preferenceKey, central = "statistics", selected, remoteSelection, focusedRow;
+  let account, preferenceKey, central = "statistics", selected, remoteSelection, focusedRow, scopeSync;
   const {request,json} = BaseAccess;
   const followup = BaseFollowup.create({request,json});
   const prefs = {
@@ -31,19 +31,27 @@
     fetchJson:json, preference:prefs, onDatasetChange:data => exports.forEach(e => e.setDataset(data)),
     onOpenEntity:(key,id,_entities,row) => { focusedRow = row || id; void detail.open(key,id); },
   });
-  function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
-  function locate(key,id) {
-    const url = objectUrl(key,id);
-    if ($("#open-interface-in-new-tab").checked) window.open(url,"gemapi-carte")?.focus();
-    else {
-      history.replaceState({...history.state,baseReturn:{
-        context:account.context, detail:detail.historySnapshot(), row:focusedRow,
-        source:central === "detail" ? detail.getSource() : central, view:builder.snapshot(),
-        statisticsScope, panel:navigation.getState().heritage,
-      }}, "");
-      location.assign(url);
+  EntityNavigation.registerInterface("data", (target, context) => {
+    if (!account || account.context !== context || (target.entityClass && !definitions[target.entityClass])) return;
+    if (detail.getState().editing) {
+      status.textContent = "Terminez la modification en cours avant de changer de fiche.";
+      return;
     }
-    return true;
+    void openDestination(target, context);
+  },window);
+  async function openDestination(target, context) {
+    if (target.entityClass && (selected?.key !== target.entityClass || selected.id !== target.id)) {
+      if (!await detail.open(target.entityClass, target.id)) return;
+    }
+    if ((target.report || target.tool === "prestation-report") && account?.context === context && !detail.getState().editing) {
+      if (target.entityClass) openReport();
+      else prestationReports.open();
+    }
+  }
+  function objectUrl(key,id) { return EntityNavigation.mapUrl(key,id); }
+  function locate(key,id,create) {
+    const url = typeof create === "string" ? EntityNavigation.mapUrl(key,id,{create}) : objectUrl(key,id);
+    return EntityNavigation.openInterface(url,account?.context);
   }
   const repository = BaseDetailRepository.create({definitions, request:json,
     fieldLabel:BaseDetailView.fieldLabel, validationLabel:EntityFormView.validationLabel, isDate:DisplayDate.isField});
@@ -58,18 +66,27 @@
           valid:() => isCurrent() && !detail.getState().editing, label:item.title, error:view.error,
         }), "view-object"));
     }
+    let transfer;
     if (HeritageTransfer.available(GemapiEditing,key)) {
-      const transfer = view.button("Transférer", () => {
+      transfer = view.button("Transférer", () => {
         if (detail.getState().editing) return;
         HeritageTransfer.open(GemapiEditing,key,id,item.title,() => {
           invalidateFamilies([key]);
           window.InterPageBus?.publish("edition-validee",{famille:key,id});
         });
       }, "transfer-object");
-      view.primary.append(transfer);
     }
+    void BusinessEditing.relations(view.extensions,GemapiEditing,key,id,navigate,
+      target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer,view.children);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
+    if (["systemes","ah"].includes(key) && item.payload.localisable) {
+      const own = item.payload.geometry ? [{type:"Feature",geometry:item.payload.geometry,properties:{famille:key}}] : [];
+      void json("/api/consultation/"+key+"/"+id+"/descendants").then(result => {
+        if (isCurrent()) view.preview?.({type:"FeatureCollection",features:[...own,...result.features]},isCurrent);
+      }).catch(() => { if (own.length && isCurrent()) view.preview?.(own[0],isCurrent); });
+    } else if (item.payload.geometry) view.preview?.(item.payload.geometry,isCurrent);
+
     if (key === "desordres") {
       const current = item.payload.derniere_observation;
       const summary = view.slot("disorder-current", "État et dernière observation", {parent:view.primary});
@@ -85,14 +102,39 @@
     }
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
+    const children = BusinessEditing.children(GemapiEditing,key).filter(child => !["observations","photos"].includes(child.family));
+    if (children.length) {
+      const group = view.slot("create-children","Ajouter à cette fiche",{parent:view.extensions,collapsed:true});
+      for (const child of children) {
+        const inBase = ["desordres","troncons_virtuels","prestations"].includes(child.family);
+        group.append(view.button("Créer · " + (definitions[child.family]?.label || child.family) + (inBase ? "" : " sur Carte"),
+          () => inBase ? createRelated(child.family,{[child.field]:id},item.title) : locate(key,id,child.family)));
+      }
+    }
+    const relationGroups = new Map();
+    const ancestors = new Set((item.links.chemin || []).map(row => row.famille + ":" + row.id));
     function append(page) {
       for (const row of page.items) {
         if ((item.definition.observationParent && row.famille === "observations" && row.liens.includes("Enfant direct")) ||
             (["observations","prestations"].includes(key) && row.famille === "photos")) continue;
+        if (row.liens.length === 1 && row.liens[0] === "Parent direct" &&
+            ancestors.has(row.famille + ":" + row.id)) continue;
+        const activity = ["desordres","observations","prestations","photos"].includes(row.famille);
         const child = row.liens.includes("Enfant direct");
-        const block = view.slot(row.liens.join("-"),row.liens.join(" · "),{parent:child ? view.children : view.extensions});
+        const section = activity ? "objets-suivis" : child ? "enfants" : "relations";
+        const block = view.slot(section,activity ? "Objets de suivi" : child ? "Patrimoine rattaché" : "Relations",{parent:activity ? view.children : view.extensions});
+        if (activity) view.children.hidden = false;
+        const groupKey = section + "-" + row.famille;
+        if (!relationGroups.has(groupKey)) {
+          const group = view.node("div","entity-relation-group");
+          group.append(view.node("h4",null,definitions[row.famille].label));
+          block.append(group);
+          relationGroups.set(groupKey,group);
+        }
         const entry = view.node("div","base-relation");
-        entry.append(view.button(definitions[row.famille].label+" · "+row.libelle,() => navigate(row.famille,row.id)));
+        entry.append(view.button(row.libelle,() => navigate(row.famille,row.id)));
+        const roles = row.liens.filter(role => role !== "Enfant direct");
+        if (roles.length) entry.append(view.node("small","base-detail__qualification",roles.join(" · ")));
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
             if (!detail.getState().editing) locate(row.famille,row.id);
@@ -100,7 +142,7 @@
           focus.classList.add("base-relation__locate");
           entry.append(focus);
         }
-        block.append(entry);
+        relationGroups.get(groupKey).append(entry);
       }
       if (page.suite != null) {
         const button = view.button("Afficher la suite",async () => {
@@ -117,12 +159,10 @@
         });
         (item.definition.hasChildren ? view.children : view.extensions).append(button);
       }
-      if (item.definition.hasChildren && !view.children.childElementCount)
-        view.children.append(view.node("p","base-followup__status","Aucun objet enfant rattaché."));
     }
     append(item.links);
     if (key === "digues") {
-      const block = view.slot("bilan", "Prestations et Tronçons virtuels");
+      const block = view.slot("bilan", "Prestations et Tronçons");
       const load = view.button("Calculer le bilan", async () => {
         load.disabled = true;
         try {
@@ -132,11 +172,11 @@
           const quantities = Object.entries(balance.quantites).map(([unit, val]) => val + " " + unit);
           block.append(view.node("p", "", [
             balance.count + " fiches", balance.parties + " parties", balance.points + " points",
-            number(balance.longueur) + " m", number(balance.surface) + " m²", ...quantities,
+            EntityFormView.readMeasure("longueur_m",balance.longueur), number(balance.surface) + " m²", ...quantities,
           ].join(" · ")));
           for (const section of balance.secteurs) {
-            block.append(view.node("p", "", number(section.debut) + " – " + number(section.fin) +
-              " m · " + section.count + " fiches · " + number(section.longueur) + " m d’intersection · " +
+            block.append(view.node("p", "", EntityFormView.readMeasure("debut_m",section.debut) + " – " + EntityFormView.readMeasure("fin_m",section.fin) +
+              " · " + section.count + " fiches · " + EntityFormView.readMeasure("longueur_m",section.longueur) + " d’intersection · " +
               section.points + " points"));
           }
           load.remove();
@@ -146,12 +186,11 @@
       });
       block.append(load);
     }
-    if (!["cours_eau", "troncons_virtuels", "observations", "photos"].includes(key)) {
+    if (DisorderReports.reportContext(key, id, item.title)) {
       const block = view.slot("reports","Documents");
       const button = view.button(key === "desordres" ? "Fiche PDF" : "Éditer un rapport", () => {
         if (isCurrent() && !detail.getState().creatingChild) {
-          const family = key === "prestations" ? "prestations" : "desordres";
-          const target = {key:["desordres","prestations"].includes(key) ? "objet" : key, id, label:item.title};
+          const {family,target} = DisorderReports.reportContext(key,id,item.title);
           prestationReports.open(family,target,button);
         }
       });
@@ -177,8 +216,7 @@
   }
   function syncUrl() {
     if (!account) return;
-    const mode = $("#url-content-mode").value;
-    const current = EntityNavigation.automaticUrl(location.href,{view:"data",mode,selected:selected && {entityClass:selected.key,id:selected.id}});
+    const current = EntityNavigation.automaticUrl(location.href,{view:"data",mode:"minimal"});
     history.replaceState(history.state,"",current);
   }
   const detail = BaseDetailController.createController({
@@ -190,34 +228,25 @@
     },
     repository, readExtensions:extensions, onLocate:locate,
     getSource:() => central, onShow:() => { followup.clear(); setMode("detail"); },
-    onReady:({entityClass:key,entityId:id}) => {
+    onReady:({entityClass:key,entityId:id,entity}) => {
       dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:{family:key,id}}));
-      selected = {key,id};
+      const changed = selected?.key !== key || selected.id !== id;
+      selected = {key,id,title:entity.title};
       heritage.focusResource(key,id);
       syncUrl();
       const received = remoteSelection?.famille === key && remoteSelection.id === id;
-      if (selectionSync.checked && !received) window.InterPageBus?.publish("base-selection",{famille:key,id});
+      if (changed && !received) window.InterPageBus?.publish("base-selection",{famille:key,id});
     },
     onClose:({source}) => { dispatchEvent(new CustomEvent("gemapi:selection-assistant", {detail:null}));
-      followup.clear(); selected = null; syncUrl(); setMode(source);
+      followup.clear(); selected = null; heritage.focusResource(null,null); syncUrl(); setMode(source);
       if (focusedRow) workspace.querySelector(`button[data-entity-id="${CSS.escape(focusedRow)}"]`)?.focus(); },
   });
   const heritage = HeritagePanel.createController({
-    navigationOnly:true,
+    showZoom:false,
     onDataChange:() => { if (selected) heritage.focusResource(selected.key,selected.id); },
-    fetchJson:json, canZoom:() => Boolean(account), onZoom:(_kind,item,_ids,key) => locate(key,item.id),
-    statisticsAction: (family, item, label) => statisticsRoots.has(family)
-      ? () => {
-        if (central === "detail" && !detail.close()) return;
-        navigation.close("heritage");
-        setStatisticsScope({famille:family, id:item.id}, label);
-        openMode("statistics");
-        statisticsPerimeter.focus();
-      } : null,
-    onSelection:async (s,{origin}) => {
-      if (origin !== "restore") return detail.open(s.resource,s.item.id);
-      return true;
-    },
+    fetchJson:json,
+    onScopeChange:(selection,{origin}) => { if (origin !== "remote") scopeSync?.publish(selection); },
+    onSelection:s => detail.open(s.resource,s.item.id),
   });
   async function checkQgisDownload() {
     const identity = account;
@@ -243,7 +272,23 @@
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
   const prestationReports = window.PrestationReports?.mount({dialog:$("#prestation-report"),
     button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
-    closeMenu:() => navigation.close("tools"),returnFocus:toolsButton});
+    closeMenu:() => navigation.close("tools"),returnFocus:toolsButton,onCommand:openReport});
+  function openReport() {
+    const context = selected || (statisticsScope && {key:statisticsScope.famille,id:statisticsScope.id,title:statisticsScopeLabel});
+    const report = context && DisorderReports.reportContext(context.key, context.id, context.title);
+    prestationReports.open(report?.family, report?.target);
+  }
+  for (const command of ["import-sig","print-map","offline-consultation"]) {
+    const button = $(`[data-tool-action="${command}"]`);
+    privateControls.push(button);
+    button.onclick = () => {
+      if (!account) return;
+      navigation.close("tools");
+      const context = selected || (statisticsScope && {key:statisticsScope.famille,id:statisticsScope.id});
+      EntityNavigation.openInterface(EntityNavigation.toolUrl(command,context && {entityClass:context.key,id:context.id}),account.context);
+    };
+  }
+  $('[data-tool-action=diagnostic]').onclick = () => {navigation.close("tools"); window.GemapiDiagnostic?.open();};
   qgisDownload?.addEventListener("click", async () => {
     navigation.close("tools");
     try {
@@ -267,36 +312,14 @@
     statisticsPerimeter.focus();
   };
   viewsButton.onclick = () => openMode(central === "views" ? "statistics" : "views");
-  $('[data-tool-action=offline-consultation]').hidden = true;
   toolsButton.hidden = !toolsMenu.querySelector('[role="menuitem"]:not([hidden])');
-  const preferences = AppHeader.bindPreferences({getAccount:() => account, onUrlChange:syncUrl,
-    onSelectionChange(enabled) {
-      if (enabled && account && selected) window.InterPageBus?.publish("base-selection",{famille:selected.key,id:selected.id});
-    },
-  });
-  const {newTab} = preferences;
+  $("#open-interface-settings").disabled = false;
   $(".view-switcher").onclick = e => {
     if (!account || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    if (selected && selectionSync.checked) { e.preventDefault(); locate(selected.key,selected.id); }
-    else if (newTab.checked) { e.preventDefault(); window.open("/carte","gemapi-carte")?.focus(); }
+    e.preventDefault();
+    if (selected) locate(selected.key,selected.id);
+    else EntityNavigation.openInterface("/carte",account.context);
   };
-  const communeInput = $("#view-filters [name=commune]"), communeList = $("#view-communes");
-  let communeTimer;
-  function suggestCommunes() {
-    const captured = account, term = communeInput.value;
-    clearTimeout(communeTimer);
-    communeTimer = setTimeout(async () => {
-      try {
-        const rows = await json("/api/territoire-administratif?q="+encodeURIComponent(term));
-        if (captured === account && term === communeInput.value)
-          communeList.replaceChildren(...rows.map(row => new Option(row.nom,row.insee)));
-      } catch (error) {
-        if (captured === account && error.name !== "AbortError") status.textContent=error.message;
-      }
-    },200);
-  }
-  communeInput.addEventListener("focus",suggestCommunes);
-  communeInput.addEventListener("input",suggestCommunes);
   let statsCatalog=null, statsGeneration=0;
   let interruptedSelection = null, interruptedStatistics = null;
   addEventListener("gemapi:interruption", event => {
@@ -331,7 +354,8 @@
       if (identity !== account || generation !== statsGeneration) return;
       statisticsScopeLabel = data.patrimoine?.libelle || statisticsScopeLabel;
       statisticsPerimeter.textContent = activeScope ? statisticsScopeLabel || "Patrimoine sélectionné" : "Ensemble du territoire";
-      statisticsSources = new Set(Object.keys(data.effectifs));
+      statisticsSources = new Set([...Object.keys(data.effectifs), "types_prestations", "statuts_prestations",
+        "categories_desordre", "types_desordre", "urgences"]);
       if (!activeScope) {
         for (const key of ["communes", "contour_administratif", "bassin_hydrographique"])
           statisticsSources.add(key);
@@ -354,8 +378,8 @@
   function reset() {
     prestationReports?.reset();
     for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
+    scopeSync?.close(); scopeSync = null;
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
-    clearTimeout(communeTimer); communeList.replaceChildren();
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=remoteSelection=null;
     setStatisticsScope(null);
     statisticsStatus.textContent = ""; statisticsExclusions.textContent = "";
@@ -364,7 +388,6 @@
       qgisDownload.disabled=true; qgisDownload.textContent="Kit QGIS 901 indisponible";
     }
     focusedRow=null; followup.clear(); privateControls.forEach(c => c.disabled=true);
-    preferences.refresh();
     workspace.hidden=true;
     navigation.close("heritage"); navigation.close("tools");
     if (detail.getState().open) detail.close({force:true});
@@ -388,10 +411,7 @@
     account=identity; BaseAccess.reset(identity);
     await window.GemapiChanges?.beforeRead(identity.context);
     if (identity !== account) return;
-    if (history.state?.baseReturn && history.state.baseReturn.context !== identity.context)
-      history.replaceState({...history.state,baseReturn:null},"");
     preferenceKey="gemapi:base:vues:"+encodeURIComponent(identity.login);
-    preferences.refresh();
     const mapCatalog=await json("/api/consultation/catalogue-carte");
     const catalog=await json("/api/data/view-catalog");
     await GemapiEditing.permissions();
@@ -399,12 +419,14 @@
     Object.assign(definitions, BaseDetailRegistry.fromCatalog(mapCatalog, catalog));
     privateControls.forEach(c=>c.disabled=false); workspace.hidden=false;
     const bus=window.InterPageBus;
+    scopeSync = HeritageSelectionSync.bindScope(bus,identity.context,heritage);
     if (bus) {
+      subscriptions.push(EntityNavigation.bindInterfaceBus(bus,identity.context));
       subscriptions.push(bus.subscribe("edition-validee", item => {
         if (account === identity && item?.famille) invalidateFamilies([item.famille]);
       }));
       subscriptions.push(bus.subscribe("map-selection",async item=>{
-      if (!selectionSync.checked || detail.getState().editing || !definitions[item?.famille]) return;
+      if (detail.getState().editing || !definitions[item?.famille]) return;
       if (item.famille === selected?.key && item.id === selected?.id) return;
       remoteSelection = item;
       try { await detail.open(item.famille,item.id); }
@@ -413,7 +435,6 @@
     }
     let link;
     try { link=EntityNavigation.fromSearch(location.search); } catch { status.textContent="Lien de consultation invalide."; }
-    const back=history.state?.baseReturn;
     const draft=GemapiEditing.recover(GemapiEditing.owner(),"base");
     if (draft?.parent && definitions[draft.parent.key] && GemapiEditing.capabilities.get(draft.key)?.creation) {
       await detail.open(draft.parent.key,draft.parent.id);
@@ -421,20 +442,9 @@
     } else if(draft && definitions[draft.key] && GemapiEditing.capabilities.get(draft.key)?.edition) {
       await detail.open(draft.key,draft.id);
       if(account===identity) await detail.startEditing();
-    } else if (back?.context === identity.context) {
-      history.replaceState({...history.state,baseReturn:null},"");
-      if (back.statisticsScope) setStatisticsScope(back.statisticsScope);
-      if (back.panel) navigation.open("heritage");
-      if (back.source === "views") {
-        setMode("views");
-        await builder.restore(back.view);
-        if (identity !== account) return;
-        focusedRow = back.row;
-      }
-      if (back.detail?.current) await detail.resume(back.detail);
-    } else if (link && definitions[link.entityClass]) await detail.open(link.entityClass,link.id);
+    } else if (link && (link.tool === "prestation-report" || definitions[link.entityClass])) await openDestination(link,identity.context);
     else if (resume && definitions[resume.key]) await detail.open(resume.key,resume.id);
-    else if (selectionSync.checked) bus?.publish("request-selection",null);
+    else bus?.publish("request-selection",null);
     if (identity !== account) return;
     interruptedSelection = null;
     if (resumeStatistics) setStatisticsScope(resumeStatistics.scope, resumeStatistics.label);
@@ -474,7 +484,7 @@
       block.append(metrics);
       const dimensions = [];
       for (const [key,label,unit] of [["digues_km","Digues","km"],["sections_m","Sections","m"]]) {
-        if (mesures[key] != null) dimensions.push(label + " · " + statisticNumber.format(mesures[key]) + " " + unit);
+        if (mesures[key] != null) dimensions.push(label + " · " + DataStatistics.formatMeasure(mesures[key],unit));
       }
       if (dimensions.length) block.append(view.node("p","heritage-measures",dimensions.join("   /   ")));
       block.append(view.button("Statistiques de ce patrimoine", () => {
@@ -505,81 +515,7 @@
   function renderStatistics(catalog,data,activeScope) {
     $("#base-summary-crs").textContent=data.crs.label; $("#base-summary").hidden=false;
     const focusMetric = document.activeElement?.dataset.metric;
-    const groups = [
-      ["Territoire et hydrographie", ["communes", "cours_eau"]],
-      ["Systèmes d’endiguement", ["systemes", "digues", "troncons_virtuels"]],
-      ["Aménagements hydrauliques", ["ah", "ah_ouvrage", "ah_sections", "ah_stockage"]],
-      ["Sites et patrimoine secondaire", ["sites_terrestres", "parties_physiques", "structures_constitutives",
-        "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "cheminements", "vegetation"]],
-      ["Surveillance et interventions", ["desordres", "desordres_actifs", "desordres_archives", "observations", "photos", "prestations"]],
-    ];
-    const counts = data.effectifs, measurements = data.mesures || {};
-    const roots = new Map(catalog.roots.map(root => [root.id, root.label]));
-    const labels = {communes:"Communes enregistrées", photos:"Fiches photographiques",
-      desordres:"Désordres totaux", desordres_actifs:"Désordres actifs", desordres_archives:"Désordres archivés"};
-    const archives = {desordres_actifs:"actifs", desordres_archives:"archives"};
-    const sections = [];
-    for (const [group, families] of groups) {
-      const section=document.createElement("section"); section.className="base-summary";
-      const title=document.createElement("h2"); title.textContent=group;
-      const list=document.createElement("dl"); list.className="base-summary-grid";
-      function metric(key, label, content, note) {
-        const block=document.createElement("div"); block.className="base-summary-item";
-        block.dataset.metric=key;
-        const term=document.createElement("dt"), value=document.createElement("dd");
-        term.textContent=label; value.append(content); block.append(term,value);
-        if (note) {
-          const caption = document.createElement("dd");
-          caption.className = "statistics-note"; caption.textContent = note; block.append(caption);
-        }
-        list.append(block);
-      }
-      if (families.includes("communes") && data.territoire) {
-        for (const [key,label] of [["contour_administratif", "Contour administratif"], ["bassin_hydrographique", "Bassin versant"]]) {
-          const perimeter = data.territoire[key];
-          metric(key, label, perimeter ? statisticNumber.format(perimeter.surface_km2) + " km²" : "Périmètre absent",
-            perimeter?.nom);
-        }
-      }
-      for (const family of families) {
-        if (counts[family] == null) continue;
-        const label = labels[family] || roots.get(family);
-        const archive = archives[family];
-        const root = archive ? "desordres" : family;
-        const count = statisticNumber.format(counts[family]);
-        if (roots.has(root) && counts[family] > 0) {
-          const counter = document.createElement("button");
-          counter.type = "button"; counter.className = "statistics-counter";
-          counter.dataset.metric = family; counter.textContent = count;
-          counter.setAttribute("aria-label", `Ouvrir dans Vues — ${label} (${count})`);
-          counter.addEventListener("click", () => void showCounter(root, archive || "tous", activeScope));
-          metric(family,label,counter);
-        } else metric(family,label,count);
-      }
-      if (families.includes("cours_eau") && measurements.cours_eau_km != null)
-        metric("cours_eau_km","Linéaire des cours d’eau enregistrés",statisticNumber.format(measurements.cours_eau_km) + " km");
-      if (families.includes("digues") && measurements.digues_km != null)
-        metric("digues_km","Linéaire des tracés de digue",statisticNumber.format(measurements.digues_km) + " km");
-      if (families.includes("ah_sections") && measurements.sections_m != null)
-        metric("sections_m","Longueur des sections",statisticNumber.format(measurements.sections_m) + " m");
-      if (families.includes("ah_stockage") && measurements.stockages_ha != null)
-        metric("stockages_ha","Surface totale des stockages",statisticNumber.format(measurements.stockages_ha) + " ha",
-          [`${statisticNumber.format(measurements.stockages_m2)} m²`,
-            `${statisticNumber.format(measurements.stockages_km2)} km²`].join(" · "));
-      if (families.includes("photos") && measurements.references_photographiques != null) {
-        const distinctPaths = measurements.chemins_photographiques_distincts;
-        metric("references_photographiques","Références photographiques",
-          statisticNumber.format(measurements.references_photographiques),
-          distinctPaths == null ? "" : statisticNumber.format(distinctPaths) +
-            (distinctPaths === 1 ? " chemin distinct" : " chemins distincts"));
-        metric("fichiers_disponibles","Fichiers réellement disponibles","Non comptés");
-      }
-      if (list.childElementCount) {
-        section.append(title,list);
-        sections.push(section);
-      }
-    }
-    statisticsGrid.replaceChildren(...sections);
+    DataStatistics.render(statisticsGrid,catalog,data,(root,archive) => void showCounter(root,archive,activeScope),document);
     if (focusMetric)
       statisticsGrid.querySelector(`button[data-metric="${CSS.escape(focusMetric)}"]`)?.focus();
   }
@@ -601,6 +537,7 @@
       });
     }
   }
+  addEventListener("gemapi:navigation-refusee",()=>{status.textContent="Autorisez l’ouverture de Carte dans le navigateur.";});
   addEventListener("gemapi:modifications", ({detail:change}) => {
     if (account?.context === change.context) invalidateFamilies(change.families);
   });

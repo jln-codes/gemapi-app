@@ -2,7 +2,7 @@
 (() => {
   "use strict";
   const metadata = [
-    ["ordre", "Ordre", "number"], ["designation", "Désignation", "text"],
+    ["designation", "Désignation", "text"],
     ["commentaire", "Commentaire", "textarea"], ["date_photo", "Date de prise de vue", "date"],
     ["valid", "Validée", "checkbox"],
   ];
@@ -44,20 +44,24 @@
         const input = row.inputs[name] = control(label, type);
         input.dataset.photoField = name;
         const value = (fields || original?.champs)?.[name];
-        if (name === "ordre") {
-          input.min = input.step = "1";
-          input.max = "2147483647";
-          input.required = true;
+        if (type === "checkbox") {
+          input.checked = value ?? !original;
+          input.indeterminate = Boolean(original && value == null);
         }
-        if (type === "checkbox") input.checked = !!value;
         else input.value = value ?? "";
       }
       const upload = control(original?.reference_fichier ? "Remplacer l’original" : "Original", "file");
       upload.accept = "image/jpeg,image/png,image/webp";
+      if (api.saisie === "terrain") upload.setAttribute("capture","environment");
       const fileName = document.createElement("span");
+      row.fileName = fileName;
       fileName.textContent = row.file?.name || "";
       upload.onchange = () => {
         row.file = upload.files[0];
+        if (row.file && original?.reference_fichier) {
+          row.inputs.valid.indeterminate = false;
+          row.inputs.valid.checked = false;
+        }
         fileName.textContent = row.file?.name || "";
         upload.setCustomValidity(row.file?.size > 16 * 1024 * 1024 ? "Taille maximale de 16 Mio." : "");
         changed();
@@ -75,15 +79,14 @@
     for (const entry of held?.gallery || (parent?.photos || []).map(original => ({id:original.id, original})))
       add(entry);
     if (canCreate) block.append(api.button("Ajouter une photographie", () => {
-      const last = rows.reduce((max, row) => row.removed ? max : Math.max(max, Number(row.inputs.ordre.value)), 0);
-      add({fields:{ordre:last + 1}});
+      add({fields:{}});
       rows.at(-1).inputs.designation.focus();
       changed();
     }));
     function values(row) {
       return Object.fromEntries(metadata.map(([name, , type]) => {
         const input = row.inputs[name];
-        return [name, type === "checkbox" ? input.checked : type === "number" ? input.valueAsNumber : input.value || null];
+        return [name, type === "checkbox" ? (input.indeterminate ? null : input.checked) : input.value || (row.original?.champs[name] === "" ? "" : null)];
       }));
     }
     function snapshot(uploads) {
@@ -92,7 +95,7 @@
         return {id:row.id, original:row.original, fields:values(row), removed:row.removed};
       });
     }
-    function changes(parentId) {
+    function changes(parentId, context) {
       const result = [];
       for (const row of rows) {
         if (row.removed) {
@@ -107,6 +110,13 @@
         else for (const name in fields) {
           if (fields[name] === (row.original.champs[name] ?? null)) delete fields[name];
         }
+        if (context === "terrain") {
+          if (row.original) delete fields.valid;
+          else fields.valid = false;
+        }
+        if (row.file && (!row.file.size || row.file.size > 16 * 1024 * 1024 ||
+            !["image/jpeg","image/png","image/webp"].includes(row.file.type)))
+          throw new Error("Original JPEG, PNG ou WebP de 16 Mio au plus attendu.");
         if (Object.keys(fields).length || row.file) {
           if ((row.original ? !edit : !canCreate) || (row.file && !edit))
             throw new Error("Droits photographiques insuffisants. Conservez la saisie.");
@@ -115,7 +125,56 @@
       }
       return result;
     }
-    async function save(batch, live) {
+    function creation(batch) {
+      return (batch || []).map(({row,fields,remove}) => {
+        if (row.original || remove) throw new Error("Une création composite exige de nouvelles photographies.");
+        const { [link]: parentId, ...champs } = fields;
+        return {creation_id:row.id,champs};
+      });
+    }
+    async function finalize(receipt, live, contexte) {
+      for (const row of rows.filter(row => !row.removed)) {
+        if (!live()) return;
+        row.original ||= receipt.enfants?.[row.id];
+        if (!row.original) throw new Error("Référence photographique non confirmée.");
+        committed = true;
+        if (row.file) {
+          try {
+            row.original = await api.upload("photos",row.original,"original",row.file,contexte);
+          } catch (error) {
+            error.photoId = row.id;
+            throw error;
+          }
+          row.file = null;
+        }
+      }
+    }
+    function repair(host, error) {
+      if (![400,413,415,422].includes(error.status)) return;
+      const row = rows.find(row=>row.id === error.photoId && row.file);
+      if (!row) return;
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/jpeg,image/png,image/webp";
+      label.append("Remplacer l’original refusé",input);
+      input.onchange = () => {
+        const file = input.files[0];
+        if (!file) return;
+        if (!file.size || file.size > 16 * 1024 * 1024 || !["image/jpeg","image/png","image/webp"].includes(file.type)) {
+          input.setCustomValidity("Original JPEG, PNG ou WebP de 16 Mio au plus attendu.");
+          input.reportValidity();
+          return;
+        }
+        row.file = file;
+        row.fileName.textContent = file.name;
+        label.remove();
+        changed();
+      };
+      host.append(label);
+      return label;
+    }
+    async function save(batch, live, contexte) {
       for (const {row, fields, remove} of batch) {
         if (!live()) return;
         if (remove) {
@@ -125,17 +184,17 @@
           continue;
         }
         if (Object.keys(fields).length) {
-          row.original = await api.mutation("photos", row.original, fields, row.original ? {} : {creation_id:row.id});
+          row.original = await api.mutation("photos", row.original, fields, {contexte,...(row.original ? {} : {creation_id:row.id})});
           committed = true;
         }
         if (row.file && live()) {
-          row.original = await api.upload("photos", row.original, "original", row.file);
+          row.original = await api.upload("photos", row.original, "original", row.file,contexte);
           committed = true;
           row.file = null;
         }
       }
     }
-    return {snapshot, changes, save, get committed() { return committed; }, busy(value) { block.disabled = value; }};
+    return {snapshot, changes, creation, finalize, repair, save, get committed() { return committed; }, busy(value) { block.disabled = value; }};
   }
   window.PhotoCollection = {create};
 })();

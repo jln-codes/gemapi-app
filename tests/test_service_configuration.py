@@ -13,7 +13,11 @@ class ServicesComposeTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         options = set(re.findall(r"^([A-Z][A-Z_0-9]*)=", (root / ".env.example").read_text(), re.M))
         inputs = set(re.findall(r"\$\{([A-Z][A-Z_0-9]*)", (root / "compose.yaml").read_text()))
-        self.assertEqual(options - inputs, set())
+        # Le kit suspendu reste configuré par les surcharges dédiées.
+        self.assertEqual(options - inputs, {"GEMAPI_QGIS_SHA256"})
+        for mode in ("demo-qgis", "production"):
+            overlay = (root / f"docker/compose.{mode}.yaml").read_text()
+            self.assertIn("GEMAPI_QGIS_SHA256: ${GEMAPI_QGIS_SHA256:-}", overlay)
         self.assertEqual(inputs - options, {"AUTH_ORIGIN"})
 
     def test_only_the_application_receives_provider_keys(self):

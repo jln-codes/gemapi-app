@@ -209,7 +209,7 @@ export class WmtsRasterService {
 
 export function createWmtsServices(catalogue, caches, options = {}) {
   const services = new Map();
-  for (const [id, definition] of catalogue.definitions) {
+  for (const [id, definition] of catalogue) {
     if (definition.adapter !== 'wmts_raster' || !definition.enabled) continue;
     const cache = caches.get(id);
     if (definition.wmts_publication !== 'authorized' ||

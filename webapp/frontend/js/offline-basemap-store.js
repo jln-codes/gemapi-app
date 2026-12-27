@@ -4,12 +4,10 @@
   root.OfflineBasemapStore = api;
 })(typeof self !== "undefined" ? self : globalThis, function () {
   "use strict";
-  const storageNames = typeof module === "object" && module.exports
-    ? require("./storage-names.js") : globalThis.GemapiStorageNames;
 
-  const DB_NAME = storageNames.basemaps;
+  const DB_NAME = "gemapi-dev-basemap-packages";
   const DB_VERSION = 2;
-  const CACHE_PREFIX = storageNames.tileCachePrefix(DB_NAME);
+  const CACHE_PREFIX = "gemapi-basemap-package-";
   const LOCAL_PREFIX = "/__offline-basemaps/";
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -19,9 +17,9 @@
   const MIME = Object.freeze({ webp: "image/webp", png: "image/png", jpeg: "image/jpeg" });
   const STATES = new Set(["preparing", "downloading", "interrupted", "incomplete", "ready", "error", "obsolete", "deleting"]);
 
-  function cacheName(id, prefix = CACHE_PREFIX) {
+  function cacheName(id) {
     if (!UUID.test(id)) throw new TypeError("Identifiant de paquet invalide.");
-    return prefix + id.toLowerCase();
+    return CACHE_PREFIX + id.toLowerCase();
   }
 
   function parseTileKey(value) {
@@ -92,19 +90,21 @@
     });
   }
 
-  async function openDatabase(indexedDB) {
-    const name = await storageNames.databaseName(indexedDB, DB_NAME);
+  function openDatabase(indexedDB) {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(name, DB_VERSION);
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = (event) => {
-        const db = request.result;
-        if (event.oldVersion === 0) {
-          db.createObjectStore("packages", { keyPath: "id" });
-          db.createObjectStore("pointers", { keyPath: "key" });
-          db.createObjectStore("catalogues", { keyPath: "contextKey" });
+        if (event.oldVersion !== 0) {
+          request.transaction.abort();
+          reject(new Error("Schéma cartographique local incompatible. Stockage conservé."));
+          return;
         }
-        if (!db.objectStoreNames.contains("lidarPlans")) db.createObjectStore("lidarPlans", { keyPath: "key" });
-        if (!db.objectStoreNames.contains("lidarBlocks")) db.createObjectStore("lidarBlocks", { keyPath: "key" });
+        const db = request.result;
+        db.createObjectStore("packages", { keyPath: "id" });
+        db.createObjectStore("pointers", { keyPath: "key" });
+        db.createObjectStore("catalogues", { keyPath: "contextKey" });
+        db.createObjectStore("lidarPlans", { keyPath: "key" });
+        db.createObjectStore("lidarBlocks", { keyPath: "key" });
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -129,6 +129,20 @@
     async function all(storeName) {
       const connection = await db();
       return requestResult(connection.transaction(storeName, "readonly").objectStore(storeName).getAll());
+    }
+    async function scan(storeName, project) {
+      const connection = await db();
+      return new Promise((resolve,reject) => {
+        const output=[], request=connection.transaction(storeName,"readonly").objectStore(storeName).openCursor();
+        request.onerror=()=>reject(request.error);
+        request.onsuccess=()=>{
+          const cursor=request.result;
+          if (!cursor) {resolve(output);return;}
+          const value=project(cursor.value);
+          if (value) output.push(value);
+          cursor.continue();
+        };
+      });
     }
     async function write(storeName, value) {
       const connection = await db();
@@ -183,7 +197,7 @@
         tx.onabort = () => reject(tx.error || new Error("Transaction annulée."));
       });
     }
-    return { one, all, write, remove, removePackage, mutate, databaseName: async () => (await db()).name };
+    return { one, all, scan, write, remove, removePackage, mutate };
   }
 
   function pointerKey(manifest) {
@@ -196,8 +210,6 @@
       throw new Error("Cache Storage ou origine indisponible.");
     }
     const records = persistence || createPersistence(indexedDB);
-    const prefix = async () => storageNames.tileCachePrefix(records.databaseName ? await records.databaseName() : DB_NAME);
-    const tileCache = async id => cacheName(id, await prefix());
     const checkContext = (manifest, contextKey) => {
       if (!manifest || manifest.contextKey !== contextKey) throw new Error("Paquet absent de ce contexte.");
       return manifest;
@@ -244,7 +256,7 @@
       }
       const bytes = await response.arrayBuffer();
       if (!imageBytes(bytes, manifest.format)) throw new Error("Image de tuile invalide.");
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       await cache.put(url, new Response(bytes, { headers: { "Content-Type": MIME[manifest.format],
         "Content-Length": String(bytes.byteLength), "Cache-Control": "no-store" } }));
@@ -252,7 +264,7 @@
     }
     async function inspect(id, contextKey, { activate = false } = {}) {
       const manifest = await get(id, contextKey);
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       let count = 0, bytes = 0;
       for (const key of manifest.expectedKeys) {
         const response = await cache.match(localTileUrl(origin, id, key));
@@ -274,7 +286,7 @@
       const manifest = await get(id, contextKey);
       const tile = parseTileKey(key);
       if (!manifest.expectedKeys.includes(tile.key)) return null;
-      const cache = await cacheStorage.open(await tileCache(id));
+      const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       const response = await cache.match(url);
       if (!response) return null;
@@ -316,19 +328,21 @@
     async function resolve(id, contextKey, key) {
       const manifest = await get(id, contextKey);
       const tile = parseTileKey(key);
-      if (manifest.state !== "ready" || !manifest.expectedKeys.includes(tile.key)) return null;
-      const cache = await cacheStorage.open(await tileCache(id));
+      if (!manifest.expectedKeys.includes(tile.key) || ["obsolete","deleting"].includes(manifest.state)) return null;
+      if (manifest.state !== "ready" &&
+          (await getCatalogue(contextKey))?.offline_generations?.[manifest.basemapId] !== manifest.generation) return null;
+      const cache = await cacheStorage.open(cacheName(id));
       const url = localTileUrl(origin, id, tile.key);
       const response = await cache.match(url);
       if (response && response.headers.get("content-type") === MIME[manifest.format] &&
           imageBytes(await response.clone().arrayBuffer(), manifest.format)) return response;
-      await records.mutate(id, (old) => ({ ...checkContext(old, contextKey), state: "incomplete",
+      if (manifest.state === "ready") await records.mutate(id, (old) => ({ ...checkContext(old, contextKey), state: "incomplete",
         updatedAt: now(), lastError: "Tuile locale absente ou corrompue." }));
       return null;
     }
     async function remove(id, contextKey) {
       const manifest = await records.mutate(id, (old) => ({ ...checkContext(old, contextKey), state: "deleting", updatedAt: now() }));
-      await cacheStorage.delete(await tileCache(id));
+      await cacheStorage.delete(cacheName(id));
       await records.removePackage(id, pointerKey(manifest));
     }
     async function recover(contextKey) {
@@ -336,7 +350,7 @@
       const rows = allPackages.filter((row) => row.contextKey === contextKey);
       for (const row of rows) {
         if (row.state === "deleting") {
-          await cacheStorage.delete(await tileCache(row.id));
+          await cacheStorage.delete(cacheName(row.id));
           await records.removePackage(row.id, pointerKey(row));
         } else if (row.state === "downloading" && row.leaseUntil <= now()) {
           await records.mutate(row.id, (old) => ({ ...checkContext(old, contextKey),
@@ -347,13 +361,35 @@
         }
       }
       if (typeof cacheStorage.keys === "function") {
-        const namespace = await prefix();
-        const known = new Set((await records.all("packages")).map((row) => cacheName(row.id, namespace)));
+        const known = new Set((await records.all("packages")).map((row) => cacheName(row.id)));
         for (const name of await cacheStorage.keys()) {
-          if (name.startsWith(namespace) && !known.has(name)) await cacheStorage.delete(name);
+          if (name.startsWith(CACHE_PREFIX) && !known.has(name)) await cacheStorage.delete(name);
         }
       }
       return list(contextKey);
+    }
+    async function inventory(contextKey, basemapId, generation, wanted = null, verify = false) {
+      const tiles = new Map();
+      for (const row of await list(contextKey)) {
+        if (row.basemapId !== basemapId || row.generation !== generation || row.state === "obsolete") continue;
+        const cache = await cacheStorage.open(cacheName(row.id));
+        const keys = new Set(row.expectedKeys);
+        for (const request of await cache.keys()) {
+          const tile = parseLocalPath(new URL(request.url || request, origin).pathname);
+          if (!tile || tile.packageId !== row.id || !keys.has(tile.key) || tiles.has(tile.key) ||
+              wanted && !wanted.has(tile.key)) continue;
+          let size = 0;
+          if (verify) {
+            const response = await cache.match(request);
+            if (!response || response.headers.get("content-type") !== MIME[row.format]) continue;
+            const data = await response.arrayBuffer();
+            if (!imageBytes(data,row.format)) continue;
+            size = data.byteLength;
+          }
+          tiles.set(tile.key,{id:row.id,size});
+        }
+      }
+      return tiles;
     }
     async function saveCatalogue(contextKey, catalogue) {
       if (typeof contextKey !== "string" || !contextKey) throw new TypeError("Contexte invalide.");
@@ -365,7 +401,7 @@
     }
     return { create, get, list, setState, putTile, inspect, hasTile, noteTile,
       acquireLease, releaseLease, resolve, remove, recover, saveCatalogue,
-      getCatalogue, activePointer };
+      getCatalogue, activePointer, inventory };
   }
 
   // LiDAR uses the same local cartographic database and persistence operations as
@@ -401,15 +437,16 @@
       return [...new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", bytes))]
         .map(value => value.toString(16).padStart(2, "0")).join("");
     }
-    async function putPlan(contextKey, selection, bbox, plan) {
-      if (!validContext(contextKey) || !validBbox(bbox) || !Number.isSafeInteger(plan?.policy_version) || plan.policy_version < 1 ||
-          !Number.isSafeInteger(plan.buffer_m) || plan.buffer_m < 5 || plan.buffer_m > 100 || plan?.grid_id !== GRID ||
+    const validPolicy = plan => Number.isSafeInteger(plan?.policy_version) && plan.policy_version >= 3 &&
+      Number.isFinite(plan.buffer_m) && plan.buffer_m >= 0 && plan.buffer_m <= 100;
+    async function putPlan(contextKey, selection, bbox, plan, mission = null) {
+      if (!validContext(contextKey) || !validBbox(bbox) || !validPolicy(plan) || plan?.grid_id !== GRID ||
           plan.crs !== "EPSG:2154" || !Array.isArray(plan.blocks) || !plan.blocks.every(validBlock)) {
         throw new TypeError("Plan LiDAR local invalide.");
       }
       core.validatePlan(plan);
-      const key = `${contextKey}:${selectionKey(selection)}:${plan.policy_version}:${plan.level || 0}:${bbox.join(",")}`;
-      const value = { key, contextKey, selection: selectionKey(selection), bbox: [...bbox],
+      const key = `${contextKey}:${mission || "vue"}:${selectionKey(selection)}:${plan.policy_version}:${plan.level || 0}:${bbox.join(",")}`;
+      const value = { key, contextKey, mission, generation:plan.generation, selection: selectionKey(selection), bbox: [...bbox],
         blocks: plan.blocks.map(block => ({ ...block, bbox: [...block.bbox] })),
         ensembles: plan.ensembles?.map(({ type, id, status }) => ({ type, id, status })) || [],
         version: plan.version, policy_version: plan.policy_version, buffer_m: plan.buffer_m, crs: plan.crs, level: plan.level || 0, mask: plan.mask,
@@ -420,9 +457,14 @@
       // A late response from another tab must never remove a newer policy.
       const current = plans.filter(row => row.policy_version === latest).sort((a, b) =>
         b.updatedAt - a.updatedAt || Number(b.key === key) - Number(a.key === key) || a.key.localeCompare(b.key));
-      for (const old of [...plans.filter(row => row.policy_version !== latest), ...current.slice(40)])
+      for (const old of [...plans.filter(row => !row.mission && row.policy_version !== latest), ...current.filter(row=>!row.mission).slice(40)])
         await records.remove("lidarPlans", old.key);
       return value;
+    }
+    async function invalidateViewPlans(contextKey) {
+      if (!validContext(contextKey)) return;
+      for (const row of await records.all("lidarPlans"))
+        if (row.contextKey === contextKey && !row.mission) await records.remove("lidarPlans",row.key);
     }
     async function findPlan(contextKey, selection, bbox, level = 0) {
       if (!validContext(contextKey) || !validBbox(bbox)) return null;
@@ -431,9 +473,9 @@
       const key = selection === null ? null : selectionKey(selection);
       const plans = await records.all("lidarPlans");
       const latest = Math.max(0, ...plans.filter(row => row.contextKey === contextKey).map(row => row.policy_version || 0));
-      const candidates = plans.filter(row => row.contextKey === contextKey && row.policy_version === latest &&
+      const candidates = plans.filter(row => !row.mission && row.contextKey === contextKey && row.policy_version === latest &&
         (key === null ? validSelection(row.ensembles) && row.selection === selectionKey(row.ensembles) : row.selection === key) &&
-        Number.isSafeInteger(row.policy_version) && row.policy_version > 0 &&
+        validPolicy(row) &&
         row.version === "LIDAR_DISTRIBUTION_V2" && row.grid_id === GRID && validBbox(row.bbox) && row.bbox[0] < bbox[2] &&
         row.bbox[1] < bbox[3] && row.bbox[2] > bbox[0] && row.bbox[3] > bbox[1]);
       const contained = candidates.filter(row => row.bbox[0] <= bbox[0] && row.bbox[1] <= bbox[1] &&
@@ -443,29 +485,38 @@
       if (chosen) core.validatePlan(chosen);
       return chosen ? { ...chosen, partialView: !contained.length } : null;
     }
-    async function putBlock(contextKey, block, bytes, status = "DATA") {
+    async function blockMetadata(contextKey) {
+      const project=row=>row.contextKey===contextKey && {key:row.key,id:row.id,size:row.size,usedAt:row.usedAt,prepared:row.prepared};
+      return records.scan ? records.scan("lidarBlocks",project) : (await records.all("lidarBlocks")).map(project).filter(Boolean);
+    }
+    function putBlock(contextKey,block,bytes,status="DATA",preserve=false) {
+      const write=()=>writeBlock(contextKey,block,bytes,status,preserve);
+      return globalThis.navigator?.locks ? navigator.locks.request("gemapi-lidar:"+contextKey,write) : write();
+    }
+    async function writeBlock(contextKey, block, bytes, status, preserve) {
       if (!validContext(contextKey) || !validBlock(block) ||
           !["DATA", "NO_DATA", "NO_COVERAGE"].includes(status) ||
           (status === "NO_COVERAGE" ? bytes !== null :
             !(bytes instanceof ArrayBuffer) || bytes.byteLength < 8 || bytes.byteLength > MAX_BLOCK_BYTES)) {
         throw new TypeError("Bloc LiDAR local invalide.");
       }
-      const rows = (await records.all("lidarBlocks")).filter(row => row.contextKey === contextKey);
+      const rows = await blockMetadata(contextKey);
       const existing = rows.find(row => row.id === block.id);
-      const used = rows.reduce((sum, row) => sum + (row.size || 0), 0) - (existing?.size || 0);
+      let used = rows.reduce((sum, row) => sum + (row.size || 0), 0) - (existing?.size || 0);
       const incoming = bytes?.byteLength || 0;
+      if (used + incoming > maxBytes && preserve) throw new Error("Budget local LiDAR insuffisant. Blocs précédents conservés.");
       if (used + incoming > maxBytes) {
-        for (const row of rows.filter(row => row.id !== block.id).sort((a, b) => a.usedAt - b.usedAt)) {
+        for (const row of rows.filter(row => row.id !== block.id && !row.prepared).sort((a, b) => a.usedAt - b.usedAt)) {
           await records.remove("lidarBlocks", row.key);
-          if ((await records.all("lidarBlocks")).filter(item => item.contextKey === contextKey)
-            .reduce((sum, item) => sum + (item.size || 0), 0) + incoming <= maxBytes) break;
+          used -= row.size || 0;
+          if (used+incoming<=maxBytes) break;
         }
       }
-      if (incoming > maxBytes) throw new Error("Quota local LiDAR dépassé.");
+      if (used+incoming>maxBytes) throw new Error("Quota local LiDAR dépassé.");
       const key = blockKey(contextKey, block.id);
       await records.write("lidarBlocks", { key, contextKey, id: block.id, ix: block.ix,
         iy: block.iy, bbox: [...block.bbox], status, bytes, size: incoming,
-        sha256: bytes ? await digest(bytes) : null, usedAt: now() });
+        sha256: bytes ? await digest(bytes) : null, usedAt: now(), prepared:preserve || Boolean(existing?.prepared) });
     }
     async function getBlock(contextKey, block) {
       if (!validContext(contextKey) || !validBlock(block)) return null;
@@ -481,6 +532,34 @@
       }
       return { status: row.status, bytes: row.bytes };
     }
+    async function finishMission(contextKey, mission) {
+      // Only a completed replacement releases the previous mission's cache pins.
+      // Files remain reusable and return to the existing LRU policy.
+      const finish = async () => {
+        const plans = (await records.all("lidarPlans")).filter(row=>row.contextKey===contextKey && row.mission);
+        const wanted = new Set(plans.filter(row=>row.mission===mission).flatMap(row=>row.blocks.map(block=>block.id)));
+        for (const row of await blockMetadata(contextKey)) {
+          if (!row.prepared || wanted.has(row.id)) continue;
+          const value = await records.one("lidarBlocks",row.key);
+          if (value) await records.write("lidarBlocks",{...value,prepared:false});
+        }
+        for (const plan of plans) if (plan.mission!==mission) await records.remove("lidarPlans",plan.key);
+      };
+      return globalThis.navigator?.locks ? navigator.locks.request("gemapi-lidar:"+contextKey,finish) : finish();
+    }
+    async function preparedPlans(contextKey, mission, bbox) {
+      if (!validContext(contextKey) || !mission?.key || !validBbox(bbox)) return {plans:[],complete:false};
+      const plans = (await records.all("lidarPlans")).filter(row=>row.contextKey===contextKey);
+      const latest = Math.max(0,...plans.map(row=>row.policy_version));
+      const generation=plans.filter(row=>row.policy_version===latest && row.generation).sort((a,b)=>b.updatedAt-a.updatedAt)[0]?.generation;
+      const available=plans.filter(row=>row.mission===mission.key && row.level===0 && validPolicy(row) && row.policy_version===latest && row.generation===generation);
+      const found=available.filter(row=>row.bbox[0]<bbox[2] && row.bbox[1]<bbox[3] && row.bbox[2]>bbox[0] && row.bbox[3]>bbox[1]);
+      for (const plan of found) core.validatePlan(plan);
+      return {plans:found,complete:available.length===mission.expected};
+    }
+    async function usage(contextKey) {
+      return (await blockMetadata(contextKey)).reduce((sum,row)=>sum+(row.size||0),0);
+    }
     async function dropBlock(contextKey, block) {
       if (!validContext(contextKey) || !validBlock(block)) return;
       await records.remove("lidarBlocks", blockKey(contextKey, block.id));
@@ -490,7 +569,7 @@
       for (const block of plan.blocks) if (await getBlock(contextKey, block)) present++;
       return { expected: plan.blocks.length, present, ready: present === plan.blocks.length };
     }
-    return { putPlan, findPlan, putBlock, getBlock, dropBlock, inspectPlan, selectionKey, GRID, maxBytes };
+    return { putPlan, findPlan, invalidateViewPlans, preparedPlans, finishMission, putBlock, getBlock, dropBlock, inspectPlan, usage, selectionKey, GRID, maxBytes };
   }
 
   return { DB_NAME, CACHE_PREFIX, LOCAL_PREFIX, MIME, MAX_TILES, MAX_TILE_BYTES, cacheName, parseTileKey,

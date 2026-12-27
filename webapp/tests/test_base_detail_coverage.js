@@ -19,7 +19,7 @@ test("le catalogue 901 fournit les libellés, dépendances, parents de suivi et 
 test("une vue répond aux changements de ses colonnes, critères et exclusions",()=>{
   const catalog={dependances_vue:{digues:{digues:["digues"],prestations:["parties_physiques","prestations"],
     systemes:["digues","systemes"]}},dependances_fiche:{digues:["digues","cours_eau"]},
-    dependances_selection:{digues:{systemes:["digues","systemes"]},prestations:{sites_terrestres:["cheminements"]}}};
+    dependances_selection:{digues:{systemes:["digues","systemes"]},prestations:{milieux_naturels:["cheminements"]}}};
   const select={root:"digues",fields:[{table:"prestations"}],criteria:{}};
   const affected=(family,excluded={})=>viewAffected(catalog,select,excluded,[family]);
   assert.equal(affected("digues"),true);
@@ -27,7 +27,7 @@ test("une vue répond aux changements de ses colonnes, critères et exclusions",
   assert.equal(affected("structures_constitutives"),false);
   assert.equal(affected("systemes"),false);
   assert.equal(affected("systemes",{systemes:["uuid"]}),true);
-  assert.equal(affected("cheminements",{sites_terrestres:["uuid"]}),true);
+  assert.equal(affected("cheminements",{milieux_naturels:["uuid"]}),true);
   assert.equal(affected("communes"),false);
   select.criteria.commune="12345";
   assert.equal(affected("communes"),true);

@@ -11,8 +11,11 @@ function metric(page, key) {
 }
 
 async function login(page, user) {
-  await page.goto("/?retour=base");
+  const received = page.waitForResponse(statisticResponse,{timeout:45000});
+  await page.goto("/base");
   await enterSession(page,user);
+  await expect(page).toHaveURL(/\/base(?:[?#]|$)/);
+  expect((await received).ok()).toBe(true);
   await expect(page.locator("#statistics-perimeter")).toHaveText("Ensemble du territoire");
   await expect(metric(page,"desordres")).toBeVisible();
 }
@@ -22,21 +25,25 @@ function statisticResponse(response) {
 }
 
 async function chooseScope(page, family, {index=0, expandSystem=false}={}) {
-  await page.locator("#toggle-heritage").click();
+  if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
   const names = key => {
     const rows = page.locator(`#heritage-tree .tree-name[data-object-resource="${key}"]`);
     return key === "systemes" ? rows.filter({hasText:"SE des Prés"}) : rows;
   };
   if (expandSystem) {
-    await names("systemes").first().locator("..").locator(".tree-toggle").click();
+    const toggle=names("systemes").first().locator("..").locator(".tree-toggle");
+    if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
   }
   const target = names(family).filter({visible:true}).nth(index);
   await expect(target).toBeVisible();
   const id = await target.getAttribute("data-object-id");
   const received = page.waitForResponse(response => statisticResponse(response) &&
     response.request().postDataJSON()?.patrimoine?.id === id);
-  await target.locator("..").locator(".tree-statistics").click();
-  const response = await received;
+  await target.click();
+  await received;
+  const stats = page.waitForResponse(response => statisticResponse(response) && response.request().postDataJSON()?.patrimoine?.id === id);
+  await page.getByRole("button",{name:"Statistiques de ce patrimoine",exact:true}).click();
+  const response = await stats;
   expect(response.status()).toBe(200);
   const payload = await response.json();
   await expect(page.locator("#statistics-perimeter")).toHaveText(payload.patrimoine.libelle);
@@ -58,13 +65,69 @@ async function visibleCount(page, family, number) {
     new Intl.NumberFormat("fr-FR").format(number));
 }
 
+async function theme(page,value) {
+  await page.locator("#open-interface-settings").click();
+  await page.locator("#interface-theme").selectOption(value);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-theme",value);
+  const card = metric(page,"desordres");
+  await expect.poll(() => card.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(value === "dark" ? "rgb(24, 38, 35)" : "rgb(255, 255, 255)");
+}
+
+async function capturePage(page,info,name) {
+  // Étendre verticalement le viewport sans changer sa largeur ni masquer les panneaux réels.
+  const viewport = page.viewportSize();
+  const height = await page.locator("#data-statistics-view").evaluate(el => {
+    el.scrollTop = 0;
+    return Math.ceil(el.getBoundingClientRect().top + el.scrollHeight);
+  });
+  try {
+    await page.setViewportSize({width:viewport.width,height:Math.max(viewport.height,height)});
+    await expect(page).toHaveURL(/\/base(?:[?#]|$)/);
+    await page.screenshot({path:info.outputPath(name+".png"),animations:"disabled",timeout:15000});
+  } finally { await page.setViewportSize(viewport); }
+}
+
+async function checkDistributions(page,payload) {
+  for (const [key,items] of Object.entries(payload.repartitions)) {
+    if (!items.length) continue;
+    const chart = page.locator(`[data-distribution="${key}"]`);
+    await expect(chart).toBeVisible();
+    const actual = await chart.locator("[data-count]").evaluateAll(rows => rows.map(row => ({
+      id:row.dataset.category || null,effectif:Number(row.dataset.count),label:row.querySelector(".statistics-chart-label").textContent,
+    })));
+    const expected = items.map(item => ({id:item.id === "jamais_observe" && key === "desordres.urgence_actuelle" ? null : item.id,
+      effectif:item.effectif,label:item.id === "jamais_observe" && key === "desordres.urgence_actuelle" ? "Sans observation" : item.libelle}));
+    if (key === "desordres.urgence_actuelle") {
+      const levels = await page.evaluate(() => DisorderUrgencyStyle.LEVELS.map(({id,label}) => ({id,label,effectif:0})));
+      expected.push(...levels.filter(level => !expected.some(row => row.id === level.id)));
+      const swatches = await chart.locator("[data-count]").evaluateAll(rows => rows.map(row => ({
+        id:row.dataset.category || null, color:row.querySelector(".statistics-swatch").style.backgroundColor,
+      })));
+      const colors = await page.evaluate(() => DisorderUrgencyStyle.LEVELS.map(level => {
+        const swatch = document.createElement("span"); swatch.style.backgroundColor = level.color;
+        return {id:level.id,color:swatch.style.backgroundColor};
+      }));
+      expect(swatches).toEqual(colors);
+    }
+    const order = rows => rows.sort((a,b) => a.label.localeCompare(b.label,"fr"));
+    expect(order(actual)).toEqual(order(expected));
+    const source = key.split(".")[0];
+    expect(actual.reduce((sum,row) => sum + row.effectif,0)).toBe(payload.effectifs[source]);
+    if (await chart.locator(".statistics-ring").count()) {
+      await expect(chart.locator(".statistics-ring-total")).toHaveText(new Intl.NumberFormat("fr-FR").format(payload.effectifs[source]));
+      expect(await chart.locator(".statistics-ring").evaluate(el=>getComputedStyle(el).backgroundImage)).toContain("conic-gradient");
+    }
+  }
+}
+
 test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs ouvrent les Vues filtrées", async ({
   page, context, baseURL,
 }, info) => {
-  await context.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  await context.route(url => url.origin !== new URL(baseURL).origin, route => route.abort());
   try {
     await page.setViewportSize({width:1440,height:1000});
-    const global = page.waitForResponse(statisticResponse);
+    const global = page.waitForResponse(statisticResponse,{timeout:45000});
     await login(page,"lecteur");
     const {effectifs} = await (await global).json();
     await expect(metric(page,"bassin_hydrographique")).toBeVisible();
@@ -72,12 +135,26 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await visibleCount(page,"communes",effectifs.communes);
     await visibleCount(page,"observations",effectifs.observations);
     await expect(metric(page,"stockages_ha")).toHaveText(/ha.*m².*km²/);
-    await page.screenshot({path:info.outputPath("statistiques-globales.png")});
+    await expect(metric(page,"quantites_declarees")).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Prestations par année de début"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Dernière urgence des désordres"})).toBeVisible();
+    await checkDistributions(page,await (await global).json());
+    await capturePage(page,info,"statistiques-globales-clair");
+    await page.locator('[data-chart-family="desordres"]').screenshot({path:info.outputPath("desordres-clair.png")});
+    await theme(page,"dark");
+    await capturePage(page,info,"statistiques-globales-sombre");
+    await page.locator('[data-chart-family="desordres"]').screenshot({path:info.outputPath("desordres-sombre.png")});
+    await theme(page,"light");
+    await expect(page.locator("#statistics-perimeter")).toHaveText("Ensemble du territoire");
 
     const system = await chooseScope(page,"systemes");
     await expect(metric(page,"contour_administratif")).toHaveCount(0);
     await visibleCount(page,"digues",system.payload.effectifs.digues);
-    await page.screenshot({path:info.outputPath("statistiques-systeme.png")});
+    await checkDistributions(page,system.payload);
+    await capturePage(page,info,"statistiques-systeme");
+    await theme(page,"dark");
+    await expect(page.locator("#statistics-perimeter")).toHaveText(system.payload.patrimoine.libelle);
+    await theme(page,"light");
     const archive = system.payload.effectifs.desordres_actifs > 0 ? "actifs" : "archives";
     const count = system.payload.effectifs[`desordres_${archive}`];
     expect(count).toBeGreaterThan(0);
@@ -90,10 +167,11 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     expect(response.request().postDataJSON().archive).toBe(archive);
     expect(view.total).toBe(count);
     await expect(page.locator("#data-view-perimeter-label")).toHaveText(system.payload.patrimoine.libelle);
-    await expect(page.locator("#view-filters [name=archive]")).toHaveValue(archive);
+    await expect(page.locator("#view-active")).toContainText(archive === "actifs" ? "Actifs" : "Archivés");
     await expect(page.locator("#data-view-result-status")).toHaveText(new RegExp(`sur ${count}$`));
     await page.screenshot({path:info.outputPath("vues-desordres-perimetre.png")});
-    for (const kind of ["csv","gpkg"]) {
+    await expect(page.locator("#data-view-export-bar button:visible")).toHaveCount(1);
+    for (const kind of [view.export_format]) {
       const exported = page.waitForRequest(request => request.url().endsWith("/api/data/export-" + kind));
       const download = page.waitForEvent("download");
       await page.locator("#data-view-export-"+kind).click();
@@ -109,22 +187,25 @@ test("les quatre périmètres utilisent le panneau Patrimoine et les compteurs o
     await chooseScope(page,"digues",{expandSystem:true});
     await expect(metric(page,"digues_km")).toBeVisible();
     await returnGlobal(page);
-    await chooseScope(page,"sites_terrestres");
-    await expect(metric(page,"sites_terrestres")).toBeVisible();
+    await chooseScope(page,"milieux_naturels");
+    await expect(metric(page,"milieux_naturels")).toBeVisible();
     await returnGlobal(page);
 
     await page.setViewportSize({width:740,height:900});
-    await chooseScope(page,"ah");
+    const ah = await chooseScope(page,"ah");
+    await checkDistributions(page,ah.payload);
     await expect(metric(page,"stockages_ha")).toBeVisible();
     await expect(metric(page,"communes")).toHaveCount(0);
     expect(await page.locator("#data-statistics-view").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect.poll(() => page.evaluate(() =>
       document.querySelector("#family-statistics").getBoundingClientRect().left >
       document.querySelector("#toggle-heritage").getBoundingClientRect().right)).toBe(true);
-    await page.screenshot({path:info.outputPath("statistiques-ah-ecran-etroit.png")});
+    await capturePage(page,info,"statistiques-ah-ecran-etroit");
+    await page.setViewportSize({width:1440,height:1000});
+    await capturePage(page,info,"statistiques-ah");
     await returnGlobal(page);
     await page.getByRole("button",{name:"Outils",exact:true}).click();
-    await page.getByRole("menuitem",{name:"Éditer un rapport",exact:true}).click();
+    await page.getByRole("menuitem",{name:"Éditer un rapport…",exact:true}).click();
     const report = page.getByRole("dialog",{name:"Éditer un rapport"});
     await expect(report.locator("[data-report-family]")).toHaveValue("prestations");
     await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
@@ -240,7 +321,7 @@ test("création, géométrie, rattachement et suppression d’un stockage actual
     expect(destination).toBeTruthy();
     await page.bringToFront();
 
-    extra = (await mutate(null,{ah_id:scope.id,designation:"Stockage de qualification",geom:original})).id;
+    extra = (await mutate(null,{ah_id:scope.id,designation:"Stockage de qualification",date_debut:"2024-01-01",geom:original})).id;
     await visibleCount(page,"ah_stockage",baseline+1);
     const doubled = await metric(page,"stockages_ha").locator("dd").first().textContent();
     expect(doubled).not.toBe(surface);
@@ -268,4 +349,43 @@ test("création, géométrie, rattachement et suppression d’un stockage actual
     await closeTestSession({context:writerContext,baseURL});
     await writerContext.close();
   }
+});
+
+
+test("statistiques vides et libellés longs, sans débordement à la largeur minimale",async ({page,context,baseURL},info) => {
+  let empty = true;
+  await page.route("**/api/base/statistiques",async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    for (const key of Object.keys(data.effectifs)) data.effectifs[key] = 0;
+    for (const key of Object.keys(data.mesures)) data.mesures[key] = key === "quantites_declarees" ? [] : 0;
+    for (const key of Object.keys(data.repartitions)) data.repartitions[key] = [];
+    for (const key of Object.keys(data.territoire || {})) data.territoire[key] = null;
+    if (!empty) {
+      data.effectifs.desordres = 1;
+      data.effectifs.desordres_actifs = 1;
+      data.repartitions["desordres.type_desordre"] = [{id:"temoin",libelle:"Libellé de qualification particulièrement long concernant un désordre observé sur plusieurs éléments du patrimoine hydraulique",effectif:1}];
+      data.mesures.digues_km = 0.0007;
+      data.mesures.stockages_ha = 0.00001;
+      data.mesures.stockages_m2 = 0.1;
+      data.mesures.stockages_km2 = 0.0000001;
+    }
+    await route.fulfill({response,json:data});
+  });
+  try {
+    await page.setViewportSize({width:1440,height:1000});
+    await login(page,"lecteur");
+    await expect(metric(page,"desordres").locator("dd")).toHaveText("0");
+    await expect(page.getByText("Aucune donnée de suivi ou d’intervention dans ce périmètre.")).toBeVisible();
+    await capturePage(page,info,"statistiques-sans-donnees");
+    empty = false;
+    await page.setViewportSize({width:700,height:900});
+    await page.reload();
+    await expect(page.locator('[data-distribution="desordres.type_desordre"]')).toBeVisible({timeout:30000});
+    await expect(metric(page,"digues_km").locator("dd").first()).toHaveText("1 m");
+    await expect(metric(page,"stockages_ha").locator("dd").first()).toHaveText("< 1 m²");
+    await expect.poll(()=>page.locator("#data-statistics-view").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(page.locator(".statistics-chart-label")).toContainText("Libellé de qualification particulièrement long");
+    await capturePage(page,info,"statistiques-libelle-long-700px");
+  } finally { await closeTestSession({context,baseURL}); }
 });

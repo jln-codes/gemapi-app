@@ -49,7 +49,7 @@ test('Leaflet places full Float32 pixels, recolors in memory and rejects stale v
     tiles: ['/basemap/test/{z}/{x}/{y}.png'], maxzoom: 19, attribution: 'Fond de test',
   } }));
   await page.route('**/basemap/test/**', route => route.fulfill({ body: tinyPng, contentType: 'image/png' }));
-  await page.route('**/lidar/policy*',route=>route.fulfill({json:{contract_version:1,buffer_m:25,policy_version:1}}));
+  await page.route('**/lidar/policy*',route=>route.fulfill({json:{contract_version:1,buffer_m:0,policy_version:2}}));
   await page.route('**/lidar/masks/v1*', route => route.fulfill({ json: mask }));
   await page.route('**/lidar/blocks/v1/plan*', async route => {
     plans++;
@@ -60,7 +60,7 @@ test('Leaflet places full Float32 pixels, recolors in memory and rejects stale v
     const request = route.request().postDataJSON();
     const visible = request.vue.bbox[0] < west + 128 && request.vue.bbox[2] > west + 128 &&
       request.vue.bbox[1] < south + 128 && request.vue.bbox[3] > south + 128;
-    await route.fulfill({ json: { version: 'LIDAR_DISTRIBUTION_V2',policy_version:1,buffer_m:25,
+    await route.fulfill({ json: { version: 'LIDAR_DISTRIBUTION_V2',policy_version:2,buffer_m:0,
       grid_id: 'epsg2154-050cm-512-v1', crs: 'EPSG:2154', blocks: visible ? [block] : [],
       mask: {type:'MultiPolygon',coordinates:[[[[west,south],[west+256,south],[west+256,south+256],[west,south+256],[west,south]]]]},
       ensembles: [{ type: 'SE', id: UUID.se, status: 'READY', diagnostics: [] }] } });

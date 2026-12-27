@@ -22,7 +22,7 @@ test("Montagny — consultation de la Sévenne sur Carte et des cinq sites dans 
     await page.screenshot({path: info.outputPath("carte-sevenne.png")});
   await page.goto("/base");
   await page.locator("#toggle-views").click();
-  await page.locator("#data-view-root").selectOption("sites_terrestres");
+  await page.locator("#data-view-root").selectOption("milieux_naturels");
   const rows = page.locator("#data-view-result-body tr");
   const montagnySites = [
     "Bois de la Grande Rosière",

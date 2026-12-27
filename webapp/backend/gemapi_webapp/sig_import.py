@@ -22,11 +22,11 @@ TERRITORIES = {"communes": "communes", "contour_administratif": "administratif",
                "bassin_hydrographique": "bassin"}
 STAGES = (
     tuple(TERRITORIES),
-    ("cours_eau", "systemes", "ah", "sites_terrestres"),
+    ("cours_eau", "systemes", "ah", "milieux_naturels"),
     ("digues", "ah_ouvrage", "ah_sections", "ah_stockage"),
     ("troncons_virtuels",),
     ("parties_physiques", "structures_constitutives", "equipements_mesure",
-     "ouvrages_particuliers", "ouvrages_hydrauliques", "cheminements", "vegetation"),
+     "ouvrages_particuliers", "ouvrages_hydrauliques", "cheminements", "vegetation", "reseaux_equipements"),
 )
 FAMILIES_SIG = {key: stage for stage, keys in enumerate(STAGES,1) for key in keys}
 CASTS = {"uuid": "uuid", "text": "text", "int4": "integer", "int2": "smallint",
@@ -89,7 +89,7 @@ def descriptor(db, key):
     if key == "troncons_virtuels":
         geom = None
     shapes = editing.ALLOWED_SHAPES.get(key,())
-    fields = [field for field in editing.describe(db,key) if field["name"] != geom]
+    fields = [field for field in editing.describe(db,key) if field["name"] not in (geom, "valid")]
     fields.insert(0, {"name":"id","label":"UUID source","type":"uuid","required":False,"reference":None})
     return fields, geom, shapes
 
@@ -130,7 +130,8 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
             raise TerritoireImportError("Choisissez une couche du GeoPackage.")
         layer = dataset.GetLayerByName(selection.couche)
         schema, spatial = layer_schema(layer,ogr)
-        if bool(geom) != spatial:
+        optional = selection.famille in ("systemes", "ah")
+        if bool(geom) != spatial and not (optional and not spatial):
             raise TerritoireImportError("Choisissez une couche spatiale ou attributaire compatible avec la cible.")
         if layer.GetFeatureCount() > MAX_ROWS:
             raise TerritoireImportError(f"La couche dépasse {MAX_ROWS} lignes.")
@@ -146,8 +147,8 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
                    if field["required"] and "default" not in field and name not in mapped]
         if missing:
             raise TerritoireImportError("Correspondances obligatoires manquantes : " + ", ".join(missing))
-        source_srid = layer_crs(layer) if geom else None
-        transform = transform_layer(layer,srid,osr) if geom else None
+        source_srid = layer_crs(layer) if spatial else None
+        transform = transform_layer(layer,srid,osr) if spatial else None
         rows, total, points = [], 0, 0
         for line, feature in enumerate(layer,1):
             total = line
@@ -163,8 +164,11 @@ def read_features(payload, selection, descriptors, geom, shapes, srid, reject):
                         reject(line,"Valeur obligatoire.",name)
                 except (TypeError, ValueError, OverflowError):
                     reject(line,"Valeur invalide pour le champ.",name)
-            if geom:
+            if geom and spatial:
                 shape = feature.GetGeometryRef()
+                if optional and shape is None:
+                    rows.append(record)
+                    continue
                 if shape:
                     points += vertices(shape)
                     if points > MAX_VERTICES:
@@ -240,7 +244,9 @@ def _check_constraints(db,key,rows,reject,invalid):
     constraint_fields = {check["conname"]:check["champs"] for check in checks}
     for row in results:
         for constraint in row["violations"]:
-            reject(positions[row["id"]],f"Contrainte métier « {constraint} ».",*constraint_fields[constraint])
+            message = ("La date de fin doit être supérieure ou égale à la date de début."
+                       if constraint.endswith("_periode") else f"Contrainte métier « {constraint} ».")
+            reject(positions[row["id"]], message, *constraint_fields[constraint])
 
 
 def _check_troncons(db,rows,reject,invalid):
@@ -250,22 +256,24 @@ def _check_troncons(db,rows,reject,invalid):
     positions = {row["id"]: i for i,row in enumerate(rows,1) if i not in invalid}
     results = db.rows(f"""
         WITH candidats AS (
-            SELECT t.*,max(fin_m) OVER (PARTITION BY digue_id ORDER BY debut_m,id
-                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS precedent
+            SELECT t.*, count(*) OVER (PARTITION BY digue_id,debut_m) AS occurrences,
+                   min(debut_m) OVER (PARTITION BY digue_id) AS premier
             FROM {_recordset(db,'troncons_virtuels')} t
         )
-        SELECT c.id::text AS id, c.fin_m > ST_Length(d.geom) AS hors_tracé,
-               coalesce(c.precedent>c.debut_m,false) OR EXISTS (
-                 SELECT FROM {table(db,'troncons_virtuels')} t
-                 WHERE t.digue_id=c.digue_id AND c.fin_m>t.debut_m AND c.debut_m<t.fin_m
-               ) AS chevauchement
+        SELECT c.id::text AS id, c.debut_m<0 OR c.debut_m>=ST_Length(d.geom) AS hors_tracé,
+               c.occurrences>1 OR EXISTS (SELECT FROM {table(db,'troncons_virtuels')} t
+                 WHERE t.digue_id=c.digue_id AND c.debut_m=t.debut_m) AS doublon,
+               c.premier<>0 AND NOT EXISTS (SELECT FROM {table(db,'troncons_virtuels')} t
+                 WHERE t.digue_id=c.digue_id AND t.debut_m=0) AS sans_origine
         FROM candidats c JOIN {table(db,'digues')} d ON c.digue_id=d.id
     """,(Jsonb(candidates),))
     for row in results:
         if row["hors_tracé"]:
-            reject(positions[row["id"]],"Le tronçon dépasse la longueur du tracé.","fin_m")
-        if row["chevauchement"]:
-            reject(positions[row["id"]],"Chevauchement de tronçons sur la même digue.","debut_m","fin_m")
+            reject(positions[row["id"]],"Le tronçon dépasse la longueur du tracé.","debut_m")
+        if row["sans_origine"]:
+            reject(positions[row["id"]],"Première borne obligatoire à zéro.","debut_m")
+        if row["doublon"]:
+            reject(positions[row["id"]],"Borne déjà présente sur la même digue.","debut_m")
 
 
 def validate(db,payload,selection,format_source="gpkg"):
@@ -380,6 +388,7 @@ def apply(db, preview, rows, pinned):
             if "nom" in rows[0]:
                 db.db.execute(f"UPDATE {table(db,key)} SET nom=%s WHERE id=1",(rows[0]["nom"],))
         return {"effectif":result["effectif"],"precedent":result["precedent"],"identites":ids}
+    db.db.execute("SET LOCAL gemapi.contexte_creation = 'reprise'")
     fields, geom, _ = descriptor(db,key)
     columns = ["id", *[field["name"] for field in fields
                        if field["name"] != "id" and field["name"] in preview["champs"]]]
@@ -387,9 +396,6 @@ def apply(db, preview, rows, pinned):
     if geom:
         columns.append(geom)
         expressions.append(f"ST_SetSRID(t.{quote_identifier(geom)},{db.crs.srid})")
-    if key == "ah_sections":
-        columns.extend(("valide_par","date_validation"))
-        expressions.extend(("session_user","statement_timestamp()"))
     result = db.rows(f"INSERT INTO {table(db,key)} ({','.join(map(quote_identifier,columns))}) "
                      f"SELECT {','.join(expressions)} FROM {_recordset(db,key)} t RETURNING id::text AS id",
                      (Jsonb(rows),))

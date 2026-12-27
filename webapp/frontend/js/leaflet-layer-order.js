@@ -1,9 +1,9 @@
 /* Canonical Leaflet pane order shared by Carte and its PWA runtime. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === "object" && module.exports ? require("./cartographic-charter-data.js") : root.CartographicCharter);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.LeafletLayerOrder = api;
-})(globalThis, function () {
+})(globalThis, function (charter) {
   "use strict";
 
   const PANES = Object.freeze({
@@ -16,18 +16,35 @@
     TERRITORY_FILL: Object.freeze({ name: "territory-fill", zIndex: 355, pointerEvents: "none" }),
     TERRITORY_OUTLINE: Object.freeze({ name: "territory-outline", zIndex: 360, pointerEvents: "none" }),
     TERRITORY_ADMIN_OUTLINE: Object.freeze({ name: "territory-admin-outline", zIndex: 365, pointerEvents: "none" }),
-    BUSINESS_VECTORS: Object.freeze({ name: "overlayPane", zIndex: 400, pointerEvents: "auto", builtIn: true }),
-    BUSINESS_MARKERS: Object.freeze({ name: "markerPane", zIndex: 600, pointerEvents: "auto", builtIn: true }),
+    BUSINESS_VECTORS: Object.freeze({ name: "overlayPane", zIndex: 606, pointerEvents: "auto", builtIn: true }),
+    BUSINESS_MARKERS: Object.freeze({ name: "markerPane", zIndex: 608, pointerEvents: "auto", builtIn: true }),
+    LABELS: Object.freeze({name:"gemapi-labels", zIndex:604, pointerEvents:"none"}),
+    SELECTION: Object.freeze({name:"gemapi-selection", zIndex:610, pointerEvents:"none"}),
     USER_POSITION: Object.freeze({ name: "user-position", zIndex: 650, pointerEvents: "none" }),
     MAP_CANDIDATE: Object.freeze({ name: "map-candidate", zIndex: 660, pointerEvents: "none" }),
     POPUPS: Object.freeze({ name: "popupPane", zIndex: 700, pointerEvents: "auto", builtIn: true }),
   });
 
+  const layers = new Map();
+  const territory = {communes:PANES.TERRITORY_COMMUNES, bassin_hydrographique:PANES.TERRITORY_OUTLINE,
+    contour_administratif:PANES.TERRITORY_ADMIN_OUTLINE};
+  for (const [index,level] of charter.render_order.levels.entries()) {
+    for (const key of level.families || []) {
+      layers.set(`${key}/${level.geometry}`, territory[key] || Object.freeze({name:"gemapi-"+level.id,zIndex:380+index*5,pointerEvents:"auto"}));
+    }
+  }
+  function paneFor(key, type) {
+    const dimension = type.replace(/^Multi/, "").replace("LineString", "Line");
+    const pane = layers.get(`${key}/${dimension}`);
+    if (!pane) throw new Error(`Pane de la charte absent : ${key}/${dimension}`);
+    return pane.name;
+  }
+
   function install(map) {
     if (!map || typeof map.getPane !== "function" || typeof map.createPane !== "function") {
       throw new TypeError("Une carte Leaflet est requise pour installer l'ordre des couches.");
     }
-    for (const definition of Object.values(PANES)) {
+    for (const definition of [...new Set([...Object.values(PANES),...layers.values()])]) {
       let pane = map.getPane(definition.name);
       if (!pane) {
         if (definition.builtIn) {
@@ -41,5 +58,5 @@
     return PANES;
   }
 
-  return { PANES, install };
+  return { PANES, install, paneFor, layers };
 });

@@ -1,5 +1,5 @@
 """Recette Chromium sur boucle locale avec la base éphémère des tests HTTP."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 import os
 from pathlib import Path
 import socket
@@ -43,31 +43,31 @@ def prepare_base_fiches_fixture():
         VALUES ('00000000-0000-4000-8000-000000000810','Désordre de qualification',
                 DATE '2024-01-01', DATE '2024-12-31', TRUE, 'Commentaire de qualification',(SELECT id FROM digues ORDER BY id LIMIT 1),
                 (SELECT ST_StartPoint(geom) FROM digues ORDER BY id LIMIT 1));
-        INSERT INTO observations(id,desordre_id,date_observation,designation,evolution,suite,valid)
+        INSERT INTO observations(id,desordre_id,date_observation,designation,commentaire,valid)
         VALUES ('00000000-0000-4000-8000-000000000811','00000000-0000-4000-8000-000000000810',
-                DATE '2024-12-21','Suivi récent','Évolution renseignée','Contrôle',TRUE),
+                DATE '2024-12-21','Suivi récent','Évolution renseignée · Contrôle',TRUE),
                ('00000000-0000-4000-8000-000000000812','00000000-0000-4000-8000-000000000810',
-                DATE '2024-12-20','Suivi précédent',NULL,NULL,FALSE);
+                DATE '2024-12-20','Suivi précédent',NULL,FALSE);
         INSERT INTO observations(desordre_id,date_observation,designation)
         SELECT '00000000-0000-4000-8000-000000000810',DATE '2024-11-30'-n,'Historique '||n
         FROM generate_series(1,22) n;
-        INSERT INTO photos(observation_id,designation,storage_key,ordre,date_photo) VALUES
-         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',1,DATE '2024-12-21'),
-         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',2,NULL),
-         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',1,DATE '2024-12-23'),
-         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',2,DATE '2024-12-20');
+        INSERT INTO photos(observation_id,designation,storage_key,date_photo) VALUES
+         ('00000000-0000-4000-8000-000000000811','Vue récente A','photos/recette-recent-a.jpg',DATE '2024-12-22'),
+         ('00000000-0000-4000-8000-000000000811','Vue récente B','photos/recette-recent-b.jpg',NULL),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente A','photos/recette-precedent-a.jpg',DATE '2024-12-23'),
+         ('00000000-0000-4000-8000-000000000812','Vue précédente indisponible','photos/recette-absente.jpg',DATE '2024-12-20');
         INSERT INTO photos(observation_id,designation,date_photo)
         SELECT o.id,'Archive '||n,DATE '2024-10-01'-n FROM observations o CROSS JOIN generate_series(1,18) n
         WHERE o.desordre_id='00000000-0000-4000-8000-000000000810' AND o.designation='Historique 22';
-        INSERT INTO sites_terrestres(id,designation,geom)
-        SELECT '00000000-0000-4000-8000-000000000813','Site de qualification',geom FROM sites_terrestres ORDER BY id LIMIT 1;
-        INSERT INTO sites_terrestres(id,designation,geom)
-        SELECT '00000000-0000-4000-8000-000000000814','Site sans observation',geom FROM sites_terrestres ORDER BY id LIMIT 1;
-        INSERT INTO observations(site_terrestre_id,date_observation,designation)
+        INSERT INTO milieux_naturels(date_debut,id,designation,geom)
+        SELECT '2024-01-01','00000000-0000-4000-8000-000000000813','Site de qualification',geom FROM milieux_naturels ORDER BY id LIMIT 1;
+        INSERT INTO milieux_naturels(date_debut,id,designation,geom)
+        SELECT '2024-01-01','00000000-0000-4000-8000-000000000814','Site sans observation',geom FROM milieux_naturels ORDER BY id LIMIT 1;
+        INSERT INTO observations(milieu_naturel_id,date_observation,designation)
         VALUES ('00000000-0000-4000-8000-000000000813',DATE '2024-12-15','Observation directe du site');
-        INSERT INTO sites_terrestres(id,designation,geom)
-        SELECT '00000000-0000-4000-8000-000000000815','Site photographié',geom FROM sites_terrestres ORDER BY id LIMIT 1;
-        INSERT INTO observations(id,site_terrestre_id,date_observation,designation)
+        INSERT INTO milieux_naturels(date_debut,id,designation,geom)
+        SELECT '2024-01-01','00000000-0000-4000-8000-000000000815','Site photographié',geom FROM milieux_naturels ORDER BY id LIMIT 1;
+        INSERT INTO observations(id,milieu_naturel_id,date_observation,designation)
         VALUES ('00000000-0000-4000-8000-000000000816','00000000-0000-4000-8000-000000000815',DATE '2024-11-15','Visite du site');
         INSERT INTO photos(observation_id,designation,storage_key)
         VALUES ('00000000-0000-4000-8000-000000000816','Vue du site','photos/recette-site.jpg');"""
@@ -82,6 +82,54 @@ def main():
                 INSERT INTO observations(digue_id,date_observation,designation)
                 SELECT (SELECT id FROM digues ORDER BY id LIMIT 1),CURRENT_DATE,'Visite témoin ' || n
                 FROM generate_series(1,360) n
+            """)
+        if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
+            Fixture.admin.execute("""
+                INSERT INTO digues(date_debut,id,designation,geom,systeme_endiguement_id)
+                SELECT '2024-01-01','00000000-0000-4000-8000-000000000910','Digue PG03',geom,systeme_endiguement_id
+                FROM digues ORDER BY id LIMIT 1;
+                INSERT INTO desordres(date_debut,id,digue_id,designation,geometry,type_desordre_id)
+                SELECT '2024-01-01',('00000000-0000-4000-8000-0000000009'||n)::uuid,id,'Témoin PG03 '||n,
+                       ST_StartPoint(geom),'RefTypeDesordre:99'
+                FROM digues CROSS JOIN generate_series(11,65) n WHERE designation='Digue PG03';
+                INSERT INTO observations(desordre_id,date_observation,urgence_id)
+                VALUES ('00000000-0000-4000-8000-000000000912',CURRENT_DATE,'RefUrgence:4');
+                INSERT INTO reseaux_equipements(date_debut,digue_id,nature_id,service_id,implantation_id,geometry)
+                SELECT '2024-01-01',d.id,r.nature_id,r.service_id,r.implantation_id,d.geom
+                FROM digues d CROSS JOIN reseaux_equipements r WHERE d.designation='Digue PG03' LIMIT 1;
+                INSERT INTO prestations(id,digue_id,designation,type_prestation_id,prestataire_id,
+                    technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT '00000000-0000-4000-8000-000000000970',d.id,'Prestation PG03',p.type_prestation_id,
+                    p.prestataire_id,p.technicien_id,p.statut_id,p.date_debut,p.date_fin,d.geom,'Prestation'
+                FROM digues d CROSS JOIN prestations p WHERE d.designation='Digue PG03' LIMIT 1
+            """)
+        if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
+            Fixture.admin.execute("""
+                INSERT INTO reseaux_equipements(id,date_debut,digue_id,designation,nature_id,service_id,implantation_id,geometry)
+                SELECT '00000000-0000-4000-8000-000000000980','2024-01-01',d.id,'Réseau de surveillance',r.nature_id,
+                    r.service_id,r.implantation_id,d.geom
+                FROM digues d CROSS JOIN reseaux_equipements r WHERE d.designation!='Digue PG03' ORDER BY d.id,r.id LIMIT 1;
+                INSERT INTO desordres(id,date_debut,reseau_equipement_id,designation,commentaire)
+                VALUES ('00000000-0000-4000-8000-000000000981','2024-01-01','00000000-0000-4000-8000-000000000980',
+                    'Dégradation du réseau','Contrôle du raccordement après la crue. Maintenir une surveillance régulière.');
+                INSERT INTO observations(id,reseau_equipement_id,date_observation,designation)
+                VALUES ('00000000-0000-4000-8000-000000000982','00000000-0000-4000-8000-000000000980','2024-10-10','Contrôle périodique');
+                INSERT INTO observations(id,desordre_id,date_observation,designation)
+                VALUES ('00000000-0000-4000-8000-000000000983','00000000-0000-4000-8000-000000000981','2024-10-11','Constat initial'),
+                       ('00000000-0000-4000-8000-000000000984','00000000-0000-4000-8000-000000000981','2024-11-11','Visite de suivi');
+                INSERT INTO prestations(id,reseau_equipement_id,designation,type_prestation_id,prestataire_id,
+                    technicien_id,statut_id,date_debut,date_fin,geom,origine_mesures)
+                SELECT '00000000-0000-4000-8000-000000000985',r.id,'Entretien du réseau',p.type_prestation_id,
+                    p.prestataire_id,p.technicien_id,p.statut_id,p.date_debut,p.date_fin,r.geometry,'Prestation'
+                FROM reseaux_equipements r CROSS JOIN prestations p WHERE r.id='00000000-0000-4000-8000-000000000980' LIMIT 1;
+                INSERT INTO photos(observation_id,designation,storage_key,date_photo)
+                VALUES ('00000000-0000-4000-8000-000000000982','Vue générale','photos/ui01c-1.jpg','2024-10-10'),
+                       ('00000000-0000-4000-8000-000000000982','Accès au réseau','photos/ui01c-2.jpg','2024-10-10'),
+                       ('00000000-0000-4000-8000-000000000983','Constat photographique','photos/ui01c-3.jpg','2024-10-11'),
+                       ('00000000-0000-4000-8000-000000000984','État après intervention','photos/ui01c-4.jpg','2024-11-11');
+                INSERT INTO photos(prestation_id,designation,storage_key,date_photo)
+                VALUES ('00000000-0000-4000-8000-000000000985','Entretien réalisé','photos/ui01c-5.jpg','2024-11-12'),
+                       ('00000000-0000-4000-8000-000000000985','Détail de l’intervention','photos/ui01c-6.jpg','2024-11-12');
             """)
         if os.getenv("GEMAPI_TEST_CADRAGE"):
             prepare_camera_fixture()
@@ -98,7 +146,7 @@ def main():
         for user, group in zip(("lecteur", "prestataire", "gestion"), GROUPS):
             Fixture.admin.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} IN ROLE {}").format(
                 sql.Identifier(user), sql.Literal(Fixture.password), sql.Identifier(group)))
-        with closing(socket.socket()) as listener, tempfile.TemporaryDirectory(prefix="gemapi-browser-") as folder:
+        with closing(socket.socket()) as listener, tempfile.TemporaryDirectory(prefix="gemapi-browser-") as folder, ExitStack() as stack:
             listener.bind(("127.0.0.1",0))
             listener.listen()
             port=listener.getsockname()[1]
@@ -106,14 +154,49 @@ def main():
             media = Path(folder) / "medias"
             media.mkdir()
             install_photos(ROOT / "demo/photos", media / "photos", seed=True)
+            if any(name.endswith("gemapi-pg03.spec.js") for name in sys.argv[1:]):
+                from shutil import copyfile
+                sources = sorted((ROOT / "demo" / "photos").glob("photo_*.jpg"))
+                for index in range(1,7):
+                    copyfile(sources[(index-1) % len(sources)],media / "photos" / f"ui01c-{index}.jpg")
             if os.getenv("GEMAPI_TEST_BASE_FICHES"):
-                source = sorted((ROOT / "demo" / "photos").glob("*.jpg"))[0]
+                source = sorted((ROOT / "demo" / "photos").glob("photo_*.jpg"))[0]
                 with Image.open(source) as picture:
                     for suffix, size in (("recent-a", (1600, 900)), ("recent-b", (900, 1600)),
                                          ("precedent-a", (1200, 1200)), ("site", (900, 1600))):
                         ImageOps.fit(picture, size).save(media / "photos" / f"recette-{suffix}.jpg")
             env=dict(os.environ,MEDIA_ROOT=str(media),AUTH_ORIGIN=origin,AUTH_ATTEMPTS_PER_MINUTE="100",GEMAPI_E2E_URL=origin,
-                     GEMAPI_TEST_PASSWORD=Fixture.password)
+                     GEMAPI_TEST_PASSWORD=Fixture.password,
+                     ENVIRONMENT_CACHE_ROOT=str(Path(folder)/"environment"))
+            if any(name.endswith("gemapi-fonds-terrain.spec.js") for name in sys.argv[1:]):
+                # Emprise de qualification bornée, sans modifier Montagny distribué.
+                Fixture.admin.execute("""UPDATE contour_administratif
+                    SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,800800,6500800,2154));
+                    INSERT INTO systemes(designation,date_debut,geom)
+                    VALUES('SE témoin fonds','2024-01-01',ST_Multi(ST_MakeEnvelope(800350,6500350,800450,6500450,2154)))""")
+                lon,lat=Fixture.admin.execute("SELECT ST_X(g),ST_Y(g) FROM (SELECT ST_Transform(ST_SetSRID(ST_Point(800400,6500400),2154),4326) g) q").fetchone()
+                env.update(GEMAPI_TEST_FONDS_POSITION=f"{lat},{lon}")
+            diagnostic_fixture = any(name.endswith("gemapi-diagnostic.spec.js") for name in sys.argv[1:])
+            if diagnostic_fixture:
+                # Only the diagnostic witness changes the extent scenario.
+                Fixture.admin.execute("""UPDATE systemes SET geom=NULL; UPDATE ah SET geom=NULL;
+                    UPDATE systemes SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,803600,6500010,2154))
+                    WHERE id=(SELECT id FROM systemes LIMIT 1)""")
+            if diagnostic_fixture or any(name.endswith("gemapi-cartographie-charte.spec.js") for name in sys.argv[1:]):
+                cache = Path(folder)/"cache"
+                cache.mkdir()
+                token = "qualification-lidar-interne-" + str(uuid4())
+                renderer = subprocess.Popen(["node", str(ROOT/"tests/fixtures/lidar-preload-server.mjs"),str(cache),token],
+                                           stdout=subprocess.PIPE,text=True,cwd=ROOT)
+                stack.callback(renderer.wait,15)
+                stack.callback(renderer.terminate)
+                stack.callback(renderer.stdout.close)
+                renderer_port = int(renderer.stdout.readline())
+                env.update(BASEMAP_RASTER_URL=f"http://127.0.0.1:{renderer_port}",BASEMAP_ADMIN_TOKEN=token,
+                           LIDAR_INTERNAL_TOKEN=token,ENVIRONMENT_CACHE_ROOT=str(Path(folder)/"environment"),
+                           GEMAPI_DIAGNOSTIC_READERS='["lecteur","gestion"]',GEMAPI_LIDAR_OPERATORS='["gestion"]',
+                           GEMAPI_LIDAR_CONTROLLERS='["gestion"]',
+                           GEMAPI_TEST_LIDAR_REQUESTS=str(cache/"fixture-requests.log"))
             if any(name.endswith("gemapi-import-sig.spec.js") for name in sys.argv[1:]):
                 from osgeo import ogr
                 from test_import_sig import gpkg, LINE
@@ -124,8 +207,8 @@ def main():
                     "FROM cours_eau ORDER BY id"
                 )
                 gpkg(witness, [
-                    ("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium","id":system},None)]),
-                    ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium",
+                    ("systemes",ogr.wkbNone,[({"designation":"Système importé dans Chromium","id":system,"date_debut":"2024-01-01"},None)]),
+                    ("digues",ogr.wkbLineString,[({"designation":"Digue importée dans Chromium","date_debut":"2024-01-01",
                                                  "parent":system,"parent_absent":uuid4()},LINE)]),
                     ("cours_eau",ogr.wkbMultiLineString,[
                         ({"designation":name,"type_ecoulement":kind,"direction":direction,"source":source},wkt)

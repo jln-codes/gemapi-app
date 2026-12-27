@@ -9,12 +9,7 @@ patterns = {
     "frontend": "webapp/tests/test_*.js",
     "basemap": "services/plan-ign-raster/*.test.mjs",
 }
-missing = "Cannot find module '../backend/gemapi_webapp/admin_assets/basemap-caches.js'"
 known = {
-    "admin cache description renders one table for any catalogue size and no quota controls": missing,
-    "cache lifecycle aborts, coalesces refresh and ignores stale responses on reentry": missing,
-    "les sections sont fermées et leur ordre est immuable": "+   'technical'",
-    "every level A editor supplies the exact Observation parent and UUID": "- 'mobilier'",
     "a cold desktop view fits the default queue while overload stays bounded": "8 !== 4",
 }
 files = sorted(Path.cwd().glob(patterns[suite]))

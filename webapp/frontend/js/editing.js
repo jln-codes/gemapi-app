@@ -5,6 +5,8 @@
   const capabilities = new Map();
   // Brouillons de l’onglet en mémoire. Le serveur rattache la reprise à un rôle PostgreSQL authentifié.
   const drafts = new Map();
+  // Intentions connectées de cet onglet. La file durable terrain garde son propre cycle de vie.
+  const unconfirmed = new Map();
   function preserve(owner, surface, snapshot) {
     if (!owner || !snapshot) return;
     const key = [owner, surface, snapshot.key, snapshot.creationId || snapshot.id].join(":");
@@ -25,7 +27,8 @@
     drafts.delete([owner, surface, snapshot.key, snapshot.creationId || snapshot.id].join(":"));
   }
   addEventListener("beforeunload", (event) => {
-    if (drafts.size) event.preventDefault();
+    if ([...drafts.values()].some(entry=>entry.owner===owner) ||
+        [...unconfirmed.keys()].some(scope=>JSON.parse(scope)[0]===owner)) event.preventDefault();
   });
   const stop = () => new DOMException("Contexte de saisie fermé.", "AbortError");
   function reset(account) {
@@ -108,6 +111,21 @@
     return link;
   }
   const numeric = new Set(["numeric", "int4", "int8", "float8"]);
+  function localCivilDate(now = new Date()) {
+    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+  }
+  const datedOnCreation = new Set([
+    "systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections","milieux_naturels",
+    "parties_physiques","structures_constitutives","ouvrages_hydrauliques","ouvrages_particuliers",
+    "reseaux_equipements","equipements_mesure","cheminements","vegetation","desordres",
+  ]);
+  function initialFieldValue(family, field, record, today) {
+    if (record) return record.champs[field.name];
+    if ((family === "observations" && field.name === "date_observation") ||
+        (datedOnCreation.has(family) && field.name === "date_debut"))
+      return today;
+    return field.default;
+  }
   function descriptor(field, value) {
     const kind =
       field.reference || field.choices || field.type === "bool"
@@ -116,7 +134,7 @@
           ? "date"
           : numeric.has(field.type) && field.name !== "quantite"
             ? "number"
-            : ["commentaire", "description", "evolution", "suite"].includes(field.name)
+            : ["commentaire", "description"].includes(field.name)
               ? "textarea"
               : "text";
     const choices =
@@ -128,7 +146,7 @@
           ]
         : []);
     const options = field.default === undefined ? [["", "—"], ...choices] : [[field.default, field.default_label], ...choices];
-    if (field.reference && value != null && value !== field.default) options.push([value, value]);
+    if (field.reference && value != null && value !== "" && value !== field.default) options.push([value, "Chargement du libellé…"]);
     return {
       name: field.name,
       label: field.label,
@@ -161,34 +179,46 @@
       const family = controls.get(field.name);
       if (!restored) family.value = parents.find(f => controls.get(f.name).value)?.name || "";
       const bank = controls.get("rive_id");
+      const urgency = key === "observations" ? controls.get("urgence_id") : null;
+      function updateUrgency() {
+        if (!urgency) return;
+        const direct = family.value && family.value !== "desordre_id";
+        urgency.closest(".entity-form__field, label").hidden = Boolean(direct && urgency.value === "RefUrgence:99");
+      }
       function select() {
+        updateUrgency();
         if (bank) {
           const enabled = family.value === "cours_eau_id";
-          bank.closest("label, .base-editor-field").hidden = !enabled;
+          bank.closest(".entity-form__field, label").hidden = !enabled;
           bank.disabled = !enabled;
           if (!enabled) bank.value = "RefRive:99";
         }
         for (const f of parents) {
           const object = controls.get(f.name);
           const active = f.name === family.value;
-          object.closest("label, .base-editor-field").hidden = !active;
+          object.closest(".entity-form__field, label").hidden = !active;
           object.disabled = !active;
           object.required = active;
           if (!active) object.value = "";
         }
       }
       select();
+      urgency?.addEventListener("change", updateUrgency);
       family.addEventListener("input", select);
       family.addEventListener("change", select);
     }
     return {field, bind};
   }
-  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, label} = {}) {
+  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, searchable = !compact, label} = {}) {
     const search = document.createElement("input");
     search.type = "search";
+    search.className = "entity-form__control";
     search.placeholder = "Filtrer les choix";
     search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-label") || input.getAttribute("aria-labelledby") || "les choix"));
-    search.hidden = compact;
+    search.hidden = !searchable;
+    search.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
+    });
     const more = button("Suite des choix", () => load(offset));
     input.after(search, more);
     more.hidden = true;
@@ -198,7 +228,7 @@
     async function load(start) {
       const seq = ++generation;
       try {
-        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start }));
+        const result = await read(url + "?" + new URLSearchParams({ q: search.value, offset: start, ...(input.dataset.categorie ? {categorie:input.dataset.categorie}: {}) }));
         if (!isCurrent() || seq !== generation) return;
         const selected = [...input.selectedOptions].filter((o) => o.value);
         if (!start) {
@@ -211,7 +241,7 @@
           else input.add(new Option(item.label, item.id));
         }
         offset = result.suite;
-        if (compact && result.suite !== null) search.hidden = false;
+        if (result.suite !== null || search.value) search.hidden = false;
         more.hidden = offset === null;
       } catch (err) {
         if (!isCurrent() || seq !== generation) return;
@@ -222,56 +252,111 @@
     }
     function firstPage() { void load(0); }
     input.addEventListener("focus", firstPage, {once:true});
+    input.addEventListener("options-refresh", () => { search.value = ""; firstPage(); });
     search.oninput = () => {
       ++generation;
       clearTimeout(timer);
       timer = setTimeout(() => load(0), 180);
     };
     if (input.value)
-      read(url + "?" + new URLSearchParams({ id: input.value }))
-        .then((r) => {
-          if (isCurrent() && r.items[0]?.id === input.value)
-            input.selectedOptions[0].textContent = r.items[0].label;
-        })
-        .catch(() => {});
+      {
+        const requested = input.value;
+        const unresolved = () => {
+          if (isCurrent() && input.value === requested && input.selectedOptions[0]?.textContent === "Chargement du libellé…")
+            input.selectedOptions[0].textContent = "Référence non résolue";
+        };
+        read(url + "?" + new URLSearchParams({ id: requested }))
+          .then(r => {
+            if (isCurrent() && input.value === requested && r.items[0]?.id === requested)
+              input.selectedOptions[0].textContent = r.items[0].label;
+            else unresolved();
+          })
+          .catch(unresolved);
+      }
   }
   async function loadForm(key, id) {
     return send("/api/edition/" + key + "/formulaire" + (id ? "?id=" + id : ""));
   }
-  // En cas de perte de réponse, représenter une fois la même intention, dans la session d’origine.
-  async function sendPhoto(url, options) {
+  async function sendWithReceipt(url, options) {
     const account = identity;
-    options.headers = {...options.headers, "Operation-Id":crypto.randomUUID()};
+    // Un nouvel envoi ne peut pas remplacer une intention ambiguë de la même fiche.
+    const scope = JSON.stringify([owner, url.split("?")[0], options.json?.creation_id]);
+    const frozen = JSON.stringify([url,options.method,options.headers,options.json]);
+    const prior = unconfirmed.get(scope);
+    if (prior && prior.frozen !== frozen)
+      throw Object.assign(new Error("Une opération reste à vérifier sur cette fiche."),{status:409});
+    const command = prior || {frozen, url, input:options, options:{...options,
+      headers:{...options.headers,"Operation-Id":crypto.randomUUID()}}};
+    if (command.pending) throw Object.assign(new Error("Confirmation en cours."),{status:409});
+    unconfirmed.set(scope,command);
+    command.pending = true;
     try {
-      return await send(url, options);
-    } catch (error) {
-      if (identity !== account || !account || error.name === "AbortError" || error.status) throw error;
-      return send(url, options);
+      for (let attempt=0;;attempt++) {
+        try {
+          const result = await send(command.url,command.options);
+          unconfirmed.delete(scope);
+          return result;
+        } catch (error) {
+          if (error.status && error.status < 500 && error.status !== 408) {
+            if (![401,403].includes(error.status) || (!prior && !attempt)) unconfirmed.delete(scope);
+            throw error;
+          }
+          if (account!==identity || !account || error.name==="AbortError") throw error;
+          if (attempt && !confirm("Réponse non reçue. Vérifier la même opération auprès du serveur ?"))
+            throw error;
+        }
+      }
+    } finally { command.pending = false; }
+  }
+  function pendingReceipt(key, creationId = null) {
+    const root = capabilities.get(key)?.path;
+    if (!root || !owner) return;
+    for (const [scope,command] of unconfirmed) {
+      const [account,path,created] = JSON.parse(scope);
+      if (account!==owner || command.pending || (creationId && created!==creationId)) continue;
+      if (path===root || path.startsWith(root+"/") || path.startsWith("/api/edition/"+key+"/")) {
+        const originalOwner = owner;
+        return () => {
+          if (owner!==originalOwner || unconfirmed.get(scope)!==command) throw stop();
+          return sendWithReceipt(command.url,command.input);
+        };
+      }
     }
   }
+  async function division(api, state, changes) {
+    if (state?.division) return state.division;
+    const id = state?.champs.digue_id || changes.digue_id;
+    if (!id) throw new Error("Choisissez une digue.");
+    const {objet} = await api.loadForm("digues", id);
+    if (!objet?.decoupage) throw new Error("Préparez le découpage de cette digue.");
+    return {revision_trace:objet.revision, revision_troncons:objet.decoupage.revision};
+  }
   function mutation(key, state, changes, extras = {}) {
-    const submit = key === "photos" ? sendPhoto : send;
+    const submit = (!state && extras.creation_id) || (key === "prestations" && state) ||
+      key === "photos" || key === "troncons_virtuels" || extras.revalider_decoupage ||
+      (state && capabilities.get(key).transfert) ? sendWithReceipt : send;
     return submit(capabilities.get(key).path + (state ? "/" + state.id : ""), {
       method: state ? "PUT" : "POST",
       headers: state ? { "If-Match": '"' + state.revision + '"' } : {},
-      json: { champs: changes, ...extras },
+      json: { champs: changes, contexte:"bureau", ...extras },
     });
   }
   function removePhoto(state, {fileOnly = false} = {}) {
     const path = "/api/edition/photos/" + state.id;
-    return sendPhoto(fileOnly ? path + "/medias/original" : path, {
+    return sendWithReceipt(fileOnly ? path + "/medias/original" : path, {
       method:"DELETE", headers:{"If-Match": '"' + state.revision + '"'},
     });
   }
-  async function upload(key, state, slot, file) {
+  async function upload(key, state, slot, file, context = "bureau") {
     const account = identity;
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     if (!account || identity !== account) throw stop();
-    return sendPhoto("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
+    return sendWithReceipt("/api/edition/" + key + "/" + state.id + "/medias/" + slot, {
       method: "PUT",
       body: file,
       headers: {
         "If-Match": '"' + state.revision + '"',
+        "X-Gemapi-Saisie": context,
         "X-Content-Sha256": Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, "0")).join(
           "",
         ),
@@ -295,11 +380,16 @@
   }
   addEventListener("gemapi:session", (event) => reset(event.detail));
   window.GemapiEditing = {
+    division,
     compareLink,
     send,
+    sendWithReceipt,
+    pendingReceipt,
     permissions,
     capabilities,
     descriptor,
+    localCivilDate,
+    initialFieldValue,
     parentSelector,
     canEdit,
     allowedPhoto,

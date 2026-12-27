@@ -32,13 +32,98 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def save(self, c, key, fields, state=None, expect=None, **extra):
         url = path(key)
         headers = {}
+        if key == "troncons_virtuels":
+            parent = self.template(c, "digues", fields.get("digue_id") or state["champs"]["digue_id"])
+            extra.update(revision_trace=parent["revision"], revision_troncons=parent["decoupage"]["revision"])
+            if not state:
+                extra["creation_id"] = str(uuid4())
+        if key == "troncons_virtuels" or "revalider_decoupage" in extra or (
+                state and fields.keys() & PARENTS.get(key, {}).keys()):
+            headers["Operation-Id"] = str(uuid4())
         if state:
             url += "/" + state["id"]
             headers["If-Match"] = '"' + state["revision"] + '"'
-        res = c.request("PUT" if state else "POST", url, headers=headers, json={"champs": fields, **extra})
+        res = c.request("PUT" if state else "POST", url, headers=headers, json={"champs": fields, "contexte": "bureau", **extra})
         self.assertEqual(res.status_code, expect or (200 if state else 201), (key, res.text))
         self.assertEqual(res.headers["cache-control"], "private, no-store")
         return res.json()
+
+    def test_composite_creation_receipt_rollback_and_permissions(self):
+        def command(geometry=None):
+            parent, observation, *photos = [str(uuid4()) for _ in range(4)]
+            return {"creation_id":parent,"contexte":"terrain",
+                    "champs":{"designation":"Création composite témoin","digue_id":self.identifier("digues"),
+                              "date_debut":"2026-01-01","geometry":geometry},
+                    "observation_initiale":{"creation_id":observation,"champs":{
+                        "date_observation":"2026-01-02","commentaire":"Constat initial","urgence_id":"RefUrgence:99"}},
+                    "photographies":[{"creation_id":uid,"champs":{"designation":"Vue témoin"}} for uid in photos]}
+
+        def absent(body):
+            for family, ids in (("desordres",[body["creation_id"]]),
+                                ("observations",[body["observation_initiale"]["creation_id"]]),
+                                ("photos",[p["creation_id"] for p in body["photographies"]])):
+                self.assertEqual(self.admin.execute(sql.SQL("SELECT count(*) FROM {} WHERE id::text=ANY(%s)")
+                                 .format(sql.Identifier(family)),(ids,)).fetchone()[0],0)
+
+        for user in ("lecture","prestation"):
+            body = command()
+            with self.login(user) as client:
+                self.assertEqual(client.post(path("desordres"),json=body,headers={"Operation-Id":str(uuid4())}).status_code,403)
+            absent(body)
+
+        with self.login("patrimoine") as client:
+            rights = client.get("/api/edition/capacites").json()
+            self.assertEqual(len(rights["observations"]["rattachements"]),14)
+            for invalid in ("observation","photo","rattachement"):
+                body = command()
+                if invalid == "observation":
+                    body["observation_initiale"]["champs"]["date_observation"] = "2025-12-31"
+                elif invalid == "photo":
+                    body["photographies"][-1]["champs"]["date_photo"] = "10000-01-01"
+                else:
+                    body["photographies"][-1]["champs"]["prestation_id"] = self.identifier("prestations")
+                refused = client.post(path("desordres"),json=body,headers={"Operation-Id":str(uuid4())})
+                self.assertEqual(refused.status_code,422,refused.text)
+                absent(body)
+
+            body = command()
+            self.admin.execute("REVOKE INSERT ON photos FROM milieux_prestations")
+            try:
+                self.assertEqual(client.post(path("desordres"),json=body,headers={"Operation-Id":str(uuid4())}).status_code,403)
+                absent(body)
+            finally:
+                self.admin.execute("GRANT INSERT ON photos TO milieux_prestations")
+
+            for geometry in (None,{"type":"Point","coordinates":[4.8,45.6]}):
+                body = command(geometry)
+                headers = {"Operation-Id":str(uuid4())}
+                response = client.post(path("desordres"),json=body,headers=headers)
+                self.assertEqual(response.status_code,201,response.text)
+                receipt = response.json()
+                self.assertEqual(client.post(path("desordres"),json=body,headers=headers).json(),receipt)
+                self.assertEqual(receipt["id"],body["creation_id"])
+                self.assertEqual(receipt["champs"]["valid"],False)
+                self.assertEqual(receipt["champs"]["geometry"] is None,geometry is None)
+                obs = receipt["enfants"][body["observation_initiale"]["creation_id"]]
+                self.assertEqual(obs["champs"]["desordre_id"],receipt["id"])
+                self.assertEqual(obs["champs"]["valid"],False)
+                self.assertEqual(len(obs["photos"]),2)
+                for photo in obs["photos"]:
+                    self.assertEqual(photo["champs"]["observation_id"],obs["id"])
+                    self.assertFalse(photo["reference_fichier"])
+                    self.assertFalse(photo["champs"]["valid"])
+                body["champs"]["designation"] = "Intention modifiée"
+                self.assertEqual(client.post(path("desordres"),json=body,headers=headers).status_code,409)
+
+        with self.login("prestation") as client:
+            champs = self.template(client,"prestations")["champs"]
+            champs = {k:v for k,v in champs.items() if k not in PARENTS["prestations"]}
+            champs.update(geom={"type":"Point","coordinates":[4.8,45.6]},digue_id=self.identifier("digues"))
+            body = {"creation_id":str(uuid4()),"contexte":"bureau","champs":champs,
+                    "photographies":[{"creation_id":str(uuid4()),"champs":{"designation":"Prestation photographiée"}}]}
+            response = client.post(path("prestations"),json=body,headers={"Operation-Id":str(uuid4())})
+            self.assertEqual(response.status_code,201,response.text)
+            self.assertEqual(response.json()["photos"][0]["champs"]["prestation_id"],body["creation_id"])
 
     def test_storage_and_observation_fields(self):
         digue = self.identifier("digues")
@@ -52,10 +137,12 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.save(client, "observations", {**values, "urgence_id": None}, expect=422)
             first = self.save(client, "observations", values)
             self.assertEqual(first["champs"]["urgence_id"], "RefUrgence:99")
+            self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"}, expect=422)
+            values = {"desordre_id": self.identifier("desordres"), "date_observation": "2027-01-01"}
             second = self.save(client, "observations", {**values, "urgence_id": "RefUrgence:3"})
             edited = self.save(client, "observations", {"designation": "Urgence conservée"}, second)
             self.assertEqual(edited["champs"]["urgence_id"], "RefUrgence:3")
-            ah = self.save(client, "ah", {"designation": "Surface de qualification", "categorie": "ZEC"})
+            ah = self.save(client, "ah", {"designation": "Surface de qualification", "categorie": "ZEC", "date_debut":"2024-01-01"})
             path = "/api/amenagements-hydrauliques/" + ah["id"]
             detail = client.get(path).json()["champs"]
             self.assertEqual(detail["categorie"], "ZEC")
@@ -111,14 +198,15 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     template[name] = self.identifier(parent)
                 self.save(client, family, template, expect=422)
 
-    def test_transfert_sept_familles_sous_revision(self):
+    def test_transfert_huit_familles_sous_revision(self):
         families = {"parties_physiques", "structures_constitutives", "cheminements", "vegetation",
-                    "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure"}
+                    "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure","reseaux_equipements"}
         def history():
             # Inclure les rattachements, dates, révisions et captures de tout le suivi,
             # y compris les descendants absents de la première page de relations.
             return self.admin.execute("""
-                SELECT (SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM prestations p),
+                SELECT (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM prestations_objets l),
+                       (SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM prestations p),
                        (SELECT array_agg(ST_AsEWKB(geom) ORDER BY id) FROM prestations),
                        (SELECT jsonb_agg(to_jsonb(d) ORDER BY id) FROM desordres d),
                        (SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM observations o),
@@ -161,16 +249,16 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.assertFalse(any(row.get("transfert") for row in client.get("/api/edition/capacites").json().values()))
                 self.save(client, family, proposal, state, expect=403)
 
-    def test_designation_section_vide_et_longueur_generee(self):
+    def test_designation_section_obligatoire_et_longueur_generee(self):
         with self.login("patrimoine") as client:
             source = self.template(client, "ah_sections")["champs"]
-            section = self.save(client, "ah_sections", {**source, "designation": None})
+            self.save(client, "ah_sections", {**source, "designation": None}, expect=422)
+            section = self.save(client, "ah_sections", source)
             identifier = section["id"]
-            fallback = "Section " + identifier[:8]
-            for name in (None, "Section du seuil"):
-                if name:
+            for name in (source["designation"], "Section du seuil"):
+                if name != source["designation"]:
                     section = self.save(client, "ah_sections", {"designation": name}, section)
-                label = name or fallback
+                label = name
                 response = client.get("/api/consultation/ah_sections/" + identifier)
                 self.assertEqual(response.status_code, 200, response.text)
                 detail = response.json()
@@ -249,13 +337,15 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     old = self.template(c, key)
                     values = old["champs"].copy()
                     if key == "ah_stockage":
-                        values["ah_id"] = self.save(c, "ah", {"designation": "AH stockage test"})["id"]
+                        values["ah_id"] = self.save(c, "ah", {"designation": "AH stockage test", "date_debut":"2024-01-01"})["id"]
                     if key == "troncons_virtuels":
                         digue = self.save(c, "digues", self.template(c, "digues")["champs"])
-                        values.update(digue_id=digue["id"], debut_m=0, fin_m=1)
+                        values.pop("fin_m")
+                        values.update(digue_id=digue["id"], debut_m=0)
                     created = self.save(c, key, values)
                     if key == "troncons_virtuels":
-                        edit = {"fin_m": 2}
+                        self.save(c,key,{"fin_m":2},created,expect=422)
+                        edit = {"designation": "Tronçon de test"}
                     else:
                         name = next(k for k in ("commentaire", "nom", "designation", "description", "libelle")
                                     if k in values)
@@ -279,8 +369,9 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                        "desordre_id": target["id"]}, "references": {
                        "desordre_id": {target["id"]: target["revision"]}}}
             with self.admin.transaction():
-                # Immobiliser la première tentative après la lecture des preuves.
-                self.admin.execute("SELECT revision FROM web_revisions WHERE famille='observations' FOR UPDATE")
+                # Immobiliser la première tentative au verrou chronologique du parent,
+                # après la lecture des preuves, dans l'ordre des verrous du modèle.
+                self.admin.execute("SELECT id FROM desordres WHERE id=%s FOR NO KEY UPDATE",(target["id"],))
                 pending = pool.submit(client.post, path("observations"), json=payload,
                                       headers={"X-Gemapi-Terrain": scope, "Operation-Id": operation})
                 until = monotonic() + 30
@@ -350,10 +441,14 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     with self.subTest(family=key, parent=parent):
                         fields = dict(values)
                         fields[col] = self.identifier(parent)
+                        if key == "observations" and parent == "desordres":
+                            fields["date_observation"] = "2099-01-01"
+                        if key == "observations" and parent != "desordres":
+                            fields["urgence_id"] = "RefUrgence:99"
                         if key == "prestations":
                             fields["geom"] = (
                                 {"type": "MultiPoint", "coordinates": [point["coordinates"]]}
-                                if col == "site_terrestre_id"
+                                if col == "milieu_naturel_id"
                                 else point
                             )
                         result = self.save(c, key, fields)
@@ -362,7 +457,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
             self.save(c, "desordres", {"designation": "Sans parent"}, expect=422)
             target_eq = self.identifier("equipements_mesure")
             self.save(c, "desordres", {"equipement_mesure_id": target_eq}, expect=422)
-            state = self.save(c, "desordres", {"equipement_mesure_id": target_eq, "geometry": point})
+            state = self.save(c, "desordres", {"equipement_mesure_id": target_eq, "geometry": point, "date_debut":"2024-01-01"})
             self.assertEqual(state["champs"]["geometry"]["type"], "Point")
             target = self.identifier("ouvrages_particuliers")
             state = self.save(c, "desordres", {"equipement_mesure_id": None, "ouvrage_particulier_id": target}, state)
@@ -454,8 +549,8 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.assertEqual(result.status_code, 200, result.text)
                 self.assertEqual(c.get(f"/api/photos/{obj}/content").content, data)
                 self.assertEqual(c.put(url, headers=headers(s), content=data).status_code, 409)
-                self.assertEqual(len(list((Path(media) / "photos").iterdir())), 1)
-                filename = next((Path(media) / "photos").iterdir())
+                self.assertEqual(len(list((Path(media) / "medias").rglob("*.*"))), 1)
+                filename = next((Path(media) / "medias").rglob("*.*"))
                 self.assertRegex(filename.name, edit_media.MANAGED)
                 detached = c.delete(url, headers=headers(result.json()))
                 self.assertEqual(detached.status_code, 200)
@@ -466,7 +561,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
                 self.assertEqual(
                     list(inventory(self.admin, SCHEMA, Path(media))),
-                    [("à rapprocher", "photos/" + filename.name)],
+                    [("à rapprocher", filename.relative_to(media).as_posix())],
                 )
                 self.assertEqual(
                     c.delete(path("photos") + "/" + obj, headers=headers(detached.json())).status_code, 200
@@ -475,13 +570,16 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 p = self.save(c, "prestations", self.template(c, "prestations")["champs"])
                 photos = []
                 for order in (2, 1, 2):
-                    state = self.save(c, "photos", {"prestation_id": p["id"], "ordre": order})
+                    state = self.save(c, "photos", {"prestation_id": p["id"], "date_photo": f"2026-01-0{3-order}"})
                     url = f"/api/edition/photos/{state['id']}/medias/original"
                     mutation = {**headers(state), "Operation-Id": str(uuid4())}
                     result = c.put(url, headers=mutation, content=data)
                     self.assertEqual(result.status_code, 200, result.text)
                     confirmed = result.json()
                     self.assertEqual(c.put(url, headers=mutation, content=data).json(), confirmed)
+                    key = self.admin.execute("SELECT storage_key FROM photos WHERE id=%s", (state["id"],)).fetchone()[0]
+                    self.assertTrue(key.startswith("medias/"))
+                    confirmed["file_key"] = key
                     photos.append((order, confirmed["id"], confirmed))
                 detail = self.template(c, "prestations", p["id"])
                 self.assertEqual(detail["revision"], p["revision"])
@@ -500,7 +598,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                     self.assertEqual(deleted.status_code,200,deleted.text)
                     self.assertEqual(deleted.json()["revision"],state["revision"])
                     self.assertEqual(c.delete(url, headers=deletion).json(),deleted.json())
-                    self.assertEqual(len(list((Path(media) / "photos").glob(ident + "-*"))),1)
+                    self.assertEqual((Path(media) / state["file_key"]).read_bytes(), data)
 
     def test_recu_suppression_photo_apres_revocation_partielle(self):
         with self.login("patrimoine") as editor:
@@ -527,29 +625,29 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                 self.admin.execute("REVOKE milieux_prestations FROM patrimoine")
             self.assertEqual(editor.delete(url, headers=headers).json(), first.json())
 
-    def test_capture_historique_recapture_et_changement_de_cible(self):
+    def test_heritage_et_changement_de_mode(self):
         with self.login("prestation") as client:
             form = client.get("/api/edition/prestations/formulaire").json()
             geom = next(field for field in form["champs"] if field["name"] == "geom")
-            self.assertTrue(geom["required"])
-            self.assertTrue(geom["capture_parent"])
+            self.assertFalse(geom["required"])
+            self.assertTrue(geom["heriter_parent"])
             fields = self.template(client, "prestations")["champs"]
             fields.update({fk:None for fk in PARENTS["prestations"]})
             fields.update(position_id="RefPosition:99", rive_id="RefRive:99")
             fields.pop("geom")
             digues = [str(row[0]) for row in self.admin.execute("SELECT id FROM digues ORDER BY id LIMIT 2")]
             fields["digue_id"] = digues[0]
-            old = self.save(client, "prestations", fields, capture_parent=True)
-            self.assertEqual(old["origine_mesures"], "Patrimoine de rattachement")
-            self.assertTrue(old["capture_le"])
+            old = self.save(client, "prestations", fields, heriter_parent=True)
+            self.assertEqual(old["mode_geometrique"], "PARENT")
+            self.assertIsNone(old["capture_le"])
             modified = self.save(client, "prestations", {"description":"Attribut seul"}, old)
             for name in ("capture_le","origine_mesures"):
                 self.assertEqual(modified[name],old[name])
             new = self.save(client,"prestations",{"digue_id":digues[1]}, modified)
-            self.assertNotEqual(new["capture_le"],old["capture_le"])
-            self.assertEqual(new["champs"]["geom"], self.template(client,"digues",digues[1])["champs"]["geom"])
-            self.save(client, "prestations", {}, modified, capture_parent=True, expect=409)
-            refreshed = self.save(client, "prestations", {}, new, capture_parent=True)
+            self.assertIsNone(new["capture_le"])
+            self.assertEqual(new["geometry_effective"], self.template(client,"digues",digues[1])["champs"]["geom"])
+            self.save(client, "prestations", {}, modified, heriter_parent=True, expect=409)
+            refreshed = self.save(client, "prestations", {}, new, heriter_parent=True)
             drawn = self.save(client, "prestations", {"geom":{"type":"Point","coordinates":[4.7,45.6]}}, refreshed)
             self.assertEqual(drawn["origine_mesures"],"Prestation")
             moved = self.save(client, "prestations", {"digue_id":digues[0]}, drawn)
@@ -564,18 +662,21 @@ class EditingTest(DisposableDemo, unittest.TestCase):
     def test_trace_et_decoupage_revalides_dans_la_meme_transaction(self):
         with self.login("patrimoine") as editor, self.login("patrimoine") as bureau:
             digue = self.save(editor, "digues", self.template(editor,"digues")["champs"])
-            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "designation":"Tronçon du port", "debut_m":0, "fin_m":5})
+            child = self.save(editor, "troncons_virtuels", {"digue_id":digue["id"], "designation":"Tronçon du port", "debut_m":0})
             first = self.template(editor,"digues",digue["id"])
             trace = {"type":"LineString","coordinates":[[4.73,45.61],[4.74,45.61]]}
             self.save(editor,"digues",{"geom":trace},first,expect=409)
-            self.save(bureau,"troncons_virtuels",{"fin_m":6},child)
+            second = self.save(bureau,"troncons_virtuels",{"digue_id":digue["id"],"debut_m":6})
             self.save(editor,"digues",{"geom":trace},first,revalider_decoupage=first["decoupage"]["revision"],expect=409)
             fresh = self.template(editor,"digues",digue["id"])
             tiny = {"type":"LineString","coordinates":[[4.73,45.61],[4.73000001,45.61]]}
             self.save(editor,"digues",{"geom":tiny},fresh,revalider_decoupage=fresh["decoupage"]["revision"],expect=422)
             self.assertEqual(self.template(editor,"digues",digue["id"]),fresh)
             saved = self.save(editor,"digues",{"geom":trace},fresh,revalider_decoupage=fresh["decoupage"]["revision"])
-            self.assertEqual(saved["decoupage"]["troncons"],[{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6}])
+            intervals = saved["decoupage"]["troncons"]
+            self.assertEqual(intervals[0],{"id":child["id"],"designation":"Tronçon du port","debut_m":0,"fin_m":6,"longueur_m":6})
+            self.assertEqual(intervals[1]["id"],second["id"])
+            self.assertGreater(intervals[1]["fin_m"],6)
             self.assertNotEqual(saved["revision"],fresh["revision"])
 
     def test_creation_identity_racing_writer_and_invalid_coordinates(self):
@@ -584,7 +685,7 @@ class EditingTest(DisposableDemo, unittest.TestCase):
 
         with self.login("patrimoine") as client:
             identifier = str(uuid4())
-            values = {"designation": "Écriture concurrente"}
+            values = {"designation": "Écriture concurrente", "date_debut":"2024-01-01"}
             created = self.save(client, "systemes", values, creation_id=identifier)
             self.assertEqual(created["id"], identifier)
             self.save(client, "systemes", values, creation_id=identifier, expect=409)
@@ -617,3 +718,27 @@ class EditingTest(DisposableDemo, unittest.TestCase):
                         {"geometry": {"type": "Point", "coordinates": coords}},
                         expect=422,
                     )
+
+    def test_observation_geometrie_propre_et_heritee(self):
+        digue = self.identifier("digues")
+        with self.login("patrimoine") as client:
+            values = {"digue_id":digue,"date_observation":"2027-01-01"}
+            shape = {"type":"Point","coordinates":[4.83,45.74]}
+            state = self.save(client,"observations",{**values,"geometry":shape})
+            url = "/api/observations/"+state["id"]
+            original = client.get(url).json()
+            self.assertEqual(original["origine"],"propre")
+            self.assertEqual(original["geometry"],original["geometry_propre"])
+            state = self.save(client,"observations",{"commentaire":"Précision"},state)
+            self.assertEqual(client.get(url).json()["geometry"],original["geometry"])
+            self.assertIn(state["id"],[f["id"] for f in client.get("/api/observations").json()["features"]])
+            state = self.save(client,"observations",{"geometry":None},state)
+            inherited = client.get(url).json()
+            self.assertEqual(inherited["origine"],"rattachement")
+            self.assertIsNone(inherited["geometry_propre"])
+            self.assertEqual(inherited["geometry"],client.get("/api/digues/"+digue).json()["geometry"])
+            disorder = self.identifier("desordres")
+            self.save(client,"observations",{"digue_id":None,"desordre_id":disorder,"geometry":shape},state,expect=422)
+            self.save(client,"observations",{"digue_id":None,"desordre_id":disorder,
+                                            "date_observation":"1900-01-01"},state,expect=422)
+            self.save(client,"desordres",{"digue_id":digue,"geometry":shape},expect=422)

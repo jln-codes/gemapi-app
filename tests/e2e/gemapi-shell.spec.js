@@ -32,21 +32,19 @@ test("Carte, Base et branding depuis le proxy", async ({ page }) => {
   await expect(page.locator("#legend-territories > summary").filter({hasText: "Contexte"})).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Légende" })).toBeFocused();
-  await page.locator("#open-interface-settings").click();
-  await page.locator("#open-interface-in-new-tab").uncheck();
-  await page.keyboard.press("Escape");
+  const popup = page.context().waitForEvent("page");
   await page.getByRole("link", { name: "Base", exact: true }).click();
-  await expect(page).toHaveURL(/\/base$/);
-  await expect(page).toHaveTitle("Base — gemapi.app");
-  await expect(page.getByRole("img", { name: "gemapi.app" })).toBeVisible();
-  await expect(page.locator("#session-account")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Carte", exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.locator("#session-account")).toBeVisible();
-  await expect(page).toHaveTitle("Base — gemapi.app");
-  await page.goBack();
-  await expect(page).toHaveURL(url=>url.pathname==="/carte");
-  await expect(page).toHaveTitle("Carte — gemapi.app");
+  const base = await popup;
+  await expect(base).toHaveURL(/\/base$/);
+  await expect(base).toHaveTitle("Base — gemapi.app");
+  await expect(base.getByRole("img", { name: "gemapi.app" })).toBeVisible();
+  await expect(base.locator("#session-account")).toBeVisible();
+  await expect(base.getByRole("link", { name: "Carte", exact: true })).toBeVisible();
+  await base.reload();
+  await expect(base.locator("#session-account")).toBeVisible();
+  await base.getByRole("link", {name:"Carte", exact:true}).click();
+  expect(page.context().pages().length).toBe(2);
+  await base.close();
   expect(pageErrors).toEqual([]);
 });
 
@@ -121,12 +119,12 @@ test("Le suivi GPS local s’arrête sur demande, hors connexion", async ({ cont
 
 test("Le proxy garde les services internes et le métier fermés", async ({ request }) => {
   for (const path of ["/internal/cache-admin", "/basemap/internal/cache-admin",
-    "/api/bases/autre/troncons", "/api/auth/databases"]) {
+    "/api/bases/autre/troncons", "/api/auth/databases", "/api/resource-events/stream"]) {
     expect((await request.get(path)).status(), path).toBe(404);
   }
-  for (const path of ["/api/base-summary", "/api/photos/123/content", "/api/resource-events/stream"]) {
+  for (const path of ["/api/base-summary", "/api/photos/123/content", "/api/referentiels/types-desordre"]) {
     const response = await request.get(path);
-    const consultation = path !== "/api/resource-events/stream";
+    const consultation = path !== "/api/referentiels/types-desordre";
     expect(response.status(), path).toBe(consultation ? 401 : 403);
     expect(response.headers()["cache-control"]).toBe(consultation ? "private, no-store" : "no-store");
   }
@@ -177,26 +175,9 @@ test("Le bus transmet une invalidation synthétique entre Carte et Base", async 
   await page.goto("/carte");
   const base = await context.newPage();
   await base.goto("/base");
-  const identity = {
-    instance_id: "10000000-0000-4000-8000-000000000001",
-    user_id: "20000000-0000-4000-8000-000000000001",
-    data_epoch: "30000000-0000-4000-8000-000000000001",
-    permissions: ["business.read"],
-  };
-  for (const [tab, source] of [[page, "map"], [base, "data"]]) {
-    await tab.addScriptTag({ url: "/static/js/business-context.js" });
-    await tab.evaluate(async ({ identity, source }) => {
-      window.BusinessRuntime = BusinessContext.createRuntime({ context: identity, origin: location.origin });
-      const script = document.createElement("script");
-      script.src = "/static/js/inter-page-bus.js";
-      script.dataset.source = source;
-      await new Promise((resolve, reject) => {
-        script.onload = resolve;
-        script.onerror = reject;
-        document.body.append(script);
-      });
-    }, { identity, source });
-  }
+  await enterSession(page);
+  await base.reload();
+  for (const tab of [page, base]) await tab.waitForFunction(() => window.InterPageBus);
   await base.evaluate(() => {
     window.invalidation = null;
     InterPageBus.subscribe("qualification:invalidation", (payload, message) => {
@@ -217,7 +198,7 @@ test("Outils reste ancré lors du défilement et du redimensionnement de l’en-
   const trigger = page.locator("#toggle-tools-menu");
   const menu = page.locator("#tools-menu-list");
   await trigger.click();
-  await expect(menu.getByRole("menuitem", { name: "Préparer le hors ligne…" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Préparer un dossier terrain…" })).toBeVisible();
   const viewport = page.locator(".app-navigation-viewport");
   await viewport.evaluate(el => { el.scrollLeft = el.scrollWidth; });
   async function aligned() {

@@ -3,7 +3,7 @@
   "use strict";
 
   const publishNetwork = () => window.dispatchEvent(new CustomEvent("gemapi-dev:network-state", {
-    detail: { status: navigator.onLine ? "online" : "offline" },
+    detail: { status: navigator.onLine ? "checking" : "offline" },
   }));
   addEventListener("online", publishNetwork);
   addEventListener("offline", publishNetwork);
@@ -19,13 +19,29 @@
   map.setView(center, incomingPosition?.zoom ?? 6, {animate:false});
   map.attributionControl.setPrefix(false);
   LeafletLayerOrder.install(map);
-  let basemapStarted = false;
+  let basemapStarted = false, selector;
+  try {
+    window.FieldBasemaps = OfflineBasemapUi.create({onProgress:row => {
+      document.querySelector("#offline-status").textContent =
+        "Fonds cartographiques · " + row.done + "/" + row.total + " tuiles à télécharger";
+    }});
+  } catch (error) { console.warn("Stockage cartographique local indisponible",error); }
+  let previousContext, previousLocal;
+  addEventListener("gemapi:field-relief", () => {
+    const context = FieldTerrain.scopeOwner, local = FieldTerrain.local;
+    if (context===previousContext && local===previousLocal) return;
+    previousContext=context; previousLocal=local;
+    void selector?.refresh();
+  });
+  addEventListener("gemapi:field-basemaps", () => { void selector?.updateLocalAvailability(); });
+  window.activeFieldBasemap = () => selector?.getActive()?.id;
   function startBasemap() {
     if (basemapStarted) return;
     basemapStarted = true;
-    const selector = BasemapSelector.create({
-      map, L, basemapApi: Basemap, embedded: true,
+    selector = BasemapSelector.create({
+      map, L, basemapApi: Basemap, embedded: true, offlineSource:window.FieldBasemaps,
       container: document.querySelector("#basemap-selector"),
+      onChange: active => map.fire("gemapi:cartographic-background", {dark:CartographicStyle.darkBackground(active)}),
     });
     void selector.start();
   }
@@ -142,6 +158,6 @@
   });
   applyPositionSettings();
   window.EnvironmentMap.attach(map);
-  window.MapConsultation?.attach(map, incomingPosition, startBasemap);
+  window.MapConsultation?.attach(map, incomingPosition, startBasemap, () => selector);
   if (!window.MapConsultation || incomingPosition || !navigator.onLine) startBasemap();
 })();

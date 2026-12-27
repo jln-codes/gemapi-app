@@ -25,18 +25,10 @@ _GEOMETRY_TABLES = {
 
 def lidar_sources(schema):
     return sql.SQL("""
-        SELECT 'SE' AS kind, d.systeme_endiguement_id AS parent, 'DIGUE' AS resource,
-               d.id, NULL::text AS subtype, NULL::boolean AS valid, d.geom
-        FROM {s}.digues d
+        SELECT 'SE' AS kind, id AS parent, 'SE' AS resource, id,
+               NULL::text AS subtype, NULL::boolean AS valid, geom FROM {s}.systemes
         UNION ALL
-        SELECT 'SE', d.systeme_endiguement_id, 'PARTIE_PHYSIQUE', p.id, p.type_partie_id, p.valid, p.geometry
-        FROM {s}.parties_physiques p JOIN {s}.digues d ON d.id=p.digue_id
-        UNION ALL
-        SELECT 'AH', ah_id, 'SECTION', id, NULL, NULL, geom_reference FROM {s}.ah_sections
-        UNION ALL
-        SELECT 'AH', ah_id, 'OUVRAGE', id, NULL, NULL, geom FROM {s}.ah_ouvrage
-        UNION ALL
-        SELECT 'AH', ah_id, 'ZONE_STOCKAGE', id, NULL, NULL, geom FROM {s}.ah_stockage
+        SELECT 'AH', id, 'AH', id, NULL, NULL, geom FROM {s}.ah
     """).format(s=sql.Identifier(schema))
 
 

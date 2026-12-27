@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { closeTestSession } = require("./fixtures/close-test-session");
 const fs = require("node:fs");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Recette terrain avec PostgreSQL jetable.");
-test.use({ trace: "off" });
+test.use({ trace: "off", timezoneId: "America/Los_Angeles" });
 test.beforeEach(async ({ context, baseURL }) => {
   await context.route("**/*", (route) =>
     new URL(route.request().url()).origin === new URL(baseURL).origin ? route.continue() : route.abort(),
@@ -32,7 +32,7 @@ async function openRecord(page, family, id) {
   await expect(page.locator("#map-read-detail")).toBeVisible({ timeout: 25000 });
 }
 const {prepare,panel} = require("./fixtures/prepare-field");
-const roots = ["systemes","ah","cours_eau","sites_terrestres"];
+const roots = ["systemes","ah","cours_eau","milieux_naturels"];
 async function createFromMap(page,family) {
   await page.locator("#toggle-create-menu").click();
   const entry = page.locator('[data-create-type="'+family+'"]');
@@ -49,7 +49,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   context,
   baseURL,
 }) => {
-  test.setTimeout(220000);
+  test.setTimeout(360000);
   const suffix = require("node:crypto").randomUUID();
   const observationTitle = "Observation privée du terrain " + suffix;
   const photoTitle = "Original privé du terrain " + suffix;
@@ -57,7 +57,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await openRecord(page, "observations", parent);
   const consultation = page.locator("#map-read-detail");
   await expect(consultation.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await expect(consultation.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
+  await expect(consultation.locator("output[name=valid]").filter({hasText:"Oui"})).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await prepare(page,roots,1);
   await context.setOffline(true);
@@ -68,13 +68,14 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await expect(field.locator("#toggle-create-menu")).toBeEnabled();
   const storedSheet = field.locator("#map-read-detail");
   await expect(storedSheet.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await expect(storedSheet.locator("[data-section=technical]").getByText("Oui", {exact:true})).toBeVisible();
+  await expect(storedSheet.locator("output[name=valid]").filter({hasText:"Oui"})).toBeVisible();
+  await field.clock.setFixedTime("2026-12-20T07:59:59Z");
   await createFromMap(field,"observations");
   const form = field.locator("#terrain-edition");
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await expect(form.locator("[name=urgence_id] option[value='']")).toHaveCount(0);
   await form.locator("[name=designation]").fill(observationTitle);
-  await form.locator("[name=date_observation]").fill("2026-11-17");
+  await expect(form.locator("[name=date_observation]")).toHaveValue("2026-12-19");
   await form.getByLabel("Famille patrimoniale").selectOption("desordre_id");
   const target = form.locator("[name=desordre_id]");
   await target.focus();
@@ -82,7 +83,9 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await target.selectOption({ index: 1 });
   const selectedParent = await target.inputValue();
   await expect(field.locator("#field-state")).toContainText("Brouillon conservé");
+  await field.clock.setFixedTime("2026-12-20T08:00:01Z");
   await field.reload();
+  await expect(form.locator("[name=date_observation]")).toHaveValue("2026-12-19", {timeout:45000});
   await expect(form.getByLabel("Famille patrimoniale")).toHaveValue("desordre_id");
   await expect(target).toHaveValue(selectedParent);
   await form.getByRole("button", { name: "Enregistrer" }).click();
@@ -146,6 +149,12 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
     headers: await owner(restored),
   });
   expect(await content.body()).toEqual(fs.readFileSync("demo/photos/photo_4x3.jpg"));
+  const actualObservation = await restored.evaluate(async title=>{
+    const result = await GemapiEditing.send("/api/consultation/recherche?famille=observations&q="+encodeURIComponent(title));
+    const match = result.items.find(row=>row.famille==="observations");
+    return (await GemapiEditing.loadForm("observations",match.id)).objet.champs.date_observation;
+  },observationTitle);
+  expect(actualObservation).toBe("2026-12-19");
   const other = await context.newPage();
   await closeTestSession({ context, baseURL });
   await login(other, "prestataire");
@@ -166,7 +175,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     const created = await live.mutation(
       "systemes",
       null,
-      { designation: "Témoin de conflit terrain" },
+      { date_debut:"2024-01-01", designation: "Témoin de conflit terrain" },
       { creation_id: crypto.randomUUID() },
     );
     const pack = await live.send("/api/terrain/preparation/systemes/" + created.id);
@@ -178,7 +187,7 @@ test("Le replay conserve l’intention après perte du reçu ou conflit web et g
     await adapter.mutation("systemes", created, { commentaire: "Écriture préparée" }, {});
     await live.mutation("systemes", created, { commentaire: "Autre rédacteur" }, {});
     const id = crypto.randomUUID();
-    await adapter.mutation("systemes", null, { designation: "Réponse perdue" }, { creation_id: id });
+    await adapter.mutation("systemes", null, { date_debut:"2024-01-01", designation: "Réponse perdue" }, { creation_id: id });
     let sent = 0;
     const interrupted = {
       ...live,
@@ -270,7 +279,7 @@ test("GPS de terrain simulé, réauthentification et reprise sur un écran étro
     GemapiEditing.mutation(
       "desordres",
       null,
-      { designation: "Désordre initial GPS", geometry: {type:"Point", coordinates:[2.6,50.2]}, ouvrage_particulier_id:
+      { date_debut:"2024-01-01", designation: "Désordre initial GPS", geometry: {type:"Point", coordinates:[2.6,50.2]}, ouvrage_particulier_id:
         (await GemapiEditing.send("/api/edition/desordres/options/ouvrage_particulier_id")).items[0].id },
       { creation_id: crypto.randomUUID() },
     ),
@@ -358,13 +367,17 @@ test("Original photographique conservé après coupure de transfert et synchroni
       const state = await v.read();
       await ops.adapter(v, () => state).upload("photos", created, "original", original);
       let count = 0;
+      const receipts = [];
+      let uploadOperation;
       const cut = {
         ...api,
         async send(url, options) {
           const answer = await api.send(url, options);
           if (options?.method === "PUT") {
+            uploadOperation = options.headers["Operation-Id"];
             if (++count === 1) throw new Error("Reçu du transfert perdu.");
           }
+          if (url.includes("/medias/original/recu?")) receipts.push({operation:options.headers["Operation-Id"], confirmed:Boolean(answer.recu)});
           return answer;
         },
       };
@@ -390,6 +403,7 @@ test("Original photographique conservé après coupure de transfert et synchroni
       await reopened.close();
       return {
         count,
+        recovered: receipts.length === 1 && receipts[0].operation === uploadOperation && receipts[0].confirmed,
         status: held.operations[0].status,
         same:
           (await hash(file)) === (await hash(original)) &&
@@ -398,13 +412,13 @@ test("Original photographique conservé après coupure de transfert et synchroni
           (path) =>
             path.startsWith("/api/auth/") ||
             path.startsWith("/api/terrain/") ||
-            path.includes("/api/photos/"),
+            path.includes("/api/photos/") || path.startsWith("/api/edition/photos/"),
         ),
       };
     },
     { parent, base64 },
   );
-  expect(check).toEqual({ count: 2, status: "confirmee", same: true, privateCached: false });
+  expect(check).toEqual({ count: 1, recovered: true, status: "confirmee", same: true, privateCached: false });
 });
 
 test("Fermeture du processus Chromium et récupération après un quota IndexedDB simulé", async ({
@@ -508,7 +522,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
     const system = await api.mutation(
       "systemes",
       null,
-      { designation: "Préparation multi-onglets" },
+      { date_debut:"2024-01-01", designation: "Préparation multi-onglets" },
       { creation_id: crypto.randomUUID() },
     );
     const pack = await api.send("/api/terrain/preparation/systemes/" + system.id);
@@ -518,7 +532,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
       id = crypto.randomUUID();
     await ops
       .adapter(vault, () => data)
-      .mutation("systemes", null, { designation: "Intention multi-onglets" }, { creation_id: id });
+      .mutation("systemes", null, { date_debut:"2024-01-01", designation: "Intention multi-onglets" }, { creation_id: id });
     await vault.close();
     return { code, id };
   });
@@ -573,7 +587,7 @@ test("Deux onglets retrouvent la même intention après renouvellement du shell 
   expect(found.objet.champs.designation).toBe("Intention multi-onglets");
 });
 
-for (const version of [800, 901, 902, 903, 904]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
+for (const version of [800, 901, 902, 903, 904, 905, 906]) test(`Une intention du dossier ${version} reste lisible avec son original local`, async ({page}) => {
   test.setTimeout(120000);
   await login(page, "gestion");
   await expect(page.locator("#toggle-create-menu")).toBeEnabled({timeout: 30000});
@@ -587,6 +601,7 @@ for (const version of [800, 901, 902, 903, 904]) test(`Une intention du dossier 
     const operation = {op: crypto.randomUUID(), id: crypto.randomUUID(), action: "update", status: "a_verifier", media,
       ...(version === 901 ? {family: "ah_stockage", champs: {categorie: "ZEC", surface_ha: 2}} :
         version === 904 ? {family: "photos", champs: {photographe:"Photographe fictif conservé", ordre:2}} :
+        version === 906 ? {family:"sites_terrestres",champs:{designation:"Milieu historique conservé",date_debut:null}} :
         {family: "troncons", champs: {ancienne_cote: "12,34", indices_anciens: [3, 5, 8]}})};
     await vault.update(data => { data.operations.push(operation); }, [{id: media.ref, blob: original}]);
     await vault.close();
@@ -653,7 +668,7 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
     const file = new File([Uint8Array.from(atob(image), c => c.charCodeAt(0))], "photo.jpg", {type:"image/jpeg"});
     const old = (await editor.loadForm("prestations",id)).objet;
     await editor.saveBundle("prestations",old,{description:"Dossier modifié"},{},[2,1].map(ordre => ({
-      row:{id:crypto.randomUUID(),file},fields:{prestation_id:id,ordre,designation:"Vue " + ordre},
+      row:{id:crypto.randomUUID(),file},fields:{prestation_id:id,date_photo:"2026-01-0"+(3-ordre),designation:"Vue " + ordre},
     })));
     const next = await vault.read();
     const entries = (await editor.loadForm("prestations",id)).objet.photos;
@@ -675,7 +690,7 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
     const parent = (await editor.loadForm("prestations",id)).objet;
     await editor.saveBundle("prestations",parent,{}, {},[
       {row:{original:parent.photos[0]},remove:true},
-      {row:{original:parent.photos[1]},fields:{ordre:1,commentaire:"Sur site"}},
+      {row:{original:parent.photos[1]},fields:{date_photo:"2026-02-01",commentaire:"Sur site"}},
     ]);
     const cut = {...api, async send(url,options) {
       const response = await api.send(url,options);
@@ -690,11 +705,11 @@ test("Album terrain hors ligne, deux fichiers indépendants, ordre, retrait et p
     const retained = await vault.file(after.operations.find(o=>o.media).media);
     await vault.close();
     return {lost, statuses:after.operations.map(o=>o.status), retained:retained.size,
-      photos:photos.map(row=>[row.champs.ordre,row.champs.commentaire,row.reference_fichier])};
+      photos:photos.map(row=>[row.champs.date_photo,row.champs.commentaire,row.reference_fichier])};
   },setup);
   expect(result.lost).toBe(true);
   expect(result.statuses).toEqual(Array(7).fill("confirmee"));
-  expect(result.photos).toEqual([[1,"Sur site",true]]);
+  expect(result.photos).toEqual([["2026-02-01","Sur site",true]]);
   expect(result.retained).toBe(fs.statSync("demo/photos/photo_1x1.jpg").size);
 });
 

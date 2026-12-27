@@ -101,11 +101,15 @@ test("services sur demande, changement d’échéance, popup et effacement à la
   await expect(page.locator("#lidar-status")).toContainText(/503|Aucun SE\/AH/, {timeout:20000});
   await page.locator("#lidar-toggle").uncheck();
   await page.locator("#toggle-map-legend").click();
+  await page.locator("#toggle-integrations").click();
   await page.locator("#toggle-ai").click();
   await page.locator("#ai-message").fill("Combien de digues ?");
   await page.locator("#ai-send").click();
   await expect(page.locator(".ai-message-assistant")).toContainText("Deux digues fictives.");
   await page.locator("#session-account").click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/carte");
+  await expect(page.getByLabel("Identifiant PostgreSQL")).toBeVisible();
   await expect(page.locator("#toggle-ai")).toBeDisabled();
   await expect(page.locator(".ai-message-assistant")).toHaveCount(0);
   await expect(page.locator(".vigicrues-station-marker")).toHaveCount(0);

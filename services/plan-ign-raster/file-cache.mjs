@@ -168,7 +168,25 @@ export class FileCache {
     });
   }
 
-  async write(key, bytes, validate = () => true, { signal } = {}) {
+  // Observation ponctuelle : aucune éviction, modification de date ou réparation.
+  async inspect(key, validate, maxBytes) {
+    return this.#locked(async () => {
+      try {
+        const filename = this.filename(key);
+        for (let folder = path.dirname(filename); ; folder = path.dirname(folder)) {
+          if (!(await lstat(folder)).isDirectory()) return { status: 'invalid' };
+          if (folder === path.resolve(this.root)) break;
+        }
+        const bytes = await readBounded(filename, maxBytes);
+        return bytes && await validate(bytes) ? { status: 'present', bytes: bytes.length } : { status: 'invalid' };
+      } catch (error) {
+        if (error.code === 'ENOENT') return { status: 'missing' };
+        return { status: 'invalid' };
+      }
+    });
+  }
+
+  async write(key, bytes, validate = () => true, { signal, noEviction = false } = {}) {
     signal?.throwIfAborted();
     if (!Buffer.isBuffer(bytes) || !bytes.length || !(await validate(bytes))) {
       throw new Error('Refusing an empty or invalid cache buffer');
@@ -189,6 +207,8 @@ export class FileCache {
           this.metrics.noSpace++;
           throw new CacheCapacityError('Cache quota or disk free-space guard reached');
         }
+        if (noEviction && (occupied + bytes.length > this.quotaBytes || free - bytes.length < this.minFreeBytes))
+          throw new CacheCapacityError('Cache capacity without eviction');
         if (occupied + bytes.length > this.quotaBytes || free - bytes.length < this.minFreeBytes) {
           const victims = [...inventory.values()]
             .filter((item) => item.key !== key && !this.pins.has(item.key))
@@ -229,7 +249,7 @@ export class FileCache {
         if (error.code === 'ENOSPC') this.metrics.noSpace++;
         throw error;
       }
-    }), { cache: this, key, bytes, signal }).catch(error => {
+    }), { cache: this, key, bytes, signal, noEviction }).catch(error => {
       this.metrics.writeErrors++;
       throw error;
     });

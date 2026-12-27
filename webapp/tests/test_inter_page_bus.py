@@ -96,16 +96,16 @@ assert.doesNotThrow(() => isolatedBus.publish("presence:changed", null));
     def test_map_and_data_load_the_bus_with_their_own_source(self):
         map_page = (FRONTEND_DIRECTORY / "map.html").read_text(encoding="utf-8")
         data_page = (FRONTEND_DIRECTORY / "data.html").read_text(encoding="utf-8")
-        map_tag = '<script type="application/x-business-script" data-business-src="/static/js/inter-page-bus.js" data-source="map"></script>'
-        data_tag = '<script type="application/x-business-script" data-business-src="/static/js/inter-page-bus.js" data-source="data"></script>'
+        map_tag = '<script data-session-scoped src="/static/js/inter-page-bus.js" data-source="map"></script>'
+        data_tag = '<script data-session-scoped src="/static/js/inter-page-bus.js" data-source="data"></script>'
 
         self.assertEqual(map_page.count(map_tag), 1)
         self.assertEqual(data_page.count(data_tag), 1)
         self.assertLess(map_page.index(map_tag), map_page.index(
-            '<script type="application/x-business-script" data-business-src="/static/js/map.js"></script>'
+            '<script src="/static/js/technical-shell.js"></script>'
         ))
         self.assertLess(data_page.index(data_tag), data_page.index(
-            '<script type="application/x-business-script" data-business-src="/static/js/data-view.js"></script>'
+            '<script src="/static/js/data-view.js"></script>'
         ))
 
     def test_offline_shell_includes_the_bus(self):

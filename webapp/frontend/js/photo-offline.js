@@ -73,6 +73,7 @@
     if (!observation?.id || operation && (operation.resource !== "photos" || operation.changes.observation_id !== observation.id)) {
       throw new Error("Rattachement Photo incohérent.");
     }
+    if (operation) root.LocalProjection.requireCurrentPhotoDraft(operation);
     if (!dialog) initialize();
     if (dialog.open) return false;
     state = { observation: { id: observation.id, designation: observation.designation || null,
@@ -93,9 +94,8 @@
       if (state === current && !current.file && media) preview(current, media.blob, media.originalFilename);
     }).catch(error => { if (state === current) message(error.message, true); });
     form.reset();
-    const savedDate = operation?.changes;
-    field("date").value = savedDate && Object.prototype.hasOwnProperty.call(savedDate, "date")
-      ? (savedDate.date ?? "") : (initial?.date ? initial.date : dateToday());
+    const values = operation?.changes ?? initial;
+    field("date").value = values ? (values.date ?? "") : dateToday();
     for (const name of ["libelle", "designation"]) field(name).value = operation?.changes[name] || initial?.[name] || "";
     dialog.querySelector("[data-context]").textContent = observation.designation || observation.id;
     dialog.querySelector("[data-abandon]").hidden = !operation;
@@ -179,7 +179,9 @@
       locate.textContent = localisations.has(photo.id) ? "Voir la localisation locale" : "Ajouter la localisation du photographe";
       locate.onclick = () => void root.PhotoLocalisation.openOffline(photo, observation,
         () => refreshVisible(), localisations.get(photo.id)).catch(error => { status.textContent = error.message; });
-      card.append(name, context, status, edit, locate, discard); section.append(card);
+      card.append(name, context, status);
+      if (eligibility.reason !== "incompatible") card.append(edit, locate, discard);
+      section.append(card);
       if (operation.mediaLocalRef) await mediaPreview(section, card, operation.mediaLocalRef);
     }
     const confirmed = await store().confirmedPhotos(observation.id);

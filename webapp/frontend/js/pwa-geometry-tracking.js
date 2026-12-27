@@ -15,7 +15,7 @@
 
   function createController({ geolocation, settings, now = () => Date.now(), onChange = () => {},
     onConfirm = () => false }) {
-    const empty = () => ({ phase: "idle", type: null, points: [], accuracy: null,
+    const empty = () => ({ schemaVersion: 2, phase: "idle", type: null, points: [], accuracy: null,
       warning: null, validationError: null, geometry: null, rawGeometry: null,
       correctedGeometry: null, correction: null, correctionWarning: null,
       choice: "raw", editedGeometries: {}, geometryRevision: 0, pending: false });
@@ -33,22 +33,20 @@
     }
     function suspend() { if (state.phase === "recording") pause(); else release(); }
     function restore(draft) {
-      if (state.phase !== "idle" || !draft || !["LineString", "Polygon"].includes(draft.type)
+      if (state.phase !== "idle" || draft?.schemaVersion !== 2
+          || !["recording", "paused", "adjusting", "error"].includes(draft.phase)
+          || !["LineString", "Polygon"].includes(draft.type)
           || !Array.isArray(draft.points)) return false;
       release();
       let next = { ...empty(), type: draft.type, points: Geometry.clone(draft.points),
         accuracy: draft.points.at(-1)?.accuracy ?? null, phase: "paused" };
-      if (draft.schemaVersion === 2 && draft.phase === "adjusting") {
+      if (draft.phase === "adjusting") {
         next = { ...next, phase: "adjusting", ...Geometry.clone({
           geometry: draft.geometry, rawGeometry: draft.rawGeometry,
           correctedGeometry: draft.correctedGeometry, choice: draft.choice,
           correction: draft.correction, correctionWarning: draft.correctionWarning,
           editedGeometries: draft.editedGeometries, geometryRevision: draft.geometryRevision }) };
         try { Geometry.validate(next.geometry, [next.type]); }
-        catch (error) { next.validationError = error.message; }
-      } else if (draft.phase === "preview") {
-        // Explicitly requested compatibility: retain old, recoverable GPS tracks.
-        try { next = { ...next, ...Geometry.prepare(draft.type, draft.points, settings), phase: "adjusting" }; }
         catch (error) { next.validationError = error.message; }
       }
       publish(next); return true;
@@ -368,7 +366,9 @@
         loadingDraft = false;
         savedDraft = drafts.validDraft(draft, target) ? draft : null;
         invalidDraft = draft && !savedDraft ? draft : null;
-        if (invalidDraft) storageWarning = "Relevé local illisible. Abandon explicite requis.";
+        if (invalidDraft) storageWarning = drafts.currentFormat(invalidDraft)
+          ? "Relevé local illisible. Abandon explicite requis."
+          : "Format du relevé GPS incompatible. Acquisition conservée.";
         render();
       }).catch(error => {
         if (destroyed || generation !== loadGeneration) return;
@@ -400,7 +400,7 @@
       }
       button("restore").hidden = state.phase !== "idle" || !savedDraft;
       button("restore").disabled = disabled || !canStart() || Boolean(savedDraft && mismatch(savedDraft));
-      button("abandon").hidden = state.phase !== "idle" || !(savedDraft || invalidDraft);
+      button("abandon").hidden = state.phase !== "idle" || !(savedDraft || invalidDraft && drafts.currentFormat(invalidDraft));
       button("pause").hidden = !["recording", "paused"].includes(state.phase);
       button("pause").textContent = state.phase === "paused" ? "Reprendre" : "Pause";
       if (state.phase === "paused" && activeContext && mismatch(activeContext)) button("pause").disabled = true;
@@ -440,10 +440,8 @@
     button("restore").addEventListener("click", () => {
       const target = context();
       if (!savedDraft || mismatch(savedDraft, target) || !canStart()) return;
-      baselineGeometry = Geometry.clone(Object.hasOwn(savedDraft, "baselineGeometry")
-        ? savedDraft.baselineGeometry : getDraft?.() ?? null);
-      if (savedDraft.schemaVersion === 2 && Object.hasOwn(savedDraft, "baselineGeometry")
-          && JSON.stringify(baselineGeometry) !== JSON.stringify(getDraft?.() || null)) {
+      baselineGeometry = Geometry.clone(savedDraft.baselineGeometry);
+      if (JSON.stringify(baselineGeometry) !== JSON.stringify(getDraft?.() || null)) {
         try {
           if (restoreDraft(Geometry.clone(baselineGeometry)) !== true) throw new Error("Le brouillon précédent n’a pas pu être restauré.");
         } catch (error) { storageWarning = error.message; render(); return; }
@@ -515,7 +513,7 @@
       getState: controller.getState,
       restoreSuspended(snapshot) {
         if (!snapshot || snapshot.phase==="idle") return false;
-        const restored=controller.restore({...snapshot,schemaVersion:2});
+        const restored=controller.restore(snapshot);
         if(restored)render();
         return restored;
       },

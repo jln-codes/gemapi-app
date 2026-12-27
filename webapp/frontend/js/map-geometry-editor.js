@@ -3,18 +3,55 @@
 (() => {
   "use strict";
   const owners = new WeakMap();
-  function create({ map, panel, view, field, types, key, srid, request, button, original, available, changed }) {
-    const controls = view.geometry;
+  // Un seul propriétaire de la carte, pour les dessins et les acquisitions métriques.
+  function acquire(map, panel, trigger, instruction, abort, accept) {
+    if (owners.has(map)) return null;
     const main = document.querySelector("main");
     const bar = document.querySelector("#editor-map-interaction");
     const finish = bar.querySelector("#finish-editor-map-interaction");
     const cancel = bar.querySelector("#cancel-editor-map-interaction");
     const notice = bar.querySelector("p");
+    const competing = new Set([panel, ...document.querySelectorAll(
+      ".app-header, #editor-panel, .navigation-panel, .map-bottom-controls, .navigation-tabs")]);
+    const locks = [...competing].map(el => [el, el.inert]);
+    for (const [el] of locks) el.inert = true;
+    main.classList.add("editor-map-mode");
+    panel.classList.add("map-acquisition-owner");
+    bar.hidden = !instruction;
+    notice.textContent = instruction || "";
+    finish.textContent = "Terminer";
+    finish.hidden = !accept;
+    finish.onclick = accept || null;
+    cancel.onclick = abort;
+    const lease = {finish, notice, release(restoreFocus = true) {
+      if (owners.get(map) !== lease) return;
+      owners.delete(map);
+      for (const [el, inert] of locks) el.inert = inert;
+      main.classList.remove("editor-map-mode");
+      panel.classList.remove("map-acquisition-owner");
+      bar.hidden = true;
+      finish.onclick = cancel.onclick = null;
+      finish.disabled = false;
+      map.invalidateSize();
+      if (restoreFocus) queueMicrotask(() => {
+        if (!owners.has(map) && trigger?.isConnected) trigger.focus({preventScroll:true});
+      });
+    }};
+    owners.set(map, lease);
+    map.invalidateSize();
+    if (instruction) (accept ? finish : cancel).focus({preventScroll:true});
+    return lease;
+  }
+
+  function create({ map, panel, view, field, types, key, srid, request, button, original, available, canErase = available, changed }) {
+    const controls = view.geometry;
+    const bar = document.querySelector("#editor-map-interaction");
+    const finish = bar.querySelector("#finish-editor-map-interaction");
+    const notice = bar.querySelector("p");
     const candidatePanel = document.querySelector("#gps-position-candidate");
     const gpsControl = (name) => candidatePanel.querySelector("#gps-candidate-" + name);
     const style = { color: "#c34427", weight: 4 };
     let active = null,
-      locks = [],
       value,
       appendPart = false,
       appendButton,
@@ -24,65 +61,52 @@
       disposed = false;
     const effective = () => (value === undefined ? original() : value);
     const entry = controls.coordinateEntry;
-    let metricPreview;
-    const mayStart = () => !disposed && available() && !owners.has(map) && !entry?.hasDraft?.();
+    let metricPreview, sourceProof, erase, originNotice;
+    const idle = () => !disposed && !owners.has(map) && !entry?.hasDraft?.();
+    const mayStart = () => available() && idle();
+    const mayErase = () => canErase() && idle();
     function refresh() {
       if (disposed) return;
       position.hidden = !PwaGeolocation.isStandalone() || controls.type.value !== "Point";
-      adjust.hidden = !effective();
+      controls.methods.classList.toggle("has-own-drawing",Boolean(effective()));
+      adjust.hidden = !effective() || effective()?.type === "GeometryCollection" || !available();
       if (appendButton) {
         const type = controls.type.value;
-        appendButton.hidden = effective()?.type.replace(/^Multi/, "") !== type ||
+        appendButton.hidden = !available() || effective()?.type.replace(/^Multi/, "") !== type ||
           !field.types.includes("Multi" + type);
       }
+      adjust.textContent = effective()?.type === "Point" ? "Déplacer" : "Ajuster les sommets";
+      adjust.disabled = !mayStart();
+      if (appendButton) appendButton.disabled = !mayStart();
+      if (erase) {
+        erase.hidden = !effective();
+        erase.disabled = !mayErase();
+      }
+      controls.draw.disabled = !mayStart();
+      if (originNotice) originNotice.textContent = effective()
+        ? "Géométrie propre, indépendante du rattachement."
+        : "Sans dessin propre, localisation héritée du rattachement.";
       gps?.refresh();
       entry?.refresh?.();
     }
     function begin(kind, trigger, instruction, abort, accept) {
       if (!mayStart()) return false;
-      active = { kind, trigger, abort };
-      owners.set(map, active);
-      const competing = new Set([
-        panel,
-        ...document.querySelectorAll(
-          ".app-header, #editor-panel, .navigation-panel, .map-bottom-controls, .navigation-tabs",
-        ),
-      ]);
-      locks = [...competing].map((el) => [el, el.inert]);
-      for (const [el] of locks) el.inert = true;
+      const lease = acquire(map, panel, trigger, instruction, abort, accept);
+      if (!lease) return false;
+      active = {kind, abort, lease};
       if (kind !== "drag") preview?.remove();
-      main.classList.add("editor-map-mode");
-      panel.classList.add("map-acquisition-owner");
-      bar.hidden = !instruction;
-      notice.textContent = instruction || "";
-      finish.hidden = !accept;
-      finish.onclick = accept || null;
-      cancel.onclick = abort;
-      map.invalidateSize();
-      if (instruction) (accept ? finish : cancel).focus({ preventScroll: true });
       refresh();
       return true;
     }
     function end(restoreFocus = true) {
       if (!active) return;
-      const { trigger } = active;
-      owners.delete(map);
+      const {lease} = active;
       active = null;
-      for (const [el, inert] of locks) el.inert = inert;
-      locks = [];
-      main.classList.remove("editor-map-mode");
-      panel.classList.remove("map-acquisition-owner");
-      bar.hidden = true;
-      finish.onclick = cancel.onclick = null;
       layer?.remove();
       layer = null;
       if (!disposed) preview?.addTo(map);
-      map.invalidateSize();
+      lease.release(restoreFocus && !disposed);
       refresh();
-      if (restoreFocus && !disposed)
-        queueMicrotask(() => {
-          if (!owners.has(map) && trigger?.isConnected) trigger.focus({ preventScroll: true });
-        });
     }
     function showValue() {
       preview?.remove();
@@ -107,8 +131,9 @@
       draw.updateStatus();
       refresh();
     }
-    function commit(shape) {
+    function commit(shape, proof) {
       value = shape;
+      sourceProof = shape ? proof || sourceProof : undefined;
       showValue();
       changed();
       return true;
@@ -119,8 +144,12 @@
     });
     position.classList.add("geometry-method-button");
     controls.methods.append(position);
-    const adjust = button("Ajuster les sommets existants", () => editShape("adjust", effective(), adjust));
-    view.extensions.append(adjust);
+    const ownGeometryActions = document.createElement("div");
+    ownGeometryActions.className = "entity-form__geometry-actions";
+    controls.block.append(ownGeometryActions);
+    const adjust = button("Ajuster les sommets", () => editShape("adjust", effective(), adjust));
+    adjust.classList.add("entity-form__button");
+    controls.draw.after(adjust);
     const draw = EntityGeometryDraft.create({
       map,
       L,
@@ -165,13 +194,14 @@
       changed();
     };
     if (field.types.some(type => type.startsWith("Multi"))) {
-      appendButton = button("Dessiner une partie supplémentaire", () => {
+      appendButton = button("Ajouter une partie", () => {
         if (!mayStart() || appendButton.hidden) return;
         appendPart = true;
         draw.start();
         changed();
       });
-      view.extensions.append(appendButton);
+      appendButton.classList.add("entity-form__button");
+      adjust.after(appendButton);
     }
     controls.confirm.onclick = () => {
       if (active?.kind === "draw") draw.confirm();
@@ -217,12 +247,18 @@
       if (["adjust", "point"].includes(active?.kind)) changed();
     }
     map.on("editable:editing dragend", editingChanged);
-    if (!field.required)
-      view.extensions.append(
-        button("Effacer la géométrie propre", () => {
-          if (mayStart() && confirm("Effacer la géométrie propre de cet objet ?")) commit(null);
-        }),
-      );
+    if (!field.required) {
+      const rootExtent = ["systemes","ah"].includes(key);
+      erase = button(rootExtent ? "Effacer l’emprise déclarée" : "Effacer la géométrie propre", () => {
+        if (effective() && mayErase() && confirm(rootExtent ? "Effacer l’emprise déclarée de cet objet ?" : "Effacer la géométrie propre de cet objet ?")) commit(null);
+      });
+      ownGeometryActions.append(erase);
+      if (["desordres","observations"].includes(key)) {
+        originNotice = document.createElement("p");
+        originNotice.className = "entity-form__help";
+        controls.block.append(originNotice);
+      }
+    }
     const messages = {
       PERMISSION_DENIED: "Accès à la position refusé. Autorisez-le puis réessayez.",
       POSITION_UNAVAILABLE: "Position indisponible. Réessayez lorsque le signal revient.",
@@ -314,7 +350,7 @@
       const crs = EntityGeometryDraft.businessCRS(srid);
       EntityGeometryDraft.bindCoordinates({
         view, getCRS:() => crs, loadCRS:async () => crs, project:window.proj4,
-        getGeometry:effective, showReading:false, request,
+        getGeometry:effective, request,
         previewGeometry:shape => {
           metricPreview?.remove();
           metricPreview = shape && L.geoJSON(shape, {interactive:false, style:{dashArray:"5 5"},
@@ -328,7 +364,8 @@
         applyGeometry:commit,
       });
       entry.sync({writable:true,busy:false});
-      view.form.addEventListener("change", () => entry.refresh());
+      view.form.addEventListener("change", refresh);
+      view.form.addEventListener("input", refresh);
     }
     draw.renderOriginal();
     refresh();
@@ -337,10 +374,11 @@
       if (["point", "adjust"].includes(active?.kind))
         interaction = { kind: active.kind, shape: layer.toGeoJSON(false).features[0].geometry };
       if (active?.kind === "drag") interaction = { kind: "adjust", shape: preview.toGeoJSON(false).geometry };
-      return { editedGeometry: value, appendPart, numeric:entry?.capture(), geometry: draw.capture(), gps: gps.getState(), interaction };
+      return { editedGeometry: value, sourceProof, appendPart, numeric:entry?.capture(), geometry: draw.capture(), gps: gps.getState(), interaction };
     }
     function restore(held) {
       value = held.editedGeometry;
+      sourceProof = held.sourceProof;
       appendPart = Boolean(held.appendPart);
       const snapshot = held.geometry;
       if (value === undefined && snapshot?.changed && !snapshot.drawing)
@@ -385,6 +423,11 @@
       restore,
       dispose,
       active: () => !!active,
+      hasGeometry: () => Boolean(effective()),
+      clear: () => { if (!active && !disposed) commit(null); },
+      copy: (shape,proof) => { if (!active && !disposed && available()) commit(structuredClone(shape),proof); },
+      sourceProof: () => sourceProof,
+      refresh,
       changes(multi) {
         const result = {};
         const shape = effective();
@@ -399,9 +442,117 @@
       },
       saved() {
         value = undefined;
+        sourceProof = undefined;
         showValue();
       },
     };
   }
-  window.MapGeometryEditor = { create, busy: (map) => owners.has(map) };
+  function selectBoundary({map, panel, trigger, axis, srid, identifier, onAccept, onClose}) {
+    const trace = FieldMap.axis({state:axis},srid);
+    const rows = axis.decoupage.troncons;
+    const length = axis.longueur_m ?? trace.longueur;
+    if (!Number.isFinite(length) || length <= 0) throw new Error("Axe de digue inexploitable.");
+    const first = !rows.length || rows[0].id === identifier;
+    const source = axis.champs.geom;
+    const container = map.getContainer();
+    const instruction = "Cliquez ou touchez l’axe de la digue pour choisir la borne de début.";
+    const pane = LeafletLayerOrder.PANES.MAP_CANDIDATE.name;
+    const options = {pane, interactive:false};
+    const layer = L.layerGroup();
+    const preview = L.layerGroup();
+    const snap = L.circleMarker([0,0],{...options,radius:8,color:"#fff",weight:3,fillColor:"#153e52",fillOpacity:1});
+    let candidate = null, closed = false;
+    const lease = acquire(map,panel,trigger,instruction,() => close(),() => {
+      if (!candidate) return;
+      const metres = candidate.metres;
+      close();
+      onAccept(metres);
+    });
+    if (!lease) return null;
+    lease.finish.textContent = "Reporter la borne";
+    lease.finish.disabled = true;
+    const ll = coordinates => L.latLng(coordinates[1],coordinates[0]);
+    try {
+      container.classList.add("geometry-drawing-surface");
+      layer.addTo(map);
+      const background = L.geoJSON(source,{...options,style:{color:"#fff",weight:9}}).addTo(layer);
+      L.geoJSON(source,{...options,style:{color:"#153e52",weight:5}}).addTo(layer);
+      preview.addTo(layer);
+      for (const [coordinates,label] of [[source.coordinates[0],"Origine · 0 m"],
+        [source.coordinates.at(-1),"Fin · "+EntityFormView.readMeasure("longueur_m",length)]]) {
+        L.circleMarker(ll(coordinates),{...options,radius:5,color:"#fff",weight:2,fillColor:"#153e52",fillOpacity:1})
+          .bindTooltip(label,{permanent:true,direction:"top",offset:[0,-6]}).addTo(layer);
+      }
+      map.fitBounds(background.getBounds(),{padding:[35,35],maxZoom:19,animate:false});
+    } catch (error) {
+      close(false);
+      throw error;
+    }
+    function projected(event) {
+      const point = [event.latlng.lng,event.latlng.lat];
+      const pixel = map.latLngToContainerPoint(event.latlng);
+      const screenDistance = coordinates => map.latLngToContainerPoint(ll(coordinates)).distanceTo(pixel);
+      if (first) return screenDistance(source.coordinates[0]) <= 20 ? {coordinates:source.coordinates[0],metres:0} : null;
+      const hit = trace.nearest(point);
+      if (!hit || screenDistance(hit.coordinates) > 20) return null;
+      // Les extrémités visibles occupent plusieurs pixels. Leur accrochage
+      // explicite évite les séparations accidentelles dues au pixel du clic.
+      const ends = [{coordinates:source.coordinates[0],metres:0},
+        {coordinates:source.coordinates.at(-1),metres:length}].map(end=>({...end,pixels:screenDistance(end.coordinates)}))
+        .sort((a,b)=>a.pixels-b.pixels);
+      if (ends[0].pixels <= 8) return ends[0].pixels === ends[1].pixels ? null : ends[0];
+      if (hit.metres <= 1e-6) hit.metres = 0;
+      if (Math.abs(hit.metres-trace.longueur) <= 1e-6) hit.metres = length;
+      return hit;
+    }
+    function hover(event) {
+      const hit = projected(event);
+      if (hit) snap.setLatLng(ll(hit.coordinates)).addTo(layer);
+      else snap.remove();
+    }
+    function choose(event) {
+      candidate = null;
+      preview.clearLayers();
+      lease.finish.disabled = true;
+      const hit = projected(event);
+      if (!hit) {
+        snap.remove();
+        lease.notice.textContent = first ? "Choisissez l’origine de la digue (0 m)." : "Approchez l’axe : aucun accrochage univoque ici.";
+        return;
+      }
+      snap.setLatLng(ll(hit.coordinates)).addTo(layer);
+      try {
+        const proposed = FieldMap.proposedDivision(rows,length,identifier,hit.metres);
+        for (const [i,row] of proposed.entries()) {
+          const selected = row.id === identifier;
+          const geometry = trace.section(row.debut_m,row.fin_m);
+          L.geoJSON(geometry,{...options,style:{color:selected?"#d87916":i%2?"#3c7891":"#476858",weight:selected?7:5}}).addTo(preview);
+          L.circleMarker(ll(geometry.coordinates[0]),{...options,radius:4,color:"#fff",weight:2,fillColor:"#153e52",fillOpacity:1}).addTo(preview);
+          if (selected) {
+            L.circleMarker(ll(hit.coordinates),{...options,radius:7,color:"#fff",weight:3,fillColor:"#d87916",fillOpacity:1}).addTo(preview);
+            const metres = n => EntityFormView.readMeasure("debut_m",n);
+            lease.notice.textContent = `Borne accrochée · ${metres(row.debut_m)} → ${metres(row.fin_m)} · Longueur ${metres(row.fin_m-row.debut_m)}. Tronçon proposé en orange.`;
+          }
+        }
+        candidate = hit;
+        lease.finish.disabled = false;
+      } catch(error) {
+        preview.clearLayers();
+        lease.notice.textContent = error.message;
+      }
+    }
+    function leave() { snap.remove(); }
+    function close(restoreFocus = true) {
+      if (closed) return;
+      closed = true;
+      map.off("mousemove",hover).off("mouseout",leave).off("click",choose);
+      container.classList.remove("geometry-drawing-surface");
+      layer.remove();
+      lease.release(restoreFocus);
+      onClose?.();
+    }
+    map.on("mousemove",hover).on("mouseout",leave).on("click",choose);
+    return {dispose:() => close(false)};
+  }
+  window.MapGeometryEditor = { create, selectBoundary, busy: (map) => owners.has(map) };
 })();

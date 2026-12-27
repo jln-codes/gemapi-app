@@ -1,9 +1,101 @@
-# FastAPI gemapi.app
+# Backend FastAPI et consultation
 
-Construire depuis la racine avec `python -m pip install . ./webapp`.
-Les ressources web sont incluses dans la wheel. Le point d’entrée est
-`uvicorn gemapi_webapp.app:app`.
+Depuis la racine du dépôt, installer les distributions `gemapi-app` (import
+`gemapi`) et `gemapi-webapp` (import `gemapi_webapp`) de la même révision avec
+`python -m pip install . ./webapp`. Utiliser un environnement Python dédié,
+car le [paquet homonyme sur PyPI](https://pypi.org/project/gemapi/) emploie
+aussi le nom `gemapi`. Les ressources web sont incluses dans la wheel du
+backend. Le point d’entrée ASGI est `uvicorn gemapi_webapp.app:app`.
 
-Les handlers métier et leurs dépendances historiques restent dans les sources
-pour l’adaptation à venir. L’application démarre avec le shell, le catalogue
-des fonds et une frontière de refus pour les entrées protégées.
+## Consultation de Carte et Base
+
+Les lectures métier utilisent la session PostgreSQL individuelle, une transaction
+`READ ONLY` et des réponses privées à cache désactivé. Les POST de consultation
+vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
+[Contrat de session](../docs/GEMAPI-AUTH.md)
+
+- Carte découvre les familles et les routes dans `GET /api/consultation/catalogue-carte`.
+  Les couches spatiales utilisent le GeoJSON en longitude et latitude. La recherche
+  `GET /api/consultation/recherche` permet aussi d’ouvrir une fiche sans emprise.
+- Les fiches de Carte et Base lisent les relations par
+  `GET /api/consultation/{famille}/{id}/relations`. Le parcours suit les clés
+  de filiation du modèle. La visibilité des couches relève de Carte. Base et Carte synchronisent la fiche consultée et le périmètre patrimonial ; la PWA conserve son dossier terrain distinct.
+- `POST /api/base/statistiques` calcule le bilan territorial ou celui d’un
+  système, d’une digue, d’un aménagement hydraulique ou d’un milieu naturel.
+  Les compteurs ouvrent Vues avec le périmètre et les critères du bilan.
+- `GET /api/base/suivi/{famille}/{id}` pagine les observations directement
+  rattachées, de la plus récente à la plus ancienne. Pour une observation ou
+  une prestation, il livre les métadonnées de son album. Le paramètre
+  `photographies=true` donne l’album agrégé des observations du parent.
+  Pour un patrimoine, `galerie=desordres|observations|prestations` sélectionne
+  les photos du suivi direct, les photos d’observations directes ou celles des
+  prestations directement rattachées ou associées. Aucune remontée récursive
+  depuis les enfants. Chaque page contient au plus 20 photos distinctes,
+  classées par date de prise de vue (à défaut date d’observation ou fin de
+  prestation), puis UUID croissant. Les métadonnées identifient le propriétaire
+  et le désordre éventuel. Les aperçus et originaux sont lus sous les droits de
+  la session par `GET /api/photos/{photo_id}/content`.
+
+[Guide de consultation](frontend/consultation.md) · [Contrat des mutations](../docs/GEMAPI-MUTATIONS.md)
+
+Les éditeurs de Base, Carte et PWA utilisent `EntityFormView` pour la
+composition des champs, leur initialisation et leurs sélecteurs. Les hôtes
+gardent leur responsabilité sur les sessions, les brouillons, les permissions
+et les mutations. Base utilise le mode étendu et Carte/PWA le panneau compact.
+Les identifiants techniques restent consultables dans la rubrique dédiée.
+Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
+agit sur les composants d’interface. Les fonds et les symboles cartographiques
+conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
+emploient le fond local PLAN.IGN lorsque le service répond.
+
+### Navigation et commandes Web
+
+Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte, Éditer un rapport, Préparer un dossier terrain et Diagnostic selon les habilitations. Import, carte et terrain s'ouvrent dans Carte, rapports dans Base. Le canal interpages et les fenêtres nommées réutilisent l'onglet existant et conservent le contexte de la fiche consultée. Les formulaires en cours bloquent les changements de fiche reçus. La PWA conserve Dossier terrain et les commandes de collecte.
+
+Le constructeur d'adresse `EntityNavigation.automaticUrl` utilise le mode `position` dans Carte (latitude, longitude et zoom) et `minimal` dans Base. Le mode alternatif `object` reste disponible techniquement ; les liens explicites contenant un objet, une création, un rapport ou une commande restent interprétés par le même mécanisme. Les valeurs d'URL et la réutilisation des onglets sont des comportements par défaut sans préférence visible dans les paramètres.
+
+### Cartographie patrimoniale et impression
+
+Carte, la PWA et l’impression A4/A3 exploitent la charte cartographique commune provisoire 0.1.2-draft.2, autorisée au commit `db5621a188b04f26471b1ef38cb64bf78e51d400` de `gemapi-cartography`. La copie qualifiée de GEMAPI-QGIS au commit `76ca610e739d3fe41a5baf250158c67cb912fd8b` est identique. Les fichiers contractuels sont conservés sans transformation dans `gemapi/cartography/`. La projection JavaScript est générée et vérifiée avec `python scripts/check_cartographic_charter.py` (option `--write-js` après validation d’une nouvelle version). La CI vérifie les empreintes, le schéma et les 39 combinaisons famille/dimension. Les deux empreintes SHA-256 sont celles du manifeste embarqué. Aucun accès au dépôt privé pendant la construction ou l’utilisation.
+
+Les symboles SVG reprennent les formes et dimensions de référence à 96 dpi. Les tracés réutilisent les épaisseurs, motifs et transparences contractuels. Les panes Leaflet suivent la priorité des familles et des dimensions, y compris les points et les lignes de familles différentes. Les étiquettes, la sélection active, le dessin, les sommets et le GPS disposent de plans dédiés. Les repères des tronçons suivent les extrémités de leurs axes. Leaflet suspend temporairement les étiquettes permanentes des composants du patrimoine dans Carte et PWA. La génération, le placement, les collisions et les seuils d’échelle du moteur restent disponibles pour le futur chantier d’étiquetage. Les infobulles et les étiquettes des digues et tronçons restent actives. L’impression conserve les paramètres des étiquettes qualifiés en 02D. Les seuils projetés et liserés contractuels sont appliqués lorsqu’ils sont prévus. Les couches métier restent sélectionnables à toute échelle, comme dans le prototype App validé.
+
+La légende reconstruit les neuf groupes communs à partir de la charte. Les groupes de légende sont indépendants des plans de rendu. Le groupe Territoire conserve ses plans fonctionnels pour le masque, les opacités et les contours ; météo et hydrométrie conservent leurs plans interactifs sous les objets métier et apparaissent en dernier dans la légende Web. Le LiDAR reste au-dessus du fond et derrière les données métier. BD ORTHO déclenche les contours adaptés au fond sombre, indépendamment du thème de l’interface. Les prestations sont violettes et déclinées par statut ; les désordres rouges par défaut et la représentation thématique restent distincts. La PWA utilise les mêmes ressources dans le shell hors connexion.
+
+Dans Base et Carte Web, **Outils → Éditer une carte** ouvre le choix d'un système d'endiguement ou d'un aménagement hydraulique actif, du fond et du papier A4/A3. La sélection du patrimoine consulté est proposée. Les autres familles ne sont pas des périmètres autonomes.
+
+`GET /api/consultation/cartographie/{famille}` liste les racines actives de ces deux familles. `GET /api/consultation/cartographie/{famille}/{id}` constitue leur instantané en lecture privée, par filiation de gestion (FK et UUID). Il livre les géométries entières des descendants cartographiables actifs, dont les désordres propres et hérités et leur urgence actuelle, avec déduplication par famille et UUID. Un patrimoine est actif si sa date de fin est absente. Tronçons, prestations, observations, photographies et objets archivés sont exclus. L'absence de géométrie ou le dépassement de 10 000 objets ou d'un million de sommets interrompt l'export. Le contexte hydrographique générique est lu dans l'emprise de la composition, indépendamment de la filiation, avec refus explicite au-delà de 2 000 cours d'eau.
+
+Le moteur d'impression Leaflet/html2canvas/jsPDF utilise une carte temporaire et un document blanc. L'orientation provient du rapport largeur/hauteur en EPSG:3857 ; une marge de 6 % de chaque côté (au moins 60 m projetés par demi-dimension) protège les géométries et les symboles. Le cadrage s'adapte à la surface disponible entre le titre et la légende. Les styles, dimensions et urgences réutilisent les fonctions de Carte. L'échelle utilise la distance au centre de la carte. La composition est raster à 150 DPI, sur une seule page aux dimensions physiques choisies. Les limites de chargement, les contrôles du format des tuiles et leurs reprises sont ceux du moteur d'impression existant. Seuls les fonds dont le catalogue autorise l'impression sont proposés, avec un choix explicite sans fond. Une indisponibilité interrompt le document. Le fond, les cases de visibilité, les sélections et l'emprise de Carte restent indépendants de l'export. La commande exige une session en ligne et concerne uniquement la Carte Web.
+
+### Vues relationnelles
+
+`GET /api/data/view-catalog` expose les familles, les relations, les champs et
+les axes autorisés. `POST /api/data/view-query` accepte jusqu’à 100 champs,
+huit filtres et trois axes, avec des pages de 2 000 lignes au maximum. Le catalogue fournit les colonnes initiales pour chaque famille et les informations de présentation des champs. Les observations et photographies sont des familles principales sélectionnables. `GET /api/data/view-options/{root}/{family}/{field}` retourne les choix métier paginés pour un filtre compatible ; les types de désordres peuvent être limités à une catégorie.
+La requête est construite côté serveur à partir de ce catalogue.
+
+Les trois POST de consultation et d’export reçoivent les critères dans le
+corps JSON. Chaque élément de `filters` indique une famille `table`, un champ
+`field` et une chaîne `value` pour la comparaison exacte. Par exemple,
+`{"table":"prestations","field":"annee","value":"2026"}` cible l’année de
+début indépendamment de l’ordre des colonnes. Une liste vide retire les
+critères de champ. Les paramètres d’URL, propriétés inconnues, valeurs vides
+et champs incompatibles avec la famille principale entraînent un refus HTTP 422.
+
+Sans axe, une ligne correspond à un UUID de la famille principale. Les
+ascendants univoques sont affichés directement. Les descendants de chaque
+branche sont synthétisés indépendamment. Un filtre descendant réduit la
+synthèse de sa branche et conserve les lignes principales, y compris sans
+descendant correspondant (`filter_scope="associated"`, valeur par défaut). Avec `filter_scope="primary"`, les mêmes filtres exigent une relation correspondante pour chaque famille liée filtrée, évaluée par UUID principal avant les regroupements. Les filtres appliqués à une même famille de
+descendants ou d’associés doivent être satisfaits par le même objet. Les regroupements utilisent
+l’identité des valeurs liées et les quantités déclarées restent séparées par unité.
+Les observations et les photographies sont accessibles par leurs rattachements exclusifs. Les relations « association explicite » du pivot `prestations_objets` sont proposées séparément : depuis une prestation, les neuf familles cibles ; depuis un patrimoine ou un désordre, les prestations associées aux objets de sa filiation. Une prestation associée peut également être rattachée au même patrimoine. Les deux colonnes conservent leur sens respectif. Chaque synthèse réduit les liens à une ligne par UUID et par groupe avant les calculs, même si plusieurs objets mènent à la même prestation. Le rôle indique Informative, Contributive ou les deux lorsqu’un objet est atteint par des liens de rôles différents dans le groupe. Les filtres de relation réduisent cette branche selon le même contrat `filters`. Les mesures historiques par dimension et la quantité par unité proviennent de la prestation enregistrée.
+
+Les POST `/api/data/export-csv` et `/api/data/export-gpkg` appliquent les
+mêmes critères et regroupements, dans la limite de 10 000 lignes. La consultation indique `export_format` selon toutes les lignes filtrées avant pagination. L’interface propose GeoPackage pour une liste détaillée dont chaque ligne dispose d’une géométrie valide et non vide ; les synthèses et les résultats contenant une ligne dépourvue de géométrie exploitable proposent CSV. Les deux endpoints conservent leur contrat. Le GeoPackage
+conserve le SCR de stockage des objets spatiaux et les captures mixtes. Pour une observation, seule la géométrie propre est exportée comme dessin. Toutes les lignes de la Vue, y compris les observations sans dessin propre, restent dans `vue_resultats`. `origine_localisation` indique le dessin propre ou le rattachement au patrimoine ou au désordre. Les groupes de synthèse sont exportés sous forme de table attributaire.
+
+Les statistiques utilisent la même filiation principale. Les répartitions des prestations par année de début, type et statut, des désordres par catégorie, type et urgence actuelle, et des observations par localisation concernent ce périmètre. Les quantités déclarées sont données séparément par unité, avec les valeurs absentes ou non finies signalées. La restitution statistique présente des cartes d’effectifs et de mesures, des anneaux pour les statuts, l’urgence et la localisation des observations, ainsi que des barres horizontales pour les types, catégories et années. Les graphiques reprennent les effectifs par identité des répartitions de l’API ; leurs libellés et valeurs restent visibles. Les compteurs non nuls ouvrent les Vues contextualisées lorsque la famille y est admissible. Les longueurs et surfaces en m et m² sont arrondies à l’unité, en km, ha et km² à une décimale au plus ; les très petites grandeurs utilisent une unité adaptée et les quantités déclarées conservent leur précision et leur unité. Clair et sombre utilisent les variables de thème de Base. Les quatre urgences du référentiel 911 et l’absence d’observation utilisent la palette commune de Carte. Une donnée incohérente est signalée à part.
+
+Les emprises déclarées des SE et AH sont des contours MultiPolygon facultatifs. La consultation et les cartes patrimoniales incluent les composantes, y compris celles situées hors de l’emprise déclarée. Les critères territoriaux existants fondés sur les composantes sont préservés ; une racine sans composantes localisables utilise son emprise propre si elle existe. Les surfaces AH demeurent celles des zones de stockage. Le LiDAR emploie exclusivement les emprises déclarées.

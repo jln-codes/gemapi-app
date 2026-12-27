@@ -4,8 +4,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_CACHE_GENERATION, validateGeneration } from './cache-identity.mjs';
-import { loadCachePolicies } from './cache-policy.mjs';
-import { assertBasemapProductCompatibility, loadCacheProducts } from './cache-products.mjs';
+import { loadBasemapCatalog } from './basemap-catalog.mjs';
+import { loadCacheProducts } from './cache-products.mjs';
 import { cacheStats, createCacheRegistry } from './cache-registry.mjs';
 import { RasterCache } from './raster-cache.mjs';
 import { PlanIgnTileService, parseTilePath } from './tile-service.mjs';
@@ -80,7 +80,8 @@ export function createRequestHandler(tileService, { logger = console, wmtsServic
         sendInternal(res, 403, { 'Cache-Control': 'no-store' }, 'Forbidden\n'); return;
       }
       if (req.method !== 'POST' || !['/internal/lidar/v1/plan',
-        '/internal/lidar/v1/block'].includes(pathname)) {
+        '/internal/lidar/v1/block', '/internal/lidar/v1/native-inventory',
+        '/internal/lidar/v1/native-acquire'].includes(pathname)) {
         sendInternal(res, 404, { 'Cache-Control': 'no-store' }, 'Not Found\n'); return;
       }
       if (req.headers['content-type']?.split(';', 1)[0] !== 'application/json') {
@@ -92,7 +93,18 @@ export function createRequestHandler(tileService, { logger = console, wmtsServic
       res.once('close', disconnected);
       try {
         const body = await lidarJsonBody(req);
-        if (pathname.endsWith('/plan')) {
+        if (pathname.endsWith('/native-inventory')) {
+          const result = await lidarDistribution.inventory(body, { signal: controller.signal });
+          sendInternal(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, JSON.stringify(result));
+        } else if (pathname.endsWith('/native-acquire')) {
+          const result = await lidarDistribution.read({...body,native:true}, { signal: controller.signal });
+          if (!result) { sendInternal(res, 404, { 'Cache-Control': 'no-store' }, 'Block outside plan\n'); return; }
+          const acquired = result.acquired;
+          sendInternal(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, JSON.stringify({
+            status: acquired.status, cache: acquired.cache, requests: acquired.requests || 0,
+            downloaded_bytes: acquired.downloadedBytes || 0, stored_bytes: acquired.bytes?.length || 0,
+          }));
+        } else if (pathname.endsWith('/plan')) {
           const result = lidarDistribution.plan(body);
           const bytes = Buffer.from(JSON.stringify(result));
           if (bytes.length > 256 * 1024) {
@@ -122,7 +134,10 @@ export function createRequestHandler(tileService, { logger = console, wmtsServic
             : /queue full|budget|space/i.test(error.message) ? 503
               : /limit exceeded|too large/i.test(error.message) ? 413 : 400);
         logger.error(`LIDAR_DISTRIBUTION_ERROR ${error.constructor?.name || 'Error'} status=${status}`);
-        sendInternal(res, status, { 'Cache-Control': 'no-store' }, 'LiDAR distribution unavailable\n');
+        if (pathname.endsWith('/native-acquire')) sendInternal(res, status, {
+          'Cache-Control':'no-store','Content-Type':'application/json'}, JSON.stringify({
+            requests:error.requests || 0, downloaded_bytes:error.downloadedBytes || 0}));
+        else sendInternal(res, status, { 'Cache-Control': 'no-store' }, 'LiDAR distribution unavailable\n');
       } finally {
         clearTimeout(timer);
         res.off('close', disconnected);
@@ -313,9 +328,8 @@ async function main() {
     path.resolve(here, '../../webapp/backend/gemapi_webapp/basemaps.toml');
   const productsFile = process.env.CARTOGRAPHIC_CACHE_PRODUCTS_FILE ||
     path.resolve(here, '../../webapp/backend/gemapi_webapp/cartographic_caches.json');
-  const basemaps = await loadCachePolicies(catalogueFile);
   const policies = await loadCacheProducts(productsFile);
-  assertBasemapProductCompatibility(basemaps.basemaps, policies, basemaps.minFreeBytes);
+  const basemaps = await loadBasemapCatalog(catalogueFile, policies.products);
   const caches = createCacheRegistry(cacheRoot, policies,
     { activeGenerations: { 'ign-epure': { resources: generation } } });
   const cacheSettings = new CacheSettings({ cacheRoot, catalogue: policies, registry: caches });

@@ -29,7 +29,7 @@ export function createCacheRegistry(cacheRoot, catalogue, { activeGenerations = 
   };
   const stores = () => [...caches.values()].flatMap(entry => [entry.tiles, entry.resources].filter(Boolean));
   const reject = cache => { cache.metrics.noSpace++; throw new CacheCapacityError('Global cache capacity or protected entries'); };
-  const writeGate = (task, { cache, key, bytes, signal }) => serialized(async () => {
+  const writeGate = (task, { cache, key, bytes, signal, noEviction }) => serialized(async () => {
     signal?.throwIfAborted();
     await assertCacheTree(cacheRoot, path.dirname(cache.filename(key)));
     if (!initialized) {
@@ -50,6 +50,7 @@ export function createCacheRegistry(cacheRoot, catalogue, { activeGenerations = 
     // Atomic replacement needs the new temporary in addition to the old file.
     const needed = Math.max(0, used + bytes.length - old - catalogue.capacityBytes,
       catalogue.minFreeBytes + bytes.length - free);
+    if (needed && noEviction) reject(cache);
     if (bytes.length > catalogue.capacityBytes) reject(cache);
     const candidates = (needed ? (await Promise.all(all.map(async store => (await store.candidates())
       .filter(item => store !== cache || item.key !== key).map(item => ({ store, item }))))).flat() : [])
@@ -92,6 +93,13 @@ export function createCacheRegistry(cacheRoot, catalogue, { activeGenerations = 
     return entry;
   };
   caches.withWritesPaused = serialized;
+  caches.availableBytes = async () => {
+    const observation = { remaining: 10000, deadline: Date.now() + 1000,
+      step() { if (--this.remaining < 0 || Date.now() > this.deadline) throw new Error('Observation bound reached'); } };
+    const used = (await Promise.all(stores().map(store => store.observe(observation))))
+      .reduce((sum, item) => sum + item.logical_bytes, 0);
+    return Math.max(0, Math.min(catalogue.capacityBytes - used, await freeBytes(cacheRoot) - catalogue.minFreeBytes));
+  };
   return caches;
 }
 

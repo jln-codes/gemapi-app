@@ -17,6 +17,8 @@ from starlette.concurrency import run_in_threadpool
 
 from .assistant_routes import OPEN_ASSISTANT, register_assistant
 from .lidar_routes import OPEN_LIDAR, register_lidar_routes
+from .diagnostic_routes import register_diagnostic
+from .lidar_preload import Preload
 from .environment_routes import OPEN_ENVIRONMENT, register_environment_routes
 from .edit_routes import OPEN_WRITES, register_edit_routes
 from .base_routes import OPEN_BASE, register_base_routes
@@ -100,6 +102,7 @@ def create_app() -> FastAPI:
     auth = Authentication()
     changes = ChangeStream()
     reports = ReportJobs(auth.sessions.context_active)
+    preload = Preload()
 
     async def reap_reports(stop):
         while not stop.is_set():
@@ -117,6 +120,7 @@ def create_app() -> FastAPI:
             try:
                 yield
             finally:
+                await preload.close()
                 stop_reports.set()
                 await report_cleanup
                 await run_in_threadpool(reports.close)
@@ -190,6 +194,7 @@ def create_app() -> FastAPI:
                            OPEN_LIDAR | OPEN_ASSISTANT | OPEN_REPORTS)
     register_assistant(application, auth)
     register_lidar_routes(application, auth)
+    register_diagnostic(application, auth, APP_VERSION, BUILD_ID, preload)
     register_environment_routes(application, auth)
     read = register_map_routes(application, auth)
     register_base_routes(application, read, auth.same_origin)

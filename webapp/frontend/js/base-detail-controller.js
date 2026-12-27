@@ -43,11 +43,11 @@
     }
     function followupState() {
       const rows = Array.from(view.children?.querySelectorAll?.("[data-observation-id]") || []);
-      const carousel = view.children?.querySelector?.(".base-followup__carousel");
+      const carousel = view.children?.querySelector?.("[data-section=suivi] .base-followup__carousel");
       const albums = Array.from(view.children?.querySelectorAll?.("[data-gallery-for]") || []);
       const localIndices = Object.fromEntries(albums.map(album => [album.dataset.galleryFor, Number(album.dataset.photoIndex || 0)]));
       return { localIndices, observations: rows.filter(row => row.open).map(row => row.dataset.observationId), observationCount: rows.length,
-        photosMode: Boolean(carousel && !carousel.hidden), photoIndex: Number(carousel?.dataset.photoIndex || 0) };
+        photosMode: Boolean(view.children?.querySelector?.("[data-section=suivi] .base-followup__modes > button:nth-child(2)[aria-pressed=true]")), photoIndex: Number(carousel?.dataset.photoIndex || 0) };
     }
     function snapshot() { return target && { ...target, scroll: view.scroll.hidden || editContext?.parent ? readScroll : view.scroll.scrollTop,
       sections: [...view.slots].filter(([, section]) => section.open).map(([key]) => key),
@@ -103,7 +103,7 @@
     async function open(resource, id, origin = getSource(), _entities = [], { internal = false, restore = null, historyBack = false } = {}) {
       const identifier = String(id ?? "").trim();
       if (!Object.hasOwn(definitions,resource) || !identifier || !allowLeave()) return false;
-      if (panel.hidden) { originFocus = document.activeElement; source = ["statistics", "views", "sql"].includes(origin) ? origin : "statistics"; }
+      if (panel.hidden) { originFocus = document.activeElement; source = ["statistics", "views"].includes(origin) ? origin : "statistics"; }
       else if (internal && target) stack.push(snapshot());
       if (historyBack) stack.pop();
       if (!internal && !restore) stack.length = 0;
@@ -121,6 +121,7 @@
     function close({ force = false } = {}) {
       if (!force && !allowLeave()) return false;
       if (force) editor.close(true);
+      view.clearPreview?.();
       generation++; stack.length = 0;
       current = target = editContext = null; openingEditor = loading = editing = stale = false; panel.hidden = true;
       onClose({ source });
@@ -134,7 +135,7 @@
     }
     function createRelated(resource, fixed, contextLabel = "") {
       if (!current || loading || editing || !allowLeave()) return false;
-      return openEditor(resource, null, {fixed, contextLabel, parent: {key:current.resource,id:current.id}});
+      return openEditor(resource, null, {fixed, contextLabel: contextLabel || current.title, parent: {key:current.resource,id:current.id}});
     }
     async function openEditor(resource, id, options) {
       const token = generation;
@@ -172,6 +173,7 @@
       if (result?.saved === false && !stale) {
         sync(); view.scroll.scrollTop = readScroll; opener?.focus({ preventScroll: true }); return true;
       }
+      if (result?.created) return navigate(result.created.key,result.created.id);
       const loaded = await load(restore);
       if (loaded) (view.edit.hidden ? view.back : view.edit).focus({ preventScroll: true });
       return loaded;

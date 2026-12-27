@@ -38,13 +38,10 @@ test("changement de compte, navigation et déconnexion depuis Base", async ({pag
   await page.bringToFront();
   const response = await page.request.get("/api/auth/me");
   expect((await response.json()).login).toBe("gestion");
-  await page.locator("#open-interface-settings").click();
-  await page.locator("#open-interface-in-new-tab").uncheck();
-  await page.keyboard.press("Escape");
-  const admission = page.waitForResponse(r => new URL(r.url()).pathname === "/api/auth/me" && r.status() === 200);
-  await page.getByRole("link", {name: "Base", exact: true}).click();
-  await admission;
-  await page.getByRole("button", {name:/Se déconnecter$/}).click();
+  const popup = context.waitForEvent("page");
+  await page.getByRole("link", {name:"Base", exact: true}).click();
+  const base = await popup;
+  await base.getByRole("button", {name:/Se déconnecter$/}).click();
   await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
   await expect(tab.getByRole("button", {name:/Se déconnecter$/})).toBeHidden();
   expect((await tab.request.get("/api/auth/me")).status()).toBe(401);

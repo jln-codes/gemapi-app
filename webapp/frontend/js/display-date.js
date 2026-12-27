@@ -19,7 +19,7 @@
     const time = `${pad(local.getHours())}:${pad(local.getMinutes())}`;
     return `${date} à ${time}${precision === "minutes" ? "" : ":" + pad(local.getSeconds())}`;
   }
-  const isField = name => name === "date" || name === "cree_le" || name === "modifie_le" || name?.startsWith("date_");
+  const isField = name => name === "date" || name === "cree_le" || name === "modifie_le" || name === "capture_le" || name?.startsWith("date_");
   const api = {format, isField};
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.DisplayDate = api;

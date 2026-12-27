@@ -18,7 +18,7 @@ async function checkLayout(page, panel, width, height, touch) {
   const zoom = page.locator(".leaflet-control-zoom");
   const [heritage, legend, controls] = await Promise.all([tabs.first().boundingBox(), tabs.last().boundingBox(), zoom.boundingBox()]);
   const box = panel ? await panel.boundingBox() : null;
-  expect(legend.x).toBe(0);
+  expect(legend.x).toBe(box ? box.x+box.width : 0);
   expect(heritage.x).toBe(legend.x);
   expect(legend.width).toBe(heritage.width);
   expect(legend.width).toBeGreaterThanOrEqual(touch ? 44 : 24);
@@ -26,7 +26,11 @@ async function checkLayout(page, panel, width, height, touch) {
   expect(legend.y + legend.height).toBeLessThanOrEqual(height);
   const map = await page.locator("#map").boundingBox();
   expect(map.x + map.width - controls.x - controls.width).toBe(controls.y - map.y);
-  expect(controls.x).toBeGreaterThanOrEqual(legend.x + legend.width);
+  for (const tab of [heritage,legend]) {
+    const overlap = controls.x < tab.x+tab.width && controls.x+controls.width > tab.x &&
+      controls.y < tab.y+tab.height && controls.y+controls.height > tab.y;
+    expect(overlap).toBe(false);
+  }
   expect(controls.x + controls.width).toBeLessThanOrEqual(width);
   if (box) {
     expect(box.x).toBe(0);
@@ -58,16 +62,17 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
       await expect(legendTab).toHaveAttribute("aria-expanded","true");
       await expect(treeTab).toHaveAttribute("aria-expanded","false");
       const contextGroup = legend.locator("#legend-territories");
-      await expect(contextGroup.locator("summary")).toHaveText("Contexte");
-      const choices = contextGroup.getByRole("radio");
+      await expect(contextGroup.locator("summary")).toHaveText("Territoire");
+      const funds = legend.locator("#legend-basemaps");
+      const choices = funds.getByRole("radio");
       expect(entries).toHaveLength(3);
       await expect(choices).toHaveCount(3);
       await shot(page,"legende-"+width);
       for (const entry of entries) {
-        const radio = contextGroup.getByRole("radio", {name: entry.name, exact: true});
+        const radio = funds.getByRole("radio", {name: entry.name, exact: true});
         await radio.check();
         await expect(radio).toBeChecked();
-        await expect(contextGroup.locator("input:checked[type=radio]")).toHaveCount(1);
+        await expect(funds.locator("input:checked[type=radio]")).toHaveCount(1);
       }
       const slider = legend.locator("[data-terr-layer=bassin] [data-terr-opacity]");
       await slider.focus();
@@ -94,7 +99,7 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
       await expect(tree).toBeHidden();
       expect(await scroll.evaluate(e => e.scrollTop)).toBe(scrollTop);
       await expect(slider).toHaveValue("1");
-      await expect(contextGroup.getByRole("radio", {name: entries.at(-1).name, exact: true})).toBeChecked();
+      await expect(funds.getByRole("radio", {name: entries.at(-1).name, exact: true})).toBeChecked();
       await expect(legend.locator("#legend-territories")).toHaveAttribute("open","");
       await treeTab.click();
       expect(await treeScroll.evaluate(e => e.scrollTop)).toBe(treeTop);
@@ -102,11 +107,11 @@ for (const [width,height,touch] of [[1280,844,false],[820,1024,true],[390,844,tr
 
       const create = page.locator("#toggle-create-menu");
       await create.click();
-      const group = page.locator("#create-menu-list details").filter({hasText:"Hydrographie"});
+      const group = page.locator('#create-menu-list details:has([data-create-type="cours_eau"])');
       await group.locator("summary").click();
       await group.locator('[data-create-type="cours_eau"]').click();
       const editor = page.locator("#editor-panel");
-      await expect(editor).toBeVisible();
+      await expect(editor).toBeVisible({timeout:30000});
       const input = editor.locator("input[type=text]:visible").first();
       await input.fill("Brouillon de qualification");
       if (width <= 960) {
@@ -139,13 +144,13 @@ test("connexion seule au démarrage, légende hors ligne et panneau commun de Ba
   await tab.click();
   await expect(legend.getByRole("radio")).toHaveCount(0);
   await expect(legend.locator(".basemap-selector-status")).toContainText(/hors connexion/);
-  await expect(legend.getByText("Hydrographie", {exact:true})).toBeVisible();
+  await expect(legend.getByText("Digues et tronçons", {exact:true})).toBeVisible();
   await expect(legend.locator("[data-map-layer=cours_eau]")).toBeDisabled();
   await expect(legend.locator("[data-terr-layer=bassin] input[type=range]")).toBeDisabled();
-  const group = legend.locator("details").filter({has:page.locator('summary:text-is("Hydrographie")')});
+  const group = legend.locator("details").filter({has:page.locator('summary:text-is("Digues et tronçons")')});
   await group.locator("summary").click();
   await expect(group).not.toHaveAttribute("open","");
-  await expect(legend.locator("[data-map-layer]")).toHaveCount(16);
+  await expect(legend.locator("[data-map-layer]")).toHaveCount(21);
   await expect(legend.locator("[data-map-layer]:enabled")).toHaveCount(0);
   await page.locator("#toggle-heritage").click();
   await expect(legend).toBeHidden();

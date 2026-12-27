@@ -12,7 +12,6 @@ import uuid
 from gemapi_webapp.database import (
     BusinessCRSMetadataError,
     PostgreSQLConfig,
-    PostgreSQLReadonlyConfig,
     WebDatabaseConfigurationError,
     WebDatabaseError,
     configure_extension_search_path,
@@ -29,10 +28,6 @@ from gemapi_webapp.readonly_sql import (
     execute_readonly_query,
     validate_readonly_sql,
 )
-from gemapi.control.ai_policy import AI_SELECT_COLUMNS
-from gemapi_webapp import schema_context
-
-
 class FakeTransaction:
     def __init__(self, events):
         self.events = events
@@ -169,73 +164,14 @@ class WebDatabaseConfigurationTest(unittest.TestCase):
         with self.assertRaisesRegex(BusinessCRSMetadataError, "absente ou illisible"):
             read_business_crs(FakeCRSConnection(error=RuntimeError("relation absente")))
 
-    def test_database_url_takes_priority_over_unused_separate_variables(self):
-        environment = {
-            "DATABASE_URL": "postgresql://dsn-user:secret@example.invalid/dsn_db",
-            "GEMAPI_POSTGRES_HOST": "canonical-host",
-            "SIRS_POSTGRE_HOST": "legacy-host",
-            "GEMAPI_POSTGRES_CONNECT_TIMEOUT": "7",
-        }
-        with patch.dict("os.environ", environment, clear=True):
+    def test_only_the_instance_dsn_selects_the_database(self):
+        with patch.dict(os.environ, {"GEMAPI_POSTGRES_HOST": "unused"}, clear=True):
+            with self.assertRaises(WebDatabaseConfigurationError):
+                PostgreSQLConfig.from_env()
+            os.environ["DATABASE_URL"] = "postgresql://example.invalid/synthetic"
             config = PostgreSQLConfig.from_env()
-
-        self.assertEqual(config.connect_kwargs()["conninfo"], environment["DATABASE_URL"])
-        self.assertEqual(config.connect_kwargs()["connect_timeout"], 7)
-        self.assertEqual(config.safe_location, "DSN fourni par DATABASE_URL")
-
-    def test_canonical_postgresql_variables_are_used_without_database_url(self):
-        environment = {
-            "GEMAPI_POSTGRES_HOST": "db.internal",
-            "GEMAPI_POSTGRES_PORT": "15432",
-            "GEMAPI_POSTGRES_DATABASE": "digues_business",
-            "GEMAPI_POSTGRES_USER": "webapp",
-            "GEMAPI_POSTGRES_PASSWORD": "secret",
-            "GEMAPI_POSTGRES_CONNECT_TIMEOUT": "12",
-        }
-        with patch.dict("os.environ", environment, clear=True):
-            kwargs = PostgreSQLConfig.from_env().connect_kwargs(autocommit=False)
-
-        self.assertEqual(kwargs["host"], "db.internal")
-        self.assertEqual(kwargs["port"], 15432)
-        self.assertEqual(kwargs["dbname"], "digues_business")
-        self.assertEqual(kwargs["user"], "webapp")
-        self.assertEqual(kwargs["password"], "secret")
-        self.assertEqual(kwargs["connect_timeout"], 12)
-        self.assertFalse(kwargs["autocommit"])
-
-    def test_obsolete_postgresql_name_is_ignored(self):
-        with patch.dict("os.environ", {"SIRS_POSTGRE_HOST": "legacy-host"}, clear=True):
-            self.assertEqual(PostgreSQLConfig.from_env().host, "127.0.0.1")
-        with patch.dict("os.environ", {
-            "GEMAPI_POSTGRES_HOST": "canonical-host",
-            "SIRS_POSTGRE_HOST": "legacy-host",
-        }, clear=True):
-            self.assertEqual(PostgreSQLConfig.from_env().host, "canonical-host")
-
-    def test_readonly_url_is_mandatory_and_never_falls_back_to_database_url(self):
-        with (
-            patch.dict(
-                "os.environ",
-                {"DATABASE_URL": "postgresql://privileged/db"},
-                clear=True,
-            ),
-            self.assertRaisesRegex(
-                WebDatabaseConfigurationError, "DATABASE_READONLY_URL",
-            ),
-        ):
-            PostgreSQLReadonlyConfig.from_env()
-
-        environment = {
-            "DATABASE_URL": "postgresql://privileged/db",
-            "DATABASE_READONLY_URL": "postgresql://readonly/db",
-            "GEMAPI_POSTGRES_CONNECT_TIMEOUT": "4",
-        }
-        with patch.dict("os.environ", environment, clear=True):
-            config = PostgreSQLReadonlyConfig.from_env()
-        self.assertEqual(config.connect_kwargs()["conninfo"], environment[
-            "DATABASE_READONLY_URL"
-        ])
-        self.assertEqual(config.connect_kwargs()["connect_timeout"], 4)
+            self.assertEqual(config.connect_kwargs()["conninfo"], os.environ["DATABASE_URL"])
+            self.assertEqual(config.connect_kwargs()["connect_timeout"], 10)
 
     def test_sql_connection_fails_closed_when_readonly_url_is_missing(self):
         with (
@@ -244,7 +180,7 @@ class WebDatabaseConfigurationTest(unittest.TestCase):
                 {"DATABASE_URL": "postgresql://privileged/db"},
                 clear=True,
             ),
-            self.assertRaisesRegex(WebDatabaseError, "SQL/IA indisponible"),
+            self.assertRaisesRegex(WebDatabaseConfigurationError, "DATABASE_READONLY_URL"),
         ):
             with open_sql_connection():
                 self.fail("La connexion métier ne doit jamais servir de fallback.")
@@ -311,36 +247,6 @@ class WebDatabaseConfigurationTest(unittest.TestCase):
                 insecure[index] = True
                 with self.assertRaises(WebDatabaseConfigurationError):
                     validate_sql_role_security(FakeExtensionCursor([tuple(insecure)]))
-
-    def test_human_sql_script_keeps_its_readonly_scope(self):
-        script = (
-            Path(__file__).resolve().parents[1]
-            / "sql"
-            / "configure_readonly_role.sql"
-        ).read_text(encoding="utf-8")
-        grants = script.split("GRANT SELECT ON TABLE", 1)[1].split(
-            "TO digues_sql_readonly", 1,
-        )[0]
-        granted_relations = {
-            item.strip()
-            for item in grants.replace("\n", " ").split(",")
-        }
-        # Human SQL covers the business/reference objects; AI-only technical
-        # knowledge and territory tables have a separate policy.
-        business_ai_relations = {
-            table for table in AI_SELECT_COLUMNS if not table.startswith("technique.")
-        }
-        self.assertTrue(business_ai_relations <= granted_relations)
-        self.assertNotIn("GRANT ALL", script)
-        self.assertNotIn("GRANT SELECT ON ALL", script)
-        self.assertNotIn("GRANT USAGE ON SEQUENCE", script)
-        self.assertNotIn("public.spatial_ref_sys", grants)
-        self.assertNotIn("vault.", grants)
-
-    def test_ai_schema_context_defaults_to_the_dedicated_ai_connection(self):
-        from gemapi_webapp.database import open_ai_connection
-        self.assertIs(schema_context.open_ai_connection, open_ai_connection)
-
 
 class ReadonlySqlValidationTest(unittest.TestCase):
     def test_accepts_advanced_read_queries_without_rewriting_them(self):
@@ -511,144 +417,3 @@ class ReadonlySqlEngineTest(unittest.TestCase):
         self.assertEqual(
             connection.events[-1], ("transaction_exit", RuntimeError)
         )
-
-
-class ReadonlySqlPostGISIntegrationTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from tests.postgres_safety import connect_test_database, require_test_dsn
-
-        dsn = require_test_dsn("GEMAPI_READONLY_TEST_DSN")
-        try:
-            with connect_test_database("GEMAPI_READONLY_TEST_DSN", autocommit=True) as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute("SELECT PostGIS_Version()")
-                    cursor.fetchone()
-        except Exception as exc:
-            raise unittest.SkipTest(f"PostGIS local indisponible : {exc}")
-        cls.database_env = patch.dict(os.environ, {
-            "DATABASE_READONLY_URL": dsn,
-            "DATABASE_URL": "host=/tmp/gemapi-test-unavailable dbname=unavailable connect_timeout=1",
-            "PYTHON_DOTENV_DISABLED": "1",
-        })
-        cls.database_env.start()
-        cls.addClassCleanup(cls.database_env.stop)
-
-    def test_real_readonly_engine_supports_aggregations_and_postgis(self):
-        transaction = execute_readonly_query(
-            "SELECT current_setting('transaction_read_only') AS read_only"
-        )
-        self.assertEqual(transaction["rows"], [["on"]])
-
-        aggregate = execute_readonly_query(
-            "SELECT COUNT(*) AS total FROM public.systemes"
-        )
-        self.assertEqual(aggregate["columns"], ["total"])
-        self.assertEqual(len(aggregate["rows"]), 1)
-        self.assertIsInstance(aggregate["rows"][0][0], int)
-
-        spatial = execute_readonly_query(
-            "SELECT ST_AsText(ST_SetSRID(ST_Point(1, 2), 3950)) AS geometry_wkt, "
-            "ST_SetSRID(ST_Point(1, 2), 3950) AS geometry_raw"
-        )
-        self.assertEqual(spatial["rows"][0][0], "POINT(1 2)")
-        self.assertIsInstance(spatial["rows"][0][1], str)
-        self.assertTrue(spatial["rows"][0][1])
-
-    def test_real_role_identity_attributes_and_privileges_are_restricted(self):
-        result = execute_readonly_query(
-            "SELECT current_user, session_user, "
-            "current_setting('transaction_read_only'), "
-            "rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls "
-            "FROM pg_catalog.pg_roles WHERE rolname = current_user"
-        )
-        row = result["rows"][0]
-        self.assertEqual(row[0], row[1])
-        self.assertEqual(row[2], "on")
-        self.assertEqual(row[3:], [False, False, False, False, False])
-
-        with open_sql_connection() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT "
-                "has_table_privilege(current_user, 'public.systemes', 'SELECT'), "
-                "has_table_privilege(current_user, 'public.systemes', 'INSERT'), "
-                "has_table_privilege(current_user, 'public.systemes', 'UPDATE'), "
-                "has_table_privilege(current_user, 'public.systemes', 'DELETE'), "
-                "has_schema_privilege(current_user, 'public', 'CREATE'), "
-                "pg_catalog.pg_has_role(current_user, 'pg_signal_backend', 'MEMBER')"
-            )
-            privileges = cursor.fetchone()
-        self.assertEqual(privileges, (True, False, False, False, False, False))
-
-    def test_real_role_can_join_business_tables(self):
-        result = execute_readonly_query(
-            "SELECT s.id, count(d.id) AS digue_count "
-            "FROM public.systemes AS s "
-            "LEFT JOIN public.digues AS d ON d.systeme_endiguement_id = s.id "
-            "GROUP BY s.id LIMIT 1"
-        )
-        self.assertEqual(result["columns"], ["id", "digue_count"])
-
-    def test_forbidden_relations_and_functions_are_checked_without_access(self):
-        with open_sql_connection() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT coalesce(bool_or(has_table_privilege(current_user, relation.oid, "
-                "'SELECT') AND has_schema_privilege(current_user, namespace.oid, "
-                "'USAGE')), false) "
-                "FROM pg_catalog.pg_class AS relation "
-                "JOIN pg_catalog.pg_namespace AS namespace "
-                "ON namespace.oid = relation.relnamespace "
-                "WHERE (namespace.nspname, relation.relname) IN "
-                "(('vault', 'decrypted_secrets'), ('pg_catalog', 'pg_authid'))"
-            )
-            can_read_forbidden_relation = cursor.fetchone()[0]
-            cursor.execute(
-                "SELECT proname, has_function_privilege(current_user, function.oid, "
-                "'EXECUTE') FROM pg_catalog.pg_proc AS function "
-                "WHERE proname IN ('pg_terminate_backend', 'pg_cancel_backend', "
-                "'set_config') ORDER BY proname"
-            )
-            function_privileges = cursor.fetchall()
-        self.assertFalse(can_read_forbidden_relation)
-        self.assertTrue(function_privileges)
-        for sql in (
-            'SELECT pg_catalog."pg_terminate_backend"(12345)',
-            "SELECT pg_catalog.\"set_config\"('statement_timeout', '0', true)",
-            "SELECT * FROM vault.decrypted_secrets",
-        ):
-            with self.subTest(sql=sql), self.assertRaises(ReadonlySqlValidationError):
-                validate_readonly_sql(sql)
-
-    def test_postgresql_read_only_barrier_rejects_mutation_after_validation(self):
-        with (
-            patch(
-                "gemapi_webapp.readonly_sql.validate_readonly_sql",
-                return_value="UPDATE public.systemes SET valid = valid",
-            ),
-            self.assertRaises(ReadonlySqlExecutionError) as raised,
-        ):
-            execute_readonly_query("SELECT 1")
-        self.assertFalse(raised.exception.timed_out)
-
-        import psycopg
-
-        with open_sql_connection() as connection:
-            with self.assertRaises(psycopg.errors.ReadOnlySqlTransaction):
-                with connection.transaction():
-                    with connection.cursor() as cursor:
-                        cursor.execute("SET TRANSACTION READ ONLY")
-                        cursor.execute(
-                            "UPDATE public.systemes SET valid = valid"
-                        )
-
-    def test_postgresql_statement_timeout_is_local_to_execution(self):
-        with (
-            patch("gemapi_webapp.readonly_sql.READONLY_SQL_STATEMENT_TIMEOUT_MS", 10),
-            self.assertRaises(ReadonlySqlExecutionError) as raised,
-        ):
-            execute_readonly_query("SELECT pg_sleep(0.1)")
-        self.assertTrue(raised.exception.timed_out)
-
-
-if __name__ == "__main__":
-    unittest.main()

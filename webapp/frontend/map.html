@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="fr">
   <head>
-    <script src="/static/js/storage-names.js"></script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#23443D">
@@ -55,79 +54,65 @@
             <button id="close-map-legend" class="icon-button" type="button" aria-label="Fermer la légende" title="Fermer la légende">×</button>
           </header>
           <div class="navigation-panel-scroll">
+            <div id="legend-private-layers">
+              <div id="legend-business-layers" class="legend-business-group">
+                <label data-legend-category="parties_physiques"><input type="checkbox" data-layer-toggle="parties_physiques" checked><i class="line troncon"></i>Parties physiques</label>
+              </div>
             <details id="legend-territories" open>
-              <summary>Contexte</summary>
-              <div id="basemap-selector" class="basemap-selector"></div>
+              <summary></summary>
               <div id="legend-territory-controls">
                 <div data-terr-layer="masque">
                   <label><input type="checkbox" data-terr-visible checked>Masque extérieur</label>
-                  <label class="legend-territory-opacity">Opacité du masque extérieur
-                    <input type="range" data-terr-opacity min="0" max="100" value="100">
+                  <label class="legend-opacity">Opacité
+                    <input type="range" aria-label="Opacité du masque extérieur" data-terr-opacity min="0" max="100" value="100">
                     <output>100 %</output>
                   </label>
                 </div>
                 <div data-terr-layer="bassin">
                   <label><input type="checkbox" data-terr-visible checked><i class="line territoire-bassin" aria-hidden="true"></i>Bassin versant</label>
-                  <button type="button" data-terr-locate="bassin">Localiser le bassin</button>
-                  <label class="legend-territory-opacity">Opacité de l’intérieur du bassin
-                    <input type="range" data-terr-opacity min="0" max="100" value="0">
+                  <label class="legend-opacity">Opacité
+                    <input type="range" aria-label="Opacité de l’intérieur du bassin" data-terr-opacity min="0" max="100" value="0">
                     <output>0 %</output>
                   </label>
                 </div>
                 <div data-terr-layer="administratif">
                   <label><input type="checkbox" data-terr-visible checked><i class="line territoire-administratif" aria-hidden="true"></i>Contour administratif</label>
-                  <button type="button" data-terr-locate="administratif">Localiser le contour</button>
-                  <label class="legend-territory-opacity">Opacité de l’intérieur administratif
-                    <input type="range" data-terr-opacity min="0" max="100" value="0">
+                  <label class="legend-opacity">Opacité
+                    <input type="range" aria-label="Opacité de l’intérieur administratif" data-terr-opacity min="0" max="100" value="0">
                     <output>0 %</output>
                   </label>
                 </div>
               </div>
-            </details>
-            <div id="legend-private-layers">
-              <div id="legend-business-layers" class="legend-business-group">
-                <label data-legend-category="parties_physiques"><input type="checkbox" data-layer-toggle="parties_physiques" checked><i class="line troncon"></i>Parties physiques</label>
-                <div class="legend-disorders-group">
-                  <div class="legend-disorders-header">
-                    <label class="legend-disorders" data-legend-category="desordres"><input type="checkbox" data-disorder-layer-master checked><span class="legend-disorder-symbols" aria-hidden="true"><i class="point"></i><i class="line desordre"></i><i class="polygon"></i></span><span>Désordres</span></label>
-                    <button
-                      class="legend-disorders-toggle"
-                      type="button"
-                      aria-expanded="false"
-                      aria-controls="legend-disorder-urgencies"
-                      aria-label="Afficher les niveaux d’urgence des désordres"
-                    ></button>
-                  </div>
-                  <div
-                    id="legend-disorder-urgencies"
-                    class="legend-disorder-urgencies"
-                    aria-label="Niveaux d’urgence des désordres"
-                    hidden
-                  ></div>
+              <div id="lidar-legend-item" class="legend-lidar-item">
+                <label title="MNT LiDAR HD de l’IGN. La date d’acquisition varie selon le secteur."><input id="lidar-toggle" type="checkbox" disabled><i class="lidar-relief" aria-hidden="true"></i>LiDAR HD 2026</label>
+                <div id="lidar-legend-controls" class="legend-lidar-controls" hidden>
+                  <label class="legend-opacity">Opacité <input id="lidar-opacity" aria-label="Opacité du LiDAR" type="range" min="0" max="100" value="68"><output id="lidar-opacity-label">68 %</output></label>
+                  <div class="legend-lidar-ramp" aria-hidden="true"></div>
+                  <output id="lidar-range">Aucune altitude</output>
+                  <p id="lidar-status" role="status" aria-live="polite">Relief des secteurs patrimoniaux visibles.</p>
                 </div>
-                <input type="checkbox" data-layer-toggle="Point" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
-                <input type="checkbox" data-layer-toggle="LineString" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
-                <input type="checkbox" data-layer-toggle="Polygon" data-disorder-layer-toggle checked hidden aria-hidden="true" tabindex="-1">
               </div>
-              <div class="legend-external-group">
-                <div class="legend-rain-item">
-                  <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
-                  <div id="rain-controls" hidden>
-                    <div class="rain-selectors">
-                      <label>Méthode <select id="rain-method" disabled>
-                        <option value="thiessen">Thiessen</option><option value="idw">Interpolation IDW</option>
-                      </select></label>
-                      <label>Période <select id="rain-duration" aria-label="Durée du cumul pluviométrique">
-                        <option value="1">1 j</option><option value="3">3 j</option><option value="7">7 j</option><option value="15">15 j</option>
-                      </select></label>
+            </details>
+              <details id="legend-basemaps" open><summary></summary><div id="basemap-selector" class="basemap-selector"></div></details>
+              <div class="legend-external-group" data-capability="external-map-layers">
+                <details open>
+                  <summary></summary>
+                  <div class="legend-rain-item">
+                    <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
+                    <div id="rain-controls" hidden>
+                      <div class="rain-selectors">
+                        <label>Méthode <select id="rain-method" disabled>
+                          <option value="thiessen">Thiessen</option><option value="idw">Interpolation IDW</option>
+                        </select></label>
+                        <label>Période <select id="rain-duration" aria-label="Durée du cumul pluviométrique">
+                          <option value="1">1 j</option><option value="3">3 j</option><option value="7">7 j</option><option value="15">15 j</option>
+                        </select></label>
+                      </div>
+                      <small id="rain-period"></small>
                     </div>
-                    <small id="rain-period"></small>
+                    <div id="rain-scale" aria-live="polite"></div>
+                    <p id="rain-status" class="environment-status" role="status"></p>
                   </div>
-                  <div id="rain-scale" aria-live="polite"></div>
-                  <p id="rain-status" class="environment-status" role="status"></p>
-                </div>
-                <div class="legend-live-external-group" data-capability="external-map-layers">
-                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
                   <div class="legend-weather-item">
                     <div class="legend-weather-header">
                       <label><input type="checkbox" data-layer-toggle="precipitations"><i class="weather"></i>Prévisions Météo-France</label>
@@ -144,16 +129,12 @@
                     <p id="weather-status" class="environment-status" role="status"></p>
                     <div id="weather-legend" class="weather-legend" aria-label="Légende météo" hidden></div>
                   </div>
-                </div>
-                <div id="lidar-legend-item" class="legend-lidar-item">
-                  <label title="MNT LiDAR HD de l’IGN. La date d’acquisition varie selon le secteur."><input id="lidar-toggle" type="checkbox" disabled><i class="lidar-relief" aria-hidden="true"></i>LiDAR HD 2026</label>
-                  <div id="lidar-legend-controls" class="legend-lidar-controls" hidden>
-                    <label>Opacité <input id="lidar-opacity" type="range" min="0" max="100" value="68"><output id="lidar-opacity-label">68 %</output></label>
-                    <div class="legend-lidar-ramp" aria-hidden="true"></div>
-                    <output id="lidar-range">Aucune altitude</output>
-                    <p id="lidar-status" role="status" aria-live="polite">Relief des secteurs patrimoniaux visibles.</p>
-                  </div>
-                </div>
+                </details>
+                <details open>
+                  <summary></summary>
+                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
+                </details>
+
               </div>
             </div>
           </div>
@@ -432,35 +413,25 @@
         <form id="map-print-form" class="territoire-dialog map-print-dialog">
           <div class="editor-title">
             <div>
-              <strong id="map-print-modal-title">Imprimer la carte</strong>
+              <strong id="map-print-modal-title">Éditer une carte</strong>
             </div>
             <button id="close-map-print-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
           </div>
+          <label>Famille patrimoniale
+            <select name="family"><option value="systemes">Systèmes d’endiguement</option><option value="ah">Aménagements hydrauliques</option></select>
+          </label>
+          <label>Patrimoine <select name="patrimony" required></select></label>
+          <label>Fond cartographique <select name="basemap"></select></label>
           <fieldset class="map-print-choice">
-            <legend>Format</legend>
+            <legend>Format (orientation automatique)</legend>
             <label><input type="radio" name="print-format" value="A4" checked>A4</label>
             <label><input type="radio" name="print-format" value="A3">A3</label>
-          </fieldset>
-          <fieldset class="map-print-choice">
-            <legend>Orientation</legend>
-            <label><input type="radio" name="print-orientation" value="portrait" checked>Portrait</label>
-            <label><input type="radio" name="print-orientation" value="landscape">Paysage</label>
-          </fieldset>
-          <fieldset class="map-print-choice">
-            <legend>Sortie</legend>
-            <label><input type="radio" name="print-output" value="pdf" checked>PDF</label>
-            <label><input type="radio" name="print-output" value="png">PNG</label>
-          </fieldset>
-          <fieldset class="map-print-options">
-            <legend>Composition</legend>
-            <label><input type="checkbox" name="print-legend" checked>Légende</label>
-            <label><input type="checkbox" name="print-scale" checked>Échelle</label>
-            <label><input type="checkbox" name="print-north" checked>Flèche du Nord</label>
           </fieldset>
           <p id="map-print-message" class="editor-message" role="alert"></p>
           <div class="editor-actions">
             <button id="cancel-map-print-modal" type="button" class="secondary">Annuler</button>
-            <button id="submit-map-print" type="submit">Exporter</button>
+            <button id="submit-map-print-png" type="submit" value="png" class="secondary">Exporter PNG</button>
+            <button id="submit-map-print" type="submit" value="pdf">Exporter PDF</button>
           </div>
         </form>
       </div>
@@ -476,25 +447,46 @@
         <div class="territoire-dialog offline-consultation-dialog">
           <div class="editor-title">
             <div>
-              <strong id="offline-consultation-modal-title">Préparer le hors ligne</strong>
+              <strong id="offline-consultation-modal-title">Dossier terrain</strong>
             </div>
             <button id="close-offline-consultation-modal" class="icon-button" type="button" aria-label="Fermer">×</button>
           </div>
           <section class="offline-consultation-section" aria-labelledby="offline-scope-title">
             <h2 id="offline-scope-title">Périmètre local</h2>
             <p id="field-storage"></p>
-            <div id="field-selection" class="territoire-choices"></div>
-            <label>Photos récentes par album
-              <input id="field-limit" type="number" value="0" min="0" max="2147483647" step="1" required>
-            </label>
-            <small>Zéro conserve toutes les fiches sans télécharger les originaux historiques. Les nouvelles prises de vue sont toujours conservées.</small>
+            <fieldset class="field-scope-choice">
+              <legend>Patrimoine à embarquer</legend>
+              <label class="field-option"><input id="field-all" type="radio" name="field-scope" value="all" checked> Tout le patrimoine accessible</label>
+              <label class="field-option"><input id="field-select" type="radio" name="field-scope" value="selection"> Sélection patrimoniale</label>
+            </fieldset>
+            <div id="field-selection" class="territoire-choices" hidden></div>
+            <label class="field-option"><input id="field-history" type="checkbox" checked> Inclure les historiques de suivi</label>
+            <div id="field-photo-history">
+              <label>Photos récentes par album
+                <input id="field-limit" type="number" value="0" min="0" max="2147483647" step="1" required>
+              </label>
+              <small>Zéro conserve les fiches sans télécharger les originaux historiques.</small>
+            </div>
+            <label class="field-option"><input id="field-fonds" type="checkbox"> Inclure des fonds cartographiques</label>
+            <fieldset id="field-fonds-choices" class="territoire-choices" hidden><legend>Fonds à embarquer</legend></fieldset>
+            <p id="field-fonds-local" class="field-help"></p>
+            <small id="field-fonds-help">Territoire jusqu’au zoom 14, secteurs de mission aux zooms 15–16, emprises déclarées avec tampon aux zooms supérieurs.</small>
+            <label class="field-option"><input id="field-lidar" type="checkbox"> Inclure le relief LiDAR</label>
+            <small>Relief numérique à 50 cm des systèmes d’endiguement et aménagements hydrauliques sélectionnés.</small>
             <p id="field-estimate"></p>
             <div class="editor-actions offline-consultation-actions">
               <button id="estimate-offline" type="button">Estimer</button>
               <button id="prepare-offline" type="button" disabled>Télécharger</button>
+              <button id="pause-field-fonds" type="button" hidden>Interrompre les fonds</button>
             </div>
             <p id="offline-status" role="status" aria-live="polite"></p>
-            <small>Les données sont accessibles depuis ce profil navigateur. Protégez votre appareil. Préparez séparément les fonds cartographiques dans Outils.</small>
+            <small>Les données sont accessibles depuis ce profil navigateur. Protégez votre appareil.</small>
+            <details id="field-obsolete-projection" hidden>
+              <summary>Dossiers terrain d’un modèle antérieur</summary>
+              <p>Les données et originaux restent conservés. Leur rapprochement nécessite une décision explicite.</p>
+              <div id="field-obsolete-choices"></div>
+              <div id="field-obsolete-archive"></div>
+            </details>
             <details id="field-legacy" hidden>
               <summary>Récupérer un ancien dossier chiffré</summary>
               <label>Ancien code personnel <input type="password" autocomplete="off" id="field-code"></label>
@@ -519,36 +511,6 @@
           </section>
         </div>
       </div>
-      <div id="offline-basemaps-modal" class="territoire-modal" role="dialog" aria-modal="true"
-        aria-labelledby="offline-basemaps-title" hidden>
-        <div class="territoire-dialog offline-basemaps-dialog">
-          <div class="editor-title">
-            <strong id="offline-basemaps-title">Fonds cartographiques hors ligne</strong>
-            <button type="button" class="icon-button" data-basemap-close aria-label="Fermer">×</button>
-          </div>
-          <form class="offline-basemaps-form">
-            <p class="field-help">Choisissez explicitement la zone et les zooms à conserver sur cet appareil.</p>
-            <label>Zone
-              <select name="zone">
-                <option value="view">Vue actuelle</option>
-                <option value="territory">Territoire administratif</option>
-              </select>
-            </label>
-            <fieldset><legend>Fonds à préparer</legend><div data-basemap-choices class="offline-basemap-choices"></div></fieldset>
-            <div class="offline-basemap-zooms">
-              <label>Zoom natif initial <input type="number" name="zoomMin" min="0" max="19" value="12" required></label>
-              <label>Zoom natif final <input type="number" name="zoomMax" min="0" max="19" value="14" required></label>
-            </div>
-            <p data-basemap-preview class="field-help"></p>
-            <button type="submit">Estimer et préparer…</button>
-          </form>
-          <p data-basemap-status role="status" aria-live="polite"></p>
-          <section aria-label="Paquets cartographiques enregistrés">
-            <h2>Paquets sur cet appareil</h2>
-            <div data-basemap-packages class="offline-basemap-packages"></div>
-          </section>
-        </div>
-      </div>
       <div id="pwa-update-notice" class="pwa-update-notice" role="status" hidden>
         <span>Une nouvelle version de gemapi.app est disponible.</span>
         <button id="pwa-update-button" type="button">Mettre à jour</button>
@@ -561,91 +523,44 @@
     <script src="/static/vendor/html2canvas/html2canvas.min.js"></script>
     <script src="/static/vendor/jspdf/jspdf.umd.min.js"></script>
     <script data-session-scoped src="/static/js/inter-page-bus.js" data-source="map"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/map-print.js"></script>
     <script src="/static/js/basemap.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-basemap-store.js"></script>
     <script src="/static/vendor/proj4/proj4.js"></script>
     <script src="/static/js/lidar-prototype-core.js"></script>
+    <script src="/static/js/cartographic-charter-data.js"></script>
+    <script src="/static/js/cartographic-style.js"></script>
     <script src="/static/js/leaflet-layer-order.js"></script>
     <script src="/static/js/lidar-canvas.js"></script>
+    <script src="/static/js/offline-basemap-store.js"></script>
+    <script src="/static/js/offline-basemap-download.js"></script>
+    <script src="/static/js/offline-basemap-ui.js"></script>
     <script src="/static/js/lidar-map.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-basemap-download.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-basemap-ui.js"></script>
     <script src="/static/js/basemap-selector.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/top-navigation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/help-panel.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/reference-data.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/entity-editor-shell.js"></script>
     <script src="/static/js/entity-form-session.js"></script>
     <script src="/static/js/display-date.js"></script>
     <script src="/static/js/entity-form-view.js"></script>
     <script src="/static/js/entity-geometry-draft.js"></script>
     <script src="/static/js/relation-selector.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/disorder-related-objects.js"></script>
     <script src="/static/js/heritage-panel.js"></script>
     <script src="/static/js/heritage-selection-sync.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/interface-coordination.js" data-interface="map"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-invalidation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-events.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-concurrency.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-mutation.js"></script>
     <script src="/static/js/local-projection.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-view-default.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/offline-consultation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/resource-server-transport.js"></script>
     <script src="/static/js/offline-operations.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/map-feature-store.js"></script>
     <script src="/static/js/disorder-urgency-style.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-parent-map-invalidation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/map-resource-invalidators.js"></script>
     <script src="/static/js/ai-panel.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-localisation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-file.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/photo-offline.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-create.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-detail.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/observation-parent-list.js"></script>
     <script src="/static/js/pwa-geolocation.js"></script>
     <script src="/static/js/pwa-settings.js"></script>
     <script src="/static/js/pwa-geometry.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/pwa-geometry-drafts.js"></script>
     <script src="/static/js/pwa-geometry-tracking.js"></script>
     <script src="/static/js/pwa-map-position.js"></script>
     <script src="/static/js/pwa-position-candidate.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/disorder-reports.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/mobilier-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/ouvrage-particulier-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/cheminement-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/vegetation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/amenagement-hydraulique-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/zone-stockage-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/prestation-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/entity-navigation.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/mobilier-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/reseau-technique-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/ouvrage-particulier-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/cheminement-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-form.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-characteristics.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/lit-editor.js"></script>
     <script src="/static/js/map-layer-controls.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/troncon-reperage.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/data-entity-detail.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/map-heritage-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/map-form-hosts.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/map.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/vegetation-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/amenagement-hydraulique-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/zone-stockage-editor.js"></script>
-    <script type="application/x-business-script" data-business-src="/static/js/prestation-editor.js"></script>
+    <script src="/static/js/map-print.js"></script>
     <script src="/static/js/pwa.js"></script>
     <script src="/static/js/login.js"></script>
     <script src="/static/js/change-feed.js"></script>
     <script src="/static/js/shell-session.js"></script>
     <script src="/static/js/editing.js"></script>
+    <script src="/static/js/diagnostic.js"></script>
+    <script src="/static/js/business-editing.js"></script>
     <script src="/static/js/photo-collection.js"></script>
     <script src="/static/js/heritage-transfer.js"></script>
     <script src="/static/js/map-geometry-editor.js"></script>

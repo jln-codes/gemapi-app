@@ -6,7 +6,7 @@ const geometry = require("../frontend/js/entity-geometry-draft.js");
 
 function app() {
   const listeners = new Map(), writes = [];
-  const host = {window:{}, Headers, AbortController, DOMException,
+  const host = {window:{}, crypto:require("node:crypto"), Headers, AbortController, DOMException,
     addEventListener:(name, fn) => listeners.set(name, fn),
     fetch: async (url, options) => {
       writes.push({url, options});
@@ -72,13 +72,14 @@ test("les mutations des familles 901 conservent les UUID, la révision et l'inte
     assert.equal(options.method,"PUT");
     assert.equal(options.headers.get("If-Match"),'"revision-lue"');
     assert.equal(options.headers.get("X-Gemapi-Context"),"recette");
-    assert.deepEqual(JSON.parse(options.body),{champs:{}});
+    assert.deepEqual(JSON.parse(options.body),{champs:{},contexte:"bureau"});
+    if (family === "troncons_virtuels") assert.ok(options.headers.get("Operation-Id"));
   }
-  await api.mutation("prestations",null,{digue_id:"d"},{capture_parent:true,creation_id:"p"});
+  await api.mutation("prestations",null,{digue_id:"d"},{heriter_parent:true,creation_id:"p"});
   const create = writes.at(-1).options;
   assert.equal(create.method,"POST");
   assert.equal(create.headers.has("If-Match"),false);
-  assert.deepEqual(JSON.parse(create.body),{champs:{digue_id:"d"},capture_parent:true,creation_id:"p"});
+  assert.deepEqual(JSON.parse(create.body),{champs:{digue_id:"d"},contexte:"bureau",heriter_parent:true,creation_id:"p"});
 });
 
 test("le dessin numérique conserve chaque sommet XY et exige une surface fermée", () => {
@@ -91,4 +92,40 @@ test("le dessin numérique conserve chaque sommet XY et exige une surface fermé
     ["LineString","181 5\n0 0"],["LineString","0 NaN\n5 5"],["Polygon","0 0\n1 1\n2 1"],
     ["Polygon","0 0\n1 1\n2 1\n3 1"],["MultiPoint","0 0"],["Point",""]])
     assert.throws(() => geometry.geometryFromVertexText(type,raw));
+});
+
+test("dates initiales locales au changement de jour, modification et effacement", () => {
+  const {api} = app();
+  const originalTZ = process.env.TZ;
+  try {
+    process.env.TZ = "America/Los_Angeles";
+    const before = new Date("2026-12-20T07:59:59Z");
+    const after = new Date("2026-12-20T08:00:00Z");
+    assert.equal(api.localCivilDate(before),"2026-12-19");
+    assert.equal(api.localCivilDate(after),"2026-12-20");
+    process.env.TZ = "Pacific/Kiritimati";
+    assert.equal(api.localCivilDate(new Date("2026-12-19T10:00:00Z")),"2026-12-20");
+    const dateField = {name:"date_debut",type:"date",required:true};
+    const today = "2026-12-20";
+    for (const key of ["systemes","digues","ah","ah_ouvrage","ah_stockage","ah_sections",
+      "milieux_naturels","parties_physiques","structures_constitutives","ouvrages_hydrauliques",
+      "ouvrages_particuliers","reseaux_equipements","equipements_mesure","cheminements","vegetation","desordres"]) {
+      assert.equal(api.initialFieldValue(key,dateField,null,today),today,key);
+      assert.equal(api.initialFieldValue(key,dateField,{champs:{date_debut:"2024-01-01"}},today),"2024-01-01",key);
+    }
+    for (const key of ["prestations","troncons_virtuels","cours_eau","photos"])
+      assert.equal(api.initialFieldValue(key,dateField,null,today),undefined,key);
+    assert.equal(api.initialFieldValue("observations",{name:"date_observation",required:true},null,today),today);
+    assert.equal(api.initialFieldValue("digues",{name:"date_fin",required:false},null,today),undefined);
+    assert.equal(api.initialFieldValue("digues",dateField,null,undefined),undefined);
+    const controls = new Map([["date_debut",{value:"2026-12-19"}]]);
+    const snapshot = new Map([["date_debut","2026-12-19"]]);
+    assert.equal(api.changedFields([dateField],controls,snapshot,true).date_debut,"2026-12-19");
+    controls.get("date_debut").value = "";
+    assert.equal(api.changedFields([dateField],controls,snapshot,false).date_debut,null);
+    assert.equal(api.changedFields([dateField],controls,snapshot,true).date_debut,undefined);
+  } finally {
+    if (originalTZ === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTZ;
+  }
 });

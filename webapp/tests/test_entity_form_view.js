@@ -53,13 +53,13 @@ test('une géométrie déclarative et les commandes spatiales ne peuvent pas com
 
 test('chaque famille active possède un libellé et admet la composition de ses champs', () => {
   for (const family of ['systemes','digues','cours_eau','ah','ah_sections','ah_ouvrage','ah_stockage',
-    'sites_terrestres','structures_constitutives','parties_physiques','troncons_virtuels',
-    'ouvrages_hydrauliques','ouvrages_particuliers','equipements_mesure','cheminements','vegetation',
+    'milieux_naturels','structures_constitutives','parties_physiques','troncons_virtuels',
+    'ouvrages_hydrauliques','ouvrages_particuliers','equipements_mesure','cheminements','vegetation','reseaux_equipements',
     'desordres','prestations','observations','photos']) {
     assert.ok(View.familyLabel(family));
     assert.equal(View.validate({family,fields:{}}).family,family);
   }
-  assert.equal(View.familyLabel('troncons_virtuels'),'Tronçons virtuels');
+  assert.equal(View.familyLabel('troncons_virtuels'),'Tronçons');
   for(const family of ['troncons','mobilier','digues_reperes','zones_stockage'])
     assert.throws(() => View.validate({family,fields:{}}), /Identité/);
 });
@@ -86,4 +86,12 @@ test('Carte et Base chargent les formulaires actifs et leurs ressources de saisi
     }
     assert.ok(html.includes('/static/css/entity-forms.css'));
   }
+});
+
+test('les longueurs et bornes sont arrondies uniquement en lecture', () => {
+  assert.equal(View.readMeasure('debut_m', 1234.56789), '1\u202f235\u00a0m');
+  assert.equal(View.readMeasure('fin_m', 643.0359665187387), '643\u00a0m');
+  assert.equal(View.readMeasure('longueur_m', 60.5), '61\u00a0m');
+  assert.equal(View.readMeasure('quantite', 60.5), undefined);
+  assert.equal(View.readNumber(643.0359665187387), '643,0359665187387');
 });

@@ -68,7 +68,7 @@ async function start(page, standalone, shape = null) {
         GemapiEditing.mutation(
           "desordres",
           null,
-          { designation: "Témoin géométrique", ouvrage_particulier_id: parent, geometry: shape },
+          { date_debut: "2024-01-01", designation: "Témoin géométrique", ouvrage_particulier_id: parent, geometry: shape },
           { creation_id: crypto.randomUUID() },
         ),
       { parent, shape },
@@ -84,6 +84,7 @@ async function start(page, standalone, shape = null) {
   const form = page.locator("#terrain-edition");
   await form.locator("[name=designation]").fill("Attribut conservé");
   if (!shape) {
+    await form.locator('[name="date_debut"]').fill("2024-01-01");
     await form.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
     const select = form.locator("[name=ouvrage_particulier_id]");
     await select.focus();
@@ -154,6 +155,12 @@ async function sample(page, method, index, lng, accuracy = 5) {
 test("Candidat Point : visibilité par type, précision, réessai, annulation et retour tardif", async ({
   page,
 }) => {
+  // Une lecture distante de la première observation ne doit pas exposer un
+  // formulaire parent dont les sélecteurs ne sont pas encore raccordés.
+  await page.route("**/api/edition/observations/formulaire", async route => {
+    await new Promise(resolve=>setTimeout(resolve,300));
+    await route.continue();
+  });
   const { type, point, save } = await start(page, true);
   for (const kind of ["LineString", "Polygon", "Point", "Polygon", "Point"]) {
     await type.selectOption(kind);
@@ -193,6 +200,7 @@ for (const kind of ["Point", "LineString", "Polygon"])
     await draw.click();
     await expect(form).toBeVisible();
     await expect(page.locator("#editor-panel")).toHaveJSProperty("inert", true);
+    expect(await page.locator("#map").evaluate(el=>getComputedStyle(el).cursor)).toContain("16 16");
     const clicks = [
       [150, 180],
       [240, 185],
@@ -201,6 +209,7 @@ for (const kind of ["Point", "LineString", "Polygon"])
     for (const [x, y] of clicks) await page.locator("#map").click({ position: { x, y } });
     await finish(page).click();
     await expect(draw).toBeFocused();
+    expect(await page.locator("#map").evaluate(el=>getComputedStyle(el).cursor)).toBe("grab");
     const g = await save();
     expect(g.type).toBe(kind);
     if (kind === "LineString") expect(g.coordinates).toHaveLength(2);
@@ -217,7 +226,7 @@ for (const kind of ["LineString", "Polygon"])
       coordinates: [2.6, 48.2],
     });
     page.on("dialog", (d) => d.accept());
-    await expect(form.getByText("Effacer la géométrie propre", { exact: true })).toHaveCount(0);
+    await expect(form.getByText("Effacer la géométrie propre", { exact: true })).toBeVisible();
     await type.selectOption(kind);
     await draw.click();
     await expect(page.locator("#editor-panel")).toBeHidden();
@@ -257,8 +266,9 @@ for (const kind of ["LineString", "Polygon"])
 
 test("Ajustement conservé quand un redessin est annulé", async ({ page }) => {
   const { form, draw, save } = await start(page, false, { type: "Point", coordinates: [2.6, 48.2] });
-  await form.getByText("Ajuster les sommets existants", { exact: true }).click();
+  await form.getByText("Déplacer", { exact: true }).click();
   const marker = page.locator(".leaflet-marker-draggable").last();
+  expect(await marker.evaluate(el=>getComputedStyle(el).cursor)).toBe("move");
   const rect = await marker.boundingBox();
   expect(rect).toBeTruthy();
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -368,7 +378,7 @@ for (const [family, kind] of [
           geom: { type: "MultiPoint", coordinates: [[2.6, 48.2]] },
         };
         for (const field of [
-          "site_terrestre_id",
+          "milieu_naturel_id",
           "type_prestation_id",
           "statut_id",
           "prestataire_id",
@@ -378,7 +388,7 @@ for (const [family, kind] of [
         id = (await GemapiEditing.mutation(family, null, fields, { creation_id: crypto.randomUUID() })).id;
       } else if (family === "digues") {
         id = (await GemapiEditing.mutation("digues",null,{
-          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), designation:"Digue GPS",
+          systeme_endiguement_id:await firstOption("digues","systeme_endiguement_id"), designation:"Digue GPS",date_debut:"2024-01-01",
           geom:{type:"LineString",coordinates:[[2,48],[2.1,48.1]]},
         },{creation_id:crypto.randomUUID()})).id;
       } else {
@@ -430,7 +440,7 @@ for (const [family, kind] of [
     expect(coords).toHaveLength(kind === "Polygon" ? 4 : 2);
     expect(coords[1][0]).toBeCloseTo(2.6003, 8);
     expect(Object.keys(writes[0].postDataJSON().champs)).toEqual([field]);
-    for (const parent of ["site_terrestre_id", "ah_id", "digue_id"])
+    for (const parent of ["milieu_naturel_id", "ah_id", "digue_id"])
       if (fixture.original[parent]) expect(stored[parent]).toBe(fixture.original[parent]);
   });
 
@@ -468,7 +478,7 @@ test("Remplacement ponctuel annulé après placement : toutes les parties du Mul
   };
   const { form, type, draw, save, writes, baseline } = await start(page, false, shape);
   await expect(type).toHaveValue("Polygon");
-  await form.getByRole("button", { name: "Ajuster les sommets existants" }).click();
+  await form.getByRole("button", { name: "Ajuster les sommets" }).click();
   await finish(page).click();
   await type.selectOption("Point");
   page.once("dialog", (dialog) => dialog.accept());
@@ -487,7 +497,7 @@ test("Remplacement ponctuel annulé après placement : toutes les parties du Mul
 test("Ajout d’une partie sur une ligne, annulation puis confirmation sous le même UUID", async ({ page }) => {
   const shape = {type:"LineString", coordinates:[[2.6,48.2],[2.6003,48.2],[2.601,48.2]]};
   const {form,baseline,writes,save} = await start(page,false,shape);
-  const append = form.getByRole("button",{name:"Dessiner une partie supplémentaire"});
+  const append = form.getByRole("button",{name:"Ajouter une partie"});
   const map = page.locator("#map");
   await append.click();
   await map.click({position:{x:120,y:190}});

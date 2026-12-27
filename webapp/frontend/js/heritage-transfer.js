@@ -19,7 +19,7 @@
       <div>Nouveau parent proposé<p data-proposal>Aucun choix</p></div>
       <div role="status">Lecture du rattachement…</div>
       <footer><button type="button" class="base-detail__button" data-cancel>Annuler</button>
-        <button type="button" class="base-detail__button" data-confirm disabled>Confirmer le transfert</button></footer>`;
+        <button type="button" class="base-detail__button" data-confirm disabled>Prévisualiser le transfert</button></footer>`;
     const get = selector => dialog.querySelector(selector);
     const status = get("[role=status]"), confirm = get("[data-confirm]"), cancel = get("[data-cancel]");
     const group = get("fieldset"), familySelect = get("select"), choices = get("[data-choices]");
@@ -39,7 +39,7 @@
     document.body.append(dialog);
     dialog.showModal();
     async function prepare() {
-      const {objet, champs} = await api.loadForm(family,id);
+      const {objet, champs, associations} = await api.loadForm(family,id);
       if (!alive()) return;
       const parents = champs.filter(f => f.parent_unique);
       const current = parents.find(f => objet.champs[f.name]);
@@ -69,6 +69,10 @@
           status.textContent = same ? "Cet objet est déjà le parent." :
             api.local ? "Le transfert sera conservé localement avant synchronisation."
               : "La géométrie, les caractéristiques et le suivi seront conservés.";
+          if (!same && select.value && associations) {
+            const outside = associations.filter(link => link.principal[field.name] !== select.value);
+            if (outside.length) status.textContent += " Liens de prestation conservés hors branche · " + outside.length;
+          }
         }
         select.onchange = preview;
         preview();
@@ -78,10 +82,16 @@
           pending = group.disabled = cancel.disabled = confirm.disabled = true;
           status.textContent = "Transfert en cours…";
           try {
-            await api.mutation(family,objet,values,{});
+            if (api.local) await api.mutation(family,objet,values,{contexte:"terrain"});
+            else await BusinessEditing.planned(api,family,objet,values,{contexte:BusinessEditing.contextFor(api)},"Transférer vers "+select.selectedOptions[0].textContent);
           } catch (error) {
             if (!alive()) return;
             pending = cancel.disabled = false;
+            if (error.status === 422) {
+              group.disabled = confirm.disabled = false;
+              status.textContent = error.message;
+              return;
+            }
             cancel.textContent = "Fermer";
             status.textContent = error.status === 409
               ? "Transfert refusé. Relisez la fiche avant de recommencer. " + error.message
@@ -93,6 +103,7 @@
           onSaved();
         };
       }
+      if (api.local) confirm.textContent = "Confirmer le transfert";
       group.disabled = false;
       familySelect.onchange = chooseFamily;
       chooseFamily();

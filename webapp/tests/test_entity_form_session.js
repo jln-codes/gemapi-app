@@ -10,14 +10,13 @@ test("le socle est chargé avant le pilote et inclus dans le cache PWA", () => {
   const frontend = path.join(__dirname, "../frontend");
   const page = fs.readFileSync(path.join(frontend, "map.html"), "utf8");
   const worker = fs.readFileSync(path.join(frontend, "service-worker.js"), "utf8");
-  const shell = "/static/js/entity-editor-shell.js";
   const session = "/static/js/entity-form-session.js";
   const geometry = "/static/js/entity-geometry-draft.js";
-  const editor = "/static/js/ouvrage-particulier-editor.js";
-  assert.ok(page.indexOf(shell) < page.indexOf(session));
+  const editor = "/static/js/map-editing.js";
+  assert.ok(page.indexOf(editor) >= 0);
   assert.ok(page.indexOf(session) < page.indexOf(editor));
   assert.ok(page.indexOf(geometry) < page.indexOf(editor));
-  assert.ok(page.indexOf(geometry) < page.indexOf("/static/js/vegetation-editor.js"));
+  assert.ok(page.indexOf(geometry) < page.indexOf("/static/js/editing.js"));
   assert.equal(page.split(session).length - 1, 1);
   assert.equal(page.split(geometry).length - 1, 1);
   assert.ok(worker.includes(`"${session}"`));

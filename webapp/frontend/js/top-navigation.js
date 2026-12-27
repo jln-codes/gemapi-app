@@ -7,8 +7,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const ENTRY_NAMES = ["heritage", "create", "tools", "queries", "ai", "settings"];
-  const COMPATIBLE_PAIR = new Set(["queries", "ai"]);
+  const ENTRY_NAMES = ["heritage", "create", "tools", "ai", "settings"];
 
   // Deux outils demandent au moins ~350 px chacun. Le portrait intermédiaire
   // partage l'espace ; le paysage réserve environ un tiers à l'assistant.
@@ -45,10 +44,7 @@
       if (settingsMenu) settingsMenu.open = false;
     }
 
-    const compatiblePairs = [
-      COMPATIBLE_PAIR,
-      ...additionalCompatiblePairs.map((pair) => new Set(pair)),
-    ];
+    const compatiblePairs = additionalCompatiblePairs.map((pair) => new Set(pair));
     let mode = "split-docked";
     let sequence = 0;
     const openedAt = {};

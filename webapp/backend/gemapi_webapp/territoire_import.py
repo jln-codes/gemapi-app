@@ -78,24 +78,6 @@ def validate_upload_metadata(filename: str | None, content_type: str | None) -> 
     return suffix
 
 
-def import_territoire_geometry(
-    payload: bytes,
-    *,
-    business_crs: BusinessCRS,
-    filename: str,
-    content_type: str,
-    layer_name: str | None = None,
-) -> ImportedTerritoireGeometry:
-    return import_polygon_layer(
-        payload,
-        business_crs=business_crs,
-        filename=filename,
-        content_type=content_type,
-        layer_name=layer_name,
-        ensemble="legacy",
-    )[0][2]
-
-
 def import_polygon_layer(
     payload: bytes,
     *,
@@ -361,14 +343,7 @@ def _read_polygon_features(
         if ref is None:
             raise TerritoireImportError("L’entité ne contient aucune géométrie.")
         geometry = ref.Clone()
-        if (
-            ensemble == "legacy"
-            and geometry.GetGeometryType() == ogr.wkbMultiPolygon
-            and geometry.GetGeometryCount() == 1
-        ):
-            geometry = geometry.GetGeometryRef(0).Clone()
-        allowed = (ogr.wkbPolygon,) if ensemble == "legacy" else (ogr.wkbPolygon, ogr.wkbMultiPolygon)
-        if geometry.GetGeometryType() not in allowed:
+        if geometry.GetGeometryType() not in (ogr.wkbPolygon, ogr.wkbMultiPolygon):
             raise TerritoireImportError(
                 "Une géométrie Polygon ou MultiPolygon 2D compatible est requise."
             )

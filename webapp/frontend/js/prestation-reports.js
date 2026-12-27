@@ -10,9 +10,9 @@
   ];
   const heritageCriteria = [
     ["cours_eau", "Cours d’eau"], ["systemes", "Systèmes d’endiguement"], ["digues", "Digues"],
-    ["troncons_virtuels", "Tronçons virtuels"], ["ah", "Aménagements hydrauliques"],
-    ["ah_ouvrage", "Ouvrages constitutifs AH"], ["ah_sections", "Sections AH"],
-    ["ah_stockage", "Stockages AH"], ["sites_terrestres", "Sites terrestres"],
+    ["troncons_virtuels", "Tronçons"], ["ah", "Aménagements hydrauliques"],
+    ["ah_ouvrage", "Ouvrages AH"], ["ah_sections", "Cours d’eau AH"],
+    ["ah_stockage", "Zones de stockage AH"], ["milieux_naturels", "Milieux naturels"],
   ];
   const prestationCriteria = [...businessCriteria, ...heritageCriteria];
   const structural = new Set(heritageCriteria.map(([key]) => key));
@@ -39,16 +39,21 @@
         (!index || chain.indexOf(heritage[index - 1]) < chain.indexOf(group))));
   }
 
-  function mount({dialog, button, request, getContext, closeMenu, returnFocus}) {
+  function mount({dialog, button, request, getContext, closeMenu, returnFocus, onCommand}) {
     const control = key => dialog.querySelector(`[data-report-${key}]`);
     const settings = control("settings");
     const filters = control("filters");
     const type = control("type");
     const family = control("family");
     const photoOption = control("photos");
-    const photos = photoOption.querySelector("input");
+    const photos = control("photo-mode");
+    const photoCount = control("photo-count");
+    const photoQuantity = control("photo-quantity");
     const filterHelp = control("filter-help");
     const background = control("background");
+    const mapOption = control("map-option");
+    const map = control("map");
+    const photoWarning = control("photo-warning");
     const grouping = control("groups");
     const levels = [...dialog.querySelectorAll("[data-report-group]")];
     const countLabel = control("count");
@@ -82,9 +87,14 @@
     function update(run) {
       const active = isActive(run.job);
       family.disabled = run.starting || active;
-      photoOption.hidden = run.family !== "desordres" || type.value !== "fiches";
+      photoOption.hidden = type.value !== "fiches";
+      photoQuantity.hidden = photos.value !== "custom";
+      photoWarning.hidden = photoOption.hidden || !(photos.value === "all" || photos.value === "custom" && photoCount.valueAsNumber > 2);
+      mapOption.hidden = type.value !== "synthese";
+      background.disabled = !mapOption.hidden && map.value === "sans";
       settings.disabled = !run.options || run.starting || active;
-      generate.disabled = !run.count?.effectif || run.starting || active || run.downloading;
+      generate.disabled = !run.count?.effectif || run.starting || active || run.downloading ||
+        (!photoOption.hidden && !photoQuantity.hidden && !photoCount.validity.valid);
       cancel.hidden = !active;
       cancel.disabled = run.cancelling;
       download.hidden = run.job?.etat !== "termine";
@@ -269,6 +279,8 @@
         run.selected = new Map(run.criteria.map(([key]) => [key, new Set()]));
         if (run.family === "desordres" && context?.key !== "objet") run.selected.get("etat").add("actif");
         if (context && run.selected.has(context.key)) run.selected.get(context.key).add(context.id);
+        else if (context) filterHelp.textContent += " Le patrimoine précédent ne constitue pas un critère de cette famille.";
+
         setAxes(run, run.family === "prestations" ? prestationCriteria.filter(([key]) => key !== "achevement") : Object.entries(axes));
         run.options = Object.fromEntries(run.criteria.map(([key]) => [key, (options[key] || []).map(option =>
           ({...option, id: key === "annee" ? Number(option.id) : String(option.id)}))]));
@@ -369,7 +381,8 @@
       try {
         const job = await json(run.api + "/taches", post({
           ...payload(run), type:type.value, fond:background.value, revision:run.count.revision,
-          ...(run.family === "desordres" && {photos:photos.checked}),
+          include_maps:type.value === "fiches" || map.value === "avec",
+          photo_count:type.value !== "fiches" || photos.value === "2" ? 2 : photos.value === "all" ? null : photoCount.valueAsNumber,
         }));
         if (!current(run)) {
           if (isActive(job)) abandon(run,job.id);
@@ -457,6 +470,10 @@
       editor = {context, family:familyKey, api:endpoint(familyKey), target, trigger, abort:new AbortController(),
         count:null, options:null, criteria:[], ancestry:{}, selected:new Map(), pickers:new Map()};
       family.value = familyKey;
+      const modes = [["2","Deux photographies"],["custom","Nombre personnalisé"],["all","Toutes les photographies"]];
+      photos.replaceChildren(...modes.map(([value,label]) => new Option(label,value)));
+      photos.value = "2";
+      photoCount.value = "4";
       grouping.hidden = type.value !== "synthese";
       filterHelp.textContent = familyKey === "desordres"
         ? "Les choix d’un même critère s’ajoutent. Les critères différents se croisent. Sans état coché, tous les désordres sont retenus."
@@ -472,7 +489,7 @@
       closeMenu();
       type.value = "fiches";
       background.value = "epure";
-      photos.checked = true;
+      map.value = "avec";
       dialog.showModal();
       init(familyKey, context, target, trigger);
     }
@@ -483,13 +500,16 @@
       clearTimeout(run.timer);
       run.abort.abort();
       filters.replaceChildren();
-      init(family.value, run.context, null, run.trigger);
+      init(family.value, run.context, run.target?.key === "objet" ? null : run.target, run.trigger);
     });
-    photos.addEventListener("change", () => {
+    function photoSettingsChanged() {
       discardResult(editor);
       notify(editor);
       update(editor);
-    });
+    }
+    photos.addEventListener("change", photoSettingsChanged);
+    map.addEventListener("change", photoSettingsChanged);
+    photoCount.addEventListener("input", photoSettingsChanged);
     control("close").addEventListener("click", () => dismiss(true));
     dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(true); });
     control("clear").addEventListener("click", () => {
@@ -521,7 +541,7 @@
     generate.addEventListener("click", () => void generateReport(editor));
     cancel.addEventListener("click", () => void cancelReport(editor));
     download.addEventListener("click", () => void downloadReport(editor));
-    button.addEventListener("click", () => open());
+    button.addEventListener("click", () => onCommand ? onCommand() : open());
     return {open, reset:dismiss};
   }
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import json
 import unittest
 
 
@@ -21,103 +22,14 @@ class MapUiContractTest(unittest.TestCase):
             FRONTEND / "service-worker.js"
         ).read_text(encoding="utf-8")
 
-    def test_disorders_have_one_public_legend_control_and_three_internal_toggles(self):
-        self.assertEqual(self.page.count("data-disorder-layer-master"), 1)
-        self.assertEqual(self.page.count("data-disorder-layer-toggle"), 3)
-        self.assertIn("<span>Désordres</span>", self.page)
-        self.assertNotIn("Désordres ponctuels", self.page)
-
-    def test_disorder_urgency_legend_is_collapsed_accessible_and_cached(self):
-        self.assertIn('class="legend-disorders-toggle"', self.page)
-        self.assertIn('aria-expanded="false"', self.page)
-        self.assertIn('aria-controls="legend-disorder-urgencies"', self.page)
-        self.assertIn('id="legend-disorder-urgencies"', self.page)
+    def test_classifications_use_the_same_accessible_disclosure_and_symbols(self):
+        for expression in ('button.setAttribute("aria-controls", panel.id)', 'button.setAttribute("aria-expanded"',
+                           'panel.hidden = !expanded', 'symbolsHtml(key,cartography.family(key).geometries',
+                           'defaultUrgencyStyle.LEVELS', 'cartography.charter.prestations.statuts'):
+            self.assertIn(expression, self.layer_controls)
         self.assertIn('href="/static/css/map-disorder-legend.css"', self.page)
-        self.assertEqual(
-            self.service_worker.count('"/static/css/map-disorder-legend.css"'),
-            1,
-        )
-
-    def test_disorder_urgency_legend_uses_the_canonical_palette(self):
-        self.assertIn("urgencyStyle.resolve(id)", self.layer_controls)
-        urgency_function = self.layer_controls.split(
-            "function disorderUrgencyLegendItems", 1
-        )[1].split("function createDisclosure", 1)[0]
-        self.assertNotRegex(
-            urgency_function,
-            re.compile(r"#[0-9a-fA-F]{6}"),
-        )
-        self.assertIn(
-            "background: var(--legend-urgency-color)", self.legend_styles
-        )
-        self.assertIn(
-            "border: 2px solid var(--legend-urgency-border)",
-            self.legend_styles,
-        )
-
-    def test_business_creation_actions_share_the_create_menu(self):
-        header = (FRONTEND / "js" / "app-header.js").read_text(encoding="utf-8")
-        for resource in (
-            "mobilier", "equipement-mesure", "reseau-technique",
-            "ouvrage-particulier", "cheminement", "vegetation",
-            "amenagement-hydraulique", "prestation",
-        ):
-            self.assertEqual(header.count(f'data-create-type="{resource}"'), 1)
-
-        for filename in (
-            "mobilier-editor.js", "reseau-technique-editor.js",
-            "ouvrage-particulier-editor.js", "cheminement-editor.js",
-            "vegetation-editor.js", "amenagement-hydraulique-editor.js",
-            "prestation-editor.js",
-        ):
-            source = (FRONTEND / "js" / filename).read_text(encoding="utf-8")
-            self.assertNotIn('.querySelector(".map-bottom-controls").append', source)
-
-    def test_business_legends_declare_their_supported_geometries(self):
-        controls = (FRONTEND / "js" / "map-layer-controls.js").read_text(encoding="utf-8")
-        self.assertIn("createBusinessLayerToggle", controls)
-        expectations = {
-            "mobilier-editor.js": '["Point"]',
-            "reseau-technique-editor.js": '["Point", "LineString"]',
-            "cheminement-editor.js": '["LineString", "Polygon"]',
-            "zone-stockage-editor.js": '["Polygon"]',
-            "prestation-editor.js": '["Point", "LineString", "Polygon"]',
-        }
-        for filename, geometries in expectations.items():
-            source = (FRONTEND / "js" / filename).read_text(encoding="utf-8")
-            self.assertIn(f"geometryTypes: {geometries}", source)
-            self.assertIn("categoryStyle(", source)
-        ah = (FRONTEND / "js" / "amenagement-hydraulique-editor.js").read_text(encoding="utf-8")
-        self.assertNotIn("geometryTypes:", ah)
-        self.assertNotIn('data-role="draw"', ah)
-        vegetation = (FRONTEND / "js" / "vegetation-editor.js").read_text(encoding="utf-8")
-        self.assertIn('const allowedGeometryTypes = ["Point", "LineString", "Polygon"]', vegetation)
-        self.assertIn("geometryTypes: allowedGeometryTypes", vegetation)
-        self.assertIn("allowedGeometryTypes,", vegetation)
-        self.assertIn("categoryStyle(", vegetation)
-        ouvrage_editor = (FRONTEND / "js" / "ouvrage-particulier-editor.js").read_text(encoding="utf-8")
-        ouvrage_form = (FRONTEND / "js" / "ouvrage-particulier-form.js").read_text(encoding="utf-8")
-        self.assertIn("geometryTypes: geometryDraftFactory.supportedTypes", ouvrage_editor)
-        self.assertIn("geometryDraftFactory", ouvrage_editor)
-        self.assertIn("categoryStyle(", ouvrage_editor)
-        map_source = (FRONTEND / "js" / "map.js").read_text(encoding="utf-8")
-        self.assertIn('MapLayerControls.categoryStyle("troncons")', map_source)
-        self.assertNotIn("Désordres linéaires", self.page)
-        self.assertNotIn("Désordres polygonaux", self.page)
-
-    def test_troncon_and_disorder_creation_explain_and_enforce_geometry(self):
-        from gemapi_webapp.editing import fields, FIXED_TYPES
-
-        for family in ("troncons", "desordres"):
-            self.assertIn("geometry", fields(family))
-            self.assertNotIn(family, FIXED_TYPES)
-        self.assertIn("geometry_reperage", fields("troncons"))
-        view = (FRONTEND / "js" / "entity-form-view.js").read_text()
-        self.assertIn("Géométrie facultative", view)
-        self.assertIn("Géométrie obligatoire", view)
-        editor = (FRONTEND / "js" / "map-editing.js").read_text()
-        self.assertIn("geom?.required", editor)
-        self.assertIn("draft?.isDrawing()", editor)
+        self.assertEqual(self.service_worker.count('"/static/css/map-disorder-legend.css"'), 1)
+        self.assertIn('.legend-categories[hidden]', self.legend_styles)
 
     def test_entity_forms_share_presentation_without_merging_panel_types(self):
         data_page = (FRONTEND / "data.html").read_text()
@@ -132,7 +44,9 @@ class MapUiContractTest(unittest.TestCase):
         self.assertIn('EntityFormView.create', (FRONTEND / "js" / "map-editing.js").read_text())
         base_editor = (FRONTEND / "js" / "base-editing.js").read_text()
         self.assertIn('base-editor-fields', base_editor)
-        self.assertIn('BaseDetailView.fieldSize', base_editor)
+        self.assertIn('EntityFormView.create', base_editor)
+        self.assertIn('EntityFormView.bindEditingFields', base_editor)
+        self.assertNotIn('function addField', base_editor)
         self.assertNotIn('base-editor-fields', (FRONTEND / "js" / "map-editing.js").read_text())
         base_styles, _responsive_styles = self.styles.split(
             "/* Responsive et container queries", 1
@@ -152,42 +66,39 @@ class MapUiContractTest(unittest.TestCase):
         selector = (FRONTEND / "js" / "relation-selector.js").read_text(
             encoding="utf-8"
         )
-        cheminement = (FRONTEND / "js" / "cheminement-form.js").read_text(
-            encoding="utf-8"
-        )
         self.assertIn('selectedLabel = "Désordres associés"', selector)
         self.assertIn('searchFieldLabel.textContent = searchLabel', selector)
         self.assertIn('resultsTitle.textContent = "Résultats de la recherche"', selector)
         self.assertIn('container.setAttribute("aria-busy", "true")', selector)
-        self.assertNotIn("Désordres liés", cheminement)
         self.assertEqual(self.service_worker.count('"/static/css/app.css"'), 1)
 
     def test_business_layers_precede_a_discrete_external_group(self):
         business = self.page.index('id="legend-business-layers"')
         external = self.page.index('class="legend-external-group"')
         self.assertLess(business, external)
-        self.assertIn("Hub'Eau · Stations hydrométriques", self.page[external:])
-        self.assertIn("Météo-France · Précipitations prévues", self.page[external:])
-        self.assertIn('data-capability="external-map-layers"', self.page[external:])
+        self.assertIn("Pluviomètres Infoclimat", self.page[external:])
+        self.assertIn("Stations Hub'Eau", self.page[external:])
+        self.assertIn("Prévisions Météo-France", self.page[external:])
+        self.assertTrue(self.page[external:].startswith('class="legend-external-group" data-capability="external-map-layers"'))
+        context = self.page[self.page.index('id="legend-territories"'):self.page.index('id="legend-basemaps"')]
+        self.assertIn('id="lidar-legend-item"', context)
+        self.assertEqual(context.count('class="legend-opacity"'), 4)
+        self.assertNotIn("data-terr-locate", self.page)
         self.assertIn("border-top: 1px solid var(--app-separator)", self.styles)
 
     def test_category_colors_are_central_and_urgency_palette_remains_separate(self):
-        for key in (
-            "troncons", "desordres", "mobilier", "equipements-mesure",
-            "reseaux-techniques", "ouvrages-particuliers", "cheminements",
-            "vegetation", "zones-stockage", "prestations",
-        ):
-            self.assertIn(f'{key}: Object.freeze' if "-" not in key else f'"{key}": Object.freeze', self.layer_controls)
-        self.assertIn('desordres: Object.freeze({ color: "#c92f3c"', self.layer_controls)
-        self.assertIn('vegetation: Object.freeze({ color: "#3f7d44"', self.layer_controls)
-        self.assertIn('"zones-stockage": Object.freeze({ color: "#1769aa"', self.layer_controls)
-        self.assertIn("urgencyStyle.resolve(id)", self.layer_controls)
+        charter = json.loads((FRONTEND.parents[1] / "gemapi/cartography/charter.json").read_text())
+        families = {family["id"] for family in charter["families"]}
+        self.assertEqual(len(families), 23)
+        self.assertIn("cartography.pathStyle", self.layer_controls)
+        self.assertIn("cartography.legendSymbol", self.layer_controls)
+        self.assertIn("defaultUrgencyStyle.LEVELS", self.layer_controls)
 
-    def test_point_marker_uses_the_canonical_urgency_variables(self):
-        rule = self.styles.split(".desordre-point-marker span {", 1)[1].split("}", 1)[0]
-        self.assertIn("background: var(--disorder-urgency-color", rule)
-        self.assertIn("border: 2px solid var(--disorder-urgency-border", rule)
-        self.assertNotIn("box-shadow", rule)
+    def test_point_marker_uses_the_canonical_svg(self):
+        self.assertIn("cartography.marker(part,options)", self.layer_controls)
+        self.assertIn("iconAnchor:[mark.size/2,mark.size/2]", self.layer_controls)
+        self.assertIn('"/static/js/cartographic-charter-data.js"', self.service_worker)
+        self.assertIn('"/static/js/cartographic-style.js"', self.service_worker)
 
     def test_responsive_rules_remain_the_last_css_section(self):
         responsive = self.styles.split(
