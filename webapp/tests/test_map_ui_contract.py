@@ -55,12 +55,23 @@ class MapUiContractTest(unittest.TestCase):
         for selector in (".entity-form", ".entity-form__field", ".entity-form__message",
                          ".entity-form__geometry", ".entity-form__actions"):
             self.assertIn(selector, forms_styles)
-        self.assertIn("body.pwa-standalone .entity-form__geometry-methods .geometry-method-button",
-                      forms_styles)
+        self.assertIn('[data-presentation="terrain"] .entity-form__geometry-toolbar', forms_styles)
+        self.assertIn('commands.dataset.geometryToolbar', source)
+        self.assertIn('actionRegion(document,"submit",actions)', source)
         self.assertIn(".app-modal-dialog", (
             FRONTEND / "css" / "modal.css"
         ).read_text(encoding="utf-8"))
         self.assertNotIn(".app-modal-dialog", base_styles)
+
+    def test_feature_hosts_use_the_named_ports(self):
+        js = FRONTEND / "js"
+        for name in ("map-editing", "base-editing", "map-consultation", "pwa-followup"):
+            source = (js / f"{name}.js").read_text()
+            self.assertNotIn("view.extensions", source, name)
+        edit = (js / "map-editing.js").read_text()
+        self.assertIn("view.navigation.append(api.compareLink(", edit)
+        self.assertIn("view.destructive.append(remove)", edit)
+        self.assertIn("RelationSelector.optionPicker", (js / "editing.js").read_text())
 
     def test_disorder_selector_has_visible_accessible_sections(self):
         selector = (FRONTEND / "js" / "relation-selector.js").read_text(

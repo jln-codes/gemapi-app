@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 const {closeTestSession} = require("./fixtures/close-test-session");
 const {expectLoginOnly} = require("./fixtures/session-login");
 const {test,expect} = require("@playwright/test");
@@ -496,7 +497,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await capture(page,`observation-deux-photos-${orientation}`);
     await photoLink.click();
     await checkPhoto(individual,ratio);
-    await expect(left.locator("[data-section=technical] [data-field=valid]")).toHaveCount(1);
+    await expect(pane.locator(".base-detail__subtitle")).toContainText(/Validé|À vérifier|Validation non renseignée/);
     await expect(left.locator(".heritage-path")).toBeVisible();
     const columns = await Promise.all([left.boundingBox(),right.boundingBox()]);
     expect(columns[1].x).toBeGreaterThan(columns[0].x + columns[0].width - 1);
@@ -574,9 +575,9 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await expect(observation.getByRole("button",{name:"Modifier l’observation"})).toHaveCount(0);
   await observation.getByRole("button",{name:"Ouvrir l’observation"}).click();
   await expect(pane.getByRole("button",{name:"Fiche PDF"})).toHaveCount(0);
-  await expect(pane.locator("[data-field=valid]")).toHaveCount(1);
+  await expect(pane.locator(".base-detail__subtitle")).toContainText(/Validé|À vérifier/);
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
-  await editor.locator('[name="desordre_id"]').focus();
+  await openRelationPicker(editor.locator('[name="desordre_id"]'));
   await expect(editor.locator('.entity-form__field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
   await editor.locator('[name="commentaire"]').fill("Évolution modifiée dans Base");
   await editor.getByRole("button",{name:"Enregistrer"}).click();

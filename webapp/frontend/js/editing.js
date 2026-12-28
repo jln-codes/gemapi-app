@@ -107,7 +107,10 @@
     link.href = "/base?" + new URLSearchParams({entity:family, id});
     link.target = "_blank";
     link.rel = "noopener";
-    link.textContent = "Relire la fiche enregistrée dans un nouvel onglet";
+    link.className = "entity-form__button";
+    link.dataset.commandRole = "secondary";
+    link.textContent = "Voir dans Base ↗";
+    link.setAttribute("aria-label","Voir dans Base (nouvel onglet)");
     return link;
   }
   const numeric = new Set(["numeric", "int4", "int8", "float8"]);
@@ -209,11 +212,11 @@
     }
     return {field, bind};
   }
-  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, searchable = !compact, label, proximity = false} = {}) {
+  function attachOptions(input, url, isCurrent, onError, read = send, {compact = false, searchable = !compact, label, proximity = false, integrated = false} = {}) {
     const search = document.createElement("input");
     search.type = "search";
     search.className = "entity-form__control";
-    search.placeholder = "Filtrer les choix";
+    search.placeholder = integrated ? "Rechercher dans les choix" : "Filtrer les choix";
     search.setAttribute("aria-label", "Filtrer " + (label || input.getAttribute("aria-label") || input.getAttribute("aria-labelledby") || "les choix"));
     search.hidden = !searchable;
     search.addEventListener("keydown", event => {
@@ -229,8 +232,12 @@
       coverage.setAttribute("role","status");
       nearControls.append(coverage);
       for (const event of ["input","change"]) nearControls.addEventListener(event,event=>event.stopPropagation());
-      input.after(search,nearControls,more);
-    } else input.after(search,more);
+    }
+    if (integrated) {
+      RelationSelector.optionPicker(input,{label,search,nearby:near ? nearControls : null,more,
+        onOpen:() => { if (!generation) firstPage(); }});
+    } else if (near) input.after(search,nearControls,more);
+    else input.after(search,more);
     more.hidden = true;
     let generation = 0,
       offset = 0,

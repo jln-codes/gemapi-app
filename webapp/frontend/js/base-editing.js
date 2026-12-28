@@ -67,17 +67,17 @@
         notice.className = "entity-form__help";
         notice.textContent = record?.champs.geometry ? "Localisation propre. Modifier le dessin dans Carte." :
           "Localisation héritée du rattachement. Pour ajouter une géométrie propre, utiliser Carte.";
-        grid.append(notice);
+        (view.sections.get("geometry") || view.readGeometry).append(notice);
       }
       if (rootExtent) {
         const notice = document.createElement("p");
         notice.className = "entity-form__help";
         notice.textContent = record?.champs.geom ? "Emprise déclarée. Modifier le dessin dans Carte." :
           "Emprise facultative. Pour la dessiner, utiliser Carte.";
-        grid.append(notice);
+        (view.sections.get("geometry") || view.readGeometry).append(notice);
       }
-      if (id) view.setContextActions([api.compareLink(key, id)]);
-      const gallery = PhotoCollection.create(api, view.extensions, key, record, held, () => {current.dirty = true;});
+      if (id) view.navigation.append(api.compareLink(key, id));
+      const gallery = PhotoCollection.create(api, view.media, key, record, held, () => {current.dirty = true;});
       const follow = BusinessEditing.firstObservation({api,view,key,held,creationId,observationSpec,
         changed:()=>{current.dirty=true;},live:isCurrent});
       if (!isCurrent()) return false;
@@ -116,7 +116,7 @@
         api.forget(owner,"base",held);
       }
       parentSelector?.bind(controls, held?.values.some(([name]) => name === parentSelector.field.name));
-      const business = BusinessEditing.bind({api,key,spec,state:record,controls,host:grid,fixed,held,
+      const business = BusinessEditing.bind({api,key,spec,state:record,controls,host:view.composition,fixed,held,
         changed:()=>{current.dirty=true;},report:msg=>{status.textContent=msg;}});
       form.oninput = () => { current.dirty = true; };
       form.onsubmit = async event => {
@@ -189,7 +189,7 @@
           save.disabled = !frozen && Boolean(error.status === 409 || current.uncertain);
           save.textContent = current.compositeResult ? "Reprendre les photographies" : frozen ? "Vérifier et reprendre" : "Enregistrer";
           cancel.disabled = frozen;
-          if (current.compositeResult) current.repair = follow?.repair(view.extensions,error) || gallery?.repair(view.extensions,error);
+          if (current.compositeResult) current.repair = follow?.repair(view.recovery,error) || gallery?.repair(view.recovery,error);
           status.textContent = current.compositeResult ? `Les fiches sont enregistrées. Les originaux restent à transmettre. ${error.message}` : current.committed ? `Certaines écritures sont confirmées. ${error.message}` : error.message;
           onStateChange();
         }

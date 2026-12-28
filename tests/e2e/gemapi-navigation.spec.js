@@ -77,8 +77,8 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
     await expect(dialog.locator("[name=family]")).toHaveValue(original);
     await dialog.locator("[name=family]").selectOption(target);
     const select = dialog.locator("select[name="+target+"]");
+    await require("./fixtures/relation-picker").openRelationPicker(select);
     await expect(dialog.getByRole("searchbox",{name:"Filtrer Nouveau parent"})).toBeVisible();
-    await select.focus();
     await expect(select.locator("option").nth(1)).toBeAttached();
     await select.selectOption({index:1});
     await expect(dialog.locator("[data-proposal]")).toContainText(await select.locator("option:checked").textContent());

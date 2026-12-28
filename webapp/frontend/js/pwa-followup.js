@@ -13,44 +13,8 @@
     element.onclick = action;
     return element;
   }
-  function toolbar(title, back, signal, modify) {
-    const header = node("header", "terrain-sheet__bar");
-    back.textContent = "←";
-    back.dataset.role = "close";
-    back.setAttribute("aria-label", "Retour");
-    const connection = node("span", "terrain-sheet__connection");
-    const network = document.querySelector("#network-status");
-    function updateConnection() {
-      const current = network?.querySelector("svg:not([hidden])");
-      if (current) connection.replaceChildren(current.cloneNode(true));
-      connection.setAttribute("role", "img");
-      connection.setAttribute("aria-label", network?.getAttribute("aria-label") || "État du serveur inconnu");
-    }
-    updateConnection();
-    if (network) {
-      const observer = new MutationObserver(updateConnection);
-      observer.observe(network, {attributes:true, subtree:true});
-      signal.addEventListener("abort", () => observer.disconnect(), {once:true});
-    }
-    header.append(back, node("h2", null, title), connection);
-    if (modify) header.append(modify);
-    const viewport = window.visualViewport;
-    if (viewport) {
-      const resize = () => {
-        const panel = header.closest(".editor-panel");
-        if (!panel) return;
-        panel.style.setProperty("--terrain-viewport-top", `${viewport.offsetTop}px`);
-        panel.style.setProperty("--terrain-viewport-height", `${viewport.height}px`);
-      };
-      for (const event of ["resize","scroll"]) viewport.addEventListener(event,resize,{signal});
-      requestAnimationFrame(resize);
-    }
-    return header;
-  }
   function disclosure(title, ...children) {
-    const details = node("details", "terrain-sheet__disclosure");
-    details.append(node("summary", null, title), ...children);
-    return details;
+    return EntityFormView.disclosure(document,title,...children);
   }
   function urgency(id, label) {
     const level = DisorderUrgencyStyle.resolve(id);
@@ -127,29 +91,23 @@
     const existingFooter = disorder || prestation || component;
     const title = prestation ? "Prestation" : disorder ? "Désordre" : component
       ? "Patrimoine" : familyLabel(key) || "Patrimoine";
-    const sheet = node("article", "terrain-sheet");
-    sheet.id = view.element.id;
-    const scroll = node("div", "terrain-sheet__scroll");
-    const header = toolbar(history ? "Historique" : title, button("Retour", onBack), signal,
-      !history && onModify ? button("Modifier", onModify) : null);
-    header.querySelector("button").dataset.role = "close";
-    sheet.append(header, scroll);
-    const footer = node("footer", "terrain-sheet__footer");
+    const {sheet, scroll, footer} = EntityFormView.terrainReader(document,view.element.id,
+      history ? "Historique" : title,onBack,signal,!history && onModify);
+    scroll.append(view.messages);
     if (onAdd && existingFooter) {
-      const addObservation = button(disorder ? "＋ Ajouter une observation" : "＋ Observation", onAdd, "terrain-sheet__primary");
+      const addObservation = EntityFormView.command(document,"primary",
+        disorder ? "＋ Ajouter une observation" : "＋ Observation",onAdd);
       addObservation.setAttribute("aria-label","Ajouter une observation");
       footer.append(addObservation);
     }
-    if (onPhoto && existingFooter) footer.append(button("＋ Ajouter une photo", onPhoto, "terrain-sheet__primary"));
-    if (onAssociate) footer.append(button("Associer",onAssociate,"terrain-sheet__outline"));
+    if (onPhoto && existingFooter) footer.append(EntityFormView.command(document,"primary","＋ Ajouter une photo",onPhoto));
+    if (onAssociate) footer.append(EntityFormView.command(document,"secondary","Associer",onAssociate));
     const contextualActions = [...(otherActions || [])];
     if (!existingFooter) {
-      if (onAdd) contextualActions.unshift(button("Observation",onAdd));
-      if (onPhoto) contextualActions.push(button("Photographie",onPhoto));
+      if (onAdd) contextualActions.unshift({label:"Observation",run:onAdd});
+      if (onPhoto) contextualActions.push({label:"Photographie",run:onPhoto});
     }
-    const additions = contextualActions.length && !history
-      ? disclosure("Ajouter à cette fiche", node("div","terrain-sheet__addition-list")) : null;
-    additions?.lastElementChild.append(...contextualActions);
+    const additions = !history && EntityFormView.contextualCreations(document,contextualActions);
     if (footer.childElementCount) sheet.append(footer);
     if (!history) scroll.append(overview(data, createBasemap, map, signal));
     const content = node("div", "terrain-sheet__content");
@@ -210,7 +168,7 @@
         photos.append(...data.photos.map(item => photo(item,signal)));
         content.append(photos);
       }
-      if (prestation) content.append(disclosure("Objets associés",view.extensions,associated));
+      if (prestation) content.append(disclosure("Objets associés",view.related,associated));
       else content.append(observations);
     }
     if (partial && !prestation) content.insertBefore(node("p", "terrain-sheet__quiet", incomplete), observations);
@@ -265,11 +223,12 @@
         const section = view.sections.get(name);
         if (!section) continue;
         for (const name of ["date_debut","date_fin","urgence_recente","valid","valide"]) view.fieldGroups.get(name)?.remove();
-        if (section.querySelector(".entity-form__field:not([hidden])")) remaining.append(section);
+        if (section.querySelector(".entity-form__field:not([hidden]),[data-spatial-read]")) remaining.append(section);
       }
       if (remaining.childElementCount) content.append(disclosure(prestation ? "Intervenants et localisation" : "Caractéristiques",remaining));
       if (additions) content.append(additions);
-      if (!prestation) content.append(view.extensions);
+      content.append(view.readGeometry, view.operations);
+      if (!prestation) content.append(view.related);
       const technical = view.sections.get("technical");
       if (technical) {
         const fields = node("div","terrain-sheet__technical");
@@ -298,7 +257,8 @@
         historyLink.append(node("span", "terrain-sheet__count", String(count)));
       if (!history && !disorder) for (const item of page.items) {
         if (["photos","observations"].includes(item.famille) || item.liens.includes("Parent direct")) continue;
-        associated.append(button(item.libelle,() => open(item.famille,item.id),"terrain-sheet__row"));
+        associated.append(EntityFormView.relationRow(document,item.libelle,() => open(item.famille,item.id),
+          item.liens.filter(link => link !== "Enfant direct").join(" · ")));
         if (linked) linked.hidden = false;
       }
       if (!history && (disorder || prestation)) return;
@@ -337,22 +297,7 @@
   }
 
   function readStandard(view, title, signal, back) {
-    const element = view.element;
-    const old = element.querySelector(".entity-form__header");
-    const action = button("Retour",back);
-    const modify = view.context.querySelector(".entity-form__primary-action");
-    const toolbarElement = toolbar(title,action,signal,modify);
-    toolbarElement.querySelector("h2").id = element.getAttribute("aria-labelledby");
-    element.classList.add("terrain-sheet");
-    const scroll = node("div","terrain-sheet__scroll terrain-sheet__content");
-    old.remove();
-    scroll.append(...element.children);
-    element.append(toolbarElement,scroll);
-    if (view.context.childElementCount) {
-      const footer = node("footer","terrain-sheet__footer");
-      footer.append(view.context);
-      element.append(footer);
-    }
+    const action = EntityFormView.mountTerrainRead(view,title,signal,back);
     compactRead(view, {});
     action.focus({preventScroll:true});
   }
@@ -364,21 +309,8 @@
     }
   }
 
-  function editShell(view,title,signal) {
-    const element = view.element;
-    element.classList.add("terrain-sheet","terrain-sheet--edit");
-    const oldHeader = element.querySelector(".entity-form__header");
-    element.prepend(toolbar(title,view.close,signal));
-    oldHeader.hidden = true;
-    const scroll = node("div", "terrain-sheet__scroll");
-    scroll.append(element.querySelector(".entity-form__messages"),view.general);
-    element.insertBefore(scroll,view.actions);
-    view.actions.classList.add("terrain-sheet__footer");
-    view.save.classList.add("terrain-sheet__primary");
-  }
-
   function editObservation(view, {title, contextLabel, linked, localNotice, gallery, signal}) {
-    editShell(view,title,signal);
+    EntityFormView.mountTerrainEditor(view,title,signal);
     const element = view.element;
     const fields = node("div", "terrain-sheet__fields");
     const attachments = view.sections.get("attachments");
@@ -459,11 +391,11 @@
   }
 
   function editEntity(view, {title, signal, key, gallery, business, associates}) {
-    editShell(view,title,signal);
+    EntityFormView.mountTerrainEditor(view,title,signal);
     if (gallery) {
       const photos = disclosure("Photographies");
       gallery.mountInto(photos);
-      view.extensions.prepend(photos);
+      view.media.append(photos);
     }
     const mainFields = node("div","terrain-sheet__fields");
     const add = (names, paired = false) => {
@@ -501,7 +433,7 @@
         "Localisation de la prestation", signal).classList.add("terrain-sheet__choices--modes");
     }
     const associations = disclosure("Objets associés",business.controls);
-    view.extensions.prepend(associations);
+    view.composition.prepend(associations);
     if (associates) {
       associations.open = true;
       requestAnimationFrame(() => associations.scrollIntoView({block:"start"}));

@@ -43,11 +43,45 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
 
 [Guide de consultation](frontend/consultation.md) · [Contrat des mutations](../docs/GEMAPI-MUTATIONS.md)
 
-Les éditeurs de Base, Carte et PWA utilisent `EntityFormView` pour la
-composition des champs, leur initialisation et leurs sélecteurs. Les hôtes
-gardent leur responsabilité sur les sessions, les brouillons, les permissions
-et les mutations. Base utilise le mode étendu et Carte/PWA le panneau compact.
+### Contrat de factorisation des fiches métier
+
+`EntityFormView` possède le formulaire, ses sections, ses messages, les
+composants élémentaires et les zones de commandes. `BaseDetailView` reprend
+ces composants pour la consultation étendue. `PwaFollowup` alimente la
+présentation terrain du compositeur avec les chronologies, aperçus et
+galeries. Les trois présentations autorisées sont le panneau compact de Carte,
+la présentation étendue de Base et la présentation tactile de la PWA.
+
+Les contrôleurs fournissent les valeurs, capacités, callbacks et validations.
+Ils restent responsables des permissions, brouillons et mutations. Les
+descripteurs déclarent les champs et leurs besoins. Les emplacements
+`data-action-zone` distinguent actions principales, navigation, créations
+contextuelles, opérations métier, suppression et enregistrement. Les ports
+de données `data-entity-port` accueillent notamment les relations, médias,
+coordonnées en lecture, composition des prestations et reprise d’écriture.
+Une extension fonctionnelle utilise son port dédié. Les opérations
+Transférer, Reclasser et Rapports rejoignent l’espace métier de la fiche.
+
+Un seul formulaire principal porte `data-entity-form`. Lorsqu’il est
+applicable, le bloc géométrique porte ses commandes dans un seul
+`data-geometry-toolbar`. L’effacement du dessin reste dans ce bloc, la
+suppression de l’objet dans la zone destructive. `RelationSelector` réunit
+recherche, pagination et, en PWA, proximité GPS dans le choix du rattachement.
+Le contrôle conserve la valeur sélectionnée jusqu’à un choix explicite.
+
+Les styles communs résident dans `entity-forms.css`. Les variantes peuvent
+adapter la disposition, les colonnes, les cibles tactiles et le défilement.
+Les chronologies, aperçus, galeries et outils de suivi GPS gardent leur
+présentation propre. La hiérarchie des boutons suit `data-command-role`.
 Les identifiants techniques restent consultables dans la rubrique dédiée.
+
+Toute nouvelle capacité passe par les composants et emplacements existants
+ou leur extension documentée. Le contrat est vérifié par
+`test_map_ui_contract.py` et les comparatifs Playwright
+`gemapi-ui-consolidation.spec.js`, complétés par les parcours métier et hors
+connexion. Les captures de qualification restent sous `audits/`. Une
+dérogation majeure exige un arbitrage préalable.
+
 Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base

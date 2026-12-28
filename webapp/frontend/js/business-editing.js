@@ -689,16 +689,12 @@
     });
     host.prepend(button,message);
   }
-  async function relations(host,api,key,id,navigate,refresh,transfer,followup = host) {
-    const actions = section(host);
-    actions.classList.add("business-relations","business-actions");
-    actions.setAttribute("role","group");
-    actions.setAttribute("aria-label","Réorganiser le patrimoine");
-    if (transfer) actions.append(transfer);
+  async function relations({related, operations, followup = related, readGeometry, setStatus},api,key,id,navigate,refresh,transfer) {
+    const doc = related.ownerDocument;
+    const operation = (label, run) => EntityFormView.command(doc,"secondary",label,run);
+    if (transfer) operations.append(transfer);
     if (api.local || ![...targets(api),"prestations","digues",segments].includes(key)) return;
-    const block = section(host);
-    block.classList.add("business-relations");
-    recovery(block,api,key);
+    recovery(operations,api,key);
     const done = (family,identifier) => {
       window.InterPageBus?.publish("edition-validee",{famille:key,id});
       window.InterPageBus?.publish("edition-validee",{famille:family,id:identifier});
@@ -707,33 +703,36 @@
     };
     try {
       const spec = await api.loadForm(key,id);
-      if (!block.isConnected || api.local) return;
+      if (!related.isConnected || api.local) return;
       const state = spec.objet;
       if (state.revision.startsWith("local:")) return;
       if (api.capabilities.get(key)?.reclassement && contextFor(api)==="bureau")
-        actions.append(api.button("Reclasser",()=>reclassify(api,key,id,done)));
+        operations.append(operation("Reclasser",()=>reclassify(api,key,id,done)));
       if (key==="digues" || key===segments) {
         const axis = key==="digues"?id:state.champs.digue_id;
         const rights = api.capabilities.get(segments);
         if (rights?.creation || rights?.edition || rights?.suppression)
-          block.append(api.button("Découpage de la digue",()=>divide(api,axis,done)));
-        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}]);
+          operations.append(operation("Découpage de la digue",()=>divide(api,axis,done)));
+        if (key===segments && state.longueur_m!=null) intervals(readGeometry,[{...state.champs,longueur_m:state.longueur_m}]);
       }
       if (key==="prestations") {
         for (const disorders of [false,true]) {
           const rows = spec.objets.filter(r=>(r.famille==="desordres")===disorders);
           if (!rows.length) continue;
-          const links = section(disorders && followup !== host ? followup : block,disorders?"Désordres associés":"Composants associés");
-          for (const r of rows) links.append(api.button([r.designation,family(r.famille),r.parent,
-            r.contribue_emprise?"Contributeur":"Informatif"].filter(Boolean).join(" · "),()=>navigate(r.famille,r.objet)));
+          const target = disorders ? followup : related;
+          const links = EntityFormView.relationGroup(doc,disorders?"Désordres associés":"Composants associés");
+          target.append(links);
+          for (const r of rows) links.append(EntityFormView.relationRow(doc,[r.designation,family(r.famille),r.parent]
+            .filter(Boolean).join(" · "),()=>navigate(r.famille,r.objet),r.contribue_emprise?"Contributeur":"Informatif"));
         }
       } else if (spec.associations?.length) {
         followup.hidden = false;
-        const links = section(followup,"Prestations associées");
-        for (const r of spec.associations) links.append(api.button(r.designation+" · "+
-          (r.contribue_emprise?"Contributeur":"Informatif"),()=>navigate("prestations",r.prestation_id)));
+        const links = EntityFormView.relationGroup(doc,"Prestations associées");
+        followup.append(links);
+        for (const r of spec.associations) links.append(EntityFormView.relationRow(doc,r.designation,
+          ()=>navigate("prestations",r.prestation_id),r.contribue_emprise?"Contributeur":"Informatif"));
       }
-    } catch(e) { if (block.isConnected) block.textContent = e.message; }
+    } catch(e) { if (related.isConnected) setStatus(e.message, true); }
   }
   window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservationSpec,firstObservation};
 })();

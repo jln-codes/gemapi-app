@@ -67,6 +67,8 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 
 ## Conception et qualification
 
+- Tout chantier touchant une fiche de consultation, de création ou d’édition doit lire et respecter le [contrat de factorisation des fiches métier](webapp/README.md#contrat-de-factorisation-des-fiches-métier). Réutiliser et, si nécessaire, étendre les composants, emplacements et styles communs. Tout gabarit concurrent ou dérogation importante doit être justifié et soumis à arbitrage avant implémentation. Corriger les défauts de présentation à la source. Maintenir les contrôles structurels et Playwright, les compléter pour toute nouvelle capacité et corriger les régressions avant livraison.
+
 - Avant de développer un outil technique, consulter le [catalogue des scripts](scripts/README.md). Réutiliser et adapter les scripts existants en priorité. Conserver les scripts réutilisables dans `scripts/` et actualiser le catalogue à chaque ajout, suppression ou modification significative.
 
 - Suivre l’ordre et les critères des chantiers autorisés dans [ROADMAP.md](ROADMAP.md), seule feuille de route du dépôt. Reprendre les mécanismes existants, adapter les dépendances techniques et différer les règles métier en attente de décision.

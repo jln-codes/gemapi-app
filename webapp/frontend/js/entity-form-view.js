@@ -25,7 +25,7 @@
   });
   const CONTEXTS = Object.freeze({ "photo-localisation": "Localisation du photographe" });
   const CONTEXT_FAMILIES = Object.freeze({ "photo-localisation": "photos" });
-  const MODES = Object.freeze({ map: "Carto", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
+  const MODES = Object.freeze({ map: "Retour au dessin", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
     point: "Carto / coordonnées", pr: "PR", effacer: "Effacer la localisation" });
   const KINDS = new Set(["text", "textarea", "date", "number", "checkbox", "select", "relation", "file", "output", "image", "button", "hidden", "datetime-local"]);
   const RELATION_RESOURCES = Object.freeze({
@@ -190,10 +190,178 @@
       const input = view.controls.get(field.name);
       input.value = api.initialFieldValue(family, field, record, today) ?? "";
       initial.set(field.name, input.value);
-      if (field.reference) api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
-        live, report, undefined, {...options, searchable: api.capabilities.has(field.reference), proximity: api.capabilities.has(field.reference), label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
+      if (field.reference) {
+        const patrimonial = api.capabilities.has(field.reference);
+        const label = view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label;
+        api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
+          live, report, undefined, {...options, searchable:patrimonial, proximity:patrimonial, integrated:patrimonial,label});
+      }
     }
     return initial;
+  }
+  const commandLabels = {
+    primary: "Actions principales", navigation: "Navigation de la fiche",
+    operations: "Opérations métier", destructive: "Suppression et détachement",
+    submit: "Enregistrement", "contextual-create": "Ajouter à cette fiche",
+  };
+  function command(doc, role, label, action, id) {
+    const control = doc.createElement("button");
+    control.type = "button";
+    control.className = "entity-form__button";
+    control.dataset.commandRole = role;
+    control.textContent = label;
+    if (id) control.id = id;
+    if (action) control.addEventListener("click", action);
+    return control;
+  }
+  function disclosure(doc, label, ...children) {
+    const details = doc.createElement("details");
+    details.className = "entity-disclosure";
+    const summary = doc.createElement("summary");
+    summary.textContent = label;
+    details.append(summary, ...children);
+    return details;
+  }
+  function actionRegion(doc, role, element = doc.createElement("div")) {
+    if (!Object.hasOwn(commandLabels, role)) throw new TypeError("Zone de commandes inconnue.");
+    element.classList.add("entity-actions");
+    element.dataset.actionZone = role;
+    element.setAttribute("role", "group");
+    element.setAttribute("aria-label", commandLabels[role]);
+    if (role === "operations") {
+      const heading = doc.createElement("h3");
+      heading.className = "entity-actions__heading";
+      heading.textContent = commandLabels[role];
+      element.append(heading);
+    }
+    return element;
+  }
+  function contextualCreations(doc, actions) {
+    if (!actions.length) return null;
+    const list = actionRegion(doc, "contextual-create");
+    list.classList.add("entity-command-list");
+    for (const {label, run} of actions) list.append(command(doc, "list", label, run));
+    const group = disclosure(doc, commandLabels["contextual-create"], list);
+    group.dataset.section = "create-children";
+    return group;
+  }
+  function relationGroup(doc, title) {
+    const group = doc.createElement("section");
+    group.className = "entity-relation-group";
+    const heading = doc.createElement("h4");
+    heading.textContent = title;
+    group.append(heading);
+    return group;
+  }
+  function relationRow(doc, label, run, roles) {
+    const row = doc.createElement("div");
+    row.className = "entity-relation-row";
+    row.append(command(doc, "link", label, run));
+    if (roles) {
+      const qualification = doc.createElement("small");
+      qualification.textContent = roles;
+      row.append(qualification);
+    }
+    return row;
+  }
+  function port(doc, name) {
+    const element = doc.createElement("div");
+    element.dataset.entityPort = name;
+    return element;
+  }
+  function terrainHeader(title, back, signal, modify) {
+    const doc = back.ownerDocument;
+    const node = (tag, css, text) => {
+      const element = doc.createElement(tag);
+      if (css) element.className = css;
+      if (text) element.textContent = text;
+      return element;
+    };
+    const header = node("header", "terrain-sheet__bar");
+    back.textContent = "←";
+    back.dataset.role = "close";
+    back.setAttribute("aria-label", "Retour");
+    const connection = node("span", "terrain-sheet__connection");
+    const network = document.querySelector("#network-status");
+    function updateConnection() {
+      const current = network?.querySelector("svg:not([hidden])");
+      if (current) connection.replaceChildren(current.cloneNode(true));
+      connection.setAttribute("role", "img");
+      connection.setAttribute("aria-label", network?.getAttribute("aria-label") || "État du serveur inconnu");
+    }
+    updateConnection();
+    if (network) {
+      const observer = new MutationObserver(updateConnection);
+      observer.observe(network, {attributes:true, subtree:true});
+      signal.addEventListener("abort", () => observer.disconnect(), {once:true});
+    }
+    header.append(back, node("h2", null, title), connection);
+    if (modify) header.append(modify);
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const resize = () => {
+        const panel = header.closest(".editor-panel");
+        if (!panel) return;
+        panel.style.setProperty("--terrain-viewport-top", `${viewport.offsetTop}px`);
+        panel.style.setProperty("--terrain-viewport-height", `${viewport.height}px`);
+      };
+      for (const event of ["resize","scroll"]) viewport.addEventListener(event,resize,{signal});
+      requestAnimationFrame(resize);
+    }
+    return header;
+  }
+  function terrainReader(doc, id, title, back, signal, modify) {
+    const sheet = doc.createElement("article");
+    sheet.className = "terrain-sheet";
+    sheet.id = id;
+    sheet.dataset.entityView = "";
+    sheet.dataset.presentation = "terrain";
+    sheet.dataset.mode = "read";
+    const scroll = doc.createElement("div");
+    scroll.className = "terrain-sheet__scroll";
+    const footer = actionRegion(doc,"primary",doc.createElement("footer"));
+    footer.classList.add("terrain-sheet__footer");
+    const header = terrainHeader(title,command(doc,"secondary","Retour",back),signal,
+      modify ? command(doc,"primary","Modifier",modify) : null);
+    sheet.append(header,scroll);
+    return {sheet,scroll,footer};
+  }
+  function mountTerrainEditor(view, title, signal) {
+    const {element, close, general, navigation, actions, messages} = view;
+    element.dataset.presentation = "terrain";
+    element.classList.add("terrain-sheet","terrain-sheet--edit");
+    const old = element.querySelector(".entity-form__header");
+    const header = terrainHeader(title,close,signal);
+    header.querySelector("h2").id = old.querySelector("h2").id;
+    old.remove();
+    element.prepend(header);
+    const scroll = element.ownerDocument.createElement("div");
+    scroll.className = "terrain-sheet__scroll";
+    scroll.append(navigation, messages, general);
+    element.insertBefore(scroll,actions);
+    actions.classList.add("terrain-sheet__footer");
+  }
+  function mountTerrainRead(view, title, signal, back) {
+    const {element, context} = view;
+    const doc = element.ownerDocument;
+    const action = command(doc,"secondary","Retour",back);
+    const modify = context.querySelector('[data-command-role="primary"]');
+    const header = terrainHeader(title,action,signal,modify);
+    header.querySelector("h2").id = element.getAttribute("aria-labelledby");
+    element.querySelector(".entity-form__header").remove();
+    element.classList.add("terrain-sheet");
+    element.dataset.presentation = "terrain";
+    const scroll = doc.createElement("div");
+    scroll.className = "terrain-sheet__scroll terrain-sheet__content";
+    scroll.append(...element.children);
+    element.append(header,scroll);
+    if (context.childElementCount) {
+      const footer = doc.createElement("footer");
+      footer.className = "terrain-sheet__footer";
+      footer.append(context);
+      element.append(footer);
+    }
+    return action;
   }
   function create({ root = globalThis, document = root.document, descriptor, id, titleId = `${id}-title`,
     contextActions = [], submitAction = true, presentation = "compact",
@@ -210,12 +378,12 @@
       return result;
     };
     const button = (role, text, handler) => {
-      const result = node("button", "button", text);
-      result.type = "button"; result.dataset.role = role;
-      if (handler) result.addEventListener("click", handler);
+      const result = command(document, role === "save" ? "primary" : "secondary", text, handler);
+      result.dataset.role = role;
       return result;
     };
     const element = node("div"); element.className = "entity-form"; element.id = id; element.dataset.presentation = presentation;
+    element.dataset.entityView = "";
     const header = node("header", "header");
     const identity = node("div", "identity");
     const title = node("h2", "title"); title.id = titleId;
@@ -239,8 +407,16 @@
       tabs.append(tab);
     }
     const messages = node("div", "messages");
-    const context = node("nav", "context-actions");
-    context.setAttribute("aria-label", "Actions contextuelles");
+    const context = actionRegion(document, "primary", node("nav", "context-actions"));
+    const navigation = actionRegion(document, "navigation");
+    const operations = actionRegion(document, "operations");
+    const destructive = actionRegion(document, "destructive");
+    const readGeometry = port(document, "geometry");
+    const related = port(document, "relations");
+    const creations = port(document, "contextual-create");
+    const media = port(document,"media");
+    const composition = port(document,"composition");
+    const recovery = port(document,"recovery");
     function setContextActions(controls) { context.replaceChildren(...controls); }
     setContextActions(contextActions);
     const status = node("p", "message"); status.dataset.role = "status";
@@ -248,11 +424,13 @@
     const error = node("p", "message"); error.classList.add("error"); error.setAttribute("role", "alert");
     messages.append(status, error);
     const form = node("form", "form"); form.id = `${id}-form`;
+    form.dataset.entityForm = "";
     const fieldset = node("fieldset", "fields");
     const controls = new Map(); const sections = new Map(); const groups = new Map();
     function section(key) {
       const folded = key === "technical" && descriptor.fields.technical?.every(field => field.kind === "output");
       const block = node(folded ? "details" : "section", "section"); block.dataset.section = key;
+      if (folded) block.classList.add("entity-disclosure");
       const heading = node(folded ? "summary" : "h2", "section-title", LABELS[key]); heading.id = `${id}-${key}-title`;
       block.setAttribute("aria-labelledby", heading.id); block.append(heading);
       sections.set(key, block); return block;
@@ -287,10 +465,10 @@
         && [...controls.get(field.name).selectedOptions].some(option => option.value === String(item.id)));
     }
     function fieldNode(field) {
-        const label = node(field.kind === "relation" ? "div" : "label", "field");
+        const label = node(["relation","select"].includes(field.kind) ? "div" : "label", "field");
         if (field.kind === "checkbox") label.classList.add("entity-form__field--checkbox");
         if (field.kind === "relation") label.classList.add("entity-form__relations");
-        const labelText = node("span", "label", field.label);
+        const labelText = node(field.kind === "select" ? "label" : "span", "label", field.label);
         labelText.id = `${id}-${field.name}-label`;
         const input = node(["select", "relation"].includes(field.kind) ? "select"
           : field.kind === "textarea" ? "textarea" : field.kind === "output" ? "output"
@@ -320,6 +498,7 @@
           form.addEventListener("reset", () => queueMicrotask(() => updateMetreStepBase(input)));
         }
         input.name = field.name; input.id = field.id || `${id}-${field.name}`;
+        if (field.kind === "select") labelText.htmlFor = input.id;
         input.setAttribute("aria-labelledby", labelText.id);
         if (field.kind === "checkbox") input.checked = field.value !== false;
         if (field.required) input.required = true;
@@ -544,17 +723,19 @@
       const canvas = node("div", "geometry-canvas");
       const commands = node("div", "geometry-commands");
       commands.classList.add("entity-form__geometry-toolbar");
+      commands.dataset.geometryToolbar = "";
       const methods = node("div", "geometry-methods");
       const pointOnly = spec.controls === "point";
       const draw = button(pointOnly ? "place-point" : "draw", "Dessiner");
       draw.classList.add("geometry-method-button");
       methods.append(draw);
-      const operationActions = node("div", "geometry-actions");
+      const adjustments = node("div", "geometry-actions"); adjustments.dataset.geometryActions = "adjustments";
+      const operationActions = node("div", "geometry-actions"); operationActions.dataset.geometryActions = "interaction";
       const confirm = button(pointOnly ? "confirm-geometry" : "confirm", "Terminer");
       const cancel = button("cancel-drawing", "Annuler le dessin");
       confirm.hidden = cancel.hidden = true;
       operationActions.append(cancel, confirm);
-      commands.append(methods, operationActions);
+      commands.append(methods, adjustments, operationActions);
       canvas.append(commands);
       const operations = new Map();
       for (const name of spec.operations || []) {
@@ -611,7 +792,7 @@
       }
       setTypes(spec.types);
       setRequirement(spec.required);
-      geometry = { block, entry, component, canvas, methods, operationActions, modeSelector, operations, coordinateEntry,
+      geometry = { block, entry, component, canvas, methods, adjustments, operationActions, modeSelector, operations, coordinateEntry,
         modeChoices, setModeAvailability, hasMode: mode => availableModes.has(mode),
         details, cancel, diagnostics, status: geometryStatus, draw, confirm, commands, type, requirement,
         resolveGeometryError(value, ownerState) {
@@ -644,6 +825,7 @@
       fieldset.append(block);
     }
     const actions = section("actions"); actions.classList.add("entity-form__actions");
+    actionRegion(document,"submit",actions);
     const cancel = button("cancel", "Fermer", onCancel);
     const save = button("save", "Enregistrer"); save.type = "submit";
     const extraActions = new Map();
@@ -659,8 +841,10 @@
     // The footer submits only this form; business children keep their own forms.
     function setFormId(value) { form.id = value; save.setAttribute("form", value); }
     setFormId(form.id);
-    const extensions = node("div", "extensions");
-    general.append(extensions);
+    const extensions = port(document,"components"); extensions.className = "entity-form__extensions";
+    if (presentation === "extended") fieldset.append(composition);
+    general.append(readGeometry, operations, creations, related, ...(presentation === "extended" ? [] : [composition]),
+      media, recovery, extensions, destructive);
     form.addEventListener("keydown", event => {
       if (event.key === "Enter" && event.target.matches('input[type="search"]')) event.preventDefault();
     });
@@ -679,7 +863,7 @@
       extensions.append(block); children.set(name, content);
     }
     if (observationsTab) element.append(tabs);
-    element.append(context, messages, general);
+    element.append(context, navigation, messages, general);
     if (observations) element.append(observations);
     element.append(actions);
     let state = { mode: "read", objectId: null, pending: false, loading: false };
@@ -691,7 +875,9 @@
       const changed = selected !== name;
       if(changed && notify && !canSelectTab(name))return false;
       selected = name;
-      general.hidden = name !== "general"; actions.hidden = name !== "general"; if (observations) observations.hidden = name !== "observations";
+      general.hidden = name !== "general";
+      actions.hidden = name !== "general" || (!submitAction && !extraActions.size);
+      if (observations) observations.hidden = name !== "observations";
       for (const [tab, active] of [[generalTab, name === "general"], [observationsTab, name === "observations"]]) {
         if (!tab) continue;
         tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
@@ -808,12 +994,16 @@
       form.addEventListener("reset", () => queueMicrotask(refreshRelations));
     }
     sync(); show("general");
-    return { element, form, fieldset, controls, groups, fieldGroups, children, extraActions, general, tabs, context, extensions, actions, sections, geometry, show, sync, setSubject, setStatus, setSectionNotice, setFieldNotice, setContextActions, setFormId,
-      status, error, save, cancel, close, observations, observationList, createObservation,
+    return { element, form, fieldset, controls, groups, fieldGroups, children, extraActions, general, tabs, context, navigation,
+      operations, destructive, readGeometry, related, creations, composition, media, recovery, extensions, actions,
+      sections, geometry, show, sync, setSubject, setStatus, setSectionNotice, setFieldNotice, setContextActions, setFormId,
+      messages, status, error, save, cancel, close, observations, observationList, createObservation,
       generalTab, observationsTab, representsRelation };
   }
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { create, validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
+  return { create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
+    terrainReader, mountTerrainEditor, mountTerrainRead,
+    validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

@@ -908,10 +908,12 @@
               .map(([k,v]) => DisplayDate.isField(k) ? DisplayDate.format(v) : v).filter(v => v != null).join(" · ")
             : typeof value === "number" || name === "quantite" ? EntityFormView.readNumber(value) : value) ?? "Non renseigné");
       }
-      EntityGeometryDraft.mountReadDetail(view.extensions, data, () => active === data && view.element.isConnected);
+      const command = (role,label,run) => EntityFormView.command(document,role,label,run);
+      EntityGeometryDraft.mountReadDetail(view.sections.get("geometry") || view.readGeometry,
+        data, () => active === data && view.element.isConnected);
       let transfer;
       if (HeritageTransfer.available(editing,key))
-        transfer = button("Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
+        transfer = command("secondary","Transférer", () => HeritageTransfer.open(editing,key,id,data.libelle,() => {
           window.InterPageBus?.publish("edition-validee",{famille:key,id});
           perform(heritage.invalidate());
           void loadLayer(key);
@@ -936,11 +938,11 @@
           onAssociate:canModify && key === "prestations"
             ? () => perform(formEditor.open(key,id,null,{associates:true})) : null,
           otherActions:children.filter(child => !["observations","photos"].includes(child.family)).map(child =>
-            button(EntityFormView.familyLabel(child.family),() => perform(openRelated(child.family)))),
+            ({label:EntityFormView.familyLabel(child.family),run:() => perform(openRelated(child.family))})),
           photo:followupPhoto,
         });
         host.replaceChildren(sheet.element); host.hidden = editor.hidden = false; main.classList.add("editor-open");
-        if (!history) perform(BusinessEditing.relations(view.extensions,editing,key,id,open, target => {
+        if (!history) perform(BusinessEditing.relations(view,editing,key,id,open, target => {
           perform(heritage.invalidate());
           for (const family of [key,target,"prestations"]) void loadLayer(family);
         },transfer));
@@ -955,49 +957,37 @@
       if (focusDetail) view.element.querySelector("[data-role=close]")?.focus({preventScroll:true});
       map.invalidateSize(); paintSelection(); if (announce && changed) publishSelection();
       if (data.localisable)
-        view.context.append(button(data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
+        view.navigation.append(command("secondary",data.geometry ? "Localiser" : "Localiser les descendants",() => perform(zoom(key,id))));
       if (editing.canEdit(key, data.champs))
         {
-          const modify = button("Modifier",()=>perform(formEditor.open(key,id)));
-          modify.classList.add("entity-form__button", "entity-form__primary-action");
-          view.context.prepend(modify);
+          view.context.append(command("primary","Modifier",()=>perform(formEditor.open(key,id))));
         }
       const related = BusinessEditing.children(editing,key);
-      if (related.length) {
-        const group = document.createElement("details");
-        const heading = document.createElement("summary");
-        heading.textContent = "Ajouter à cette fiche";
-        group.append(heading);
-        for (const child of related) {
-          const caption = child.family === "observations" ? "Ajouter une observation" : child.family === "photos"
-            ? "Ajouter une photographie" : "Créer · " + catalogue.get(child.family)?.titre;
-          const action = button(caption, () => perform(openRelated(child.family)));
-          action.classList.add("entity-form__button");
-          if (["observations","photos"].includes(child.family)) view.context.append(action);
-          else group.append(action);
-        }
-        if (group.children.length > 1) view.extensions.prepend(group);
-      }
-      void BusinessEditing.relations(view.extensions,editing,key,id,(f,i)=>perform(inspect(f,i)),target=>{
+      const creations = EntityFormView.contextualCreations(document,related.map(child => ({
+        label: EntityFormView.familyLabel(child.family), run: () => perform(openRelated(child.family)),
+      })));
+      if (creations) view.creations.append(creations);
+      void BusinessEditing.relations(view,editing,key,id,(f,i)=>perform(inspect(f,i)),target=>{
         perform(heritage.invalidate());
         for (const f of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(f);
       },transfer);
       const reportTarget = DisorderReports.reportContext(key,id);
       if (reportTarget && webNavigation() && $(".app-header")?.dataset.canAccessData !== "false") {
-        view.extensions.append(button("Éditer un rapport", () => openBase({resource:key,item:{id}},true)));
+        view.operations.append(command("secondary","Éditer un rapport", () => openBase({resource:key,item:{id}},true)));
       } else if (reportTarget?.family === "desordres" && webNavigation()) {
         const direct = key === "desordres";
-        const report = button(direct ? "Fiche PDF" : "Catalogue des désordres…",
+        const report = command("secondary",direct ? "Fiche PDF" : "Catalogue des désordres…",
           () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));
-        view.extensions.append(report);
+        view.operations.append(report);
       }
       if (key === "photos") {
-        gallery.push(data); view.extensions.append(button("Voir la photographie",() => void showPhoto(0)));
+        gallery.push(data); view.context.append(command("secondary","Voir la photographie",() => void showPhoto(0)));
       }
-      if (webNavigation()) view.context.append(button("Voir dans Base", () => openBase({resource:key,item:{id}})));
+      if (webNavigation()) view.navigation.append(command("secondary","Voir dans Base", () => openBase({resource:key,item:{id}})));
       const heading = document.createElement("h3");
       heading.textContent = "Objets liés";
-      view.extensions.append(heading);
+      heading.hidden = true;
+      view.related.append(heading);
       const ancestors = new Set();
       let relationCount = 0;
       const relationGroups = new Map();
@@ -1011,22 +1001,17 @@
         const items = page.items.filter(row => !(row.liens.length === 1 && row.liens[0] === "Parent direct" &&
           ancestors.has(row.famille + ":" + row.id)));
         if (!offset && !data.geometry && data.parent && ancestors.has(data.parent.famille + ":" + data.parent.id))
-          view.context.append(button("Localiser le rattachement", () => perform(zoom(data.parent.famille,data.parent.id))));
+          view.navigation.append(command("secondary","Localiser le rattachement", () => perform(zoom(data.parent.famille,data.parent.id))));
         relationCount += items.length;
         heading.hidden = !relationCount && page.suite === null;
         for (const row of items) {
-          const line = document.createElement("div"); line.className = "map-read-relation";
-          const role = document.createElement("small");
-          role.textContent = row.liens.filter(link => link !== "Enfant direct").join(" · ");
-          line.append(button(row.libelle, () => perform(inspect(row.famille,row.id))));
-          if (role.textContent) line.append(role);
+          const line = EntityFormView.relationRow(document,row.libelle,() => perform(inspect(row.famille,row.id)),
+            row.liens.filter(link => link !== "Enfant direct").join(" · "));
+          line.classList.add("map-read-relation");
           const groupKey = row.famille;
           if (!relationGroups.has(groupKey)) {
-            const group = document.createElement("section");
-            group.className = "entity-relation-group";
-            const title = document.createElement("h4");
-            title.textContent = catalogue.get(row.famille).titre;
-            group.append(title); view.extensions.append(group); relationGroups.set(groupKey,group);
+            const group = EntityFormView.relationGroup(document,catalogue.get(row.famille).titre);
+            view.related.append(group); relationGroups.set(groupKey,group);
           }
           if (!data.geometry && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite")))
             line.append(button("Localiser le rattachement",() => perform(zoom(row.famille,row.id))));
@@ -1057,12 +1042,12 @@
         paintSelection();
         if (page.suite !== null) {
           const more = button("Autres objets liés",() => { more.remove(); perform(relations(page.suite)); });
-          view.extensions.append(more);
+          view.related.append(more);
         }
       }
       await relations(0);
       const technical = view.sections.get("technical");
-      if (technical) view.extensions.append(technical);
+      if (technical) view.general.append(technical);
       if (AppHeader.isStandalone(window)) PwaFollowup.readStandard(view, data.libelle, signal, goBack);
       if (["systemes","digues","ah"].includes(key)) {
         descendants = (await read("/api/consultation/"+key+"/"+id+"/descendants",signal)).features;

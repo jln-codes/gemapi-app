@@ -43,7 +43,7 @@
     return lease;
   }
 
-  function create({ map, panel, view, field, types, key, srid, request, button, original, available, canErase = available, changed }) {
+  function create({ map, panel, view, field, types, key, srid, request, original, available, canErase = available, changed }) {
     const controls = view.geometry;
     const bar = document.querySelector("#editor-map-interaction");
     const finish = bar.querySelector("#finish-editor-map-interaction");
@@ -137,18 +137,15 @@
       changed();
       return true;
     }
+    const button = (label, run, role = "secondary") => EntityFormView.command(controls.block.ownerDocument,role,label,run);
     const position = button("Utiliser ma position", () => {
       if (controls.type.value !== "Point" || !PwaGeolocation.isStandalone()) return;
       if (begin("candidate", position, null, () => candidate.cancel())) candidate.start("point");
     });
     position.classList.add("geometry-method-button");
     controls.methods.append(position);
-    const ownGeometryActions = document.createElement("div");
-    ownGeometryActions.className = "entity-form__geometry-actions";
-    controls.block.append(ownGeometryActions);
     const adjust = button("Ajuster les sommets", () => editShape("adjust", effective(), adjust));
-    adjust.classList.add("entity-form__button");
-    ownGeometryActions.append(adjust);
+    controls.adjustments.append(adjust);
     const draw = EntityGeometryDraft.create({
       map,
       L,
@@ -199,7 +196,6 @@
         draw.start();
         changed();
       });
-      appendButton.classList.add("entity-form__button");
       adjust.after(appendButton);
     }
     controls.confirm.onclick = () => {
@@ -250,9 +246,8 @@
       const rootExtent = ["systemes","ah"].includes(key);
       erase = button(rootExtent ? "Effacer l’emprise déclarée" : "Effacer la géométrie propre", () => {
         if (effective() && mayErase() && confirm(rootExtent ? "Effacer l’emprise déclarée de cet objet ?" : "Effacer la géométrie propre de cet objet ?")) commit(null);
-      });
-      erase.classList.add("terrain-sheet__destructive");
-      ownGeometryActions.append(erase);
+      }, "destructive");
+      controls.adjustments.append(erase);
       if (["desordres","observations"].includes(key)) {
         originNotice = document.createElement("p");
         originNotice.className = "entity-form__help";

@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 const {test, expect} = require("@playwright/test");
 const {closeTestSession} = require("./fixtures/close-test-session");
 const {prepare} = require("./fixtures/prepare-field");
@@ -75,7 +76,7 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await sheet.locator(".terrain-sheet__path button").last().click();
   const patrimony = page.locator("#map-read-detail");
   await patrimony.getByText("Ajouter à cette fiche",{exact:true}).click();
-  await patrimony.locator(".terrain-sheet__addition-list").getByRole("button",{name:"Observation",exact:true}).click();
+  await patrimony.locator('[data-action-zone="contextual-create"]').getByRole("button",{name:"Observation",exact:true}).click();
   await expect(form.locator(".terrain-sheet__urgent-field")).toBeHidden();
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await form.locator('input[aria-label="Galerie"]').setInputFiles(["demo/photos/photo_4x3.jpg","demo/photos/photo_16x9.jpg"]);
@@ -218,7 +219,7 @@ test("recherche de terrain à proximité et choix du rattachement sans préséle
   await expect(sheet.getByRole("heading",{level:1})).toBeVisible({timeout:30000});
   await capture(info,page,"digue-360");
   await sheet.getByText("Ajouter à cette fiche",{exact:true}).click();
-  const contextual = sheet.locator(".terrain-sheet__addition-list");
+  const contextual = sheet.locator('[data-action-zone="contextual-create"]');
   await expect(contextual.getByRole("button").first()).toBeVisible();
   await expect(contextual.getByRole("button",{name:"Observation",exact:true})).toBeVisible();
   await expect(sheet.locator(".terrain-sheet__footer")).toHaveCount(0);
@@ -237,6 +238,7 @@ test("recherche de terrain à proximité et choix du rattachement sans préséle
   await form.locator("[name=famille_patrimoniale]").selectOption("digue_id");
   const parent = form.locator("[name=digue_id]");
   const parentField = form.locator(".entity-form__field").filter({has:page.locator("[name=digue_id]")}).first();
+  await openRelationPicker(parent);
   await parentField.getByLabel("Autour de ma position").check();
   await expect(parent.locator("option").filter({hasText:/0 m$/}).first()).toBeAttached({timeout:30000});
   await expect(parent).toHaveValue("");

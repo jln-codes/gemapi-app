@@ -50,7 +50,7 @@
   color: inherit;
   cursor: pointer;
 }
-.terrain-sheet button { border: 0; background: transparent; padding: .5rem .65rem; }
+.terrain-sheet button:not(.entity-form__button) { border: 0; background: transparent; padding: .5rem .65rem; }
 .terrain-sheet button:focus-visible, .terrain-sheet summary:focus-visible {
   outline: 2px solid currentColor; outline-offset: -3px;
 }
@@ -65,14 +65,7 @@
   border-top: 1px solid var(--app-border);
   padding-block: .6rem max(.6rem, env(safe-area-inset-bottom));
 }
-.terrain-sheet button.terrain-sheet__primary {
-  flex: 1;
-  background: var(--app-green-dark);
-  color: #fff;
-  border-radius: .6rem;
-  font-weight: 700;
-}
-:root[data-theme="dark"] .terrain-sheet button.terrain-sheet__primary { background: #146653; }
+.terrain-sheet__footer > [data-command-role="primary"] { flex: 1; }
 .terrain-sheet__content, .terrain-sheet--edit .terrain-sheet__scroll {
   width: min(100%, 42rem);
   margin-inline: auto;
@@ -104,8 +97,7 @@
   content: ""; position: absolute; width: .65rem; height: .65rem; top: 1.25rem;
   left: -1.4rem; background: var(--app-green-strong); border-radius: 50%;
 }
-.terrain-sheet__disclosure, .terrain-sheet button.terrain-sheet__row { border-bottom: 1px solid var(--app-border); }
-.terrain-sheet__disclosure summary { align-content: center; font-weight: 650; }
+.terrain-sheet button.terrain-sheet__row { border-bottom: 1px solid var(--app-border); }
 .terrain-sheet button.terrain-sheet__row { width: 100%; text-align: left; padding-inline: 0; font-weight: 650; }
 .terrain-sheet__count { float: right; padding-inline: .5rem; border-radius: .35rem; background: var(--app-green-pale); }
 .terrain-sheet__overview { position: relative; background: var(--app-green-pale); }
@@ -142,12 +134,6 @@
 .map-page main.editor-open:not(.editor-map-mode):has(#editor-panel:not([hidden]) .terrain-sheet) > .app-header {
   visibility: hidden;
 }
-.terrain-sheet--edit .entity-form__messages {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--app-white);
-}
 .terrain-sheet__kind {
   color: var(--app-text-muted);
   font-size: .79rem;
@@ -169,9 +155,6 @@
 .terrain-sheet__text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .terrain-sheet__photos { grid-template-columns: repeat(2,minmax(0,1fr)); margin-block: .45rem; }
 .terrain-sheet__photo:only-child { grid-column: 1 / -1; }
-.terrain-sheet__additions { margin-block: .65rem; }
-.terrain-sheet__additions button, .terrain-sheet__related button { display: block; }
-.terrain-sheet button.terrain-sheet__outline { border: 1px solid var(--app-border-dark); border-radius: .6rem; }
 .terrain-sheet__status { padding: .3rem .5rem; border-radius: .4rem; background: var(--app-grey-light); }
 .terrain-sheet [data-status]::before {
   content: ""; display: inline-block; vertical-align: .04em; width: .66rem; height: .66rem;
@@ -181,18 +164,6 @@
 .terrain-sheet [data-status="TERMINE"]::before { border-radius: 50%; }
 .terrain-sheet [data-status="ANNULE"]::before { clip-path: polygon(50% 0,100% 100%,0 100%); }
 .terrain-sheet__pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; }
-.terrain-sheet--edit .entity-form__geometry-methods {
-  gap: .5rem;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0,1fr);
-  width: 100%;
-}
-.terrain-sheet--edit .entity-form__geometry-methods button {
-  min-height: 44px;
-  border: 1px solid var(--app-border-dark);
-  border-radius: .45rem;
-}
 .terrain-sheet__draft-photo {
   display: block;
   width: min(100%, 8rem);
@@ -202,28 +173,4 @@
 }
 
 
-.terrain-sheet__addition-list { display: grid; }
-.terrain-sheet__addition-list > button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-  min-height: 2.75rem;
-  padding: .45rem .25rem;
-  text-align: left;
-  border: 0;
-  border-bottom: 1px solid var(--app-separator);
-  background: transparent;
-  color: var(--app-green-dark);
-}
-.terrain-sheet__addition-list > button::after {
-  content: "";
-  width: .38rem;
-  height: .38rem;
-  flex: none;
-  border: solid currentColor;
-  border-width: 1.5px 1.5px 0 0;
-  margin-right: .25rem;
-  transform: rotate(45deg);
-}
-.terrain-sheet--edit button.terrain-sheet__destructive { color: var(--app-danger, #a62020); }
+.terrain-sheet__bar .entity-form__button { color: #fff; background: transparent; border-color: transparent; }

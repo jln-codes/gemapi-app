@@ -76,10 +76,11 @@
         });
       }, "transfer-object");
     }
-    void BusinessEditing.relations(view.extensions,GemapiEditing,key,id,navigate,
-      target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer,view.children);
+    const readGeometry = view.slots.get("geometry") || view.readGeometry;
+    void BusinessEditing.relations({...view,readGeometry,followup:view.children},GemapiEditing,key,id,navigate,
+      target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
-    EntityGeometryDraft.mountReadDetail(view.slots.get("geometry") || view.extensions,item.payload,isCurrent);
+    EntityGeometryDraft.mountReadDetail(readGeometry,item.payload,isCurrent);
     if (["systemes","ah"].includes(key) && item.payload.localisable) {
       const own = item.payload.geometry ? [{type:"Feature",geometry:item.payload.geometry,properties:{famille:key}}] : [];
       void json("/api/consultation/"+key+"/"+id+"/descendants").then(result => {
@@ -104,12 +105,13 @@
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     const children = BusinessEditing.children(GemapiEditing,key).filter(child => !["observations","photos"].includes(child.family));
     if (children.length) {
-      const group = view.slot("create-children","Ajouter à cette fiche",{parent:view.extensions,collapsed:true});
-      for (const child of children) {
+      const group = EntityFormView.contextualCreations(document,children.map(child => {
         const inBase = ["desordres","troncons_virtuels","prestations"].includes(child.family);
-        group.append(view.button("Créer · " + (definitions[child.family]?.label || child.family) + (inBase ? "" : " sur Carte"),
-          () => inBase ? createRelated(child.family,{[child.field]:id},item.title) : locate(key,id,child.family)));
-      }
+        return {label: EntityFormView.familyLabel(child.family) + (inBase ? "" : " sur Carte"),
+          run: () => inBase ? createRelated(child.family,{[child.field]:id},item.title) : locate(key,id,child.family)};
+      }));
+      view.creations.append(group);
+      view.slots.set("create-children",group);
     }
     const relationGroups = new Map();
     const ancestors = new Set((item.links.chemin || []).map(row => row.famille + ":" + row.id));
@@ -122,19 +124,17 @@
         const activity = ["desordres","observations","prestations","photos"].includes(row.famille);
         const child = row.liens.includes("Enfant direct");
         const section = activity ? "objets-suivis" : child ? "enfants" : "relations";
-        const block = view.slot(section,activity ? "Objets de suivi" : child ? "Patrimoine rattaché" : "Relations",{parent:activity ? view.children : view.extensions});
+        const block = view.slot(section,activity ? "Objets de suivi" : child ? "Patrimoine rattaché" : "Relations",{parent:activity ? view.children : view.related});
         if (activity) view.children.hidden = false;
         const groupKey = section + "-" + row.famille;
         if (!relationGroups.has(groupKey)) {
-          const group = view.node("div","entity-relation-group");
-          group.append(view.node("h4",null,definitions[row.famille].label));
+          const group = EntityFormView.relationGroup(document,definitions[row.famille].label);
           block.append(group);
           relationGroups.set(groupKey,group);
         }
-        const entry = view.node("div","base-relation");
-        entry.append(view.button(row.libelle,() => navigate(row.famille,row.id)));
         const roles = row.liens.filter(role => role !== "Enfant direct");
-        if (roles.length) entry.append(view.node("small","base-detail__qualification",roles.join(" · ")));
+        const entry = EntityFormView.relationRow(document,row.libelle,() => navigate(row.famille,row.id),roles.join(" · "));
+        entry.classList.add("base-relation");
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
             if (!detail.getState().editing) locate(row.famille,row.id);
@@ -157,17 +157,17 @@
             }
           }
         });
-        (item.definition.hasChildren ? view.children : view.extensions).append(button);
+        (item.definition.hasChildren ? view.children : view.related).append(button);
       }
     }
     append(item.links);
     if (key === "digues") {
-      const block = view.slot("bilan", "Prestations et Tronçons");
       const load = view.button("Calculer le bilan", async () => {
         load.disabled = true;
         try {
           const balance = await json("/api/base/digues/" + id + "/bilan-troncons-virtuels");
           if (!isCurrent()) return;
+          const block = view.slot("bilan", "Bilan des prestations et tronçons",{parent:view.related});
           const number = value => Number(value).toLocaleString("fr-FR", {maximumFractionDigits: 3});
           const quantities = Object.entries(balance.quantites).map(([unit, val]) => val + " " + unit);
           block.append(view.node("p", "", [
@@ -184,17 +184,16 @@
           if (isCurrent()) { view.error.textContent = error.message; load.disabled = false; }
         }
       });
-      block.append(load);
+      view.operations.append(load);
     }
     if (DisorderReports.reportContext(key, id, item.title)) {
-      const block = view.slot("reports","Documents");
       const button = view.button(key === "desordres" ? "Fiche PDF" : "Éditer un rapport", () => {
         if (isCurrent() && !detail.getState().creatingChild) {
           const {family,target} = DisorderReports.reportContext(key,id,item.title);
           prestationReports.open(family,target,button);
         }
       });
-      block.append(button);
+      view.operations.append(button);
     }
   }
   let reopenNavigator = false;

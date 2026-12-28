@@ -45,22 +45,27 @@
       return element;
     };
     const button = (label, action, id) => {
-      const element = node("button", "base-detail__button", label);
-      element.type = "button"; if (id) element.id = id;
-      element.addEventListener("click", () => void action()); return element;
+      const element = EntityFormView.command(doc,"secondary",label,action,id);
+      element.classList.add("base-detail__button");
+      return element;
     };
     panel.classList.add("base-detail");
+    panel.dataset.entityView = "";
+    panel.dataset.presentation = "extended";
     const header = node("header", "base-detail__header");
     const identity = node("div", "base-detail__identity");
     const title = node("h1"); title.id = "data-entity-detail-title";
     const subtitle = node("p", "base-detail__subtitle"); identity.append(title, subtitle);
-    const actions = node("nav", "base-detail__actions"); actions.setAttribute("aria-label", "Actions de la fiche");
+    const actions = node("div", "base-detail__actions");
+    const navigation = EntityFormView.actionRegion(doc,"navigation");
+    const primaryActions = EntityFormView.actionRegion(doc,"primary");
     const back = button("Retour", onBack, "data-entity-detail-back");
     const map = button("Voir sur Carte", onMap, "data-entity-detail-map");
-    const edit = button("Modifier", onEdit, "data-entity-detail-edit");
+    const edit = EntityFormView.command(doc,"primary","Modifier",onEdit,"data-entity-detail-edit");
     edit.dataset.requires = "business.update";
     const close = button("×", onClose, "base-detail-close"); close.setAttribute("aria-label", "Fermer la fiche");
-    actions.append(back, map, edit, close); header.append(identity, actions);
+    navigation.append(back,map); primaryActions.append(edit,close);
+    actions.append(navigation,primaryActions); header.append(identity, actions);
     const status = node("p", "base-detail__status"); status.id = "data-entity-detail-status";
     status.setAttribute("role", "status");
     const error = node("p", "base-detail__error"); error.id = "data-entity-detail-error"; error.setAttribute("role", "alert");
@@ -69,10 +74,14 @@
     const primary = node("div", "base-detail__column"), context = node("div", "base-detail__column");
     grid.append(primary, context);
     const extensions = node("div", "base-detail__extensions");
+    const operations = EntityFormView.actionRegion(doc,"operations");
+    const related = EntityFormView.port(doc,"relations");
+    const readGeometry = EntityFormView.port(doc,"geometry");
+    const creations = EntityFormView.port(doc,"contextual-create");
     const editorHost = node("div", "base-detail__editor-host");
     editorHost.hidden = true;
     const object = node("div", "base-detail__object");
-    object.append(primary, editorHost, extensions);
+    object.append(primary, editorHost, readGeometry, operations, creations, related, extensions);
     context.classList.add("base-detail__children");
     grid.classList.add("base-detail__object-layout");
     grid.replaceChildren(object, context);
@@ -84,6 +93,7 @@
       const element = node(collapsed ? "details" : "section", "base-detail__section");
       element.dataset.section = key;
       element.append(node(collapsed ? "summary" : "h2", "base-detail__section-title", titleText));
+      if (collapsed) element.classList.add("entity-disclosure");
       parent.append(element); return element;
     }
     function renderValue(output, detail, spec) {
@@ -111,12 +121,14 @@
     }
     function render(detail) {
       clearPreview();
-      primary.replaceChildren(); context.replaceChildren(); extensions.replaceChildren();
+      for (const region of [primary,context,readGeometry,creations,related,extensions]) region.replaceChildren();
+      operations.replaceChildren(operations.firstElementChild);
       context.hidden = !(detail.definition.observationParent || ["prestations","observations","photos"].includes(detail.resource) || detail.resource === "cours_eau");
       slots.clear(); properties.clear();
       const fields = detail.fields;
       for (const group of detail.definition.sections) {
-        const entries = fields.filter(spec => spec.section === group.key);
+        const entries = fields.filter(spec => spec.section === group.key && spec.key !== "valid" &&
+          !(["designation","nom","libelle"].includes(spec.key) && detail.values[spec.key] === detail.title));
         if (!entries.length) continue;
         const block = section(group.key, group.title, group.key === "technical" ? extensions : primary, group.collapsed);
         const list = node("dl", "base-detail__properties");
@@ -152,8 +164,12 @@
       back.disabled = close.disabled = pending; map.disabled = pending || loading || editing;
       map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
       primary.hidden = editing; editorHost.hidden = !editing;
+      operations.hidden = creations.hidden = editing;
     }
-    return { node, button, preview, clearPreview, panel, header, actions, title, subtitle, status, error, back, close, map, edit, scroll, grid, primary, extensions, children: context, editorHost, slots, slot, render, updateProperties, sync };
+    return { node, button, preview, clearPreview, panel, header, actions, title, subtitle, status, error, back, close, map, edit,
+      scroll, grid, primary, extensions, operations, related, readGeometry, creations, children: context, editorHost,
+      slots, slot, render, updateProperties, sync,
+      setStatus(message) { error.textContent = message; } };
   }
   return { create, format, fieldSize, fieldLabel };
 });

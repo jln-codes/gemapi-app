@@ -160,11 +160,8 @@
       section.append(row);
     }
     if (coordinates) {
-      const disclosure = doc.createElement("details");
-      const summary = doc.createElement("summary");
-      summary.textContent = "Coordonnées";
       const fields = doc.createElement("div");
-      disclosure.append(summary,fields);
+      const disclosure = EntityFormView.disclosure(doc,"Coordonnées",fields);
       disclosure.addEventListener("toggle", () => {
         if (disclosure.open && !fields.childElementCount && isCurrent())
           renderRead({container:fields,geometry:detail.geometry,crs:businessCRS(detail.srid),isCurrent});
@@ -178,14 +175,11 @@
   // confirmation, the form protects the input as part of the same session.
   function bindCoordinates({ view, getCRS, loadCRS, project, request, getGeometry, canApply, applyGeometry, previewGeometry, showReading = true }) {
     const { geometry, form } = view;
-    const { coordinateEntry: entry, type, modeChoices, canvas } = geometry;
+    const { coordinateEntry: entry, type, modeChoices, methods, operationActions } = geometry;
     const { endpoints, start, end, panel, accept, cancel, status, bornage } = entry;
     const reading = form.ownerDocument.createElement("section");
     reading.dataset.spatialRead = "";
-    const disclosure = form.ownerDocument.createElement("details");
-    const summary = form.ownerDocument.createElement("summary");
-    summary.textContent = "Coordonnées du dessin";
-    disclosure.append(summary, reading);
+    const disclosure = EntityFormView.disclosure(form.ownerDocument,"Coordonnées du dessin",reading);
     if (showReading) geometry.block.append(disclosure);
     disclosure.addEventListener("toggle", syncReading);
     let readSignature = null, readRuntime = null, readSequence = 0;
@@ -328,6 +322,7 @@
         ...(bornage ? { bornage: allowed && Boolean(referenceOptions) || (pending && activeMode === "bornage") } : {}),
       }, { locked: busy || calculating });
       const mode = selected();
+      modeChoices.get("map").choice.hidden = mode === "map";
       const numeric = ["xy", "lonlat"].includes(mode);
       const vertexMode = mode === "vertices";
       const relative = mode === "bornage";
@@ -340,7 +335,7 @@
         activeMode = mode;
         activeType = type.value;
       }
-      canvas.hidden = mode !== "map";
+      methods.hidden = operationActions.hidden = mode !== "map";
       panel.hidden = !numeric && !vertexMode;
       start.hidden = vertexMode;
       if (entry.vertices) {

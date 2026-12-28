@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 const { test, expect } = require("@playwright/test");
 const { closeTestSession } = require("./fixtures/close-test-session");
 const fs = require("node:fs");
@@ -78,7 +79,7 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await expect(form.locator("[name=date_observation]")).toHaveValue("2026-12-19");
   await form.getByLabel("Famille patrimoniale").selectOption("desordre_id");
   const target = form.locator("[name=desordre_id]");
-  await target.focus();
+  await openRelationPicker(target);
   await expect.poll(() => target.locator("option").count()).toBeGreaterThan(1);
   await target.selectOption({ index: 1 });
   const selectedParent = await target.inputValue();
@@ -94,7 +95,8 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await form.locator("[name=designation]").fill(photoTitle);
   await form.locator("[name=famille_patrimoniale]").selectOption("observation_id");
   const observation = form.locator("[name=observation_id]");
-  await form.locator('[name=observation_id] + input[type=search]').fill(observationTitle);
+  const picker = await openRelationPicker(observation);
+  await picker.getByRole("searchbox").fill(observationTitle);
   await observation.selectOption({ label: observationTitle });
   await form.locator("[type=file]").setInputFiles("demo/photos/photo_4x3.jpg");
   await field.waitForFunction(async () => {
@@ -733,7 +735,7 @@ test("Transfert hors ligne depuis la fiche préparée et reprise sous la même i
   await expect(dialog.locator("[name=family]")).toHaveValue(original);
   await dialog.locator("[name=family]").selectOption(next);
   const choice = dialog.locator("[name="+next+"]");
-  await choice.focus();
+  await openRelationPicker(choice);
   await expect(choice.locator("option").nth(1)).toBeAttached();
   await choice.selectOption({index:1});
   const proposed = await choice.inputValue();

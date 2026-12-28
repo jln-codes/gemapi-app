@@ -39,6 +39,8 @@
   display: grid;
 }
 
+dialog.app-modal-dialog:not([open]) { display: none; }
+
 .app-modal-dialog {
   max-width: min(32rem, 94vw);
   width: 32rem;
