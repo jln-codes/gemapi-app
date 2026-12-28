@@ -230,6 +230,8 @@
     const toolsMenu = $(".tools-menu");
     const toolsToggle = toolsMenu.querySelector("#toggle-tools-menu");
     const toolsList = toolsMenu.querySelector("#tools-menu-list");
+    const terrainButton = $("#open-field-terrain");
+    terrainButton.onclick = () => window.FieldTerrain?.show(terrainButton);
     const printDialog = MapPrint.createDialog({
       L, getBasemap, order:groups.flatMap(group => group.families),
       getContext:() => !identity?.local && !field.local && !AppHeader.isStandalone(window) ? identity?.context : null,
@@ -261,7 +263,7 @@
 
     function setPrivateTools(enabled) {
       for (const action of toolsList.querySelectorAll("[data-tool-action]"))
-        action.disabled = (!enabled && action.dataset.toolAction !== "offline-consultation") ||
+        action.disabled = !enabled ||
           (action.dataset.toolAction === "prestation-report" && !AppHeaderController.capabilities().canAccessData);
     }
     setPrivateTools(false);

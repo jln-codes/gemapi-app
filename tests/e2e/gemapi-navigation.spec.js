@@ -259,16 +259,9 @@ test.describe("Intégrations", () => {
     await page.goto("/carte");
     await expect(trigger).toBeHidden();
     await expect(menu).toBeHidden();
-    await expect(ai).toHaveText("IA",{useInnerText:true});
-    await expect(ai).toHaveAccessibleName("Mistral AI");
-    await expect(ai.locator("img")).toHaveCount(0);
-    await expect(ai).toHaveClass("menu-button");
+    await expect(ai).toBeHidden();
     await expect(page.getByRole("link",{name:"Base",exact:true})).toHaveCount(0);
     await page.screenshot({path:info.outputPath("pwa.png")});
-    await ai.tap();
-    await expect(assistant).toBeVisible();
-    await expect(ai).toHaveAttribute("aria-expanded","true");
-    await ai.tap();
     await expect(assistant).toBeHidden();
     expect(chats).toBe(2);
   });
@@ -281,7 +274,7 @@ test("Menu Outils commun, navigation contextuelle sans nouvel onglet et URL de p
   const system = familyRow(page,"systemes");
   const id = await system.getAttribute("data-object-id");
   await system.click();
-  const labels = ["Importer des données…","Éditer une carte…","Éditer un rapport…","Préparer un dossier terrain…"];
+  const labels = ["Importer des données…","Éditer une carte…","Éditer un rapport…"];
   async function tools(tab) {
     await tab.locator("#toggle-tools-menu").click();
     await expect(tab.locator("#tools-menu-list [role=menuitem]:visible")).toHaveText(labels);
@@ -310,11 +303,6 @@ test("Menu Outils commun, navigation contextuelle sans nouvel onglet et URL de p
   const report = page.locator("#prestation-report");
   await expect(report).toBeVisible({timeout:30000});
   await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
-  expect(context.pages().length).toBe(2);
-  await tools(page);
-  await page.getByRole("menuitem",{name:labels[3]}).click();
-  await expect(map.locator("#offline-consultation-modal")).toBeVisible({timeout:30000});
-  await map.locator("#close-offline-consultation-modal").click();
   expect(context.pages().length).toBe(2);
   await tools(page);
   await page.getByRole("menuitem",{name:labels[0]}).click();

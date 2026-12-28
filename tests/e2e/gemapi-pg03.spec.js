@@ -188,7 +188,6 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   const terrainRecord = page.locator("#map-read-detail");
   await expect(terrainRecord).toContainText("Création terrain");
   await terrainRecord.getByRole("button",{name:"Retour",exact:true}).click();
-  await page.locator("#toggle-header-more").click();
   await page.locator("#session-account").click();
   await expect(page).toHaveURL(/\/$/,{timeout:20000});
   await expectLoginOnly(page);

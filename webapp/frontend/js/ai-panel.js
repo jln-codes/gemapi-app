@@ -679,7 +679,7 @@ if (typeof document !== "undefined" && document.querySelector("[data-technical-s
   // La fiche reste montée, avec sa saisie éventuelle, pendant l'affichage IA.
   document.addEventListener("click", event => {
     if (!panel.panel.hidden && window.AppHeader.isStandalone(window) && window.innerWidth <= 960 &&
-        event.target.closest("#toggle-create-menu,#toggle-tools-menu,#toggle-map-search,#toggle-header-more,#field-state")) {
+        event.target.closest("#toggle-create-menu,#toggle-tools-menu,#open-field-terrain,#toggle-map-search,#open-interface-settings,#session-account,#field-state")) {
       panel.setOpen(false);
     }
   }, true);
@@ -689,7 +689,7 @@ if (typeof document !== "undefined" && document.querySelector("[data-technical-s
   function closePanel() {
     panel.setOpen(false);
     const trigger = panel.toggleButton.getClientRects().length && !panel.toggleButton.disabled
-      ? panel.toggleButton : document.querySelector('.app-header[data-runtime="standalone"] #toggle-header-more, .app-header[data-runtime="web"] #toggle-integrations');
+      ? panel.toggleButton : document.querySelector('.app-header[data-runtime="standalone"] #open-interface-settings, .app-header[data-runtime="web"] #toggle-integrations');
     trigger?.focus();
   }
   panel.closeButton.addEventListener("click", closePanel);

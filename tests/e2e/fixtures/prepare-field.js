@@ -1,7 +1,8 @@
 const {expect} = require("@playwright/test");
 async function panel(page) {
-  await page.locator("#toggle-tools-menu").click();
-  await page.getByRole("menuitem",{name:/^(Dossier terrain|Préparer un dossier terrain…)$/}).click();
+  const terrain = page.locator("#open-field-terrain");
+  if (await terrain.isVisible()) await terrain.click();
+  else await page.evaluate(() => window.FieldTerrain.show());
   await expect(page.locator("#field-selection input").first()).toBeAttached({timeout:45000});
 }
 async function prepare(page, families, limit=0, onlyId=null) {

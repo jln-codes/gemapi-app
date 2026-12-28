@@ -82,6 +82,24 @@ ou leur extension documentée. Le contrat est vérifié par
 connexion. Les captures de qualification restent sous `audits/`. Une
 dérogation majeure exige un arbitrage préalable.
 
+Le contrôle graphique `gemapi-ui-visual.spec.js` vérifie les dimensions,
+alignements et chevauchements sur Montagny en Chromium, puis compare
+les captures aux références approuvées dans `tests/e2e/visual-references/forms/`.
+La suite fixe la langue, le fuseau, le facteur d’échelle, les dimensions
+des fenêtres et la police DejaVu Sans. Les fonds sont simulés et les
+aperçus cartographiques dynamiques masqués en conservant leurs dimensions.
+
+Pour préparer une revue sur la base jetable, lancer
+`GEMAPI_BROWSER_RESULTS=ui-revue python tests/model/qualify_base_browser.py gemapi-ui-visual.spec.js --update-snapshots=none`.
+Sans jeu approuvé, la suite exécute les assertions de disposition et produit
+les candidates dans le répertoire de résultats. Pour vérifier des candidates
+avant revue, indiquer leur dossier avec `GEMAPI_UI_VISUAL_REFERENCE_DIR` lors
+d’une exécution locale. Après validation humaine, inscrire chaque PNG approuvé
+par chemin et empreinte dans le contrôle de contenu publiable. Un jeu présent
+doit être complet. La CI protège le jeu approuvé avec `--update-snapshots=none`
+et conserve les images attendues, obtenues et de différence lors d’un échec.
+
+
 Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base

@@ -5002,45 +5002,22 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 @media (max-width: 480px) { .diagnostic-dialog dl { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); } }
 
 /* Les commandes de terrain gardent leur cible tactile et leur ordre sur une ligne. */
-.header-command-label, .ai-label-compact { display: none; }
-.header-more { position: relative; flex: 0 0 auto; }
-.header-more > button { font-size: 1.65rem; line-height: 1; }
-.header-more .tools-menu-list {
-  left: auto;
-  right: max(.5rem, env(safe-area-inset-right));
-  width: max-content;
-  min-width: 12rem;
-  max-width: calc(100vw - 1rem);
-}
-.header-more .tools-menu-list .header-action {
-  justify-content: flex-start;
-  gap: .7rem;
-  width: 100%;
-  min-height: 44px;
-  height: auto;
-  color: var(--app-text);
-}
-.header-more .header-command-label { display: inline; }
-:root[data-theme="dark"] .header-more .tools-menu-list .header-action { color: var(--app-text); }
-.header-more .tools-menu-list .header-action:focus-visible { outline: 2px solid var(--app-green-strong); }
+.header-command-label { display: none; }
 .app-header[data-runtime="standalone"] .header-actions { --header-action-width: 2.75rem; }
+.app-header[data-runtime="standalone"] .header-action { min-height: 44px; }
 .app-header[data-runtime="standalone"] .main-navigation .menu-button { min-width: 44px; min-height: 44px; }
 .app-header[data-runtime="standalone"] .tools-menu-list button,
 .app-header[data-runtime="standalone"] .create-menu-list :is(summary,button) { min-height: 44px; }
-@media (max-width: 700px) {
-  .app-header[data-runtime="standalone"] {
-    gap: 0;
-    padding-inline: max(.5rem, env(safe-area-inset-left)) env(safe-area-inset-right);
-  }
-  .app-header[data-runtime="standalone"] :is(.app-brand,.ai-label) { display: none; }
-  .app-header[data-runtime="standalone"] .ai-label-compact { display: inline; }
-  .app-header[data-runtime="standalone"] .header-navigation { flex: 1 1 auto; }
-  .app-header[data-runtime="standalone"] .app-navigation-viewport { overflow: visible; }
-  .app-header[data-runtime="standalone"] .main-navigation { width: 100%; min-width: 0; }
-  .app-header[data-runtime="standalone"] .main-navigation > :is(.create-menu,.tools-menu,.integration-menu) { flex: 1 1 0; }
-  .app-header[data-runtime="standalone"] .main-navigation .menu-button { width: 100%; padding-inline: .25rem; }
-  .app-header[data-runtime="standalone"] .header-actions { margin: 0; gap: 0; }
+.app-header[data-runtime="standalone"] {
+  gap: 0;
+  padding-inline: max(.375rem, env(safe-area-inset-left)) env(safe-area-inset-right);
 }
+.app-header[data-runtime="standalone"] .app-brand { display: none; }
+.app-header[data-runtime="standalone"] .header-navigation { flex: 0 1 auto; min-width: 0; }
+.app-header[data-runtime="standalone"] .app-navigation-viewport { overflow: visible; }
+.app-header[data-runtime="standalone"] .main-navigation { min-width: 0; gap: .125rem; }
+.app-header[data-runtime="standalone"] .main-navigation .menu-button { padding-inline: .375rem; }
+.app-header[data-runtime="standalone"] .header-actions { margin: 0; gap: 0; }
 
 @media (max-width: 960px) {
   .map-page main:has(.app-header[data-runtime="standalone"]):has(#ai-panel:not([hidden])) {

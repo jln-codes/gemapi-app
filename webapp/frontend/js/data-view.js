@@ -277,7 +277,7 @@
     const report = context && DisorderReports.reportContext(context.key, context.id, context.title);
     prestationReports.open(report?.family, report?.target);
   }
-  for (const command of ["import-sig","print-map","offline-consultation"]) {
+  for (const command of ["import-sig","print-map"]) {
     const button = $(`[data-tool-action="${command}"]`);
     privateControls.push(button);
     button.onclick = () => {

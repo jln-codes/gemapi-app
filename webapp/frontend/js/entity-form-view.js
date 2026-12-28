@@ -26,7 +26,7 @@
   const CONTEXTS = Object.freeze({ "photo-localisation": "Localisation du photographe" });
   const CONTEXT_FAMILIES = Object.freeze({ "photo-localisation": "photos" });
   const MODES = Object.freeze({ map: "Retour au dessin", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
-    point: "Carto / coordonnées", pr: "PR", effacer: "Effacer la localisation" });
+    point: "Carte ou coordonnées", pr: "PR", effacer: "Effacer la localisation" });
   const KINDS = new Set(["text", "textarea", "date", "number", "checkbox", "select", "relation", "file", "output", "image", "button", "hidden", "datetime-local"]);
   const RELATION_RESOURCES = Object.freeze({
     cours_eau_id: "cours_eau", systeme_endiguement_id: "systemes", digue_id: "digues",
@@ -683,7 +683,7 @@
         component.append(panel);
         let bornage = null;
         if (spec.metricAxis && spec.reperageParent === "digue_id") {
-          const reference = fieldNode({ name: "bornage_reference", kind: "select", label: "Digue de référence du bornage" });
+          const reference = fieldNode({ name: "bornage_reference", kind: "select", label: "Digue de référence" });
           reference.hidden = true;
           const panel = node("div", "geometry-commands");
           panel.hidden = true;
@@ -697,7 +697,7 @@
           const cancel = button("cancel-bornage", "Annuler la saisie");
           const preview = button("preview-bornage", "Prévisualiser le bornage");
           actions.append(preview);
-          const notice = node("p", "help", "Distance le long du tracé de la digue, depuis son premier ou son dernier sommet.");
+          const notice = node("p", "help", "Distance le long de la digue depuis son début ou sa fin.");
           actions.append(confirm, cancel);
           panel.append(notice, actions);
           component.append(reference, panel);
@@ -863,7 +863,9 @@
       extensions.append(block); children.set(name, content);
     }
     if (observationsTab) element.append(tabs);
-    element.append(context, navigation, messages, general);
+    const headerActions = node("div", "command-bar");
+    headerActions.append(context, navigation);
+    element.append(headerActions, messages, general);
     if (observations) element.append(observations);
     element.append(actions);
     let state = { mode: "read", objectId: null, pending: false, loading: false };

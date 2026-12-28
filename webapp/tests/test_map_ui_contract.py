@@ -57,6 +57,9 @@ class MapUiContractTest(unittest.TestCase):
             self.assertIn(selector, forms_styles)
         self.assertIn('[data-presentation="terrain"] .entity-form__geometry-toolbar', forms_styles)
         self.assertIn('commands.dataset.geometryToolbar', source)
+        self.assertIn('headerActions.append(context, navigation)', source)
+        self.assertIn('element.append(headerActions, messages, general)', source)
+        self.assertIn('.entity-form__command-bar', forms_styles)
         self.assertIn('actionRegion(document,"submit",actions)', source)
         self.assertIn(".app-modal-dialog", (
             FRONTEND / "css" / "modal.css"

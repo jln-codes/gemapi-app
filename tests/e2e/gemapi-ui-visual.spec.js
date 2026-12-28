@@ -1,0 +1,249 @@
+const { existsSync } = require("node:fs");
+const path = require("node:path");
+const { test, expect } = require("@playwright/test");
+const { enterSession } = require("./fixtures/session-login");
+const { closeTestSession } = require("./fixtures/close-test-session");
+const { servePublicBasemaps } = require("./fixtures/public-basemaps");
+const { openRelationPicker } = require("./fixtures/relation-picker");
+
+const referenceDir = path.resolve(process.env.GEMAPI_UI_VISUAL_REFERENCE_DIR ||
+  path.join(__dirname, "visual-references", "forms"));
+const approved = existsSync(referenceDir);
+const mapRead = "#map-read-detail";
+const mapEdit = "#terrain-edition";
+const baseRead = "#data-entity-detail";
+const screenshotOptions = { animations: "disabled", caret: "hide", scale: "css" };
+
+test.use({ locale: "fr-FR", timezoneId: "Europe/Paris", deviceScaleFactor: 1,
+  geolocation: { longitude: 4.65, latitude: 45.63 }, permissions: ["geolocation"],
+  serviceWorkers: "block", reducedMotion: "reduce" });
+test.skip(!process.env.GEMAPI_TEST_PASSWORD, "PostgreSQL 911 jetable requis.");
+test.beforeAll(({}, info) => {
+  if (approved && info.config.updateSnapshots !== "none") {
+    throw new Error("Utiliser --update-snapshots=none pour préserver les références graphiques.");
+  }
+});
+test.afterEach(closeTestSession);
+
+async function setup({ page, context, baseURL }, terrain) {
+  if (terrain) await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = query => query === "(display-mode: standalone)"
+      ? { matches: true, addEventListener() {}, removeEventListener() {} } : match(query);
+  });
+  await servePublicBasemaps(page, context, baseURL);
+  await page.goto("/");
+  await enterSession(page, "gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({ timeout: 45000 });
+}
+
+async function objectId(page, family, withGeometry) {
+  return page.evaluate(async ({ family, withGeometry }) => {
+    const { items } = await GemapiEditing.send(`/api/consultation/recherche?famille=${family}&limite=60`);
+    for (const { id } of items.sort((a, b) => a.id.localeCompare(b.id))) {
+      if (withGeometry == null) return id;
+      const { objet } = await GemapiEditing.loadForm(family, id);
+      if (Boolean(objet.champs.geom) === withGeometry) return id;
+    }
+    throw new Error("Témoin introuvable pour " + family);
+  }, { family, withGeometry });
+}
+
+async function record(page, route, family, id) {
+  await page.goto(`/${route}?entity=${family}&id=${id}`);
+  const sheet = page.locator(route === "base" ? baseRead : mapRead);
+  await expect(sheet.getByRole("button", { name: "Modifier", exact: true })).toBeVisible({ timeout: 30000 });
+  return sheet;
+}
+
+async function layout(sheet) {
+  // Contrôle la géométrie des zones, y compris au-delà du bord visible du défilement.
+  const problems = await sheet.evaluate(root => {
+    const rect = element => element.getBoundingClientRect();
+    const visible = element => rect(element).width > 0 && rect(element).height > 0;
+    const containsX = (outer, inner) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+    const issues = [];
+    const minimumHeight = root.matches('.terrain-sheet, [data-presentation="terrain"]') || root.querySelector(".terrain-sheet") ? 44 : 36;
+    const zones = [...root.querySelectorAll(".entity-form__command-bar, [data-geometry-toolbar], [data-action-zone=operations], [data-action-zone=submit]")].filter(visible);
+    for (const zone of zones) {
+      const bounds = rect(zone);
+      const buttons = [...zone.querySelectorAll("button,a.entity-form__button")].filter(visible);
+      for (const [i, button] of buttons.entries()) {
+        const a = rect(button);
+        if (a.height < minimumHeight - 1) issues.push(button.textContent + " est trop bas");
+        if (!containsX(bounds, a) || !containsX(rect(root), a)) issues.push(button.textContent + " hors de sa zone");
+        for (const other of buttons.slice(i + 1)) {
+          const b = rect(other);
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 1 && overlapY > 1) issues.push(button.textContent + " recouvre " + other.textContent);
+          if (overlapY > 1 && overlapX > -4) issues.push(button.textContent + " manque d’espace");
+          if (overlapY > 1 && Math.abs(a.top - b.top) > 2) issues.push(button.textContent + " est désaligné");
+        }
+      }
+    }
+    const bar = root.querySelector(".entity-form__command-bar");
+    const body = root.querySelector(".entity-form__body");
+    if (bar && body && visible(bar) && visible(body) && rect(bar).bottom > rect(body).top + 1) {
+      issues.push("La navigation recouvre le formulaire");
+    }
+    return issues;
+  });
+  expect(problems).toEqual([]);
+}
+
+async function shot(target, info, name) {
+  const page = target.page();
+  if (!await page.locator("#qualification-visuelle").count()) {
+    await page.addStyleTag({ content: `
+      * { font-family: "DejaVu Sans", sans-serif !important; }
+      .leaflet-container, [data-pwa-connection] { visibility: hidden !important; }
+    ` }).then(style => style.evaluate(el => { el.id = "qualification-visuelle"; }));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect(target).toBeVisible();
+  if (approved) {
+    await expect(target).toHaveScreenshot(name + ".png", { ...screenshotOptions, maxDiffPixels: 30 });
+  } else {
+    info.annotations.push({ type: "référence en attente", description: name });
+    await target.screenshot({ ...screenshotOptions, path: info.outputPath(name + ".png") });
+  }
+}
+
+test("PWA · barre compacte en portrait et paysage", async ({ page, context, baseURL }, info) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await setup({ page, context, baseURL }, true);
+  const header = page.locator(".app-header");
+  const terrain = header.getByRole("button", { name: "Terrain", exact: true });
+  const commands = ["toggle-create-menu", "open-field-terrain", "toggle-map-search", "network-status",
+    "open-interface-settings", "session-account"];
+  await expect(header.locator("#toggle-ai")).toBeHidden();
+  await expect(header.locator("#toggle-header-more")).toHaveCount(0);
+  await expect(header.locator("#network-status")).toHaveAttribute("data-network-status", "online");
+  for (const [width, height] of [[320, 680], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    const boxes = [];
+    for (const id of commands) {
+      const command = header.locator("#" + id);
+      await expect(command).toBeVisible();
+      boxes.push(await command.boundingBox());
+    }
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(Math.abs(box.y - boxes[0].y)).toBeLessThan(2);
+      if (index) {
+        const previous = boxes[index - 1];
+        const gap = box.x - previous.x - previous.width;
+        expect(gap).toBeGreaterThanOrEqual(-1);
+        expect(gap).toBeLessThan(12);
+      }
+    }
+    await shot(header, info, `pwa-navigation-${width}`);
+  }
+  await terrain.click();
+  const dialog = page.locator("#offline-consultation-modal");
+  await expect(dialog).toBeVisible();
+  await expect(header.locator("#tools-menu-list")).toBeHidden();
+  await page.locator("#close-offline-consultation-modal").click();
+  await expect(terrain).toBeFocused();
+});
+
+for (const terrain of [false, true]) {
+  const platform = terrain ? "pwa" : "carte";
+  test(`${platform} · fiches et états de géométrie`, async ({ page, context, baseURL }, info) => {
+    test.setTimeout(300000);
+    await page.setViewportSize(terrain ? { width: 390, height: 844 } : { width: 1280, height: 900 });
+    await setup({ page, context, baseURL }, terrain);
+    for (const family of ["systemes", "ah"]) {
+      for (const shape of [true, false]) {
+        const id = await objectId(page, family, shape);
+        const sheet = await record(page, "carte", family, id);
+        await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
+        const editor = page.locator(mapEdit);
+        await expect(editor.locator("[data-role=draw]")).toHaveText(shape ? "Redessiner" : "Dessiner");
+        await layout(editor);
+        await shot(editor, info, `${platform}-${family}-${shape ? "emprise" : "sans-emprise"}`);
+      }
+    }
+    for (const family of ["digues", "desordres", "ouvrages_hydrauliques", "prestations"]) {
+      const sheet = await record(page, "carte", family, await objectId(page, family));
+      if (family !== "digues") {
+        await layout(sheet);
+        await shot(sheet, info, `${platform}-consultation-${family}`);
+        continue;
+      }
+      if (!terrain) await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
+      await layout(sheet);
+      await shot(sheet, info, `${platform}-digue-repliee`);
+      await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
+      await shot(sheet, info, `${platform}-digue-depliee`);
+      if (terrain) {
+        await page.setViewportSize({ width: 844, height: 390 });
+        await layout(sheet);
+        await shot(sheet, info, "pwa-digue-consultation-paysage");
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
+      await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
+      const editor = page.locator(mapEdit);
+      for (const mode of ["X/Y", "Lat/Lon"]) {
+        await editor.getByText(mode, { exact: true }).click();
+        await expect(editor.getByRole("button", { name: "Confirmer les coordonnées" })).toBeVisible();
+        await layout(editor);
+        await shot(editor.locator("[data-section=geometry]"), info, `${platform}-digue-${mode.replace("/", "-").toLowerCase()}`);
+      }
+      if (terrain) {
+        await page.setViewportSize({ width: 844, height: 390 });
+        await layout(editor);
+        await editor.getByText("Lat/Lon", { exact: true }).scrollIntoViewIfNeeded();
+        await shot(editor, info, "pwa-digue-edition-paysage");
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
+    }
+    await page.goto("/carte");
+    if (terrain) await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator("#toggle-create-menu").click();
+    const create = page.locator("[data-create-type=desordres]");
+    const group = create.locator("xpath=ancestor::details[1]/summary");
+    if (!await create.isVisible()) await group.click();
+    await create.click();
+    const editor = page.locator(mapEdit);
+    await editor.locator("[name=date_debut]").fill("2026-12-28");
+    await editor.locator("[name=famille_patrimoniale]").selectOption("digue_id");
+    const picker = await openRelationPicker(editor.locator("[name=digue_id]"));
+    await expect(picker.locator("option").nth(1)).toBeAttached();
+    if (terrain) {
+      await picker.getByLabel("Autour de ma position").check();
+      await expect(picker.getByLabel("Rayon (km)")).toBeVisible();
+      await expect(picker.locator("option").nth(1)).toHaveText(/m\b/);
+    }
+    await layout(editor);
+    await shot(picker, info, `${platform}-creation-rattachement`);
+    if (terrain) await shot(editor, info, "pwa-creation-paysage");
+  });
+}
+
+test("Base · commandes de la digue et édition étendue", async ({ page, context, baseURL }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await setup({ page, context, baseURL }, false);
+  const id = await objectId(page, "digues");
+  const sheet = await record(page, "base", "digues", id);
+  await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
+  await layout(sheet);
+  await shot(sheet, info, "base-digue-repliee");
+  await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
+  await shot(sheet, info, "base-digue-depliee");
+  await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
+  const edit = page.locator("#base-edit");
+  await expect(edit.locator("[data-entity-form]")).toBeVisible();
+  await layout(edit);
+  await shot(edit, info, "base-digue-edition");
+  await record(page, "base", "digues", id);
+  await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Désordre", exact: true }).click();
+  await expect(edit.locator("[data-entity-form]")).toBeVisible();
+  await edit.locator("[name=date_debut]").fill("2026-12-28");
+  await layout(edit);
+  await shot(edit, info, "base-digue-creation-contextuelle");
+});

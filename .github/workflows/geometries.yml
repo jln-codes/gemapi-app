@@ -21,7 +21,7 @@ jobs:
       - name: Préparer PostgreSQL, GDAL et Chromium
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y postgresql-16 postgresql-16-postgis-3 python3-gdal python3-venv
+          sudo apt-get install -y postgresql-16 postgresql-16-postgis-3 python3-gdal python3-venv fonts-dejavu-core
           /usr/bin/python3 -m venv --system-site-packages .venv
           /usr/bin/python3 -c 'import numpy; print("numpy==" + numpy.__version__)' > "$RUNNER_TEMP/numpy.txt"
           .venv/bin/python -m pip install -c "$RUNNER_TEMP/numpy.txt" -e '.[test]' -e ./webapp
@@ -92,6 +92,17 @@ jobs:
           python tests/model/qualify_base_browser.py gemapi-rapports-prestations.spec.js gemapi-cartographie.spec.js
       - name: Qualifier les acquisitions, les éditions et les brouillons terrain
         run: python tests/model/qualify_base_browser.py gemapi-ui-consolidation.spec.js gemapi-geometries.spec.js gemapi-editing.spec.js gemapi-field.spec.js gemapi-emprises.spec.js
+      - name: Qualifier la présentation commune des fiches
+        env:
+          GEMAPI_BROWSER_RESULTS: ui-visual
+        run: python tests/model/qualify_base_browser.py gemapi-ui-visual.spec.js --update-snapshots=none
+      - name: Conserver les preuves d’échec graphique
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fiches-ecarts-graphiques
+          path: audits/ui-visual/
+          if-no-files-found: ignore
       - name: Interfaces transactionnelles du modèle 911
         run: python tests/model/qualify_base_browser.py gemapi-pg03.spec.js
       - name: Vérifier les actualisations SSE et le replay sur une grande branche isolée

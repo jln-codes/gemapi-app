@@ -79,7 +79,7 @@ dialog:has(> .entity-form) { padding: 0; }
 .entity-form__geometry-actions, .entity-form__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .entity-form__geometry-commands { display: grid; gap: 0.5rem; }
 .entity-form__geometry-methods { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.entity-form__geometry-toolbar { display: flex; flex-wrap: wrap; align-items: start; gap: .5rem; }
+.entity-form__geometry-toolbar { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem; }
 .entity-form__geometry-toolbar > :is(.entity-form__geometry-actions,.entity-form__geometry-methods) { display: contents; }
 [data-presentation="terrain"] .entity-form__geometry-toolbar > .entity-form__geometry-methods {
   display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); align-items: start; width: 100%;
@@ -110,7 +110,17 @@ a.entity-form__button { display: inline-flex; align-items: center; text-decorati
 .entity-actions__heading { flex-basis: 100%; margin: 0; font-size: .95rem; color: var(--app-green-dark); }
 .entity-actions[data-action-zone="destructive"] { border-block-start: 1px solid var(--app-separator); padding-block-start: .65rem; }
 .entity-form__body > :is(.entity-actions,[data-entity-port]) { margin-block-start: .65rem; }
-.entity-form > :is([data-action-zone="navigation"],[data-action-zone="primary"]) { flex: 0 0 auto; padding-block-start: .6rem; }
+.entity-form__command-bar {
+  flex: none; display: flex; flex-wrap: wrap; align-items: stretch;
+  min-width: 0; gap: .5rem; padding-block: .65rem;
+  border-block-end: 1px solid var(--app-separator);
+}
+.entity-form__command-bar:not(:has(> .entity-actions > :not([hidden]))) { display: none; }
+.entity-actions[data-action-zone="operations"] {
+  align-items: stretch; padding-block-end: .65rem; border-block-end: 1px solid var(--app-separator);
+}
+.entity-actions[data-action-zone="operations"] + [data-entity-port] { margin-block-start: .65rem; }
+.entity-form__body { scroll-padding-block: .65rem; }
 .base-detail__object > :is(.entity-actions,[data-entity-port]) { margin-block-start: .8rem; }
 .entity-disclosure { min-width: 0; border-block-end: 1px solid var(--app-separator); }
 .entity-disclosure > summary { cursor: pointer; font-weight: 650; color: var(--app-green-dark); padding-block: .55rem; overflow-wrap: anywhere; }
