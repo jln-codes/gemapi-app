@@ -80,6 +80,20 @@ La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreS
 
 Le banc `python tests/model/qualify_prestation_reports.py audits/rapports-01-nouvelle-recette` reconstruit Montagny sous PostgreSQL/PostGIS jetable, produit les fiches et synthèses PDF et mesure une charge de 500 prestations supplémentaires sur sa copie locale. Il demande l’environnement Python de la webapp, PostgreSQL, PostGIS et un dossier de résultats neuf. [Contrats et recette manuelle](../docs/GEMAPI-RAPPORTS-PRESTATIONS.md)
 
+
+Pour assembler les PNG existants d’une revue Playwright, utiliser le mode
+`--playwright`. Les chemins du dossier de captures, du rapport et de l’archive
+sont relatifs à la campagne. La commande écrit `index.html`. Si `--archive`
+est indiqué, elle assemble aussi l’index, les PNG, leurs empreintes SHA-256
+et le rapport facultatif. Elle préserve les octets des captures et ne lance
+aucune qualification. Pour présenter côte à côte plusieurs interfaces, nommer
+les fichiers `base-sujet.png`, `carte-sujet.png` et `pwa-sujet.png`. Les
+résultats restent dans `audits/`.
+
+```bash
+python3 scripts/form-snapshots/indexer.py audits/MA-CAMPAGNE --playwright references-revue --title "Revue graphique des fiches" --archive revue-graphique.zip --report finalisation.md
+```
+
 ### Frontal externe
 
 `proxy.py` valide le nom HTTPS et les adresses privées de la fiche du frontal. `install_demo.py` lit `.gemapi-demo/proxy.toml` et `install_production.py start --proxy FICHIER` applique le même contrat. `build-demo-kit.py` et `demo_distribution.py` embarquent et contrôlent les trois fichiers du [mode externe](../docs/GEMAPI-DISTRIBUTION.md#frontal-https-externe).

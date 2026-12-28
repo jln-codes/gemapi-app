@@ -261,6 +261,10 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
 .entity-form > .entity-form__actions > .entity-form__section-title { display:none; }
 .entity-form[data-presentation="extended"] { padding:.75rem 0; }
 .entity-form[data-presentation="extended"] .entity-form__body { overflow:visible; }
+.entity-form[data-presentation="extended"] > .entity-form__actions {
+  position: sticky; inset-block-end: 0; z-index: 1;
+  background: var(--app-white); padding-block-end: .5rem;
+}
 .entity-form[data-presentation="extended"] .entity-form__fields {
   display:grid; grid-template-columns:minmax(0,1fr); gap:.7rem;
 }

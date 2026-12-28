@@ -1,8 +1,10 @@
 """Assemble les captures d’une campagne en conservant la comparaison création/édition."""
 import argparse
+from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
 
@@ -62,13 +64,80 @@ def render_family(root, row):
     return "\n".join(parts)
 
 
+
+def render_playwright(root, captures, title, archive=None, report=None):
+    if not captures.is_dir() or not captures.is_relative_to(root):
+        raise ValueError("Choisir un dossier de captures dans la campagne.")
+    images = sorted(
+        image for image in captures.glob("*.png")
+        if image.is_file() and image.resolve().is_relative_to(captures)
+    )
+    if not images:
+        raise ValueError("Aucune capture PNG dans le dossier indiqué.")
+    for output, suffix in ((archive, ".zip"), (report, ".md")):
+        if output is not None and (output.parent != root or output.suffix != suffix):
+            raise ValueError(f"Indiquer un fichier {suffix} à la racine de la campagne.")
+    if report is not None and not report.is_file():
+        raise ValueError("Rapport introuvable.")
+
+    parts = [HEADER.replace("Formulaires de Carte", escape(title)),
+             f"<p>{len(images)} captures. Cliquer sur une image pour l’ouvrir à sa taille originale.</p>"]
+    if report is not None:
+        parts.append(f'<p><a href="{escape(report.name, quote=True)}">Rapport de qualification</a></p>')
+    checksums = []
+    groups = {}
+    for image in images:
+        relative = image.relative_to(root).as_posix()
+        with Image.open(image) as png:
+            width, height = png.size
+        platform, separator, subject = image.stem.partition("-")
+        group = subject if separator and platform in {"base", "carte", "pwa"} else image.stem
+        groups.setdefault(group, []).append(
+            figure(root, {"file": relative, "width": width, "height": height},
+                   title, "Playwright", image.stem)
+        )
+        checksums.append(f"{sha256(image.read_bytes()).hexdigest()}  {relative}")
+    for subject, figures in sorted(groups.items()):
+        parts.append(f'<article><h2>{escape(subject.replace("-", " "))}</h2><div class="compare">')
+        parts.extend(figures)
+        parts.append("</div></article>")
+    parts.append("</main></html>")
+    index = root / "index.html"
+    index.write_text("\n".join(parts), encoding="utf-8")
+    if archive is not None:
+        with ZipFile(archive, "w", ZIP_DEFLATED) as output:
+            output.write(index, index.name)
+            output.writestr("SHA256SUMS", "\n".join(checksums) + "\n")
+            if report is not None:
+                output.write(report, report.name)
+            for image in images:
+                output.write(image, image.relative_to(root))
+    print(f"{len(images)} images · {index}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Indexer une campagne de capture des formulaires.")
     parser.add_argument("destination", type=Path)
-    root = parser.parse_args().destination.resolve()
+    parser.add_argument("--playwright", type=Path, metavar="DOSSIER",
+                        help="dossier de PNG déjà produits, relatif à la campagne")
+    parser.add_argument("--title", default="Revue graphique Playwright")
+    parser.add_argument("--archive", type=Path, metavar="FICHIER.zip")
+    parser.add_argument("--report", type=Path, metavar="FICHIER.md")
+    args = parser.parse_args()
+    root = args.destination.resolve()
     audits = Path(__file__).resolve().parents[2] / "audits"
     if root == audits or not root.is_relative_to(audits) or root.is_relative_to(audits / "FORMULAIRES-01"):
         parser.error("Choisir une campagne sous audits/ en dehors de l’archive historique.")
+    if args.playwright is not None:
+        try:
+            render_playwright(root, (root / args.playwright).resolve(), args.title,
+                              (root / args.archive).resolve() if args.archive else None,
+                              (root / args.report).resolve() if args.report else None)
+        except ValueError as error:
+            parser.error(str(error))
+        return
+    if args.archive or args.report:
+        parser.error("--archive et --report exigent --playwright.")
     data = json.loads((root / "inventaire.json").read_text(encoding="utf-8"))
     rows = sorted(data["results"], key=lambda row: row["name"].casefold())
     modes = [row[kind] for row in rows for kind in KINDS if kind in row]

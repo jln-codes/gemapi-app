@@ -300,8 +300,10 @@ test("Menu Outils commun, navigation contextuelle sans nouvel onglet et URL de p
   await tools(map);
   await map.screenshot({path:info.outputPath("outils-carte.png")});
   await map.getByRole("menuitem",{name:labels[2]}).click();
-  const report = page.locator("#prestation-report");
+  const report = map.locator("#prestation-report");
   await expect(report).toBeVisible({timeout:30000});
+  await expect(report.locator(`input[value="${id}"]`).first()).toBeChecked();
+  await expect(map).toHaveURL(/\/carte(?:\?|$)/);
   await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
   expect(context.pages().length).toBe(2);
   await tools(page);

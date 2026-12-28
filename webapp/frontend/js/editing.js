@@ -222,7 +222,9 @@
     search.addEventListener("keydown", event => {
       if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); }
     });
-    const more = button("Suite des choix", () => load(offset));
+    const more = integrated
+      ? EntityFormView.command(document, "secondary", "Suite des choix", () => load(offset))
+      : button("Suite des choix", () => load(offset));
     const nearControls = document.createElement("div");
     const near = proximity && globalThis.PwaGeolocation?.isStandalone() && globalThis.FieldProximity
       ? FieldProximity.mount(nearControls, () => { void load(0); }) : null;

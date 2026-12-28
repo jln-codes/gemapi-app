@@ -32,6 +32,16 @@
     return crs === "EPSG:4326" ? ["Longitude", "Latitude"] : [`X (${crs})`, `Y (${crs})`];
   }
 
+  function formatCoordinate(value, projected) {
+    return Number.isFinite(value) ? value.toFixed(projected ? 1 : 6) : "";
+  }
+
+  function preserveDisplayedCoordinates(pair, original, projected) {
+    if (!original) return pair;
+    return pair.map((value, axis) => value === Number(formatCoordinate(original[axis], projected))
+      ? original[axis] : value);
+  }
+
   function readCoordinatePair(values, message = "Renseignez les deux coordonnées.") {
     const coordinates = values.map(Number);
     if (values.some(value => value.trim() === "") || !coordinates.every(Number.isFinite)) {
@@ -106,15 +116,15 @@
     function display() {
       fields.replaceChildren();
       for (const {coordinates, label} of rows) {
-        add(label + " — longitude (EPSG:4326)", coordinates[0]);
-        add(label + " — latitude (EPSG:4326)", coordinates[1]);
+        add(label + " — longitude (EPSG:4326)", formatCoordinate(coordinates[0], false));
+        add(label + " — latitude (EPSG:4326)", formatCoordinate(coordinates[1], false));
         let text = loading ? "Chargement…" : "Coordonnées projetées indisponibles";
         const definition = PROJECTED[projection?.srid];
         if (definition && typeof globalThis.proj4 === "function") {
           try {
             const xy = globalThis.proj4("EPSG:4326", definition, coordinates.slice(0, 2));
             if (xy.every(Number.isFinite))
-              text = `X : ${xy[0].toFixed(3)} · Y : ${xy[1].toFixed(3)} (${projection.code})`;
+              text = `X : ${formatCoordinate(xy[0], true)} · Y : ${formatCoordinate(xy[1], true)} (${projection.code})`;
           } catch { /* La lecture WGS84 reste disponible. */ }
         }
         add(label + " · X/Y", text);
@@ -305,7 +315,7 @@
         const coordinates = point && projected ? project("EPSG:4326", definition(), point.slice(0, 2)) : point;
         controls.forEach(({ input, label }, axis) => {
           label.textContent = labels[axis];
-          input.value = Number.isFinite(coordinates?.[axis]) ? String(coordinates[axis]) : "";
+          input.value = formatCoordinate(coordinates?.[axis], projected);
         });
       });
     }
@@ -484,12 +494,14 @@
         } else {
           const points = positions(original);
           const pairs = endpoints.slice(0, type.value === "LineString" ? 2 : 1).map((controls, index) => {
-            const pair = readCoordinatePair(controls.map(({ input }) => input.value));
-            if (activeMode !== "xy") return pair;
+            const projected = activeMode === "xy";
             const point = points[index];
-            if (point && project("EPSG:4326", definition(), point.slice(0, 2))
-              .every((value, axis) => value === pair[axis])) return point;
-            return project(definition(), "EPSG:4326", pair);
+            const previous = point && projected ? project("EPSG:4326", definition(), point.slice(0, 2)) : point;
+            const entered = readCoordinatePair(controls.map(({ input }) => input.value));
+            // Une case laissée à sa valeur d’affichage conserve sa précision source.
+            const pair = preserveDisplayedCoordinates(entered, previous, projected);
+            if (previous && pair.every((value, axis) => value === previous[axis])) return point;
+            return projected ? project(definition(), "EPSG:4326", pair) : pair;
           });
           proposed = geometryFromCoordinates(type.value, pairs, original);
         }
@@ -562,7 +574,7 @@
             previewBasis = query;
             previewGeometry(proposed);
             status.textContent = "Position proposée (longitude, latitude) · " +
-              result.points.map(p => p.coordinates.join(", ")).join(" / ");
+              result.points.map(p => p.coordinates.map(value => formatCoordinate(value, false)).join(", ")).join(" / ");
           }
         } catch (error) {
           if (stamp !== calculationSequence) return;

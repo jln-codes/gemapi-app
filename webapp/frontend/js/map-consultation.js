@@ -44,6 +44,7 @@
     const navigationSubscriptions = [];
     const highlight = L.layerGroup().addTo(map);
     let identity, preferenceKey, active, photoUrl, gallery = [], photoIndex, timer, ready = false;
+    const webNavigation = () => Boolean(identity && !identity.local && !field.local && !AppHeader.isStandalone(window));
     let followupNavigation;
     let selectionGeometry, selectedObject, descendants = [], revealSelection = false;
     const cancelled = () => new DOMException("Lecture annulée", "AbortError");
@@ -238,19 +239,25 @@
       read:(url,signal) => read(url,signal,{onlineOnly:true}),
       hydroUrl:() => catalogue.get("cours_eau")?.couche,
     });
+    const reportButton = toolsList.querySelector('[data-tool-action="prestation-report"]');
+    const prestationReports = PrestationReports.mount({host:main, button:reportButton,
+      request:BaseAccess.request, getContext:() => webNavigation() ? identity.context : null,
+      closeMenu:() => openTools(false), returnFocus:toolsToggle,
+      onCommand:() => openTool("prestation-report")});
+    function openReport(resource, id, trigger) {
+      const report = resource && DisorderReports.reportContext(resource,id);
+      prestationReports.open(report?.family, report?.target, trigger);
+    }
     function openTool(command) {
       openTools(false);
       if (command === "import-sig") perform(sigImport.open());
       else if (command === "offline-consultation") window.FieldTerrain?.show(toolsToggle);
       else if (command === "print-map") printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
       else if (command === "diagnostic") window.GemapiDiagnostic?.open();
-      else if (command === "prestation-report" && webNavigation()) {
-        const selection = active && {entityClass:active.famille,id:active.id};
-        EntityNavigation.openInterface(EntityNavigation.toolUrl(command,selection),identity.context);
-      }
+      else if (command === "prestation-report" && webNavigation()) openReport(active?.famille, active?.id);
     }
     for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
-      action.onclick = () => openTool(action.dataset.toolAction);
+      if (action !== reportButton) action.onclick = () => openTool(action.dataset.toolAction);
     }
 
     const createMenu=$(".create-menu"), createList=createMenu.querySelector("[role=menu]");
@@ -264,12 +271,11 @@
     function setPrivateTools(enabled) {
       for (const action of toolsList.querySelectorAll("[data-tool-action]"))
         action.disabled = !enabled ||
-          (action.dataset.toolAction === "prestation-report" && !AppHeaderController.capabilities().canAccessData);
+          (action === reportButton && !webNavigation());
     }
     setPrivateTools(false);
     document.addEventListener("gemapi-dev:header-capabilities", () => {
-      const report = toolsList.querySelector('[data-tool-action="prestation-report"]');
-      report.disabled = !webNavigation() || !AppHeaderController.capabilities().canAccessData;
+      reportButton.disabled = !webNavigation();
     });
     function openTools(open) {
       toolsList.hidden = !open; toolsToggle.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus();
@@ -572,7 +578,7 @@
       history.replaceState(history.state,"",url);
     }
     $("#open-interface-settings").disabled = false;
-    const webNavigation = () => Boolean(identity && !identity.local && !field.local && !AppHeader.isStandalone(window));
+
     map.on("moveend",() => { refresh(); syncUrl(); });
     $(".view-switcher").addEventListener("click",event => {
       if (!webNavigation()) { event.preventDefault(); return; }
@@ -603,13 +609,12 @@
         }
       })());
     });
-    function openBase(selection, report = false) {
+    function openBase(selection) {
       const target = new URL("/base",location.origin);
       if (selection) {
         target.searchParams.set("entity",selection.resource);
         target.searchParams.set("id",selection.item.id);
       }
-      if (report) target.searchParams.set("report","1");
       if (webNavigation()) EntityNavigation.openInterface(target.href,identity.context);
     }
     function fit(box) {
@@ -974,9 +979,11 @@
         for (const f of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(f);
       },transfer);
       const reportTarget = DisorderReports.reportContext(key,id);
-      if (reportTarget && webNavigation() && $(".app-header")?.dataset.canAccessData !== "false") {
-        view.operations.append(command("secondary","Éditer un rapport", () => openBase({resource:key,item:{id}},true)));
-      } else if (reportTarget?.family === "desordres" && webNavigation()) {
+      if (reportTarget && webNavigation()) {
+        const open = command("secondary","Éditer un rapport", () => openReport(key,id,open));
+        view.operations.append(open);
+      }
+      if (reportTarget?.family === "desordres" && webNavigation() && !AppHeaderController.capabilities().canAccessData) {
         const direct = key === "desordres";
         const report = command("secondary",direct ? "Fiche PDF" : "Catalogue des désordres…",
           () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));
@@ -1128,7 +1135,7 @@
       resetTerritories();
       catalogue.clear(); syncLegend(); loadTerritoryPreferences(); results.replaceChildren(); form.reset();
       form.elements.family.options.length = 1; searchCommunes.clear(); communes.clear(); searchCount();
-      proximity?.reset(); sigImport.close();
+      proximity?.reset(); sigImport.close(); prestationReports.reset(false);
       searchCommunes.clear(); searchCount(); searchPicker.open = false;
       $("#search-commune-choices").replaceChildren(); updateSearchFields();
       if (status) status.textContent = "";

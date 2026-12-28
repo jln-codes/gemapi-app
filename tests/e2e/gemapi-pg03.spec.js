@@ -254,6 +254,8 @@ test("Catégories de désordres et type Indéfini dans Base",async ({page})=>{
   const {items} = await (await loaded).json();
   expect(items.some(t=>t.id==="RefTypeDesordre:99")).toBeTruthy();
   expect(items.every(t=>t.categorie_id===group || t.id==="RefTypeDesordre:99")).toBeTruthy();
+  const picker = await openRelationPicker(type);
+  await expect(picker.getByRole("searchbox")).toBeVisible();
   await type.selectOption("RefTypeDesordre:99");
   await action(form,"Enregistrer").click();
   await expect(form).toHaveCount(0,{timeout:15000});
@@ -419,7 +421,7 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
   await baseGroup.locator("summary").click();
   const popup = context.waitForEvent("page");
-  await baseGroup.getByRole("button",{name:"Équipement de mesure sur Carte",exact:true}).click();
+  await baseGroup.getByRole("button",{name:"Équipement de mesure",exact:true}).click();
   page = await popup;
   await page.waitForURL(url=>url.pathname==="/carte");
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");

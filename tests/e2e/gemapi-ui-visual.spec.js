@@ -129,6 +129,9 @@ test("PWA · barre compacte en portrait et paysage", async ({ page, context, bas
       await expect(command).toBeVisible();
       boxes.push(await command.boundingBox());
     }
+    expect(boxes[0].x).toBeLessThan(12);
+    const last = boxes.at(-1);
+    expect(width - last.x - last.width).toBeLessThan(8);
     for (const [index, box] of boxes.entries()) {
       expect(box.width).toBeGreaterThanOrEqual(44);
       expect(box.height).toBeGreaterThanOrEqual(44);
@@ -138,7 +141,7 @@ test("PWA · barre compacte en portrait et paysage", async ({ page, context, bas
         const previous = boxes[index - 1];
         const gap = box.x - previous.x - previous.width;
         expect(gap).toBeGreaterThanOrEqual(-1);
-        expect(gap).toBeLessThan(12);
+        if (index !== 2) expect(gap).toBeLessThan(12);
       }
     }
     await shot(header, info, `pwa-navigation-${width}`);
@@ -188,6 +191,11 @@ for (const terrain of [false, true]) {
       }
       await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
       const editor = page.locator(mapEdit);
+      if (terrain) {
+        const geometry = editor.locator("[data-section=geometry]");
+        await expect(geometry.getByRole("button", { name: "Redessiner", exact: true })).toBeVisible();
+        await shot(geometry, info, "pwa-digue-dessin");
+      }
       for (const mode of ["X/Y", "Lat/Lon"]) {
         await editor.getByText(mode, { exact: true }).click();
         await expect(editor.getByRole("button", { name: "Confirmer les coordonnées" })).toBeVisible();
@@ -241,6 +249,8 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   const edit = page.locator("#base-edit");
   await expect(edit.locator("[data-entity-form]")).toBeVisible();
   await layout(edit);
+  await expect(edit.getByRole("link", { name: /Voir dans Base/ })).toHaveCount(0);
+  await expect(edit.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
   await shot(edit, info, "base-digue-edition");
   await record(page, "base", "digues", id);
   await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
@@ -248,5 +258,54 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   await expect(edit.locator("[data-entity-form]")).toBeVisible();
   await edit.locator("[name=date_debut]").fill("2026-12-28");
   await layout(edit);
+  const footer = edit.locator("[data-action-zone=submit]");
+  await expect(footer.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
+  const type = edit.locator("[name=type_desordre_id]");
+  await expect(type).toBeHidden();
+  const picker = await openRelationPicker(type);
+  await expect(picker.getByRole("searchbox")).toBeVisible();
+  await expect(picker.getByRole("button", { name: "Suite des choix" })).toBeVisible();
+  await shot(picker, info, "base-type-desordre");
+  await picker.locator("summary").click();
   await shot(edit, info, "base-digue-creation-contextuelle");
+});
+
+test("Carte et PWA · modales sous la barre", async ({ page, context, baseURL }, info) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await setup({ page, context, baseURL }, false);
+  async function check(dialog) {
+    await expect(dialog).toBeVisible();
+    const [bar, box] = await Promise.all([page.locator(".app-header").boundingBox(), dialog.boundingBox()]);
+    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height + 4);
+    expect(box.y + box.height).toBeLessThanOrEqual(386);
+    const scroll = await dialog.evaluate(element => [element, ...element.querySelectorAll("*")].some(
+      node => getComputedStyle(node).overflowY === "auto" && node.scrollHeight > node.clientHeight));
+    expect(scroll).toBe(true);
+  }
+  const id = await objectId(page, "digues");
+  const sheet = await record(page, "carte", "digues", id);
+  const report = page.locator("#prestation-report");
+  await sheet.getByRole("button", { name: "Éditer un rapport", exact: true }).click();
+  await expect.poll(() => context.pages().length).toBe(1);
+  await expect(report.locator(`input[value="${id}"]`).first()).toBeChecked();
+  await expect(report.locator("[data-report-count]")).toContainText(/désordre|prestation/);
+  await check(report);
+  await shot(report, info, "carte-modale-rapport");
+  await report.getByRole("button", { name: "Fermer l’éditeur" }).click();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+    navigator.storage.estimate = async () => ({ quota: 4 * 1024 ** 3, usage: 0 });
+  });
+  await page.goto("/carte");
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  const terrain = page.locator(".offline-consultation-dialog");
+  await expect(terrain.locator("#field-selection input").first()).toBeAttached();
+  await expect(terrain.locator("#offline-status")).not.toContainText("Chargement");
+  await check(terrain);
+  await shot(terrain, info, "pwa-modale-terrain");
+  await page.locator("#close-offline-consultation-modal").click();
+  await page.locator("#open-interface-settings").click();
+  const settings = page.locator("#interface-settings");
+  await check(settings);
+  await shot(settings, info, "pwa-modale-parametres");
 });

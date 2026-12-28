@@ -76,7 +76,6 @@
           "Emprise facultative. Pour la dessiner, utiliser Carte.";
         (view.sections.get("geometry") || view.readGeometry).append(notice);
       }
-      if (id) view.navigation.append(api.compareLink(key, id));
       const gallery = PhotoCollection.create(api, view.media, key, record, held, () => {current.dirty = true;});
       const follow = BusinessEditing.firstObservation({api,view,key,held,creationId,observationSpec,
         changed:()=>{current.dirty=true;},live:isCurrent});

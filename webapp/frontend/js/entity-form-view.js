@@ -192,9 +192,10 @@
       initial.set(field.name, input.value);
       if (field.reference) {
         const patrimonial = api.capabilities.has(field.reference);
+        const integrated = patrimonial || (family === "desordres" && field.name === "type_desordre_id");
         const label = view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label;
         api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
-          live, report, undefined, {...options, searchable:patrimonial, proximity:patrimonial, integrated:patrimonial,label});
+          live, report, undefined, {...options, searchable:integrated, proximity:patrimonial, integrated,label});
       }
     }
     return initial;

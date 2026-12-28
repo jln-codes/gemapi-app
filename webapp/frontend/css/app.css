@@ -4334,20 +4334,16 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 
   .territoire-modal {
     align-items: flex-start;
-    padding: 0.5rem;
+    padding-inline: .5rem;
   }
 
   .territoire-dialog {
     gap: 0.55rem;
-    max-height: calc(100vh - 1rem);
-    max-block-size: calc(100dvh - 1rem);
   }
 
   .observation-create-dialog,
   .photo-editor-dialog {
     gap: 0.55rem;
-    max-block-size: calc(100dvh - 1rem);
-    max-height: calc(100vh - 1rem);
     padding: 0.75rem;
   }
 
@@ -5017,7 +5013,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .app-header[data-runtime="standalone"] .app-navigation-viewport { overflow: visible; }
 .app-header[data-runtime="standalone"] .main-navigation { min-width: 0; gap: .125rem; }
 .app-header[data-runtime="standalone"] .main-navigation .menu-button { padding-inline: .375rem; }
-.app-header[data-runtime="standalone"] .header-actions { margin: 0; gap: 0; }
+.app-header[data-runtime="standalone"] .header-actions { margin-inline-start: auto; gap: 0; }
 
 @media (max-width: 960px) {
   .map-page main:has(.app-header[data-runtime="standalone"]):has(#ai-panel:not([hidden])) {

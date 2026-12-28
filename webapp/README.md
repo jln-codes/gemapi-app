@@ -65,7 +65,9 @@ Transférer, Reclasser et Rapports rejoignent l’espace métier de la fiche.
 Un seul formulaire principal porte `data-entity-form`. Lorsqu’il est
 applicable, le bloc géométrique porte ses commandes dans un seul
 `data-geometry-toolbar`. L’effacement du dessin reste dans ce bloc, la
-suppression de l’objet dans la zone destructive. `RelationSelector` réunit
+suppression de l’objet dans la zone destructive. Les coordonnées affichées
+utilisent une décimale en X/Y et six en longitude et latitude. La saisie
+conserve les valeurs sources des axes laissés à leur valeur d’affichage. `RelationSelector` réunit
 recherche, pagination et, en PWA, proximité GPS dans le choix du rattachement.
 Le contrôle conserve la valeur sélectionnée jusqu’à un choix explicite.
 
@@ -107,7 +109,7 @@ emploient le fond local PLAN.IGN lorsque le service répond.
 
 ### Navigation et commandes Web
 
-Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte, Éditer un rapport, Préparer un dossier terrain et Diagnostic selon les habilitations. Import, carte et terrain s'ouvrent dans Carte, rapports dans Base. Le canal interpages et les fenêtres nommées réutilisent l'onglet existant et conservent le contexte de la fiche consultée. Les formulaires en cours bloquent les changements de fiche reçus. La PWA conserve Dossier terrain et les commandes de collecte.
+Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte et Éditer un rapport. Diagnostic est disponible selon les habilitations. Import et impression s’ouvrent dans Carte. La modale commune de rapport s’ouvre dans l’interface courante et présélectionne le patrimoine consulté. Le canal interpages et les fenêtres nommées réutilisent l’onglet existant pour les commandes nécessitant l’autre interface. Les formulaires en cours bloquent les changements de fiche reçus. La PWA ouvre le dossier depuis Terrain et conserve les commandes de collecte.
 
 Le constructeur d'adresse `EntityNavigation.automaticUrl` utilise le mode `position` dans Carte (latitude, longitude et zoom) et `minimal` dans Base. Le mode alternatif `object` reste disponible techniquement ; les liens explicites contenant un objet, une création, un rapport ou une commande restent interprétés par le même mécanisme. Les valeurs d'URL et la réutilisation des onglets sont des comportements par défaut sans préférence visible dans les paramètres.
 

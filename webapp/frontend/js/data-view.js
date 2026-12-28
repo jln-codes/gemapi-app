@@ -107,7 +107,7 @@
     if (children.length) {
       const group = EntityFormView.contextualCreations(document,children.map(child => {
         const inBase = ["desordres","troncons_virtuels","prestations"].includes(child.family);
-        return {label: EntityFormView.familyLabel(child.family) + (inBase ? "" : " sur Carte"),
+        return {label: EntityFormView.familyLabel(child.family),
           run: () => inBase ? createRelated(child.family,{[child.field]:id},item.title) : locate(key,id,child.family)};
       }));
       view.creations.append(group);
@@ -269,7 +269,7 @@
     tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open && qgisDownload) void checkQgisDownload(); }},
   },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);}});
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
-  const prestationReports = window.PrestationReports?.mount({dialog:$("#prestation-report"),
+  const prestationReports = window.PrestationReports?.mount({host:$("main"),
     button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
     closeMenu:() => navigation.close("tools"),returnFocus:toolsButton,onCommand:openReport});
   function openReport() {

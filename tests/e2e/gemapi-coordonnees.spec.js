@@ -84,11 +84,20 @@ test("Point X/Y du schéma, confirmation identique sans réécriture, longitude 
       .getByText("X (EPSG:" + srid + ")", { exact: true })
       .first(),
   ).toBeVisible();
-  expect(Number(await input(page, "start_1").inputValue())).toBeCloseTo(control.xy[0], 3);
-  expect(Number(await input(page, "start_2").inputValue())).toBeCloseTo(control.xy[1], 3);
+  for (const [axis, expected] of control.xy.entries()) {
+    const value = await input(page, `start_${axis + 1}`).inputValue();
+    expect(value).toMatch(/^-?\d+\.\d$/);
+    expect(Math.abs(Number(value) - expected)).toBeLessThan(0.051);
+  }
   const x = await input(page, "start_1").inputValue();
   await input(page, "start_1").fill("1700010");
   await input(page, "start_1").fill(x);
+  await confirm(page).click();
+  await mode(page, "lonlat").check();
+  const longitude = await input(page, "start_1").inputValue();
+  expect(longitude).toMatch(/^-?\d+\.\d{6}$/);
+  await input(page, "start_1").fill("0");
+  await input(page, "start_1").fill(longitude);
   await confirm(page).click();
   await form(page).locator("[name=designation]").fill("Attribut uniquement");
   expect(requests).toHaveLength(0);
@@ -161,9 +170,10 @@ for (const role of ["lecteur", "prestataire", "gestion"])
       await page.locator("#map-read-detail").getByRole("button",{name:"Modifier",exact:true}).click();
       await form(page).getByText("Coordonnées du dessin",{exact:true}).click();
       const coordinates = form(page).locator("[data-spatial-read]");
-      await expect(coordinates).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
+      await expect(coordinates).toContainText("X : 700000.0 · Y : 6989055.0 (EPSG:2154)");
       await expect(coordinates).toContainText("Position — longitude (EPSG:4326)");
       await expect(coordinates).toContainText("Position — latitude (EPSG:4326)");
+      await expect(coordinates.locator("dd").first()).toHaveText("3.000000");
     }
     expect(mutations).toHaveLength(0);
   });
@@ -258,7 +268,7 @@ test("Carte hors réseau, lecture projetée et reprise de la saisie numérique",
     await page.locator("#map-read-detail").getByRole("button", { name: "Modifier", exact: true }).click();
     const local = form(page);
     await local.getByText("Coordonnées du dessin",{exact:true}).click();
-    await expect(local.locator("[data-spatial-read]")).toContainText("X : 700000.000 · Y : 6989055.007 (EPSG:2154)");
+    await expect(local.locator("[data-spatial-read]")).toContainText("X : 700000.0 · Y : 6989055.0 (EPSG:2154)");
     await local.locator("[type=radio][value=xy]").check();
     await local.locator("[name=coordinate_start_1]").fill("700012.5");
     await expect(page.locator("#field-state")).toContainText("Brouillon conservé");
