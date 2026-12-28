@@ -67,7 +67,7 @@ function inspect(panel) {
   function remember() {
     for(const el of [document.scrollingElement,...nodes()]) if(el) offsets.set(el,[el.scrollLeft,el.scrollTop]);
   }
-  function expand() {
+  function expand(isolate = false) {
     const width=box(panel).width;
     const constraints=new Set([panel]);
     for(const el of targets()) for(let p=el.parentElement; p && panel.contains(p);p=p.parentElement) {
@@ -89,7 +89,14 @@ function inspect(panel) {
     }
     for(const [k,v] of Object.entries({position:"absolute",inset:"0 auto auto 0",width:width+"px",
       "box-sizing":"border-box","max-width":"none","z-index":"2147483647"})) set(panel,k,v);
-    for(let p=panel.parentElement;p;p=p.parentElement) if(clips(p)) set(p,"overflow","visible");
+    for (let child=panel, parent=panel.parentElement; parent; child=parent, parent=parent.parentElement) {
+      if (clips(parent)) set(parent,"overflow","visible");
+      if (isolate) {
+        for (const sibling of parent.children) {
+          if (sibling !== child && visible(sibling)) set(sibling,"opacity","0");
+        }
+      }
+    }
     for(const el of nodes()) if(visible(el) && ["sticky","fixed"].includes(getComputedStyle(el).position)) set(el,"position","static");
     return {width:box(panel).width,height:box(panel).height,top:box(panel).top};
   }
@@ -97,6 +104,28 @@ function inspect(panel) {
     for(const [el,style] of original) if(style===null) el.removeAttribute("style");else el.setAttribute("style",style);
     original.clear();
     for(const [el,[x,y]] of offsets) el.scrollTo(x,y);
+  }
+  function screenshotBounds(integral) {
+    const rect = box(panel);
+    if (integral) {
+      const x = Math.floor(rect.left + scrollX), y = Math.floor(rect.top + scrollY);
+      return {x,y,width:Math.ceil(rect.right + scrollX)-x,height:Math.ceil(rect.bottom + scrollY)-y};
+    }
+    let left = Math.max(0,rect.left), top = Math.max(0,rect.top);
+    let right = Math.min(innerWidth,rect.right), bottom = Math.min(innerHeight,rect.bottom);
+    for (let ancestor=panel.parentElement; ancestor; ancestor=ancestor.parentElement) {
+      const bounds = box(ancestor), css = getComputedStyle(ancestor);
+      if (css.overflowX !== "visible") {
+        left = Math.max(left,bounds.left + ancestor.clientLeft);
+        right = Math.min(right,bounds.left + ancestor.clientLeft + ancestor.clientWidth);
+      }
+      if (css.overflowY !== "visible") {
+        top = Math.max(top,bounds.top + ancestor.clientTop);
+        bottom = Math.min(bottom,bounds.top + ancestor.clientTop + ancestor.clientHeight);
+      }
+    }
+    const x = Math.ceil(left), y = Math.ceil(top);
+    return {x,y,width:Math.floor(right)-x,height:Math.floor(bottom)-y};
   }
   const zone = id => scrollers().find(el=>number(el)===id);
   function move({id,top}) {
@@ -119,7 +148,7 @@ function inspect(panel) {
     }
   }
   remember();
-  return {measurements,scan,expand,restore,move,reveal,
+  return {measurements,scan,expand,restore,move,reveal,screenshotBounds,
     frame:()=>({width:box(panel).width,height:box(panel).height}),
     zones:()=>scrollers().map(el=>({id:number(el),label:el.id || el.className,tag:el.localName,height:el.clientHeight,contentHeight:el.scrollHeight})),
     positions:()=>scrollers().map(el=>[number(el),el.scrollTop])};
@@ -231,4 +260,41 @@ async function capture(page,root,folder,mode,settle) {
     await api.dispose();
   }
 }
-module.exports={capture};
+// Aperçu à la taille native et vue de tout le contenu défilant, sans parcours de couverture.
+async function capturePanel(page, panel) {
+  const options = {animations:"disabled", caret:"hide", scale:"css"};
+  const api = await panel.evaluateHandle(inspect);
+  const viewport = page.viewportSize();
+  let tallerViewport = false;
+  try {
+    const clip = await api.evaluate(state => state.screenshotBounds(false));
+    if (clip.width <= 0 || clip.height <= 0) throw Error("Fiche hors du cadre visible.");
+    const preview = await page.screenshot({...options, clip});
+    const needsFull = await api.evaluate((state, clip) => state.zones().length ||
+      state.frame().height > clip.height + 2 || state.frame().width > clip.width + 2, clip);
+    if (!needsFull) return {preview};
+    await api.evaluate(state => state.expand(true));
+    const expanded = await api.evaluate(state => state.screenshotBounds(true));
+    // Une capture Chromium au-delà de la fenêtre peut simuler la largeur du
+    // rectangle capturé et déclencher la redirection responsive de Base.
+    const height = Math.max(viewport.height, expanded.y + expanded.height);
+    if (height !== viewport.height) {
+      await page.setViewportSize({...viewport,height});
+      tallerViewport = true;
+    }
+    await page.evaluate(() => window.scrollTo(0,0));
+    const fullClip = await api.evaluate(state => state.screenshotBounds(true));
+    if (fullClip.x < 0 || fullClip.y < 0 || fullClip.x + fullClip.width > viewport.width ||
+        fullClip.y + fullClip.height > height) throw Error("Fiche intégrale hors du cadre de capture.");
+    const full = await page.screenshot({...options, clip:fullClip});
+    if (full.readUInt32BE(16) !== fullClip.width || full.readUInt32BE(20) !== fullClip.height)
+      throw Error("Le navigateur a tronqué la capture intégrale.");
+    return {preview, full};
+  } finally {
+    if (tallerViewport) await page.setViewportSize(viewport);
+    await api.evaluate(state => state.restore());
+    await api.dispose();
+  }
+}
+
+module.exports={capture,capturePanel};

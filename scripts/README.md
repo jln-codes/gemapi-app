@@ -68,10 +68,60 @@ Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/fo
 | `form-snapshots/inventaire.cjs` | `--url`, `--output`, `--width`, `--height` et, pour cibler une famille, `--family prestations`. Lit les capacités du modèle PostgreSQL actif et examine les créations permises et l’édition d’un objet représentatif, archives comprises. Produit les PNG, `inventaire.json` et `index.html`. Renvoie un échec en cas d’anomalie de couverture ou de requête interdite. |
 | `form-snapshots/probe.cjs` | `node scripts/form-snapshots/probe.cjs --url http://127.0.0.1:8081`. Ouvre puis ferme une session de démonstration et affiche en JSON les capacités de création et d’édition du compte. Accepte aussi les dimensions de fenêtre. |
 | `form-snapshots/indexer.py` | `python3 scripts/form-snapshots/indexer.py audits/formulaires-revue`. Relit le manifeste et les PNG, vérifie leurs dimensions, régénère uniquement l’index HTML de la campagne. Requiert Pillow. |
-| `form-snapshots/session.cjs` | Module partagé. Analyse les options, crée la destination, ouvre Chromium avec le Service Worker bloqué. Restreint les requêtes à l’origine et aux méthodes de lecture, avec exception pour les POST de session. |
+| `form-snapshots/session.cjs` | Module partagé. Analyse les options, crée la destination, ouvre Chromium avec le Service Worker bloqué. Restreint les requêtes à l’origine et aux méthodes de lecture, avec exception pour les POST de session et le calcul des statistiques Base en lecture seule. |
 | `form-snapshots/coverage.cjs` | Module Playwright appelé par l’inventaire. Observe les zones imbriquées, y compris le texte multiligne et les listes visibles sur plusieurs lignes, puis les champs et sections, relève leur couverture et produit les vues successives et le PNG intégral à largeur native. Restaure les sections, styles, défilements et la fenêtre après chaque formulaire. |
 
 Les images et le manifeste reflètent les données visibles par le compte de démonstration. La capture n’enregistre aucun formulaire. Pour un mode indisponible ou une famille sans objet d’exemple, consulter la note correspondante dans l’index.
+
+
+### Catalogue graphique à la demande
+
+Depuis la racine du dépôt, utiliser le lanceur [montagny.py](form-snapshots/montagny.py)
+avec l’environnement Python de développement et les prérequis locaux des tests
+intégrés (PostgreSQL/PostGIS, dépendances de la webapp, Node et Chromium Playwright).
+Le lanceur prépare Montagny dans une base jetable, démarre la webapp sur un port
+de boucle locale et libère ces ressources à la fin. Il appelle le générateur
+[catalogue.cjs](form-snapshots/catalogue.cjs), configuré par
+[catalogue.config.cjs](form-snapshots/catalogue.config.cjs). Le navigateur ouvre
+les fiches sans enregistrer les formulaires. Installer la locale Linux
+`fr_FR.UTF-8` pour garantir les contrôles natifs en français.
+
+Pour une recette générale, générer le catalogue complet, puis ouvrir son
+`index.html`. Les déclinaisons applicables apparaissent côte à côte et chaque
+famille conserve ses témoins communs. Les PNG s’ouvrent à leur taille originale.
+Les fiches défilantes disposent d’une vue intégrale en complément de l’aperçu.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires
+```
+
+Combiner les filtres `--family`, `--mode` et `--interface` pour une
+génération ciblée. Ajouter `--update` pour corriger les captures correspondantes
+dans une campagne existante en préservant les témoins et les PNG hors sélection.
+Le lanceur peut rouvrir Montagny sur un nouveau port de boucle locale. En cas
+d’utilisation directe de `catalogue.cjs --url` avec une démonstration locale
+fictive et le compte Patrimoine prérempli, l’origine doit rester identique.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires --update --family desordres --mode edition --interface pwa-paysage
+python3 scripts/form-snapshots/indexer.py audits/catalogue-formulaires --catalogue
+```
+
+Modes : `creation`, `consultation`, `edition`. Interfaces : `base`, `carte`,
+`pwa-portrait` (390 × 844) et `pwa-paysage` (844 × 390). Les fenêtres
+Desktop utilisent 1440 × 1000 par défaut, réglables par `--width` et
+`--height`. Le catalogue ignore les configurations qui ne disposent pas
+du parcours demandé. Les objets témoins manquants et les erreurs de
+capture figurent dans `catalogue.json` et dans l’index. L’indexeur peut
+réassembler le HTML sans ouvrir Chromium. Le manifeste enregistre le SHA Git du
+dépôt, la date et la présence de modifications locales pour chaque génération.
+Une capture conservée garde sa propre provenance après une mise à jour ciblée.
+Pour rattacher la validation à une révision exacte, lancer depuis une copie
+propre contenant les sources de la webapp servie.
+
+Le catalogue et ses captures restent hors Git dans `audits/`. Il ne
+contient pas la section Navigation PWA. Les références Playwright sont
+un jeu distinct de cas représentatifs approuvés pour la non-régression.
 
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 911 installe une base neuve.
 

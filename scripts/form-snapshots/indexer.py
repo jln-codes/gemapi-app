@@ -115,10 +115,115 @@ def render_playwright(root, captures, title, archive=None, report=None):
     print(f"{len(images)} images · {index}")
 
 
+CATALOGUE_MODES = {"creation": "Création", "consultation": "Consultation", "edition": "Édition"}
+CATALOGUE_INTERFACES = {
+    "base": "Base Desktop",
+    "carte": "Carte Desktop",
+    "pwa-portrait": "PWA portrait",
+    "pwa-paysage": "PWA paysage",
+}
+
+
+def catalogue_file(root, image):
+    file = image["file"]
+    if not (root / file).resolve().is_relative_to(root / "captures"):
+        raise ValueError(f"Capture hors de la campagne : {file}")
+    return escape(file, quote=True)
+
+
+def generation_label(generation):
+    if not generation:
+        return "Révision de capture non consignée"
+    revision = generation["revision"]
+    date = generation["date"]
+    dirty = " · modifications locales" if generation["dirty"] else ""
+    return f"Git {revision} · {date}{dirty}"
+
+
+def render_catalogue(root):
+    data = json.loads((root / "catalogue.json").read_text(encoding="utf-8"))
+    problems = {}
+    for note in data["notes"] + data["errors"]:
+        problems.setdefault(note["family"], []).append(note)
+    group_rows = {}
+    for family in data["families"]:
+        if family["cells"] or family["key"] in problems:
+            group_rows.setdefault(family["group"], []).append(family)
+    title = "Catalogue graphique des formulaires"
+    rendered = [HEADER.replace("Formulaires de Carte", title), """
+<style>
+.catalogue-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:1rem}
+.catalogue-grid>section{min-width:0;overflow-wrap:anywhere;padding:.75rem;background:white;border:1px solid #ccd7d0}
+.catalogue-grid figure{margin:.5rem 0}.catalogue-grid img{max-height:42rem;object-fit:contain;object-position:top left}
+.catalogue-nav{columns:initial;display:flex;flex-wrap:wrap;gap:.45rem 1rem}
+</style>
+<p>Choisir une famille. Cliquer sur une capture pour l’ouvrir à sa taille originale.</p>
+"""]
+    if generation := data.get("generation"):
+        rendered.append(f'<p>Dernière génération · {escape(generation_label(generation))}</p>')
+    rendered.append('<nav aria-label="Familles métier">')
+    for group, rows in group_rows.items():
+        rendered.append(f'<h3>{escape(group)}</h3><ul class="catalogue-nav">')
+        for row in rows:
+            rendered.append(f'<li><a href="#{escape(row["key"])}">{escape(row["label"])}</a></li>')
+        rendered.append("</ul>")
+    rendered.append("</nav>")
+    if not group_rows:
+        rendered.append("<p>Aucune configuration disponible pour cette sélection.</p>")
+    if data["blocked"]:
+        rendered.append(f'<p class="note">{len(data["blocked"])} requête(s) bloquée(s). '
+                        'Consulter le manifeste de campagne.</p>')
+    total = 0
+    for group, rows in group_rows.items():
+        rendered.append(f'<section><h2>{escape(group)}</h2>')
+        for row in rows:
+            label = escape(row["label"])
+            rendered.append(f'<article id="{escape(row["key"])}"><h2>{label}</h2>')
+            if witness := row.get("witness"):
+                rendered.append(f'<p>Témoin de consultation et d’édition : {escape(witness["libelle"])}</p>')
+            for mode, mode_label in CATALOGUE_MODES.items():
+                cells = [(label, row["cells"][mode + ":" + interface])
+                         for interface, label in CATALOGUE_INTERFACES.items()
+                         if mode + ":" + interface in row["cells"]]
+                if not cells:
+                    continue
+                rendered.append(f'<h3>{mode_label}</h3><div class="catalogue-grid">')
+                for interface_label, cell in cells:
+                    total += 1
+                    width, height = (cell["viewport"][axis] for axis in ("width", "height"))
+                    preview = cell["preview"]
+                    catalogue_file(root, preview)
+                    rendered.append(f'<section><h4>{interface_label}</h4>')
+                    if mode == "creation" and (parent := cell.get("witness")):
+                        rendered.append(f'<small>Rattachement : {escape(parent["libelle"])}</small>')
+                    rendered.append(figure(root, preview, row["label"], mode_label,
+                                           f"Fenêtre {width} × {height}"))
+                    rendered.append(f'<p><small>{escape(generation_label(cell.get("generation")))}</small></p>')
+                    if limit := cell.get("captureLimit"):
+                        rendered.append(f'<p class="note">{escape(limit)}</p>')
+                    if full := cell.get("full"):
+                        url = catalogue_file(root, full)
+                        rendered.append(f'<a href="{url}">Ouvrir la fiche intégrale</a>')
+                    rendered.append("</section>")
+                rendered.append("</div>")
+            for problem in problems.get(row["key"], []):
+                mode = CATALOGUE_MODES[problem["mode"]]
+                interface_label = CATALOGUE_INTERFACES[problem["interface"]]
+                rendered.append(f'<p class="note">{mode} · {interface_label} · {escape(problem["message"])}</p>')
+            rendered.append('<a href="#debut">Retour aux familles</a></article>')
+        rendered.append("</section>")
+    rendered.append("</main></html>")
+    index = root / "index.html"
+    index.write_text("\n".join(rendered), encoding="utf-8")
+    print(f"{total} déclinaisons · {index}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Indexer une campagne de capture des formulaires.")
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--playwright", type=Path, metavar="DOSSIER",
+    formats = parser.add_mutually_exclusive_group()
+    formats.add_argument("--catalogue", action="store_true", help="indexer le manifeste catalogue.json")
+    formats.add_argument("--playwright", type=Path, metavar="DOSSIER",
                         help="dossier de PNG déjà produits, relatif à la campagne")
     parser.add_argument("--title", default="Revue graphique Playwright")
     parser.add_argument("--archive", type=Path, metavar="FICHIER.zip")
@@ -138,6 +243,9 @@ def main():
         return
     if args.archive or args.report:
         parser.error("--archive et --report exigent --playwright.")
+    if args.catalogue:
+        render_catalogue(root)
+        return
     data = json.loads((root / "inventaire.json").read_text(encoding="utf-8"))
     rows = sorted(data["results"], key=lambda row: row["name"].casefold())
     modes = [row[kind] for row in rows for kind in KINDS if kind in row]
