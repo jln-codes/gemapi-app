@@ -93,11 +93,12 @@ async function layout(sheet) {
 }
 
 async function shot(target, info, name) {
+  name = name.replaceAll("_", "-");
   const page = target.page();
   if (!await page.locator("#qualification-visuelle").count()) {
     await page.addStyleTag({ content: `
       * { font-family: "DejaVu Sans", sans-serif !important; }
-      .leaflet-container, [data-pwa-connection] { visibility: hidden !important; }
+      .leaflet-container, .terrain-sheet__map-note, [data-pwa-connection] { visibility: hidden !important; }
     ` }).then(style => style.evaluate(el => { el.id = "qualification-visuelle"; }));
   }
   await page.evaluate(() => document.fonts.ready);
@@ -231,9 +232,11 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   const sheet = await record(page, "base", "digues", id);
   await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
   await layout(sheet);
-  await shot(sheet, info, "base-digue-repliee");
-  await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
-  await shot(sheet, info, "base-digue-depliee");
+  await shot(sheet.locator("[data-action-zone=operations]"), info, "base-digue-operations");
+  const contextual = sheet.locator("[data-section=create-children]");
+  await shot(contextual, info, "base-digue-repliee");
+  await contextual.locator("summary").click();
+  await shot(contextual, info, "base-digue-depliee");
   await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
   const edit = page.locator("#base-edit");
   await expect(edit.locator("[data-entity-form]")).toBeVisible();

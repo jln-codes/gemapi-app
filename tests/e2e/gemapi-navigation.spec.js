@@ -181,7 +181,7 @@ test("Deux onglets synchronisent la consultation dans les deux sens", async ({pa
 
 test.describe("Intégrations", () => {
   test.use({hasTouch:true, viewport:{width:1440,height:1000}});
-  test("menu Web commun, assistant existant et commande directe PWA", async ({page, baseURL}, info) => {
+  test("menu Web commun, assistant Web et commande masquée en PWA", async ({page, baseURL}, info) => {
     await page.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
     let chats = 0;
     await page.route("**/api/ai/chat", route => {
