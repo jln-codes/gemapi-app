@@ -29,6 +29,7 @@ def wait_ready(server, origin):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, help="Dossier du catalogue sous audits/")
+    parser.add_argument("--basemap-url", help="Origine HTTP du service cartographique local de recette")
     parser.add_argument("--family", help="Identifiant de la famille")
     parser.add_argument("--mode", choices=("creation", "consultation", "edition"))
     parser.add_argument("--interface", choices=("base", "carte", "pwa-portrait", "pwa-paysage"))
@@ -36,9 +37,9 @@ def main():
     args = parser.parse_args()
     output = Path(args.output).absolute()
     options = ["--output", str(output)]
-    for name in ("family", "mode", "interface"):
+    for name in ("family", "mode", "interface", "basemap_url"):
         if (value := getattr(args, name)) is not None:
-            options.extend(("--" + name, value))
+            options.extend(("--" + name.replace("_", "-"), value))
     if args.update:
         options.append("--update")
 

@@ -4,6 +4,8 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const { options, newDirectory, withDemo } = require("./session.cjs");
 const { pick } = require("./witness.cjs");
 const { capturePanel } = require("./coverage.cjs");
+const { waitForMapPreviews } = require("./map-preview.cjs");
+const { openCatalogue, outsideSelection } = require("./catalogue-storage.cjs");
 const browserConfig = require("./catalogue.config.cjs");
 
 const modes = ["creation", "consultation", "edition"];
@@ -22,20 +24,6 @@ function recordUrl(origin, route, family, id, child) {
   const url = new URL("/" + route, origin);
   url.search = new URLSearchParams({ entity:family, id, ...(child ? { create:child } : {}) });
   return url.href;
-}
-
-function captureDirectory(root) {
-  const directory = path.join(root, "captures");
-  if (!fs.existsSync(directory)) fs.mkdirSync(directory);
-  if (!fs.lstatSync(directory).isDirectory()) throw Error("Répertoire de captures indirect.");
-  return directory;
-}
-
-function atomicWrite(target, value) {
-  const temp = target + "." + process.pid + ".tmp";
-  fs.writeFileSync(temp, value, { flag:"wx" });
-  try { fs.renameSync(temp, target); }
-  finally { if (fs.existsSync(temp)) fs.unlinkSync(temp); }
 }
 
 async function settle(page, panel) {
@@ -178,19 +166,17 @@ function applicable(row, mode, interfaceName) {
   return mode !== "edition" || row.edition;
 }
 
-async function generate(config, manifest, directory, save) {
+async function generate(config, manifest, storage) {
   for (const interfaceName of interfaces.filter(name => !config.interface || name === config.interface)) {
     const viewport = viewportFor(interfaceName,config.viewport);
     await withDemo({...config, viewport, standalone:interfaceName.startsWith("pwa-"), browserConfig},async (page, blocked) => {
-      if (interfaceName === (config.interface || interfaces[0])) {
-        await discover(page,config,manifest);
-        save();
-      }
+      if (interfaceName === (config.interface || interfaces[0])) await discover(page,config,manifest);
       for (const row of manifest.families.filter(row => !config.family || row.key === config.family)) {
         for (const mode of modes.filter(mode => !config.mode || mode === config.mode)) {
           const key = mode + ":" + interfaceName;
           if (!applicable(row,mode,interfaceName)) {
-            delete row.cells[key];
+            if (row.cells[key]) manifest.notes.push({family:row.key, mode, interface:interfaceName,
+              message:"Configuration indisponible. Dernière capture valide conservée."});
             continue;
           }
           if (mode !== "creation" && !row.witness) {
@@ -200,27 +186,17 @@ async function generate(config, manifest, directory, save) {
           try {
             const panel = await openCell(page,config.origin,row,mode,interfaceName);
             if (!panel) {
-              delete row.cells[key];
+              manifest.notes.push({family:row.key, mode, interface:interfaceName,
+                message:row.cells[key] ? "Fiche indisponible. Dernière capture valide conservée." : "Fiche indisponible."});
               continue;
             }
             await settle(page,panel);
-            const {preview,full} = await capturePanel(page,panel);
-            function image(buffer,suffix) {
-              const name = `${row.key}-${mode}-${interfaceName}${suffix}.png`;
-              atomicWrite(path.join(directory,name),buffer);
-              return {file:"captures/"+name, width:buffer.readUInt32BE(16), height:buffer.readUInt32BE(20)};
-            }
-            const previousFull = row.cells[key]?.full;
-            row.cells[key] = {preview:image(preview,""), ...(full ? {full:image(full,"-integrale")} : {}), viewport,
-              generation:manifest.generation,
-              witness:mode === "creation" ? row.parent || null : row.witness};
-            if (previousFull && !full) {
-              fs.rmSync(path.join(directory,`${row.key}-${mode}-${interfaceName}-integrale.png`), {force:true});
-            }
+            const images = await capturePanel(page,panel, () => waitForMapPreviews(page,panel,browserConfig));
+            storage.record(row,key,images,{viewport,generation:manifest.generation,
+              witness:mode === "creation" ? row.parent || null : row.witness});
           } catch (error) {
             manifest.errors.push({family:row.key, mode, interface:interfaceName, message:error.message.split("Call log:")[0].trim()});
           }
-          save();
           console.log(row.key, mode, interfaceName);
         }
       }
@@ -235,25 +211,33 @@ async function main() {
   if (config.mode && !modes.includes(config.mode)) throw Error("Mode inconnu : " + config.mode);
   if (config.interface && !interfaces.includes(config.interface)) throw Error("Interface inconnue : " + config.interface);
   const root = newDirectory(config.output,config.update);
-  const file = path.join(root,"catalogue.json");
-  if (config.update && !fs.lstatSync(file).isFile()) throw Error("Manifeste de campagne indirect.");
-  const manifest = config.update ? JSON.parse(fs.readFileSync(file,"utf-8"))
-    : {version:1, origin:config.origin, families:[]};
-  if (manifest.version !== 1 ||
-      (manifest.origin !== config.origin && process.env.GEMAPI_CATALOGUE_MONTAGNY !== "1"))
-    throw Error("La campagne ne correspond pas à cette origine.");
-  const outsideSelection = row => (config.family && row.family !== config.family) ||
-    (config.mode && row.mode !== config.mode) || (config.interface && row.interface !== config.interface);
-  const generation = provenance();
-  Object.assign(manifest,{ origin:config.origin, generation, updated:generation.date,
-    errors:(manifest.errors || []).filter(outsideSelection),
-    notes:(manifest.notes || []).filter(outsideSelection), blocked:[] });
-  const save = () => atomicWrite(file,JSON.stringify(manifest,null,2));
-  await generate(config,manifest,captureDirectory(root),save);
-  save();
-  const result = spawnSync("python3",[path.join(__dirname,"indexer.py"), root, "--catalogue"],{stdio:"inherit"});
-  if (result.status !== 0 || manifest.errors.some(error => !outsideSelection(error)) || manifest.blocked.length)
-    throw Error("Catalogue partiel. Consulter catalogue.json et index.html.");
+  const lock = path.join(root,".catalogue.lock");
+  fs.closeSync(fs.openSync(lock,"wx"));
+  let storage;
+  try {
+    const file = path.join(root,"catalogue.json");
+    if (config.update && !fs.lstatSync(file).isFile()) throw Error("Manifeste de campagne indirect.");
+    const manifest = config.update ? JSON.parse(fs.readFileSync(file,"utf-8"))
+      : {version:1, origin:config.origin, families:[]};
+    if (manifest.version !== 1 ||
+        (manifest.origin !== config.origin && process.env.GEMAPI_CATALOGUE_MONTAGNY !== "1"))
+      throw Error("La campagne ne correspond pas à cette origine.");
+    const preserve = row => outsideSelection(row,config);
+    const generation = provenance();
+    Object.assign(manifest,{origin:config.origin, generation, updated:generation.date,
+      errors:(manifest.errors || []).filter(preserve),
+      notes:(manifest.notes || []).filter(preserve), blocked:[]});
+    storage = openCatalogue(root,manifest,config);
+    await generate(config,manifest,storage);
+    storage.publish(() => {
+      const result = spawnSync("python3",[path.join(__dirname,"indexer.py"), root, "--catalogue"],{stdio:"inherit"});
+      if (result.status !== 0) throw Error("Index invalide. Le catalogue précédent est conservé.");
+    });
+    if (manifest.errors.some(error => !preserve(error)) || manifest.blocked.length)
+      throw Error("Certaines captures sont en échec. Consulter catalogue.json et index.html.");
+  } finally {
+    try { storage?.close(); } finally { fs.rmSync(lock); }
+  }
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

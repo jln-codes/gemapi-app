@@ -3,7 +3,9 @@ import argparse
 from hashlib import sha256
 from html import escape
 import json
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
@@ -140,8 +142,7 @@ def generation_label(generation):
     return f"Git {revision} · {date}{dirty}"
 
 
-def render_catalogue(root, selected_mode=None):
-    data = json.loads((root / "catalogue.json").read_text(encoding="utf-8"))
+def catalogue_document(root, data, selected_mode):
     modes = {selected_mode: CATALOGUE_MODES[selected_mode]} if selected_mode else CATALOGUE_MODES
     problems = {}
     for note in data["notes"] + data["errors"]:
@@ -163,8 +164,8 @@ def render_catalogue(root, selected_mode=None):
 .catalogue-grid figcaption{margin-bottom:.3rem}
 .catalogue-nav{columns:initial;display:flex;flex-wrap:wrap;gap:.45rem 1rem}
 </style>
-<p>Choisir une famille. La fiche intégrale est affichée lorsqu’elle est disponible.
-Déplier « Vue écran de référence » pour retrouver le cadrage d’origine.
+<p>Choisir une famille. La dernière fiche intégrale valide est prioritaire.
+Une vue écran sert de référence en l’absence d’intégrale.
 Cliquer sur une image pour ouvrir le PNG à sa résolution originale.</p>
 """]
     if generation := data.get("generation"):
@@ -199,8 +200,7 @@ Cliquer sur une image pour ouvrir le PNG à sa résolution originale.</p>
                 for interface_label, cell in cells:
                     total += 1
                     width, height = (cell["viewport"][axis] for axis in ("width", "height"))
-                    preview = cell["preview"]
-                    catalogue_file(root, preview)
+                    preview = cell.get("preview")
                     rendered.append(f'<section><h4>{interface_label}</h4>')
                     if mode == "creation" and (parent := cell.get("witness")):
                         rendered.append(f'<small>Rattachement : {escape(parent["libelle"])}</small>')
@@ -208,10 +208,13 @@ Cliquer sur une image pour ouvrir le PNG à sa résolution originale.</p>
                     if full := cell.get("full"):
                         catalogue_file(root, full)
                         rendered.append(figure(root, full, row["label"], mode_label, "Fiche intégrale"))
-                        rendered.append('<details><summary>Vue écran de référence</summary>')
-                        rendered.append(figure(root, preview, row["label"], mode_label, screen))
-                        rendered.append("</details>")
+                        if preview:
+                            catalogue_file(root, preview)
+                            rendered.append('<details><summary>Vue écran de référence</summary>')
+                            rendered.append(figure(root, preview, row["label"], mode_label, screen))
+                            rendered.append("</details>")
                     else:
+                        catalogue_file(root, preview)
                         rendered.append(figure(root, preview, row["label"], mode_label, screen))
                     rendered.append(f'<p><small>{escape(generation_label(cell.get("generation")))}</small></p>')
                     if limit := cell.get("captureLimit"):
@@ -225,9 +228,43 @@ Cliquer sur une image pour ouvrir le PNG à sa résolution originale.</p>
             rendered.append('<a href="#debut">Retour aux familles</a></article>')
         rendered.append("</section>")
     rendered.append("</main></html>")
-    index = root / (f"catalogue-{selected_mode}.html" if selected_mode else "index.html")
-    index.write_text("\n".join(rendered), encoding="utf-8")
-    print(f"{total} déclinaisons · {index}")
+    return "\n".join(rendered).encode("utf-8"), total
+
+
+def atomic_index_write(index, content):
+    with NamedTemporaryFile(dir=index.parent, delete=False) as temp:
+        candidate = Path(temp.name)
+        try:
+            temp.write(content)
+            temp.close()
+            os.replace(candidate, index)
+        finally:
+            candidate.unlink(missing_ok=True)
+
+
+def render_catalogue(root, selected_mode=None):
+    data = json.loads((root / "catalogue.json").read_text(encoding="utf-8"))
+    mode_indexes = {mode: root / f"catalogue-{mode}.html" for mode in CATALOGUE_MODES}
+    indexes = {selected_mode: mode_indexes[selected_mode]} if selected_mode else {
+        None: root / "index.html",
+        **{mode: index for mode, index in mode_indexes.items() if index.exists()},
+    }
+    # Préparer et vérifier tous les liens avant de remplacer les index liés au manifeste.
+    documents = [(index, *catalogue_document(root, data, mode)) for mode, index in indexes.items()]
+    previous = {index: index.read_bytes() if index.exists() else None for index in indexes.values()}
+    written = []
+    try:
+        for index, content, total in documents:
+            atomic_index_write(index, content)
+            written.append(index)
+            print(f"{total} déclinaisons · {index}")
+    except OSError:
+        for index in written:
+            if previous[index] is None:
+                index.unlink(missing_ok=True)
+            else:
+                atomic_index_write(index, previous[index])
+        raise
 
 
 def main():

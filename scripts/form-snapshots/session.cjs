@@ -10,20 +10,28 @@ function options(catalogue = false) {
     url: {type:"string", default:"http://127.0.0.1:8081"},
     output: {type:"string"}, family: {type:"string"},
     width: {type:"string", default:String(desktop.width)}, height: {type:"string", default:String(desktop.height)},
-    ...(catalogue ? {mode: {type:"string"}, interface: {type:"string"}, update: {type:"boolean"}} : {}),
+    ...(catalogue ? {"basemap-url": {type:"string"}, mode: {type:"string"}, interface: {type:"string"}, update: {type:"boolean"}} : {}),
     help: {type:"boolean", short:"h"}
   }});
   if (values.help) {
     console.log("Options : --url ORIGINE --output audits/NOUVEAU --width 1440 --height 1000 --family FAMILLE");
-    if (catalogue) console.log("--mode creation|consultation|edition --interface base|carte|pwa-portrait|pwa-paysage --update");
+    if (catalogue) console.log("--mode creation|consultation|edition --interface base|carte|pwa-portrait|pwa-paysage --update --basemap-url ORIGINE_LOCALE");
     process.exit(0);
   }
   const url = new URL(values.url);
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
       url.pathname !== "/" || url.search || url.hash) throw Error("Fournir une origine HTTP(S) sans identifiants.");
+  let basemapOrigin;
+  if (values["basemap-url"]) {
+    const source = new URL(values["basemap-url"]);
+    if (source.protocol !== "http:" || !["127.0.0.1","localhost","[::1]"].includes(source.hostname) ||
+        source.username || source.password || source.pathname !== "/" || source.search || source.hash)
+      throw Error("Fournir l’origine HTTP d’un service cartographique sur la boucle locale.");
+    basemapOrigin = source.origin;
+  }
   const viewport = {width:Number(values.width), height:Number(values.height)};
   if (!Object.values(viewport).every(v=>Number.isSafeInteger(v) && v>0)) throw Error("Dimensions invalides.");
-  return {origin:url.origin, viewport, family:values.family, output:values.output,
+  return {origin:url.origin, basemapOrigin, viewport, family:values.family, output:values.output,
     mode:values.mode, interface:values.interface, update:values.update, hostname:url.hostname};
 }
 
@@ -47,7 +55,7 @@ function newDirectory(output, update = false) {
   return destination;
 }
 
-async function withDemo({origin, viewport, standalone = false, browserConfig}, run) {
+async function withDemo({origin, viewport, standalone = false, browserConfig, basemapOrigin}, run) {
   const browser = await chromium.launch(browserConfig && {
     channel: "chromium",
     args: ["--lang=" + browserConfig.locale],
@@ -61,13 +69,44 @@ async function withDemo({origin, viewport, standalone = false, browserConfig}, r
     // Base transmet son périmètre de lecture par POST. Le serveur exécute ce bilan en lecture seule.
     const allowedPosts = new Set(["/api/auth/activity","/api/auth/demo","/api/auth/login","/api/auth/logout",
       "/api/base/statistiques"]);
-    await ctx.route("**/*",route=>{
+    await ctx.route("**/*",async route=>{
       const req=route.request(), url=new URL(req.url());
-      if (url.origin !== origin || (url.pathname.startsWith("/basemap/") && !url.pathname.endsWith(".json"))) return route.abort();
+      if (url.origin !== origin) return route.abort();
       if (!["GET","HEAD","OPTIONS"].includes(req.method()) && !(req.method()==="POST" && allowedPosts.has(url.pathname))) {
         blocked.push([req.method(),url.pathname]);
         return route.abort();
       }
+      if (browserConfig?.basemapId && req.method() === "GET") {
+        const raster = "/basemap/" + browserConfig.basemapId;
+        if (url.pathname === "/api/basemaps") {
+          try {
+            const response = await route.fetch({maxRedirects:0});
+            if (!response.ok()) return await route.fulfill({response});
+            const catalogue = await response.json();
+            if (catalogue.basemaps?.some(entry => entry.id === browserConfig.basemapId))
+              catalogue.default_basemap_id = browserConfig.basemapId;
+            return await route.fulfill({json:catalogue});
+          } catch {
+            // Le catalogue peut être annulé lors de la navigation ou de la déconnexion.
+            return route.abort().catch(() => {});
+          }
+        }
+        if (url.pathname === raster + ".json" || url.pathname === "/basemap/plan-ign.json" ||
+            (url.pathname.startsWith(raster + "/tiles/") && req.resourceType() === "image")) {
+          // L’aperçu Base demande directement le TileJSON du fond Épuré.
+          const pathname = url.pathname.endsWith(".json") ? raster + ".json" : url.pathname;
+          try {
+            const response = await fetch(new URL(pathname,basemapOrigin || origin), {
+              redirect:"error", signal:AbortSignal.timeout(6000),
+            });
+            return await route.fulfill({status:response.status, contentType:response.headers.get("content-type") || "application/octet-stream",
+              body:Buffer.from(await response.arrayBuffer())});
+          } catch {
+            return route.fulfill({status:503, body:"Fond raster indisponible pour le catalogue."}).catch(() => {});
+          }
+        }
+      }
+      if (url.pathname.startsWith("/basemap/") && !url.pathname.endsWith(".json")) return route.abort();
       return route.continue();
     });
     if (standalone) await ctx.addInitScript(() => {

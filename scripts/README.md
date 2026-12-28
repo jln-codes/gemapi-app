@@ -86,11 +86,27 @@ de boucle locale et libère ces ressources à la fin. Il appelle le générateur
 les fiches sans enregistrer les formulaires. Installer la locale Linux
 `fr_FR.UTF-8` pour garantir les contrôles natifs en français.
 
+Pour les aperçus cartographiques, le navigateur éphémère privilégie
+PLANIGNV2 raster. La démonstration autonome lance seulement la webapp.
+Indiquer le service cartographique de recette déjà démarré sur la boucle
+locale, par exemple avec `--basemap-url http://127.0.0.1:8788`. En appel
+direct, le générateur utilise le service de la même origine si aucun
+`--basemap-url` n’est fourni. Ce choix se limite à la session de capture.
+
+Le catalogue attend un conteneur Leaflet dimensionné, les géométries visibles
+et les tuiles raster chargées et stabilisées avant l’aperçu et avant la vue
+intégrale. Un rendu indisponible est signalé dans l’index et le manifeste.
+En mise à jour, les PNG précédents de la déclinaison en échec sont conservés.
+Les réglages des références Playwright sont indépendants.
+
+
 Pour une recette générale, générer le catalogue complet, puis ouvrir son
 `index.html`. Les déclinaisons applicables apparaissent côte à côte et chaque
 famille conserve ses témoins communs. Les PNG s’ouvrent à leur taille originale.
-La fiche intégrale est affichée en priorité. La vue écran se déplie comme
-référence secondaire ou sert de capture principale si aucune intégrale n’existe.
+Chaque configuration du catalogue courant utilise une référence. La dernière
+capture intégrale valide est prioritaire. La vue écran sert de référence
+seulement en l’absence d’intégrale. Un ancien manifeste peut encore mentionner
+les deux vues jusqu’au remplacement de la configuration concernée.
 
 ```sh
 .venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires
@@ -99,6 +115,14 @@ référence secondaire ou sert de capture principale si aucune intégrale n’ex
 Combiner les filtres `--family`, `--mode` et `--interface` pour une
 génération ciblée. Ajouter `--update` pour corriger les captures correspondantes
 dans une campagne existante en préservant les témoins et les PNG hors sélection.
+L’index général et les planches par mode déjà présentes sont régénérés
+ensemble. Les PNG précédents devenus obsolètes sont retirés après contrôle
+de la couverture conservée, des PNG et de leurs liens dans les index.
+En cas de capture en échec, conserver le dernier PNG valide et consigner
+l’échec. Une vue écran ne remplace jamais une intégrale existante. Les
+exports de revue autonomes et les historiques utiles restent dans un dossier
+d’audit distinct, identifié par chantier et révision Git.
+
 Le lanceur peut rouvrir Montagny sur un nouveau port de boucle locale. En cas
 d’utilisation directe de `catalogue.cjs --url` avec une démonstration locale
 fictive et le compte Patrimoine prérempli, l’origine doit rester identique.
@@ -128,6 +152,15 @@ dépôt, la date et la présence de modifications locales pour chaque générati
 Une capture conservée garde sa propre provenance après une mise à jour ciblée.
 Pour rattacher la validation à une révision exacte, lancer depuis une copie
 propre contenant les sources de la webapp servie.
+Les anciens manifestes sans provenance individuelle gardent cette indication.
+Un verrou interdit deux mises à jour concurrentes du même catalogue. Après
+un arrêt forcé, vérifier que le processus est terminé avant de retirer
+`.catalogue.lock`.
+
+```sh
+node --test tests/catalogue-storage.test.cjs
+```
+
 
 Le catalogue et ses captures restent hors Git dans `audits/`. Il ne
 contient pas la section Navigation PWA. Les références Playwright sont

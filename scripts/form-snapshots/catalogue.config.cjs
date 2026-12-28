@@ -1,6 +1,7 @@
 module.exports = {
   locale: "fr-FR",
   systemLocale: "fr_FR.UTF-8",
+  basemapId: "ign-plan",
   quietMs: 350,
   readyTimeout: 15000,
   viewports: {

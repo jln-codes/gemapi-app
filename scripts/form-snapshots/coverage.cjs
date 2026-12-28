@@ -71,6 +71,7 @@ function inspect(panel) {
     const width=box(panel).width;
     const constraints=new Set([panel]);
     for(const el of targets()) for(let p=el.parentElement; p && panel.contains(p);p=p.parentElement) {
+      if (isolate && p.closest(".leaflet-container")) continue;
       if(clips(p) || p===panel || getComputedStyle(p).maxHeight!=="none") constraints.add(p);
     }
     const gutters=new Map([...constraints].map(el=>[el,el.offsetWidth-el.clientWidth-
@@ -261,12 +262,13 @@ async function capture(page,root,folder,mode,settle) {
   }
 }
 // Aperçu à la taille native et vue de tout le contenu défilant, sans parcours de couverture.
-async function capturePanel(page, panel) {
+async function capturePanel(page, panel, waitForRender) {
   const options = {animations:"disabled", caret:"hide", scale:"css"};
   const api = await panel.evaluateHandle(inspect);
   const viewport = page.viewportSize();
   let tallerViewport = false;
   try {
+    await waitForRender?.();
     const clip = await api.evaluate(state => state.screenshotBounds(false));
     if (clip.width <= 0 || clip.height <= 0) throw Error("Fiche hors du cadre visible.");
     const preview = await page.screenshot({...options, clip});
@@ -274,18 +276,23 @@ async function capturePanel(page, panel) {
       state.frame().height > clip.height + 2 || state.frame().width > clip.width + 2, clip);
     if (!needsFull) return {preview};
     await api.evaluate(state => state.expand(true));
-    const expanded = await api.evaluate(state => state.screenshotBounds(true));
-    // Une capture Chromium au-delà de la fenêtre peut simuler la largeur du
-    // rectangle capturé et déclencher la redirection responsive de Base.
-    const height = Math.max(viewport.height, expanded.y + expanded.height);
-    if (height !== viewport.height) {
-      await page.setViewportSize({...viewport,height});
-      tallerViewport = true;
+    // Garder la largeur d’origine pour éviter une redirection responsive de Base.
+    // Les aperçus et les médias peuvent ajuster la hauteur après ce changement.
+    let fullClip;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const expanded = await api.evaluate(state => state.screenshotBounds(true));
+      const height = Math.max(page.viewportSize().height, expanded.y + expanded.height);
+      if (height !== page.viewportSize().height) {
+        await page.setViewportSize({...viewport,height});
+        tallerViewport = true;
+      }
+      await page.evaluate(() => window.scrollTo(0,0));
+      await waitForRender?.();
+      fullClip = await api.evaluate(state => state.screenshotBounds(true));
+      if (fullClip.y + fullClip.height <= height) break;
     }
-    await page.evaluate(() => window.scrollTo(0,0));
-    const fullClip = await api.evaluate(state => state.screenshotBounds(true));
     if (fullClip.x < 0 || fullClip.y < 0 || fullClip.x + fullClip.width > viewport.width ||
-        fullClip.y + fullClip.height > height) throw Error("Fiche intégrale hors du cadre de capture.");
+        fullClip.y + fullClip.height > page.viewportSize().height) throw Error("Fiche intégrale hors du cadre de capture.");
     const full = await page.screenshot({...options, clip:fullClip});
     if (full.readUInt32BE(16) !== fullClip.width || full.readUInt32BE(20) !== fullClip.height)
       throw Error("Le navigateur a tronqué la capture intégrale.");
