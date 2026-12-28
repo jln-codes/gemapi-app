@@ -279,7 +279,7 @@ test("Carte hors réseau, lecture projetée et reprise de la saisie numérique",
     await expect(page.locator("[data-count=pending]")).toHaveText("1");
     await page.locator("#map-read-detail").getByRole("button", {name:"Modifier",exact:true}).click();
     await local.getByText("Coordonnées du dessin",{exact:true}).click();
-    await expect(local.locator("[data-spatial-read]")).toContainText("X : 700012.500");
+    await expect(local.locator("[data-spatial-read]")).toContainText("X : 700012.5 · Y : 6989055.0 (EPSG:2154)");
   } finally {
     if (!page.isClosed()) await context.setOffline(false);
   }
