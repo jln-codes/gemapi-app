@@ -1,0 +1,12 @@
+// GEMAPI-UI-CONSULTATION-02A. Ces variantes partagent les mêmes arbitrages.
+const variants = [
+  {id:"a", label:"A · Séparateurs"},
+  {id:"b", label:"B · Fonds teintés"},
+  {id:"c", label:"C · Hybride"},
+];
+const consultationPolicy = {
+  source:"GEMAPI-UI-CONSULTATION-02A · Cartographie et informations techniques",
+  mapHosts:["base"],
+  locationLabels:["Localiser","Localiser sur la carte","Localiser les descendants","Localiser le rattachement"],
+  technicalLast:true,
+};

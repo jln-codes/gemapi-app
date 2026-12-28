@@ -1,0 +1,11 @@
+.variant.b .block,.variant.c .grouped,.variant.b .technical,.variant.c .technical {
+  background:var(--tint);
+  border:1px solid var(--line);
+  border-radius:.4rem;
+  padding:.5rem .65rem;
+  margin:.4rem 0;
+}
+
+.variant.c .grouped+.block {
+  border-top:0;
+}

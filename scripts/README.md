@@ -169,6 +169,74 @@ un jeu distinct de cas représentatifs approuvés pour la non-régression.
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 911 installe une base neuve.
 
 
+## Comparateur de maquettes prospectives
+
+Le [comparateur](form-snapshots/comparator.cjs) réutilise le
+[lanceur Montagny](form-snapshots/montagny.py), les sessions Chromium et
+les parcours du catalogue. Sa [configuration](form-snapshots/comparator.config.cjs)
+définit les dimensions et les UUID des témoins de revue 02A. La désignation et
+les champs viennent des services et des vues rendues par ce rôle de démonstration.
+Le DOM fournit les commandes et les dimensions des aperçus Leaflet. Le service
+de consultation fournit la fiche, ses relations et les lectures différées de
+suivi. Le navigateur bloque les mutations et les destinations externes.
+
+Depuis la racine, la commande suivante produit les consultations de tous les
+témoins configurés, dans les quatre interfaces. `--mode all` couvre les trois
+modes et signale les parcours indisponibles pour le rôle. Ajouter
+`--all-families` pour parcourir les familles disponibles du registre de
+l’application. Réserver ces générations larges à une revue générale.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --output audits/comparateur
+```
+
+Combiner `--family`, `--mode` et `--interface` pour limiter les parcours.
+Une famille hors de la liste de revue utilise la sélection du catalogue.
+En consultation et en édition, `--witness UUID` choisit un objet précis de la
+famille. En création, le lanceur suit le parcours et le rattachement applicables
+découverts par le catalogue. `--update` conserve les cases hors sélection et
+la dernière source valide en cas d'échec. Le SHA et la date sont propres à
+chaque case. Ouvrir `index.html` ou extraire `comparateur.zip` dans un dossier
+quelconque pour le lire sans serveur.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --output audits/comparateur --update --family desordres --mode consultation --interface base --basemap-url http://127.0.0.1:8788
+```
+
+Comme pour le catalogue, `--basemap-url` peut indiquer un distributeur raster
+de recette sur la boucle locale. Les aperçus capturés sont repérés et
+dimensionnés par les conteneurs Leaflet rendus. Un aperçu indisponible est
+signalé. Pour conserver un accès à une image de référence existante, passer
+`--references audits/CAMPAGNE/catalogue.json`. Le comparateur reprend la
+référence intégrale ou écran correspondant au même mode, à la même interface
+et au même UUID. Cette commande laisse le catalogue et ses PNG en place.
+
+Le dossier [comparator/](form-snapshots/comparator/) contient le rendu commun.
+Ajouter une variante dans `variants.js` et ses règles de présentation dans
+`variants.css`. Chaque variante reçoit la même fiche extraite dans `data.js`.
+Les transformations autorisées du lot 02A sont déclarées dans
+`consultationPolicy`. Documenter tout nouvel arbitrage métier avant de changer
+cette politique. Les opérations d'écriture, de rapport et de navigation vers
+l'application sont représentées dans l'archive. Les informations et médias
+embarqués peuvent être consultés localement.
+
+```sh
+node --test tests/comparator.test.cjs
+GEMAPI_COMPARATOR_CHECK=audits/comparateur node --test tests/comparator.test.cjs
+```
+
+Le contrôle Chromium est destiné à un échantillon comprenant au moins deux
+configurations, dont une fiche Base avec relations et photos. Il vérifie le
+contenu commun, l'identité des commandes, les dimensions cibles, les liens
+d'images, les empreintes des ressources et le fonctionnement autonome. Une
+passe ciblée répétée doit retrouver les mêmes données, capacités et commandes
+pour les mêmes témoins, hors métadonnées de génération.
+
+Le comparateur présente des **propositions**. Le [catalogue](#catalogue-graphique-à-la-demande)
+présente des captures de **l'application existante**. Ces deux productions de
+revue restent dans `audits/`. Les références graphiques Playwright constituent
+le jeu représentatif approuvé et versionné pour la **non-régression**.
+
 ## Qualification des rapports de prestations
 
 Le banc `python tests/model/qualify_prestation_reports.py audits/rapports-01-nouvelle-recette` reconstruit Montagny sous PostgreSQL/PostGIS jetable, produit les fiches et synthèses PDF et mesure une charge de 500 prestations supplémentaires sur sa copie locale. Il demande l’environnement Python de la webapp, PostgreSQL, PostGIS et un dossier de résultats neuf. [Contrats et recette manuelle](../docs/GEMAPI-RAPPORTS-PRESTATIONS.md)

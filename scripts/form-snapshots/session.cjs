@@ -4,13 +4,14 @@ const {parseArgs} = require("node:util");
 const {chromium} = require("@playwright/test");
 
 const audits = path.resolve(__dirname, "../../audits");
-function options(catalogue = false) {
+function options(catalogue = false, extraOptions = {}) {
   const desktop = catalogue ? require("./catalogue.config.cjs").viewports.desktop : {width:1440,height:1000};
   const {values} = parseArgs({options: {
     url: {type:"string", default:"http://127.0.0.1:8081"},
     output: {type:"string"}, family: {type:"string"},
     width: {type:"string", default:String(desktop.width)}, height: {type:"string", default:String(desktop.height)},
     ...(catalogue ? {"basemap-url": {type:"string"}, mode: {type:"string"}, interface: {type:"string"}, update: {type:"boolean"}} : {}),
+    ...extraOptions,
     help: {type:"boolean", short:"h"}
   }});
   if (values.help) {
@@ -32,7 +33,8 @@ function options(catalogue = false) {
   const viewport = {width:Number(values.width), height:Number(values.height)};
   if (!Object.values(viewport).every(v=>Number.isSafeInteger(v) && v>0)) throw Error("Dimensions invalides.");
   return {origin:url.origin, basemapOrigin, viewport, family:values.family, output:values.output,
-    mode:values.mode, interface:values.interface, update:values.update, hostname:url.hostname};
+    mode:values.mode, interface:values.interface, update:values.update, hostname:url.hostname,
+    ...Object.fromEntries(Object.keys(extraOptions).map(key => [key, values[key]]))};
 }
 
 function newDirectory(output, update = false) {

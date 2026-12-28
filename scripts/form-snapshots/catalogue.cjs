@@ -26,10 +26,10 @@ function recordUrl(origin, route, family, id, child) {
   return url.href;
 }
 
-async function settle(page, panel) {
+async function settle(page, panel, {deferredMedia = false} = {}) {
   const panelState = await panel.evaluateHandle(el => ({el, signature:null, since:0}));
   try {
-    await page.waitForFunction(({state, quietMs}) => {
+    await page.waitForFunction(({state, quietMs, deferredMedia}) => {
       const {el} = state;
       const visible = node => node.checkVisibility({visibilityProperty:true});
       const selects = [...el.querySelectorAll("select")];
@@ -38,7 +38,7 @@ async function settle(page, panel) {
       const photos = [...el.querySelectorAll("img")].filter(img => img.loading !== "lazy" && visible(img));
       if (!el.isConnected || document.fonts.status !== "loaded" ||
           el.getAttribute("aria-busy") === "true" || [...el.querySelectorAll('[aria-busy="true"]')].some(visible) ||
-          /(^|\n)Chargement(?:…| de la photographie…)(\n|$)/.test(text) ||
+          (deferredMedia ? /(^|\n)Chargement…(\n|$)/ : /(^|\n)Chargement(?:…| de la photographie…)(\n|$)/).test(text) ||
           labels.includes("Chargement du libellé…") || photos.some(img => !img.complete)) {
         state.signature = null;
         return false;
@@ -51,7 +51,7 @@ async function settle(page, panel) {
         state.since = performance.now();
       }
       return performance.now() - state.since >= quietMs;
-    }, {state:panelState, quietMs:browserConfig.quietMs}, {timeout:browserConfig.readyTimeout});
+    }, {state:panelState, quietMs:browserConfig.quietMs, deferredMedia}, {timeout:browserConfig.readyTimeout});
   } catch (error) {
     if (error.name === "TimeoutError") throw Error("Fiche non stabilisée avant la capture (libellés, médias ou dimensions).");
     throw error;
@@ -81,12 +81,14 @@ async function discover(page, config, manifest) {
 
   for (const [key,label] of byKey) {
     if (config.family && key !== config.family) continue;
+    if (config.families && !config.families.includes(key)) continue;
     const row = known.get(key) || { key, cells:{} };
     row.label = label;
     const group = byGroup.get(key);
     row.group = secondaryGroups.includes(group) ? "Patrimoines secondaires" : group || "Territoire";
     row.edition = Boolean(caps[key]?.edition);
     row.creationCarte = Object.hasOwn(menu,key);
+    if (config.witnesses?.[key]) row.witness = {id:config.witnesses[key]};
     if ((!config.mode || config.mode !== "creation") && !row.witness) {
       if (row.edition) await pick(read,key,row, object => key !== "photos" ||
         caps.photos.parents_par_operation.UPDATE.includes(object.champs.prestation_id ? "prestations" : "observations"));
@@ -240,4 +242,6 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = {modes, interfaces, viewportFor, settle, provenance, discover, openCell, applicable};
+
+if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
