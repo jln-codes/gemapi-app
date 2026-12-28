@@ -89,7 +89,8 @@ les fiches sans enregistrer les formulaires. Installer la locale Linux
 Pour une recette générale, générer le catalogue complet, puis ouvrir son
 `index.html`. Les déclinaisons applicables apparaissent côte à côte et chaque
 famille conserve ses témoins communs. Les PNG s’ouvrent à leur taille originale.
-Les fiches défilantes disposent d’une vue intégrale en complément de l’aperçu.
+La fiche intégrale est affichée en priorité. La vue écran se déplie comme
+référence secondaire ou sert de capture principale si aucune intégrale n’existe.
 
 ```sh
 .venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires
@@ -106,6 +107,15 @@ fictive et le compte Patrimoine prérempli, l’origine doit rester identique.
 .venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires --update --family desordres --mode edition --interface pwa-paysage
 python3 scripts/form-snapshots/indexer.py audits/catalogue-formulaires --catalogue
 ```
+
+Pour relire uniquement les consultations d’une campagne existante, réindexer les
+captures par mode. Cette commande produit `catalogue-consultation.html` à côté
+de l’index général, sans ouvrir de navigateur ni toucher aux PNG.
+
+```sh
+python3 scripts/form-snapshots/indexer.py audits/catalogue-formulaires --catalogue --catalogue-mode consultation
+```
+
 
 Modes : `creation`, `consultation`, `edition`. Interfaces : `base`, `carte`,
 `pwa-portrait` (390 × 844) et `pwa-paysage` (844 × 390). Les fenêtres
