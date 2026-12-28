@@ -1,21 +1,42 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Comparateur de maquettes · Montagny</title>
-<link rel="stylesheet" href="review.css"><link rel="stylesheet" href="variants.css">
-<script defer src="data.js"></script><script defer src="variants.js"></script><script defer src="review.js"></script></head>
-<body><main>
-<h1>Comparateur de maquettes</h1>
-<p class="intro">Fiches de Montagny extraites en lecture seule. Les commandes métier sont présentées pour la revue. Les listes, coordonnées, galeries et lectures intégrées restent consultables dans cette archive.</p>
-<div class="filters">
-<label>Famille <select id="family"></select></label>
-<label>Objet témoin <select id="object"></select></label>
-<label>Mode <select id="mode"></select></label>
-<label>Interface <select id="interface"></select></label>
-<label>Vue <select id="layout"></select></label>
-<label class="theme"><input type="checkbox" id="dark"> Thème sombre</label>
-</div>
-<p class="reference"><a id="reference" target="_blank" rel="noopener" hidden>Ouvrir la capture de l’application</a> <span id="generation"></span></p>
-<p id="observations" role="status"></p>
-<div class="compare-scroll" tabindex="0" role="region" aria-label="Comparaison des variantes"><div class="compare" id="comparison"></div></div>
-<dialog id="demo-dialog"><h2 id="demo-title"></h2><div id="demo-content"></div><form method="dialog"><button class="primary">Fermer</button></form></dialog>
-</main></body></html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GEMAPI · Revue des fiches de Montagny</title>
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="variants.css">
+  <script defer src="data.js"></script>
+  <script defer src="variants.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <strong>GEMAPI</strong><h1>Revue des maquettes</h1>
+    <label class="theme"><input type="checkbox" id="dark"> Thème sombre</label>
+  </header>
+  <main>
+    <div class="filters">
+      <label>Famille<select id="family"></select></label>
+      <label>Objet témoin<select id="object"></select></label>
+      <label>Mode<select id="mode"></select></label>
+      <label>Interface<select id="interface"></select></label>
+      <label>Comparaison<select id="layout"></select></label>
+    </div>
+    <div class="reference">
+      <span id="dimensions"></span>
+      <a id="reference" target="_blank" rel="noopener" hidden>Capture de l’application ↗</a>
+      <button id="metadata" type="button">Fiche de revue</button>
+    </div>
+    <p id="observations" role="status"></p>
+    <div class="compare-scroll" tabindex="0" role="region" aria-label="Comparaison des variantes">
+      <div class="compare" id="comparison"></div>
+    </div>
+    <p class="intro">Montagny · Maquettes de consultation en lecture seule. Les commandes de l’application sont simulées.</p>
+    <dialog id="demo-dialog">
+      <h2 id="demo-title"></h2><div id="demo-content"></div>
+      <form method="dialog"><button class="primary">Fermer</button></form>
+    </dialog>
+  </main>
+</body>
+</html>

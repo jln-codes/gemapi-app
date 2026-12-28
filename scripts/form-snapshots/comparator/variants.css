@@ -1,11 +1,20 @@
-.variant.b .block,.variant.c .grouped,.variant.b .technical,.variant.c .technical {
+/* A utilise les séparateurs du compositeur. B et C partagent les mêmes retraits. */
+.variant.b .block:not([data-section=create-children]),
+.variant.c .grouped:not([data-section=create-children]) {
+  padding:13px 15px;
   background:var(--tint);
   border:1px solid var(--line);
-  border-radius:.4rem;
-  padding:.5rem .65rem;
-  margin:.4rem 0;
+  border-radius:9px;
 }
-
-.variant.c .grouped+.block {
-  border-top:0;
+.variant .block .block:not([data-section=create-children]) {
+  border:none;
+  padding:0;
+  background:none;
+}
+.variant.c .grouped+.block:not(.grouped) { border-top:0 }
+.variant.b .technical,.variant.c .technical {
+  background:var(--tint);
+  border:0;
+  border-radius:7px;
+  padding:3px 12px;
 }

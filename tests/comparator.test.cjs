@@ -63,6 +63,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
       await page.selectOption("#mode",cell.mode);
       await page.selectOption("#object",cell.id??"");
       await page.selectOption("#interface",cell.interface);
+      if (cell.reference) assert.equal(await page.getAttribute("#reference","href"),cell.reference);
       const frame=page.locator(".frame");
       const expected=cell.source.actions.flatMap((action,index)=>{
         const localiser=["Localiser","Localiser sur la carte","Localiser les descendants","Localiser le rattachement"];
@@ -78,6 +79,13 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         const [width,height]=dimensions[cell.interface];
         assert.equal(box.width,width);
         if (height) assert.equal(box.height,height);
+        const scroll=frame.locator(".sheet-scroll");
+        assert(await scroll.evaluate(el=>el.scrollWidth<=el.clientWidth+1),cell.family+"/"+cell.interface);
+        if (cell.mode==="consultation") {
+          assert.equal(await frame.locator(".technical[open]").count(),0);
+          const expectedMaps=cell.interface==="base" ? cell.source.transformations.filter(row=>row.image).length : 0;
+          assert.equal(await frame.locator(".snapshot-map img:visible").count(),expectedMaps);
+        }
         texts.push(await frame.textContent());
         const ids=await frame.locator("[data-source-command]").evaluateAll(nodes=>nodes.map(el=>
           Number(el.getAttribute("data-source-command"))).sort((a,b)=>a-b));
@@ -90,6 +98,23 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         for (const [width,height] of maps) assert(width>0 && height>0);
       }
       assert.equal(new Set(texts).size,1,cell.family+"/"+cell.interface);
+      if (cell.mode==="consultation") {
+        await page.locator("#dark").check();
+        const panels=frame.locator("details:not([hidden])");
+        if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
+        await page.selectOption("#layout","b");
+        await page.click("#metadata");
+        const note=JSON.parse(await page.textContent("#demo-content pre"));
+        assert.equal(note.revision,manifest.generation.revision);
+        assert.equal(note.extraction,cell.generation.revision);
+        assert.deepEqual([note.family,note.id,note.mode,note.interface,note.theme],
+          [cell.family,cell.id,cell.mode,cell.interface,"dark"]);
+        assert.deepEqual([note.width,note.height], [dimensions[cell.interface][0],dimensions[cell.interface][1]??null]);
+        assert.deepEqual(note.proposals.map(item=>item.variant),["b"]);
+        if (await panels.count()) assert(note.proposals[0].sections.at(-1).open);
+        await page.keyboard.press("Escape");
+        await page.locator("#dark").uncheck();
+      }
       if (["carte","pwa-portrait"].includes(cell.interface)){
         await page.selectOption("#layout","trio");
         assert.equal(await frame.count(),3);

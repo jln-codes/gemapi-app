@@ -187,7 +187,7 @@ modes et signale les parcours indisponibles pour le rôle. Ajouter
 l’application. Réserver ces générations larges à une revue générale.
 
 ```sh
-.venv/bin/python scripts/form-snapshots/montagny.py --comparator --output audits/comparateur
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --output audits/comparateur --references audits/catalogue-formulaires/catalogue.json
 ```
 
 Combiner `--family`, `--mode` et `--interface` pour limiter les parcours.
@@ -210,6 +210,18 @@ signalé. Pour conserver un accès à une image de référence existante, passer
 `--references audits/CAMPAGNE/catalogue.json`. Le comparateur reprend la
 référence intégrale ou écran correspondant au même mode, à la même interface
 et au même UUID. Cette commande laisse le catalogue et ses PNG en place.
+Omettre `--references` si le catalogue local n’existe pas. Pour la revue 02A,
+les huit témoins configurés comprennent la commune de Beauvallon, le Béal de
+Mons, le SE, l’aménagement, la digue, la vanne de régulation, le désordre et
+la prestation. Les désignations et les actions restent celles de l’extraction.
+
+Pour réviser seulement la composition dans un dossier de travail déjà extrait,
+reconditionner les ressources et le ZIP sans démarrer PostgreSQL ni Chromium.
+La provenance des fiches reste intacte. La révision globale identifie le rendu.
+
+```sh
+node scripts/form-snapshots/comparator.cjs --render-only --output audits/comparateur
+```
 
 Le dossier [comparator/](form-snapshots/comparator/) contient le rendu commun.
 Ajouter une variante dans `variants.js` et ses règles de présentation dans
@@ -219,6 +231,46 @@ Les transformations autorisées du lot 02A sont déclarées dans
 cette politique. Les opérations d'écriture, de rapport et de navigation vers
 l'application sont représentées dans l'archive. Les informations et médias
 embarqués peuvent être consultés localement.
+
+#### Revue de composition et préparation de la comparaison 02B
+
+1. Choisir le témoin et l’interface. Base (1440 × 1000) et PWA paysage
+   (844 × 390) affichent une proposition à la fois. Changer de variante
+   individuelle conserve les ouvertures et la galerie courante. Carte
+   (panneau de 448 px) et PWA portrait (390 × 844) permettent aussi la
+   comparaison côte à côte. Faire défiler horizontalement si nécessaire.
+   Le lien de l’application ouvre le PNG existant à sa résolution d’origine.
+2. Examiner en clair et sombre les séparateurs A, les fonds teintés B et le
+   traitement hybride C. Dans C, les caractéristiques et la localisation
+   restent sur la surface principale, les groupes fonctionnels sont teintés.
+   Le [contrat de composition](../webapp/README.md#contrat-de-composition-graphique)
+   s’applique à toutes les variantes.
+3. La proposition 02A rapproche « Ouvrir dans Vues » de la navigation et
+   remonte « Ajouter à cette fiche » pour rendre les créations repérables.
+   Elle laisse les opérations métier groupées et les actions rapides terrain
+   au pied de la fiche. L’aperçu reste visible dans Base. Carte et PWA
+   s’appuient sur la carte principale, sans « Localiser » ni commande
+   d’agrandissement de l’aperçu. Les transformations d’aperçu figurent dans
+   `source.transformations`. Quand le volet de coordonnées existe dans la
+   PWA mais que sa lecture différée est vide, seuls les couples de libellés et
+   valeurs de Carte sont repris pour une fiche et des capacités identiques.
+   La fiche de revue signale alors `coordinates: "carte"`. Les validations
+   répétées sont regroupées et les champs non renseignés restent consultables.
+4. Sélectionner la variante individuellement puis ouvrir **Fiche de revue**.
+   Vérifier l’UUID, la famille, le mode, l’interface, les dimensions, le thème,
+   les ouvertures, les onglets et le SHA du rendu. Une hauteur nulle dans les
+   métadonnées (`null`) désigne le panneau de hauteur libre. Le SHA et la date
+   d’extraction identifient séparément les données. Ne figer qu’un rendu
+   issu d’une révision propre et explicitement validé par le responsable.
+   Conserver alors le ZIP inchangé et uniquement les fiches de revue retenues
+   dans un dossier d’audit dédié à la révision. La sélection seule ne donne
+   aucune approbation.
+5. En 02B seulement, rapprocher la proposition retenue et la capture réelle
+   du `catalogue.json` par famille, `witness.id` et case `mode:interface`.
+   Vérifier les dimensions de `viewport`, le thème et le même état de lecture
+   avant comparaison à largeur native par bascule ou juxtaposition. Limiter
+   cette présentation dans le catalogue aux témoins approuvés. Ne produire
+   aucune nouvelle référence Playwright à partir de ces maquettes.
 
 ```sh
 node --test tests/comparator.test.cjs

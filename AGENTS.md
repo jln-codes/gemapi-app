@@ -85,6 +85,24 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 - Demander une décision pour une règle métier ou un choix d’architecture ouverts, la suppression d’une fonction non exclue, un changement du modèle ou du branding, un écart de licence, une action destructive, un accès à une base permanente ou une publication. Suspendre la partie concernée et avancer sur les travaux indépendants autorisés. Un accord sur cette feuille de route ne vaut pas autorisation de pousser, déployer, traiter des données réelles ou engager le chantier suivant.
 
 
+### Composition graphique et validation humaine
+
+Le [contrat de composition graphique](webapp/README.md#contrat-de-composition-graphique)
+complète la factorisation. Vérifier la hiérarchie, la compacité, les marges,
+les alignements, le rôle des commandes, les relations et les états vides.
+Adapter les colonnes au contenu et à la place réelle dans Base, Carte et la
+PWA. Une évolution fonctionnelle n’autorise aucune refonte graphique implicite.
+
+1. **Correction mineure** (marge, alignement, libellé, retour à une présentation approuvée). Corriger directement et cibler les contrôles ou captures utiles. Aucune nouvelle maquette obligatoire ni régénération exhaustive.
+2. **Évolution significative** (disposition, hiérarchie, commandes, sections). Générer une ou plusieurs propositions ciblées sur Montagny avec le comparateur. Obtenir la validation humaine explicite avant de modifier les composants applicatifs communs. Implémenter la proposition retenue, comparer les captures du catalogue aux témoins approuvés et adapter les contrôles de non-régression.
+3. **Refonte transversale majeure**. Soumettre au préalable des témoins représentatifs dans le comparateur. Après validation humaine, réaliser l’implémentation factorisée, produire le catalogue exhaustif des familles concernées, comparer les témoins approuvés, adapter Playwright et obtenir une validation graphique finale.
+
+Réutiliser les commandes ciblées et `--update`. Préserver le hors sélection
+et limiter les variantes aux choix à instruire. Conserver la CI habituelle.
+Une CI verte ne vaut pas validation graphique humaine. Limiter les références
+Playwright aux cas représentatifs approuvés et interdire leur régénération
+automatique pour masquer une régression.
+
 ### Catalogue de recette graphique
 
 - Générateur [scripts/form-snapshots/catalogue.cjs](scripts/form-snapshots/catalogue.cjs), lanceur jetable [scripts/form-snapshots/montagny.py](scripts/form-snapshots/montagny.py), configuration [scripts/form-snapshots/catalogue.config.cjs](scripts/form-snapshots/catalogue.config.cjs) et [documentation d’utilisation dans scripts/README.md](scripts/README.md#catalogue-graphique-à-la-demande).

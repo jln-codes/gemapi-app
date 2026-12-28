@@ -101,6 +101,39 @@ par chemin et empreinte dans le contrôle de contenu publiable. Un jeu présent
 doit être complet. La CI protège le jeu approuvé avec `--update-snapshots=none`
 et conserve les images attendues, obtenues et de différence lors d’un échec.
 
+### Contrat de composition graphique
+
+Le compositeur commun garantit aussi la qualité de lecture de l’ensemble de
+la fiche. Vérifier la composition avec des fiches simples et chargées à
+largeur réelle, dans les deux thèmes. Conserver la hiérarchie typographique
+et le vert GEMAPI. Aligner les bords, les libellés, les valeurs et les actions
+de même rôle. Utiliser un rythme d’espacement régulier et un seul niveau de
+séparation visuelle par groupe. Réserver les teintes aux regroupements utiles.
+
+En consultation, placer l’identité et les états en tête. Montrer les
+caractéristiques métier sans ouverture préalable. Donner un accès direct et
+identifiable aux créations contextuelles compatibles. Regrouper les autres
+commandes selon leur rôle. Distinguer filiations et associations, annoncer
+les effectifs disponibles et rattacher les photographies à leur historique.
+Éviter les intitulés répétés et les cadres vides. Préserver une absence
+significative, une valeur nulle, zéro et une réponse négative. Terminer par
+les informations techniques repliées.
+
+Dimensionner les colonnes d’après le contenu disponible. Dans Base, garder
+l’aperçu pertinent visible, associer les relations et le suivi aux
+caractéristiques et autoriser la pleine largeur pour une synthèse ou une
+section isolée. Dans Carte et la PWA, éviter la répétition de la carte
+principale. Utiliser une colonne en panneau étroit, deux en paysage si le
+contenu le justifie. Préserver les cibles tactiles de 44 px, le défilement
+entre les barres fixes et l’accès à la dernière commande.
+
+Avant une évolution significative, appliquer les [niveaux de revue](../AGENTS.md#composition-graphique-et-validation-humaine).
+Comparer des propositions alimentées par la même consultation réelle de
+Montagny, avec les droits de chaque interface. Rendre explicite chaque
+déplacement ou retrait de commande. Après arbitrage, confronter les témoins
+retenus aux captures réelles du catalogue selon la [procédure de revue](../scripts/README.md#comparateur-de-maquettes-prospectives).
+Les tests Playwright protègent ensuite les invariants et le jeu limité de
+références expressément approuvées.
 
 Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques

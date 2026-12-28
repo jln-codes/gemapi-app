@@ -156,8 +156,12 @@ async function generate(opts, manifest, storage) {
 }
 
 async function main() {
-  const args = options(true,{witness:{type:"string"},references:{type:"string"},"all-families":{type:"boolean"}});
-  if (process.env.GEMAPI_CATALOGUE_MONTAGNY!=="1" || args.hostname!=="127.0.0.1")
+  const args = options(true,{witness:{type:"string"},references:{type:"string"},"all-families":{type:"boolean"},
+    "render-only":{type:"boolean"}});
+  const renderOnly = args["render-only"];
+  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args.references || args["all-families"]))
+    throw Error("Le rendu seul reprend toutes les fiches du dossier --output.");
+  if (!renderOnly && (process.env.GEMAPI_CATALOGUE_MONTAGNY!=="1" || args.hostname!=="127.0.0.1"))
     throw Error("Utiliser le lanceur Montagny jetable avec --comparator.");
   if (args.witness && (!args.family || !uuid.test(args.witness) || ["creation","all"].includes(args.mode)))
     throw Error("Choisir un UUID et une famille en consultation ou en édition.");
@@ -165,22 +169,24 @@ async function main() {
   if (args.interface && !Object.hasOwn(config.interfaces,args.interface)) throw Error("Interface inconnue.");
   if (args.mode==="all") delete args.mode;
   else args.mode ||= config.defaultMode;
-  const directory = newDirectory(args.output,args.update);
+  const directory = newDirectory(args.output,renderOnly || args.update);
   const lock = path.join(directory,".comparateur.lock");
   fs.closeSync(fs.openSync(lock,"wx"));
   try {
     const file = path.join(directory,"data.js");
-    if (args.update && !fs.lstatSync(file).isFile()) throw Error("Manifeste de comparateur indirect.");
-    const previous = args.update ? JSON.parse(fs.readFileSync(file,"utf8").slice("const reviewData = ".length,-2))
+    if ((renderOnly || args.update) && !fs.lstatSync(file).isFile()) throw Error("Manifeste de comparateur indirect.");
+    const previous = renderOnly || args.update ? JSON.parse(fs.readFileSync(file,"utf8").slice("const reviewData = ".length,-2))
       : {version:1, cells:{}, issues:{}};
     if (previous.version!==1) throw Error("Format de comparateur incompatible.");
     const manifest = structuredClone(previous);
     manifest.interfaces = config.interfaces;
     manifest.generation = provenance();
-    manifest.issues = Object.fromEntries(Object.entries(previous.issues).filter(([,issue])=>!selected(issue,args)));
     const storage = assetStore(directory);
-    await generate(args,manifest,storage);
-    preserveCells(previous.cells,manifest.cells,args);
+    if (!renderOnly) {
+      manifest.issues = Object.fromEntries(Object.entries(previous.issues).filter(([,issue])=>!selected(issue,args)));
+      await generate(args,manifest,storage);
+      preserveCells(previous.cells,manifest.cells,args);
+    }
     const assets = storage.writeAssets(manifest);
     for (const name of resources)
       fs.copyFileSync(path.join(template,name),path.join(directory,name));
