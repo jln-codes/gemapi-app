@@ -5015,6 +5015,11 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .app-header[data-runtime="standalone"] .main-navigation .menu-button { padding-inline: .375rem; }
 .app-header[data-runtime="standalone"] .header-actions { margin-inline-start: auto; gap: 0; }
 
+/* À 320 px, la largeur des libellés dépend de la police système. */
+@media (max-width: 340px) {
+  .app-header[data-runtime="standalone"] .main-navigation .menu-button { padding-inline: .25rem; }
+}
+
 @media (max-width: 960px) {
   .map-page main:has(.app-header[data-runtime="standalone"]):has(#ai-panel:not([hidden])) {
     grid-template-rows: auto minmax(0, 1fr) auto;
