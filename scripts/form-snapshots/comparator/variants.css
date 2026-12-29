@@ -1,10 +1,19 @@
 /* A utilise les séparateurs du compositeur. B et C partagent les mêmes retraits. */
 .variant.b .block:not([data-section=create-children]),
+.variant.b .quiet-category,
 .variant.c .grouped:not([data-section=create-children]) {
   padding:13px 15px;
   background:var(--tint);
   border:1px solid var(--line);
   border-radius:9px;
+}
+/* Une section métier vide garde le fond B et ses commandes, avec moins de hauteur. */
+.variant.b .quiet-category {
+  padding-block:8px;
+}
+/* Les titres et espacements des groupes suffisent à distinguer les rattachements. */
+.variant.b :is([data-section=enfants],[data-section=relations]) .entity-relation-group .entity-relation-row {
+  border-bottom:0;
 }
 .variant .block .block:not([data-section=create-children]) {
   border:none;

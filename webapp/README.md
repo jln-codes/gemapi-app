@@ -115,9 +115,13 @@ est l’orientation approuvée des consultations. La validation du rendu de chaq
 témoin reste distincte. Séparer données et capacités, règles de présentation,
 composition des sections et adaptation responsive. Utiliser les descripteurs
 et des qualifications déclaratives partagées. Aucun branchement graphique sur
-un UUID, une désignation ou le nombre de valeurs absentes. Une commande isolée
-ou un état vide tient sur une ligne sobre. Réserver les couleurs fortes aux
-actions principales et aux états significatifs.
+un UUID, une désignation ou le nombre de valeurs absentes. En B, toute section
+métier affichée conserve le même fond teinté lorsque son contenu est vide.
+Réduire sa hauteur avec un espacement vertical compact, garder l’indication
+d’absence et les créations contextuelles autorisées. Ce principe vaut pour
+toutes les familles et interfaces. Ne pas ajouter de section inapplicable.
+Une commande isolée reste sobre et sans cadre de section. Réserver les
+couleurs fortes aux actions principales et aux états significatifs.
 
 **Lecture et navigation.** Afficher une fois la famille précise, les ascendants
 connus puis la désignation. Distinguer validation métier, validation du tracé,
@@ -156,7 +160,9 @@ attributions, proche de 16:9 à 2:1. L’application gardera le fond choisi par
 l’utilisateur. Le retrait du pictogramme du préfixe Leaflet préserve ses crédits.
 
 **Relations et suivi.** Grouper les enfants directs par famille, distinguer
-les références et associations. Dédupliquer dans chaque périmètre par famille
+les références et associations. En B, utiliser titres et espacements pour
+distinguer les familles de rattachements, sans trait entre les objets d’une
+même famille. Dédupliquer dans chaque périmètre par famille
 et UUID en gardant les provenances. Dater les homonymes quand la donnée existe.
 Une création patrimoniale possible donne un bouton direct, plusieurs un groupe.
 Placer la collecte dans la catégorie concernée ou en action rapide terrain,

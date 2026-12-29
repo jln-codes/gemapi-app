@@ -95,6 +95,18 @@ de Montagny pour les propositions. La direction retenue ne dispense pas de la
 validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
 n’autorise aucune refonte graphique implicite.
 
+- **Cohérence des sections de consultation (variante B).** Toute section métier
+  affichée garde son fond légèrement teinté, même si sa liste ou son suivi est
+  vide. Réduire les espacements verticaux de la section vide et conserver le
+  libellé d’absence et les créations contextuelles autorisées. Le remplissage
+  d’une section ne change pas son traitement graphique. Appliquer cette règle
+  à toutes les familles et interfaces, sans ajouter de section inapplicable ni
+  de cadre autour d’une commande isolée. Vérifier les états vides et renseignés
+  en clair et sombre dans le comparateur puis lors de l’implémentation.
+  Dans les listes de rattachements et de relations, distinguer les familles
+  par leurs intitulés et leurs espacements, sans séparateur horizontal entre
+  les objets d’une même famille.
+
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,
   y compris la dernière observation et les métadonnées des photographies.

@@ -37,6 +37,40 @@ test("archive autonome : chemins des ressources conservés à l’extraction",t=
   assert.equal(fs.readFileSync(path.join(unpacked,asset),"utf8"),asset);
 });
 
+// Les états vides doivent garder le même traitement B que les vraies sections,
+// tout en restant plus compacts. Contrôle calculé dans Chromium, sans PNG.
+async function checkEmptySections(frame,cell,variant) {
+  const title=cell.family+"/"+cell.interface+"/"+variant;
+  const styles=await frame.locator(".consultation .quiet-category").evaluateAll(sections=>sections.map(section=>{
+    const style=getComputedStyle(section);
+    const probe=document.createElement("span");
+    probe.style.backgroundColor="var(--tint)";
+    section.append(probe);
+    const tint=getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {fill:style.backgroundColor,tint,radius:parseFloat(style.borderRadius),
+      border:parseFloat(style.borderTopWidth),top:parseFloat(style.paddingTop),bottom:parseFloat(style.paddingBottom)};
+  }));
+  for (const style of styles) {
+    if (variant==="b") {
+      assert.equal(style.fill,style.tint,title+" / fond de section vide");
+      assert(style.fill!=="rgba(0, 0, 0, 0)" && style.radius>0 && style.border>0,title);
+      assert(style.top>0 && style.top<13 && style.bottom>0 && style.bottom<13,title+" / compacité");
+    } else assert.equal(style.fill,"rgba(0, 0, 0, 0)",title+" / variante inchangée");
+  }
+}
+
+
+async function checkRelationSeparators(frame,cell,variant) {
+  const groups=await frame.locator(".consultation :is([data-section=enfants],[data-section=relations]) .entity-relation-group").evaluateAll(groups=>groups.map(group=>[...group.querySelectorAll(".entity-relation-row")].map(row=>parseFloat(getComputedStyle(row).borderBottomWidth))));
+  for (const widths of groups.filter(group=>group.length>1)) {
+    for (const width of widths.slice(0,-1)) {
+      if (variant==="b") assert.equal(width,0,cell.family+"/"+cell.interface+" / rattachements sans séparateur");
+      else assert(width>0,cell.family+"/"+cell.interface+" / séparateurs inchangés");
+    }
+  }
+}
+
 async function checkConsultation(page,frame,cell) {
   const title=cell.family+"/"+cell.interface;
   assert.equal(await frame.locator(".heading h1").textContent(),cell.source.witness.label,title);
@@ -265,6 +299,8 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         assert(await scroll.evaluate(el=>el.scrollWidth<=el.clientWidth+1),cell.family+"/"+cell.interface);
         if (cell.mode==="consultation") {
           assert.equal(await frame.locator(".technical[open]").count(),0);
+          await checkEmptySections(frame,cell,variant);
+          await checkRelationSeparators(frame,cell,variant);
           const expectedMaps=cell.interface==="base" ? cell.source.transformations.filter(row=>row.image).length : 0;
           assert.equal(await frame.locator(".snapshot-map img:visible").count(),expectedMaps);
         }
@@ -298,6 +334,8 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
           else compactPairs.set(key,{fingerprint,signature});
         }
         await page.locator("#dark").check();
+        await checkEmptySections(frame,cell,"b");
+        await checkRelationSeparators(frame,cell,"b");
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
         await page.selectOption("#layout","b");
