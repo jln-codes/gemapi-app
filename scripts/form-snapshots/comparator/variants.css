@@ -11,6 +11,14 @@
 .variant.b .quiet-category {
   padding-block:8px;
 }
+/* Sans carte, le volet de coordonnées est une section compacte à part entière. */
+.variant.b .coordinate-only {
+  padding:2px 15px;
+  background:var(--tint);
+  border:1px solid var(--line);
+  border-radius:9px;
+}
+.variant.b .coordinate-only:has(>details[open]) { padding-bottom:10px }
 /* Les titres et espacements des groupes suffisent à distinguer les rattachements. */
 .variant.b :is([data-section=enfants],[data-section=relations]) .entity-relation-group .entity-relation-row {
   border-bottom:0;

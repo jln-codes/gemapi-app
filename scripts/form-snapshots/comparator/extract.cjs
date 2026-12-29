@@ -285,7 +285,7 @@ async function extract(page, panel, context, asset) {
     await revealPhotos(page,panel);
   }
   const warnings = [];
-  const captureMap = context.interfaceName==="base" || context.mode!=="consultation";
+  const captureMap = context.interfaceName!=="carte" || context.mode!=="consultation";
   const maps = captureMap ? await extractMaps(page,panel,asset,warnings,context.mode==="consultation") : {};
   const result = await panel.evaluate(readPanel,{...context,maps,mapSelector,mapContainers});
   return {...result,notes:[...warnings,...result.notes]};

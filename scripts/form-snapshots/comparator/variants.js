@@ -6,7 +6,7 @@ const variants = [
 ];
 const consultationPolicy = {
   source:"GEMAPI-UI-CONSULTATION-02A · Cartographie et informations techniques",
-  mapHosts:["base"],
+  mapHosts:["base","pwa-portrait","pwa-paysage"],
   locationLabels:["Localiser","Localiser sur la carte","Localiser les descendants","Localiser le rattachement"],
   technicalLast:true,
 };

@@ -1,3 +1,4 @@
+const {isDeepStrictEqual}=require("node:util");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
@@ -67,6 +68,60 @@ async function checkRelationSeparators(frame,cell,variant) {
     for (const width of widths.slice(0,-1)) {
       if (variant==="b") assert.equal(width,0,cell.family+"/"+cell.interface+" / rattachements sans séparateur");
       else assert(width>0,cell.family+"/"+cell.interface+" / séparateurs inchangés");
+    }
+  }
+}
+
+// Vérifier le PNG réel choisi, y compris les archives antérieures sans capture PWA.
+function expectedMap(manifest,cell) {
+  function maps(tree) {
+    if (!tree || typeof tree!=="object") return [];
+    return tree.map ? [tree.map] : (tree.children || []).flatMap(maps);
+  }
+  if (cell.interface==="carte") return null;
+  const own=maps(cell.source.tree)[0];
+  if (own) return {asset:own.src,origin:cell.interface};
+  if (!cell.interface.startsWith("pwa-") || !cell.source.detail.geometry) return null;
+  const base=manifest.cells[[cell.family,cell.id,cell.mode,"base"].join(":")]?.source;
+  if (!base || !isDeepStrictEqual(base.detail,cell.source.detail) ||
+      !isDeepStrictEqual(base.capabilities,cell.source.capabilities)) return null;
+  const image=maps(base.tree)[0];
+  return image ? {asset:image.src,origin:"base"} : null;
+}
+
+async function checkGeography(frame,cell,variant,manifest) {
+  const title=cell.family+"/"+cell.interface+"/"+variant;
+  const expected=expectedMap(manifest,cell);
+  const image=frame.locator(".consultation .snapshot-map img");
+  assert.equal(await image.count(),expected ? 1 : 0,title+" / nombre d’aperçus");
+  if (expected) {
+    assert.equal(await image.getAttribute("src"),expected.asset,title+" / ressource IGN");
+    assert.equal(await image.locator("..").getAttribute("data-map-origin"),expected.origin,title+" / provenance");
+    assert(await image.isVisible(),title+" / aperçu visible sans ouvrir de volet");
+    if (cell.interface.startsWith("pwa-")) {
+      assert.equal(await frame.locator(".consultation .main-zone > :first-child .snapshot-map").count(),1,title+" / aperçu en haut");
+      const size=await image.boundingBox();
+      if (cell.interface==="pwa-paysage") assert(size.height<=140.5,title+" / hauteur paysage");
+    }
+  } else if (cell.interface.startsWith("pwa-") && cell.source.detail.geometry) {
+    assert.equal(await frame.locator(".map-unavailable").count(),1,title+" / indisponibilité explicite");
+  }
+  const compact=frame.locator(".consultation .coordinate-only");
+  if (await compact.count()) {
+    assert.equal(await compact.locator("details[open]").count(),0,title+" / coordonnées repliées");
+    assert.equal(await compact.locator("summary").textContent(),"Coordonnées",title);
+    if (variant==="b") {
+      const style=await compact.evaluate(el=>{
+        const css=getComputedStyle(el);
+        const probe=document.createElement("span");
+        probe.style.backgroundColor="var(--tint)";
+        el.append(probe);
+        const tint=getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return [css.backgroundColor,tint,parseFloat(css.borderRadius),parseFloat(css.paddingTop)];
+      });
+      assert.equal(style[0],style[1],title+" / fond des coordonnées");
+      assert(style[2]>0 && style[3]>0 && style[3]<8,title+" / volet compact");
     }
   }
 }
@@ -301,14 +356,12 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
           assert.equal(await frame.locator(".technical[open]").count(),0);
           await checkEmptySections(frame,cell,variant);
           await checkRelationSeparators(frame,cell,variant);
-          const expectedMaps=cell.interface==="base" ? cell.source.transformations.filter(row=>row.image).length : 0;
-          assert.equal(await frame.locator(".snapshot-map img:visible").count(),expectedMaps);
+          await checkGeography(frame,cell,variant,manifest);
         }
         texts.push(await frame.textContent());
         const ids=await frame.locator("[data-source-command]").evaluateAll(nodes=>nodes.map(el=>
           Number(el.getAttribute("data-source-command"))).sort((a,b)=>a-b));
         assert.deepEqual(ids,expected,cell.family+"/"+cell.interface);
-        if (cell.interface!=="base" && cell.mode==="consultation") assert.equal(await frame.locator(".snapshot-map").count(),0);
         const maps=await frame.locator(".snapshot-map img").evaluateAll(async imgs=>{
           await Promise.all(imgs.map(img=>img.decode()));
           return imgs.map(img=>[img.naturalWidth,img.naturalHeight]);
@@ -336,12 +389,16 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         await page.locator("#dark").check();
         await checkEmptySections(frame,cell,"b");
         await checkRelationSeparators(frame,cell,"b");
+        await checkGeography(frame,cell,"b",manifest);
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
         await page.selectOption("#layout","b");
         await page.click("#metadata");
         const note=JSON.parse(await page.textContent("#demo-content pre"));
         assert.equal(note.revision,manifest.generation.revision);
+        const map=expectedMap(manifest,cell);
+        assert.equal(note.proposals[0].mapOrigin,map?.origin);
+        assert.equal(note.proposals[0].mapAsset,map?.asset);
         assert.equal(note.extraction,cell.generation.revision);
         assert.equal(note.extractionDirty,cell.generation.dirty);
         const box=await frame.boundingBox();

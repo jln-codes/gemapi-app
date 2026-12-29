@@ -107,12 +107,24 @@ n’autorise aucune refonte graphique implicite.
   par leurs intitulés et leurs espacements, sans séparateur horizontal entre
   les objets d’une même famille.
 
+- **Localisation des consultations.** Garder l’encart cartographique visible
+  dans Base et le réintroduire en haut de la PWA portrait et paysage, dont la
+  fiche plein écran masque la carte. Adapter sa hauteur sans recadrage coupé ni
+  commande Localiser redondante. Dans Carte Desktop, la carte principale reste
+  visible : ne pas ajouter d’encart. Présenter les coordonnées seules en B
+  dans un bloc teinté compact et replié par défaut ; les joindre à la carte
+  ou au repérage métier lorsque celui-ci existe. Ne créer ni section vide ni
+  titre redondant. Le comparateur privilégie l’aperçu IGN extrait de l’interface
+  ou celui de Base du même témoin et de la même lecture, avec provenance ; dans
+  l’application, garder le fond cartographique paramétré. Ne jamais présenter
+  un aperçu réutilisé comme une nouvelle capture.
+
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,
   y compris la dernière observation et les métadonnées des photographies.
   Les mêmes opérations métier accessibles aux mêmes droits et au même état
   de l’objet doivent être proposées, dont Associer sur une prestation
-  modifiable. Seuls la navigation, la collecte propre au terminal,
+  modifiable. Seuls le contexte cartographique, la navigation, la collecte propre au terminal,
   les droits, la disponibilité hors connexion et les opérations explicitement
   réservées au bureau ou au terrain justifient un écart. Documenter ces écarts.
   Vérifier la parité sur les mêmes témoins dans les tests du comparateur,

@@ -55,9 +55,10 @@ function showHistory(label,rows) {
   show(label,list);
 }
 
-function mapPreview(map) {
+function mapPreview(map,origin) {
   if (!map) return node("p","Aperçu cartographique indisponible","small");
   const frame=node("figure",null,"snapshot-map");
+  if (origin) frame.dataset.mapOrigin=origin;
   const image=node("img"); image.src=map.src; image.alt="Aperçu cartographique";
   image.width=map.width; image.height=map.height;
   frame.append(image);
@@ -73,7 +74,7 @@ function fromSource(value,cell,prefix) {
   if (typeof value==="string") return document.createTextNode(value);
   if (Object.hasOwn(value,"map")) {
     if (cell.mode==="consultation" && !consultationPolicy.mapHosts.includes(cell.interface)) return null;
-    return mapPreview(value.map);
+    return mapPreview(value.map,cell.interface);
   }
   const actionId = value.attr["data-source-command"];
   const action = cell.source.actions[actionId];
@@ -358,9 +359,27 @@ function characteristics(source,cell) {
   if (block.childElementCount>1) return block;
 }
 
+// Un aperçu hérité réutilise le PNG IGN du même objet et de la même lecture.
+// Pas de carte d’un autre témoin ni de géométrie reconstruite pour la maquette.
+function sourceMap(tree) {
+  if (!tree || typeof tree!=="object") return null;
+  if (tree.map) return tree.map;
+  for (const child of tree.children || []) {
+    const map=sourceMap(child);
+    if (map) return map;
+  }
+  return null;
+}
+
 function geography(source,cell) {
   const spatial=source.querySelector("[data-spatial-read]");
-  const map=source.querySelector(".snapshot-map");
+  let map=source.querySelector(".snapshot-map");
+  const terrain=cell.interface.startsWith("pwa-");
+  if (terrain && !map && cell.source.detail.geometry) {
+    const preview=sourceMap(otherSource(cell,"base")?.tree);
+    map=preview ? mapPreview(preview,"base") :
+      node("p","Aperçu cartographique indisponible","map-unavailable");
+  }
   const origin=all(source,"[data-section=geometry] :is(dt,.entity-form__label)").find(el=>textOf(el)==="Localisation");
   const value=textOf(origin?.nextElementSibling);
   const scope=value==="Emprise patrimoniale déclarée" ? "Emprise déclarée" :
@@ -387,7 +406,10 @@ function geography(source,cell) {
   block.append(...markers);
   if (map) block.append(map);
   if (coords) block.append(coords);
-  if (block.childElementCount===1 && !markers.length) block.className="single";
+  if (block.childElementCount===1 && !markers.length && !map) {
+    block.className="single";
+    if (coords && !scope) block.classList.add("coordinate-only");
+  } else if (block.childElementCount===1 && !markers.length && !terrain) block.className="single";
   if (block.childElementCount) return block;
 }
 
@@ -833,7 +855,8 @@ function decorate(source,cell) {
   const rich=context.querySelector(".terrain-sheet__visit,.base-followup__slide,.terrain-sheet__photos,.compact-gallery");
   const split=rich || context.childElementCount>1 || context.querySelectorAll(".entity-relation-row").length>1;
   columns.className=split ? "columns" : "overview";
-  primary.append(...[facts,spatial,summary,operations].filter(Boolean));
+  const terrainMap=cell.interface.startsWith("pwa-") && spatial?.querySelector(".snapshot-map,.map-unavailable");
+  primary.append(...(terrainMap ? [spatial,facts,summary,operations] : [facts,spatial,summary,operations]).filter(Boolean));
   if (!split) primary.append(...context.children);
   columns.append(primary);
   if (split) columns.append(context);
@@ -910,6 +933,8 @@ function showMetadata(cell) {
       })),
       scrollTop:article.querySelector(".sheet-scroll").scrollTop,
       coordinates:article.querySelector("[data-origin]")?.dataset.origin,
+      mapOrigin:article.querySelector("[data-map-origin]")?.dataset.mapOrigin,
+      mapAsset:article.querySelector(".snapshot-map img")?.getAttribute("src"),
       tabs:[...article.querySelectorAll('[aria-pressed="true"]')].map(tab=>tab.textContent.trim()),
       sections:[...article.querySelectorAll("details:not([hidden])")].map(el=>({
         name:el.querySelector("summary")?.textContent.trim(),open:el.open

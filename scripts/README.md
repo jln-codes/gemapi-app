@@ -259,13 +259,18 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
 2. Examiner B et, au besoin, A et C dans les deux thèmes. Se référer au
    [contrat de composition](../webapp/README.md#contrat-de-composition-graphique).
    Choisir `--update --family ... --interface ...` uniquement lorsqu’une
-   extraction doit changer. Pour les cartes Base, le distributeur IGN de
+   extraction doit changer. Pour les cartes Base et PWA, le distributeur IGN de
    recette est nécessaire au nouveau cadrage Leaflet avant capture.
 3. La fiche de revue trace les déplacements et retraits de commandes.
    « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
    le patrimoine ou le suivi concerné. Les actions terrain rapides restent
-   en pied. Carte et PWA omettent l’aperçu et Localiser. Les commandes de
-   l’aperçu figurent dans `source.transformations`. Les autres interfaces
+   en pied. Carte Desktop omet l’aperçu ; la PWA portrait et paysage le
+   présentent en haut. Carte et PWA omettent Localiser. Pour une ancienne
+   extraction sans PNG PWA, réutiliser uniquement l’aperçu Base de la même
+   fiche et des mêmes capacités. Ne pas recapturer pour un simple changement
+   de composition. La fiche de revue indique l’origine et le fichier de
+   l’aperçu ; les commandes extraites figurent dans `source.transformations`.
+   Les autres interfaces
    peuvent compléter un libellé, une date ou une projection brute à partir
    du même objet, à fiche et capacités identiques. Ne pas déduire une
    précision à partir d’une chaîne arrondie.

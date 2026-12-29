@@ -133,7 +133,8 @@ deux commandes. Dans Carte et la PWA, le retour retrouve la carte sans ajouter
 une commande Localiser redondante. Maintenir le réseau à droite du bandeau terrain.
 
 **Deux zones stables.** La zone principale montre les caractéristiques, le
-repérage, la carte de Base, la synthèse disponible et les opérations métier.
+repérage, l’encart cartographique lorsqu’il est pertinent, la synthèse disponible
+et les opérations métier.
 L’autre rassemble le suivi et le contexte. Dans Base et en paysage, viser
 environ 45/55 selon le contenu. Élargir la première zone si la seconde est
 pauvre, rapprocher carte et caractéristiques sur une fiche simple. Autoriser la
@@ -155,9 +156,18 @@ Mentionner l’origine pertinente (emprise déclarée, héritage, objets associ�
 en projection métrique et latitude/longitude à cinq décimales pour les positions
 WGS 84 de la consultation. Identifier chaque référentiel une seule fois.
 Ces conventions prospectives ne concernent ni la saisie ni les données stockées.
-Réserver à Base une carte visible, cadrée sur l’objet entier, avec marge et
-attributions, proche de 16:9 à 2:1. L’application gardera le fond choisi par
-l’utilisateur. Le retrait du pictogramme du préfixe Leaflet préserve ses crédits.
+Garder dans Base une carte visible, cadrée sur l’objet entier, avec marge et
+attributions, proche de 16:9 à 2:1. La réintroduire en haut des consultations
+plein écran PWA, en portrait et paysage, en adaptant sa taille sans couper
+le cadrage ni multiplier les commandes de navigation. Dans Carte Desktop,
+la carte principale reste visible : pas d’encart. Les coordonnées seules
+sont alors dans un bloc compact teinté en B ; si une carte ou un repérage
+métier existe, les coordonnées y restent intégrées. Les coordonnées sont
+repliées par défaut, sans double titre, sans section vide. Le comparateur
+utilise l’aperçu IGN de la lecture réelle, y compris celui de Base pour le
+même témoin si la capture PWA n’est pas disponible, avec provenance.
+L’application gardera le fond choisi par l’utilisateur. Le retrait du
+pictogramme du préfixe Leaflet préserve ses crédits.
 
 **Relations et suivi.** Grouper les enfants directs par famille, distinguer
 les références et associations. En B, utiliser titres et espacements pour
@@ -177,7 +187,8 @@ Ne jamais afficher de carrousel vide.
 
 **Parité des consultations compactes.** Carte Desktop et PWA portrait
 partagent les mêmes contenus, champs optionnels, historiques, albums et
-actions métier sous les mêmes droits. Le paysage adapte cette composition
+actions métier sous les mêmes droits. L’encart cartographique dépend de la
+visibilité de la carte principale et ne constitue pas un écart fonctionnel. Le paysage adapte cette composition
 sans modifier son périmètre. La dernière observation, sa date et ses
 photographies ainsi que l’accès à l’historique sont communs. Les prestations
 ont un raccourci Associer si la modification est autorisée. Les rapports,

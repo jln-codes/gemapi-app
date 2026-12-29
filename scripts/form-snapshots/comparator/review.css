@@ -305,6 +305,9 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 .scope { margin:4px 0 9px }
 .consultation .snapshot-map:not(:first-child) { margin-top:9px }
 .consultation .snapshot-map img { max-width:790px; margin:auto }
+.mobile .consultation .snapshot-map img { max-width:100% }
+/* En paysage, garder le cadrage complet dans une hauteur adaptée au terrain. */
+.landscape .consultation .snapshot-map img { max-height:140px; width:auto; object-fit:contain }
 .consultation .wide { grid-column:1/-1 }
 .consultation .missing { margin-top:5px }
 .consultation .terrain-sheet__last h3,.consultation .terrain-sheet__quiet { font-size:13px; margin-top:8px }
