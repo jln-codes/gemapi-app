@@ -130,6 +130,17 @@ n’autorise aucune refonte graphique implicite.
   quatre interfaces, indépendamment de l’encart cartographique. La règle ne
   concerne pas les sommets de saisie ni les données géométriques stockées.
 
+- **Validation en consultation.** Dans les quatre interfaces, présenter
+  l’état complet de la validation dans Informations techniques, repliée
+  par défaut. Distinguer « Validation de la fiche » (`valid`) et « Validation
+  du tracé » (`valide`), avec Validée, À vérifier ou Non renseignée selon
+  la valeur réelle. Omettre le champ inapplicable. Seul un état explicitement
+  faux justifie un signalement « À vérifier » ou « Géométrie à vérifier »
+  dans l’en-tête ; ni badge positif ni badge d’absence pour les valeurs
+  vraies ou NULL. Ne pas dupliquer ces champs dans les caractéristiques.
+  Préserver les statuts, l’archivage, l’urgence et les règles métier de
+  validation, notamment en collecte terrain.
+
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,
   y compris la dernière observation et les métadonnées des photographies.

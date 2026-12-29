@@ -203,6 +203,27 @@ async function checkOperations(frame,cell) {
   if (terrain) assert(!labels.some(label=>reportLabels.includes(label)),title+" / aucun rapport terrain");
 }
 
+async function checkValidation(frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const fields=cell.source.detail.champs;
+  const descriptors=[["valid","Validation de la fiche","À vérifier"],["valide","Validation du tracé","Géométrie à vérifier"]];
+  const expected=descriptors.filter(([key])=>Object.hasOwn(fields,key)).map(([key,label,alert])=>({
+    key,label,value:fields[key]===true ? "Validée" : fields[key]===false ? "À vérifier" : "Non renseignée",
+    alert:fields[key]===false ? alert : null,
+  }));
+  const technical=await frame.locator(".technical [data-validation-field]").evaluateAll(rows=>rows.map(row=>({
+    key:row.dataset.validationField,label:row.querySelector("dt,.entity-form__label").textContent,value:row.querySelector("dd,.entity-form__control").textContent
+  })));
+  assert.deepEqual(technical,expected.map(({key,label,value})=>({key,label,value})),title+" / validation technique");
+  const badges=await frame.locator(".heading .states .validation").allTextContents();
+  assert.deepEqual(badges,expected.flatMap(row=>row.alert ? [row.alert] : []),title+" / alertes explicites");
+  assert.equal(await frame.locator("[data-validation-field]:not(.technical [data-validation-field])").count(),0,title);
+  const characteristics=await frame.locator("[data-section=characteristics] dt").allTextContents();
+  assert(!characteristics.some(label=>["Validé","Validée","Valide","Validation de la fiche","Validation du tracé",
+    "Validation métier","Validation géométrique"].includes(label)),title+" / aucun doublon");
+  assert.equal(await frame.locator(".technical[open]").count(),0,title);
+}
+
 async function checkConsultation(page,frame,cell) {
   const title=cell.family+"/"+cell.interface;
   assert.equal(await frame.locator(".heading h1").textContent(),cell.source.witness.label,title);
@@ -386,6 +407,15 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(path.join(root,"index.html")).href);
     const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
+    assert.deepEqual(await page.evaluate(()=>[validationStates({}),validationStates({valid:null,valide:true}),
+      validationStates({valid:false,valide:false}),validationStates({valid:true,valide:null})]),[
+      [],[{key:"valid",label:"Validation de la fiche",value:"Non renseignée",alert:null},
+        {key:"valide",label:"Validation du tracé",value:"Validée",alert:null}],
+      [{key:"valid",label:"Validation de la fiche",value:"À vérifier",alert:"À vérifier"},
+        {key:"valide",label:"Validation du tracé",value:"À vérifier",alert:"Géométrie à vérifier"}],
+      [{key:"valid",label:"Validation de la fiche",value:"Validée",alert:null},
+        {key:"valide",label:"Validation du tracé",value:"Non renseignée",alert:null}],
+    ]);
     const visited=new Set();
     const compactPairs=new Map();
     assert.deepEqual(await page.evaluate(()=>[area(24005),area(2354),area(1000000),area(0.02)]),
@@ -440,6 +470,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
           await checkRelationSeparators(frame,cell,variant);
           await checkGeography(frame,cell,variant,manifest);
           await checkOperations(frame,cell);
+          await checkValidation(frame,cell);
         }
         texts.push(await frame.textContent());
         const ids=await frame.locator("[data-source-command]").evaluateAll(nodes=>nodes.map(el=>
@@ -474,6 +505,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         await checkRelationSeparators(frame,cell,"b");
         await checkGeography(frame,cell,"b",manifest);
         await checkOperations(frame,cell);
+        await checkValidation(frame,cell);
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
         await page.selectOption("#layout","b");

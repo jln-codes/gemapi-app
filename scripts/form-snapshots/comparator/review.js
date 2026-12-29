@@ -224,6 +224,21 @@ function otherSource(cell,host) {
     JSON.stringify(peer.capabilities)===JSON.stringify(cell.source.capabilities) ? peer : null;
 }
 
+// Le champ de validation est une métadonnée de suivi, distincte du
+// signalement opérationnel d’une fiche ou d’un tracé restant à vérifier.
+const validationFields=[
+  {key:"valid",label:"Validation de la fiche",alert:"À vérifier"},
+  {key:"valide",label:"Validation du tracé",alert:"Géométrie à vérifier"},
+];
+const validationLabels=new Set(["Validé","Validée","Valide","Validation métier",
+  "Validation de la fiche","Validation du tracé","Validation géométrique"]);
+function validationStates(fields) {
+  return validationFields.filter(({key})=>Object.hasOwn(fields,key)).map(({key,label,alert})=>({
+    key,label,value:fields[key]===true ? "Validée" : fields[key]===false ? "À vérifier" : "Non renseignée",
+    alert:fields[key]===false ? alert : null,
+  }));
+}
+
 function identity(source,cell) {
   const {detail,witness}=cell.source;
   const fields=detail.champs;
@@ -249,8 +264,8 @@ function identity(source,cell) {
   card.append(node("h1",witness.label));
   const badges=node("div",null,"states");
   function state(label,role) { badges.append(node("span",label,role)); }
-  if (Object.hasOwn(fields,"valid")) state(fields.valid==null ? "Validation non renseignée" : fields.valid ? "Validé" : "À vérifier","validation");
-  if (typeof fields.valide==="boolean") state(fields.valide ? "Géométrie validée" : "Géométrie à vérifier","validation");
+  for (const validation of validationStates(fields)) if (validation.alert)
+    state(validation.alert,"validation");
   if (fields.statut) state(fields.statut,"status");
   const status=sourceElement(otherSource(cell,"base")?.tree,"data-section","disorder-current");
   const archive=status?.children.find(item=>item.tag==="p")?.children[0];
@@ -284,7 +299,7 @@ function pair(label,value) {
 function characteristics(source,cell) {
   const fields=cell.source.detail.champs;
   const values=new Map();
-  const grouped=new Set(["Validé","Urgence actuelle","Statut","Date de début","Date de fin",
+  const grouped=new Set([...validationLabels,"Urgence actuelle","Statut","Date de début","Date de fin",
     "Unité","Quantité déclarée","Localisation"]);
   for (const [key,label] of Object.entries(structural))
     if (Object.hasOwn(fields,key)) values.set(label,fields[key]);
@@ -834,10 +849,30 @@ function decorate(source,cell) {
     item.classList.add("technical");
     item.open=false;
     for (const label of all(item,"dt,.entity-form__label")) {
-      if (textOf(label)==="Validé" || (cell.interface!=="base" &&
+      if (validationLabels.has(textOf(label)) || (cell.interface!=="base" &&
           ["Créé par","Modifié par"].includes(textOf(label)) &&
           textOf(label.nextElementSibling)==="Non renseigné")) label.parentElement.remove();
     }
+  }
+  const validations=validationStates(cell.source.detail.champs);
+  if (validations.length) {
+    if (!terminal.length) {
+      const technical=node("details",null,"technical");
+      technical.dataset.section="technical";
+      technical.append(node("summary","Informations techniques"));
+      terminal.push(technical);
+    }
+    const technical=terminal[0];
+    const fields=technical.querySelector(":scope > dl,:scope > .terrain-sheet__technical") || technical;
+    const rows=validations.map(({key,label,value})=>{
+      const row=fields.matches("dl") ? pair(label,value) : node("div",null,"entity-form__field");
+      if (!fields.matches("dl")) row.append(node("span",label,"entity-form__label"),
+        node("output",value,"entity-form__control"));
+      row.dataset.validationField=key;
+      return row;
+    });
+    if (fields===technical) technical.querySelector(":scope > summary").after(...rows);
+    else fields.prepend(...rows);
   }
   const heading=identity(source,cell);
   prepareTerrainPhotos(source,cell);

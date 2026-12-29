@@ -124,8 +124,14 @@ Une commande isolée reste sobre et sans cadre de section. Réserver les
 couleurs fortes aux actions principales et aux états significatifs.
 
 **Lecture et navigation.** Afficher une fois la famille précise, les ascendants
-connus puis la désignation. Distinguer validation métier, validation du tracé,
-archivage, urgence et statut. Préserver les capacités de l’objet et de l’hôte,
+connus puis la désignation. Réserver l’état de validation complet aux
+Informations techniques repliées : Validation de la fiche (`valid`) et
+Validation du tracé (`valide`), si applicables. Afficher Validée, À vérifier
+ou Non renseignée suivant vrai, faux ou NULL. Seul un état explicitement
+faux donne un signalement d’en-tête, « À vérifier » ou « Géométrie à vérifier » ;
+pas de badge positif ou d’absence, pas de doublon dans les caractéristiques.
+Les statuts métier, l’archivage et l’urgence conservent leur traitement.
+Préserver les capacités de l’objet et de l’hôte,
 y compris en cas d’archivage. Placer navigation, modification et accès aux Vues
 près de l’identité. Dans Base, Retour remonte la pile interne ou ferme la fiche
 si elle est vide. Fermer vide la pile et rend le focus à l’origine. Conserver les
