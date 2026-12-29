@@ -38,6 +38,46 @@ test("archive autonome : chemins des ressources conservés à l’extraction",t=
   assert.equal(fs.readFileSync(path.join(unpacked,asset),"utf8"),asset);
 });
 
+
+test("repérage synthétique : positions, lignes, centroïdes pondérés et collection",()=>{
+  const {summarizeCoordinates}=require("../scripts/form-snapshots/comparator/coordinates.cjs");
+  const proj4=require("../webapp/frontend/vendor/proj4/proj4.js");
+  const {projectedCRS}=require("../webapp/frontend/js/entity-geometry-draft.js");
+  for (const [srid,offset] of [[2154,[840000,6515000]],[3950,[1700000,9200000]]]) {
+    const ll=(x,y)=>proj4(projectedCRS[srid],"EPSG:4326",[offset[0]+x,offset[1]+y]);
+    const square=(x,y,size)=>[ll(x,y),ll(x+size,y),ll(x+size,y+size),ll(x,y+size),ll(x,y)];
+    const check=(geometry,labels,expected)=>{
+      const result=summarizeCoordinates({geometry,srid});
+      assert.deepEqual(result.map(row=>row.label),labels);
+      for (const [i,row] of result.entries()) {
+        assert.equal(row.crs,"EPSG:"+srid);
+        assert(row.xy.every((n,j)=>Math.abs(n-offset[j]-expected[i][j])<0.001),JSON.stringify(row));
+        const forward=proj4("EPSG:4326",projectedCRS[srid],row.lonlat);
+        assert(forward.every((n,j)=>Math.abs(n-row.xy[j])<0.001));
+      }
+    };
+    check({type:"Point",coordinates:ll(10,20)},["Position"],[[10,20]]);
+    check({type:"MultiPoint",coordinates:[ll(0,0),ll(30,60),ll(60,0)]},["Centroïde"],[[30,20]]);
+    check({type:"LineString",coordinates:[ll(0,0),ll(150,100),ll(20,30)]},["Début","Fin"],[[0,0],[20,30]]);
+    check({type:"MultiLineString",coordinates:[[ll(0,0),ll(10,20)],[ll(90,80),ll(50,60)]]},
+      ["Début","Fin"],[[0,0],[50,60]]);
+    // Un trou orienté comme l’enveloppe doit tout de même être soustrait.
+    check({type:"Polygon",coordinates:[square(0,0,100),square(0,0,20)]},
+      ["Centroïde"],[[(10000*50-400*10)/9600,(10000*50-400*10)/9600]]);
+    check({type:"MultiPolygon",coordinates:[[square(0,0,100)],[square(200,0,50).reverse()]]},
+      ["Centroïde"],[[(10000*50+2500*225)/12500,(10000*50+2500*25)/12500]]);
+    check({type:"GeometryCollection",geometries:[
+      {type:"Point",coordinates:ll(0,0)},
+      {type:"LineString",coordinates:[ll(100,50),ll(200,100)]},
+      {type:"GeometryCollection",geometries:[{type:"Polygon",coordinates:[square(300,100,100)]}]}
+    ]},["Centre"],[[200,100]]);
+  }
+  assert.deepEqual(summarizeCoordinates({geometry:{type:"Point",coordinates:[null,45]},srid:2154}),[]);
+  assert.deepEqual(summarizeCoordinates({geometry:null,srid:2154}),[]);
+  assert.deepEqual(summarizeCoordinates({geometry:{type:"Point",coordinates:[4,45]},srid:null}),
+    [{label:"Position",lonlat:[4,45],xy:null,crs:null}]);
+});
+
 // Les états vides doivent garder le même traitement B que les vraies sections,
 // tout en restant plus compacts. Contrôle calculé dans Chromium, sans PNG.
 async function checkEmptySections(frame,cell,variant) {
@@ -89,6 +129,12 @@ function expectedMap(manifest,cell) {
   return image ? {asset:image.src,origin:"base"} : null;
 }
 
+function coordinateText(summary) {
+  const format=(value,digits)=>value.toLocaleString("fr-FR",{minimumFractionDigits:digits,maximumFractionDigits:digits});
+  return summary.flatMap(row=>[row.label,...(row.xy ? [row.xy.map(n=>format(n,0)).join(" / ")] : []),
+    [format(row.lonlat[1],5),format(row.lonlat[0],5)].join(" / ")]);
+}
+
 async function checkGeography(frame,cell,variant,manifest) {
   const title=cell.family+"/"+cell.interface+"/"+variant;
   const expected=expectedMap(manifest,cell);
@@ -105,6 +151,21 @@ async function checkGeography(frame,cell,variant,manifest) {
     }
   } else if (cell.interface.startsWith("pwa-") && cell.source.detail.geometry) {
     assert.equal(await frame.locator(".map-unavailable").count(),1,title+" / indisponibilité explicite");
+  }
+  const key=[cell.family,cell.id,cell.mode,cell.interface].join(":");
+  const summary=manifest.coordinateSummaries[key];
+  const positions=frame.locator(".coordinate-readout [data-coordinate-label]");
+  const labels=summary.map(row=>row.label);
+  const expectedLabels={Point:["Position"],LineString:["Début","Fin"],MultiLineString:["Début","Fin"],
+    Polygon:["Centroïde"],MultiPolygon:["Centroïde"],MultiPoint:["Centroïde"],GeometryCollection:["Centre"]};
+  if (summary.length) assert.deepEqual(labels,expectedLabels[cell.source.detail.geometry.type],title);
+  assert(summary.length<=2,title+" / pas de liste de sommets");
+  assert.deepEqual(await positions.evaluateAll(rows=>rows.map(row=>row.textContent)),labels,title+" / positions");
+  if (summary.length) {
+    const expected=coordinateText(summary);
+    assert.deepEqual(await frame.locator(".coordinate-readout .pairs span").allTextContents(),expected,title+" / valeurs arrondies");
+    assert.equal(await frame.locator(".coordinate-readout .pairs strong").count(),summary[0].xy ? 3 : 2);
+    assert.equal(await frame.locator(".coordinate-readout[open]").count(),0,title+" / volet replié");
   }
   const compact=frame.locator(".consultation .coordinate-only");
   if (await compact.count()) {
@@ -288,6 +349,10 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
   const root=path.resolve(output);
   const manifest=JSON.parse(fs.readFileSync(path.join(root,"data.js"),"utf8").slice("const reviewData = ".length,-2));
   assert(Object.keys(manifest.cells).length>=2);
+  const {summarizeCoordinates}=require("../scripts/form-snapshots/comparator/coordinates.cjs");
+  for (const [key,cell] of Object.entries(manifest.cells)) if (cell.mode==="consultation") {
+    assert.deepEqual(manifest.coordinateSummaries[key],summarizeCoordinates(cell.source.detail),key);
+  }
   assert(Object.values(manifest.cells).some(cell=>cell.interface==="base" &&
     cell.source.relations.length && Object.values(cell.source.galleries).some(photos=>photos.some(photo=>photo.src))));
   for (const resource of assetsOf(manifest)) {

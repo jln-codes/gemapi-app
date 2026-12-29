@@ -271,9 +271,13 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
    de composition. La fiche de revue indique l’origine et le fichier de
    l’aperçu ; les commandes extraites figurent dans `source.transformations`.
    Les autres interfaces
-   peuvent compléter un libellé, une date ou une projection brute à partir
-   du même objet, à fiche et capacités identiques. Ne pas déduire une
-   précision à partir d’une chaîne arrondie.
+   peuvent compléter un libellé ou une date à partir du même objet, à fiche
+   et capacités identiques. Les positions de repérage (point, début/fin,
+   centroïde, centre d’emprise) sont dérivées de la géométrie effective brute
+   en utilisant les projections métier existantes et proj4 livré. Le manifeste
+   conserve ces valeurs dérivées séparément des extraits, y compris en
+   `--render-only`. Aucun niveau de précision n’est déduit d’une chaîne
+   arrondie ; les anciens inventaires de sommets ne sont pas restitués.
    Le suivi compact utilise les historiques et albums lus indépendamment
    de leur présence dans le DOM. Les anciens extraits peuvent être complétés
    à partir du même témoin dans les autres interfaces si lecture, capacités

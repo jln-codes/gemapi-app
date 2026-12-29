@@ -152,9 +152,17 @@ les longueurs et repères en mètres et les superficies en m² sous 1 ha, en ha
 jusqu’à 100 ha exclus puis en km². Préserver les petites valeurs positives et
 distinguer les mesures historiques. Valoriser début, fin et écart au tracé.
 Mentionner l’origine pertinente (emprise déclarée, héritage, objets associés).
-Éviter une rubrique spatiale vide. Replier les coordonnées et grouper X/Y au mètre
-en projection métrique et latitude/longitude à cinq décimales pour les positions
-WGS 84 de la consultation. Identifier chaque référentiel une seule fois.
+Éviter une rubrique spatiale vide. Replier les coordonnées de repérage :
+Position pour un point ; Début et Fin seulement pour une ligne ou multiligne,
+dans l’ordre fourni sans supposer un sens hydraulique ; centroïde global
+pour les surfaces (aires pondérées, trous déduits) et multipoints ; centre
+de l’emprise globale pour une collection mixte. Une fiche ne liste jamais
+les sommets ni les positions par composante. Le centroïde peut se situer
+hors de la surface ; il ne désigne pas nécessairement un point accessible.
+Calculer d’après la géométrie effective de la fiche en SCR métier disponible.
+Grouper X/Y au mètre en projection métrique et latitude/longitude à cinq
+décimales en WGS 84. En l’absence de SCR métier pris en charge, n’afficher
+que la lecture WGS 84. Identifier chaque référentiel une seule fois.
 Ces conventions prospectives ne concernent ni la saisie ni les données stockées.
 Garder dans Base une carte visible, cadrée sur l’objet entier, avec marge et
 attributions, proche de 16:9 à 2:1. La réintroduire en haut des consultations

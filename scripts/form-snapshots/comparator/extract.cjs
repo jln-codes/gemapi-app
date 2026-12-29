@@ -76,23 +76,6 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   }
   const relations = detail ? await rows("/api/consultation/"+key+"/"+id+"/relations?chronologie=true") : [];
 
-  const coordinates = [];
-  if (base && detail?.geometry && mode==="consultation") {
-    const crs = EntityGeometryDraft.businessCRS(detail.srid);
-    const projection = EntityGeometryDraft.projectedCRS[crs?.srid];
-    function endpoints(shape) {
-      if (shape.type==="GeometryCollection") return shape.geometries.forEach(endpoints);
-      if (["MultiPoint","MultiLineString"].includes(shape.type))
-        return shape.coordinates.forEach(coordinates=>endpoints({type:shape.type.slice(5),coordinates}));
-      const points = shape.type==="Point" ? [shape.coordinates] :
-        shape.type==="LineString" ? [shape.coordinates[0],shape.coordinates.at(-1)] : [];
-      for (const point of points) {
-        const lonlat = point.slice(0,2);
-        coordinates.push({lonlat,xy:projection ? proj4("EPSG:4326",projection,lonlat) : null,crs:crs?.code});
-      }
-    }
-    endpoints(detail.geometry);
-  }
   if (base && mode==="consultation") {
     for (const row of relations.filter(item=>item.famille==="prestations")) {
       const record = await send(catalog.find(entry=>entry.famille===row.famille).fiche+row.id);
@@ -260,7 +243,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   }
   return {tree,actions,readings,readouts,galleries,notes,transformations,
     witness:detail ? {id:detail.id,label:detail.libelle} : null,
-    detail, relations, coordinates, capabilities:GemapiEditing.capabilities.get(key),
+    detail, relations, capabilities:GemapiEditing.capabilities.get(key),
     children:BusinessEditing.children(GemapiEditing,key).map(row=>row.family)};
 }
 

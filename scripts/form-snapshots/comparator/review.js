@@ -192,37 +192,6 @@ function galleries(source,cell) {
   }
 }
 
-// Le volet terrain peut être détaché avant le remplissage différé des coordonnées.
-// Reprendre uniquement les couples libellé/valeur de la même lecture Carte.
-function completeCoordinates(source,cell) {
-  const empty=source.querySelector("[data-spatial-read] details > div:empty");
-  if (!empty || !cell.interface.startsWith("pwa-")) return;
-  const desktop=cells[[cell.family,cell.id,cell.mode,"carte"].join(":")]?.source;
-  function rows(item,spatial=false) {
-    if (!item?.attr) return;
-    if (spatial && item.tag==="dl") return item.children;
-    for (const part of item.children) {
-      const match=rows(part,spatial || Object.hasOwn(item.attr,"data-spatial-read"));
-      if (match) return match;
-    }
-  }
-  const fields=node("dl");
-  if (desktop?.detail && JSON.stringify(desktop.detail)===JSON.stringify(cell.source.detail)
-      && JSON.stringify(desktop.capabilities)===JSON.stringify(cell.source.capabilities)) {
-    for (const pair of rows(desktop.tree) || []) {
-      const [term,value]=pair.children || [];
-      if (term?.tag!=="dt" || value?.tag!=="dd") continue;
-      const row=node("div");
-      row.append(node("dt",term.children.join("")),node("dd",value.children.join("")));
-      fields.append(row);
-    }
-  }
-  if (fields.childElementCount) {
-    fields.dataset.origin="carte";
-    empty.append(fields);
-  } else empty.textContent="Coordonnées indisponibles dans cet extrait.";
-}
-
 function sourceElement(tree,attribute,value) {
   if (tree?.attr?.[attribute]===value) return tree;
   for (const child of tree?.children || []) {
@@ -384,22 +353,32 @@ function geography(source,cell) {
   const value=textOf(origin?.nextElementSibling);
   const scope=value==="Emprise patrimoniale déclarée" ? "Emprise déclarée" :
     value==="Géométrie propre, indépendante du parent" ? "" : value;
-  const coords=spatial?.querySelector("details");
-  const points=otherSource(cell,"base")?.coordinates;
-  if (coords && points?.length) {
-    const names=all(coords,"dt").filter(el=>el.textContent.includes("longitude"));
-    const grid=node("div",null,"pairs");
-    const {crs,xy}=points[0];
-    grid.append(node("strong","Position"),node("strong",xy ? "X / Y · "+crs : "X / Y"),node("strong","Lat. / Lon. · EPSG:4326"));
-    points.forEach(({lonlat,xy},i)=>{
-      const label=textOf(names[i])?.split(" — ")[0] || String(i+1);
-      grid.append(node("span",label),node("span",xy ? xy.map(n=>fr(n)).join(" / ") : "Indisponible"),
-        node("span",[fr(lonlat[1],5),fr(lonlat[0],5)].join(" / ")));
-    });
-    coords.dataset.origin="base";
-    coords.replaceChildren(node("summary","Coordonnées"),grid);
+  // L’extrait DOM peut contenir des centaines de sommets. La maquette ne
+  // reprend que les positions calculées sur la géométrie réelle du témoin.
+  const key=[cell.family,cell.id,cell.mode,cell.interface].join(":");
+  const points=reviewData.coordinateSummaries?.[key] || [];
+  const coords=points.length || cell.source.detail.geometry ? node("details",null,"coordinate-readout") : null;
+  if (coords) {
+    coords.append(node("summary","Coordonnées"));
+    if (points.length) {
+      const grid=node("div",null,"pairs");
+      const {crs,xy}=points[0];
+      grid.classList.toggle("geographic-only",!xy);
+      grid.append(node("strong","Position"));
+      if (xy) grid.append(node("strong","X / Y · "+crs));
+      grid.append(node("strong","Lat. / Lon. · EPSG:4326"));
+      for (const {label,lonlat,xy} of points) {
+        const name=node("span",label);
+        if (label==="Centre") name.title="Centre de l’emprise globale";
+        name.dataset.coordinateLabel=label;
+        grid.append(name);
+        if (xy) grid.append(node("span",xy.map(n=>fr(n)).join(" / ")));
+        grid.append(node("span",[fr(lonlat[1],5),fr(lonlat[0],5)].join(" / ")));
+      }
+      coords.dataset.origin="geometry";
+      coords.append(grid);
+    } else coords.append(node("p","Coordonnées indisponibles","small"));
   }
-  if (coords) coords.open=false;
   const markers=spatial ? all(spatial,"p") : [];
   const block=section("geometry",markers.length ? "Repérage" : map && (coords || scope) ? "Localisation" : null,false);
   if (scope) block.append(node("strong",scope,"origin"));
@@ -810,7 +789,6 @@ function prepareTerrainPhotos(source,cell) {
 function decorate(source,cell) {
   for (const control of all(source,'[data-command-role="primary"]')) control.classList.add("primary");
   if (cell.mode!=="consultation" || !cell.source.detail) return [];
-  completeCoordinates(source,cell);
   const commands=all(source,"[data-source-command]");
   const terminal=all(source,"details").filter(el=>el.dataset.section==="technical" ||
     textOf(el.querySelector(":scope > summary"))==="Informations techniques");

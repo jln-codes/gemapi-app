@@ -118,6 +118,17 @@ n’autorise aucune refonte graphique implicite.
   ou celui de Base du même témoin et de la même lecture, avec provenance ; dans
   l’application, garder le fond cartographique paramétré. Ne jamais présenter
   un aperçu réutilisé comme une nouvelle capture.
+  Les coordonnées en consultation sont des positions de repérage, jamais
+  l’inventaire des sommets ou des composantes : Point = Position ; Ligne et
+  MultiLigne = Début/Fin (première et dernière extrémités dans l’ordre stocké,
+  sans supposer de sens hydraulique) ; Polygone et MultiPolygone = centroïde
+  global pondéré par les aires, trous déduits ; MultiPoint = centroïde global ;
+  collection mixte = centre de l’emprise globale. Calculer dans le SCR métier
+  lorsqu’il est disponible, à partir de la géométrie réelle effective, et
+  projeter en WGS84. Arrondir X/Y au mètre, Lat/Lon à cinq décimales, indiquer
+  chaque SCR une seule fois ; ne pas inventer de coordonnées. Appliquer aux
+  quatre interfaces, indépendamment de l’encart cartographique. La règle ne
+  concerne pas les sommets de saisie ni les données géométriques stockées.
 
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,

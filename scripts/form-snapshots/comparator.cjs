@@ -9,6 +9,7 @@ const {outsideSelection} = require("./catalogue-storage.cjs");
 const config = require("./comparator.config.cjs");
 const browserConfig = require("./catalogue.config.cjs");
 const {extract} = require("./comparator/extract.cjs");
+const {summarizeCoordinates} = require("./comparator/coordinates.cjs");
 
 const template = path.join(__dirname,"comparator");
 const resources = ["index.html","review.js","review.css","variants.js","variants.css"];
@@ -199,6 +200,10 @@ async function main() {
         manifest.references[reference] = {file,width,height,viewport:row.viewport,generation:row.generation};
       }
     }
+    // Projection dérivée, distincte des extraits et de leur provenance Git.
+    manifest.coordinateSummaries=Object.fromEntries(Object.entries(manifest.cells)
+      .filter(([,cell])=>cell.mode==="consultation")
+      .map(([key,cell])=>[key,summarizeCoordinates(cell.source.detail)]));
     const assets = storage.writeAssets(manifest);
     for (const name of resources)
       fs.copyFileSync(path.join(template,name),path.join(directory,name));
