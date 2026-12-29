@@ -383,9 +383,14 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await page.setViewportSize({width,height:900});
     await pane.locator(".base-detail__scroll").evaluate(e=>e.scrollTop=0);
     const l=await left.boundingBox(), r=await right.boundingBox();
-    expect(r.x).toBeGreaterThan(l.x+l.width-1);
-    expect(Math.abs(l.y-r.y)).toBeLessThan(2);
-    expect(l.width/(l.width+r.width)).toBeCloseTo(.45,1);
+    if (width > 720) {
+      expect(r.x).toBeGreaterThan(l.x+l.width-1);
+      expect(Math.abs(l.y-r.y)).toBeLessThan(2);
+      expect(l.width/(l.width+r.width)).toBeCloseTo(.45,1);
+    } else {
+      expect(r.x).toBeCloseTo(l.x,0);
+      expect(r.y).toBeGreaterThanOrEqual(l.y+l.height);
+    }
     const info=await cards.first().locator(".base-followup__observation-meta").boundingBox();
     const album=await cards.first().locator(".base-followup__album").boundingBox();
     expect(album.y).toBeGreaterThanOrEqual(info.y + info.height);
@@ -404,7 +409,10 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await pane.locator("#data-entity-detail-edit").click();
     await expect(left.locator("form")).toBeVisible();
     await expect(right.locator("details[open]")).toHaveCount(2);
-    expect((await right.boundingBox()).x).toBeCloseTo(r.x,0);
+    const [editorColumn, contextColumn] = await Promise.all([left.boundingBox(), right.boundingBox()]);
+    expect(contextColumn.x).toBeGreaterThanOrEqual(editorColumn.x + editorColumn.width);
+    expect(Math.abs(editorColumn.y - contextColumn.y)).toBeLessThan(2);
+    expect(editorColumn.width / (editorColumn.width + contextColumn.width)).toBeCloseTo(.45,1);
     await capture(page,"edition-objet-"+width);
     await left.getByRole("button",{name:"Annuler"}).click();
   }
