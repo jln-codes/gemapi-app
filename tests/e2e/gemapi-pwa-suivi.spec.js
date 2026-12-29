@@ -42,6 +42,11 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await sheet.getByRole("button",{name:"Vue récente A"}).click();
   await expect(page.locator("#lightbox-image")).toBeVisible();
   await page.locator("#close-lightbox").click();
+  await sheet.getByRole("button",{name:"Fiche photographique",exact:true}).first().click();
+  await expect(sheet.locator("h1")).toHaveText("Vue récente A");
+  await expect(sheet.locator(".terrain-sheet__map .leaflet-pane svg path[d]").first()).toBeVisible();
+  await sheet.locator("[data-role=close]").click();
+  await expect(sheet.locator("h1")).toHaveText("Désordre de qualification");
   await sheet.getByRole("button",{name:/Historique des observations/}).click();
   await expect(sheet.locator(".terrain-sheet__visit").first()).toContainText("Suivi récent",{timeout:30000});
   await expect(sheet.locator(".terrain-sheet__visit").nth(1)).toContainText("Départage après UUID",{timeout:30000});

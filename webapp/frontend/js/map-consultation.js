@@ -817,7 +817,9 @@
           image.src = url; image.alt = "";
           preview.prepend(image);
         }).catch(() => {
-          if (!signal.aborted) caption.textContent += " · Original indisponible";
+          if (signal.aborted) return;
+          caption.dataset.unavailable = "true";
+          caption.textContent += " · Aperçu indisponible";
         });
       };
       if (eager) load();
@@ -971,7 +973,9 @@
         }
         if (webNavigation()) view.navigation.append(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})));
       }
-      await sheet.start();
+      sheet.element.setAttribute("aria-busy","true");
+      try { await sheet.start(); }
+      finally { sheet.element.setAttribute("aria-busy","false"); }
       if (signal.aborted) return false;
       paintSelection();
       if (["systemes","digues","ah"].includes(key)) {

@@ -53,9 +53,8 @@
         touchZoom:false, doubleClickZoom:false, boxZoom:false, zoomAnimation:false, attributionControl:true});
       preview.attributionControl.setPrefix(false);
       LeafletLayerOrder.install(preview);
-      const layer = MapLayerControls.businessLayer(L, data.famille,
-        {type:"Feature", id:data.id, geometry:data.geometry, properties:data.champs},
-        {interactive:false, labels:false}).addTo(preview);
+      const layer = BusinessEditing.previewLayer(
+        {type:"Feature", id:data.id, geometry:data.geometry, properties:data.champs},data.famille).addTo(preview);
       const notice = node("small", "terrain-sheet__map-note", "Fond indisponible");
       block.append(notice);
       let tiles;
@@ -204,6 +203,7 @@
       entry.append(loading);
       target.append(entry);
       const load=async()=>{
+        entry.setAttribute("aria-busy","true");
         try {
           const item=await readObservation(identifier,signal);
           if (signal.aborted) return;
@@ -218,6 +218,8 @@
           if (item.photos?.length) album(entry,item.photos);
         } catch {
           if (!signal.aborted) loading.textContent="Observation indisponible.";
+        } finally {
+          entry.setAttribute("aria-busy","false");
         }
       };
       if (lazy) whenVisible(entry,signal,load);

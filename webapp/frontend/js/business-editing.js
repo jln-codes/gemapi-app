@@ -69,6 +69,14 @@
       [row.debut_m,row.fin_m].map(x => EntityFormView.readMeasure("debut_m",x)).join(" – ")+" · "+
       EntityFormView.readMeasure("longueur_m",row.longueur_m ?? row.fin_m-row.debut_m)));
   }
+  // Une fiche localisable (par exemple une photo) n'est pas forcément
+  // une couche de la charte. Représenter alors sa géométrie sans symbole métier.
+  function previewLayer(feature, key = feature.properties?.famille) {
+    if (key && CartographicStyle.charter.families.some(family => family.id === key))
+      return MapLayerControls.businessLayer(L,key,feature,{interactive:false,labels:false});
+    return L.geoJSON(feature,{interactive:false,pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000",interactive:false}),
+      style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})});
+  }
   function previewShape(host, shape, {basemap = false, isCurrent = () => true} = {}) {
     if (!shape) return;
     const canvas = node("div");
@@ -81,13 +89,7 @@
     if (basemap) map.attributionControl.setPrefix("Leaflet");
     LeafletLayerOrder.install(map);
     const features = shape.type === "FeatureCollection" ? shape.features : [shape];
-    const layer = L.featureGroup(features.map(feature => {
-      const key = feature.properties?.famille;
-      if (key && CartographicStyle.charter.families.some(family => family.id === key))
-        return MapLayerControls.businessLayer(L,key,feature,{interactive:false,labels:false});
-      return L.geoJSON(feature,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
-        style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})});
-    })).addTo(map);
+    const layer = L.featureGroup(features.map(feature => previewLayer(feature))).addTo(map);
     let disposed = false;
     const fit = () => {
       if (!disposed && canvas.isConnected && canvas.clientWidth && layer.getBounds().isValid())
@@ -747,5 +749,5 @@
       }
     } catch(e) { if (isCurrent() && related.isConnected) setStatus(e.message, true); }
   }
-  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservationSpec,firstObservation};
+  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,previewLayer,children,firstObservationSpec,firstObservation};
 })();

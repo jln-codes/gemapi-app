@@ -205,8 +205,9 @@ async function generate(config, manifest, storage) {
                 // Les miniatures de suivi sont chargées à l’intersection et peuvent
                 // attendre derrière les lectures métier de la même session.
                 if (await preview.evaluate(button=>button.matches(".terrain-sheet__photo"))) {
-                  await preview.locator("img").waitFor({state:"attached",timeout:browserConfig.readyTimeout});
-                  await preview.locator("img").evaluate(image=>image.decode());
+                  const image = preview.locator("img");
+                  await image.or(preview.locator("span[data-unavailable]")).waitFor({state:"attached",timeout:browserConfig.readyTimeout});
+                  if (await image.count()) await image.evaluate(node=>node.decode());
                 }
               }
               await panel.evaluate(root=>root.querySelectorAll(".base-detail__scroll,.terrain-sheet__scroll,.entity-form__body")
