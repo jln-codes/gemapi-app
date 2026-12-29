@@ -4938,7 +4938,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 
 
 /* Galeries relationnelles : aperçu, miniatures et navigation dans la fiche. */
-.base-photo-sheet .base-followup__thumbnail, .base-followup__album .base-followup__thumbnail { block-size: clamp(14rem,62dvh,42rem); }
+.base-photo-sheet .base-followup__thumbnail { block-size: clamp(14rem,62dvh,42rem); }
 .base-followup__strip { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .35rem; margin-block: .35rem; }
 .base-followup__strip:empty { display: none; }
 .base-followup__miniature {
@@ -4952,29 +4952,7 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .base-photo-dialog { background: var(--app-white); color: var(--app-text); border: 1px solid var(--app-border); border-radius: .4rem; }
 .data-page .base-detail__properties > .base-field--wide { grid-column: 1/-1; }
 .base-detail__properties > .base-field--wide { grid-template-columns: minmax(0,1fr); }
-.read-context .base-followup__carousel {
-  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .3rem .6rem; align-items: start;
-}
-.read-context .base-followup__carousel > :is(.base-followup__status,.base-followup__slide) {
-  grid-column: 1/-1;
-}
-.read-context .base-followup__carousel > .base-followup__slide {
-  display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: .75rem; align-items: start;
-}
-.read-context .base-followup__carousel > .base-followup__slide[hidden] { display: none; }
-.read-context .base-followup__carousel .base-followup__thumbnail {
-  block-size:auto;
-}
-.read-context .base-followup__carousel .base-followup__strip {
-  grid-template-columns: repeat(3,minmax(0,4rem)); margin: 0;
-}
-.read-context .base-followup__carousel .base-followup__navigation { margin: 0; justify-content: end; }
 :root[data-theme="dark"] .base-followup__modes > [aria-pressed="true"] { background: #356e5e; color: #fff; }
-@container (max-width: 35rem) {
-  .read-context .base-followup__carousel > .base-followup__slide {
-    grid-template-columns: minmax(0,1fr);
-  }
-}
 
 /* Shared diagnostic and server LiDAR dialogs. */
 .diagnostic-dialog { width: 62rem; max-width: min(62rem, 94vw); margin: auto; }

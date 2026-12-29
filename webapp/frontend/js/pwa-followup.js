@@ -44,8 +44,12 @@
     const expand = button("Agrandir la carte", () => {
       const expanded = block.classList.toggle("expanded");
       expand.setAttribute("aria-expanded", String(expanded));
-      expand.textContent = expanded ? "Réduire la carte" : "Agrandir la carte";
+      expand.setAttribute("aria-label", expanded ? "Réduire la carte" : "Agrandir la carte");
     });
+    expand.setAttribute("aria-label","Agrandir la carte");
+    const icon = node("span",null,"⤢");
+    icon.setAttribute("aria-hidden","true");
+    expand.replaceChildren(icon);
     expand.setAttribute("aria-expanded", "false");
     block.append(surface, expand);
     whenVisible(surface, signal, () => {
@@ -121,12 +125,12 @@
     else {
       scroll.append(columns);
       EntityFormView.readLayout(columns,main,context,facts.blocks.get("technical"));
-      if (terrain && data.geometry) {
-        const spatial=facts.section("geometry","Localisation");
-        spatial.querySelector("h2").after(overview(data,createBasemap,map,signal));
-      }
       if (data.geometry || data.spatialNotice || data.reperage_metrique?.length)
         EntityGeometryDraft.mountReadDetail(facts.section("geometry","Localisation"),data,()=>sheet.isConnected);
+      if (terrain && data.geometry) {
+        const spatial=facts.section("geometry","Localisation");
+        spatial.insertBefore(overview(data,createBasemap,map,signal), spatial.querySelector("[data-spatial-read]"));
+      }
       for (const name of terrain ? ["geometry","characteristics"] : ["characteristics","geometry"])
         if (facts.blocks.has(name)) main.append(facts.blocks.get(name));
       main.append(view.readGeometry,view.operations);
@@ -149,7 +153,7 @@
       (footer || view.context).append(command("Ajouter une observation",actions.find(item=>item.family==="observations").run,"primary"));
     if (footer?.childElementCount) sheet.append(footer);
 
-    function album(parent,images) {
+    function album(parent,images,observationId) {
       if (!images.length) return;
       const frame=node("div","read-album"), strip=node("div","terrain-sheet__photos");
       const current=node("div","read-photo");
@@ -180,7 +184,8 @@
         if (meta.commentaire) current.append(node("p",null,meta.commentaire));
         if (key!=="photos") current.append(command("Fiche photographique",()=>open("photos",item.id),"link"));
         if (item.desordre_id && key!=="desordres") current.append(command(item.desordre || "Désordre",()=>open("desordres",item.desordre_id),"link"));
-        if (item.observation_id && key!=="observations") current.append(command(item.observation || "Observation",()=>open("observations",item.observation_id),"link"));
+        if (item.observation_id && item.observation_id!==observationId && key!=="observations")
+          current.append(command(item.observation || "Observation",()=>open("observations",item.observation_id),"link"));
         if (item.prestation_id && key!=="prestations") current.append(command(item.prestation || "Prestation",()=>open("prestations",item.prestation_id),"link"));
         buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(index===i)));
       }
@@ -215,7 +220,7 @@
             ()=>open("observations",identifier),"terrain-sheet__visit-link"));
           if (fields.commentaire) entry.append(node("p",null,fields.commentaire));
           if (fields.suite_apporter) entry.append(node("p",null,"Suite à apporter · "+fields.suite_apporter));
-          if (item.photos?.length) album(entry,item.photos);
+          if (item.photos?.length) album(entry,item.photos,identifier);
         } catch {
           if (!signal.aborted) loading.textContent="Observation indisponible.";
         } finally {

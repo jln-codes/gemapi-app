@@ -130,14 +130,14 @@ couleurs fortes aux actions principales et aux états significatifs.
 
 **Lecture et navigation.** Afficher une fois la famille précise, les ascendants
 connus puis la désignation. Le fil d’Ariane et le titre occupent toujours
-des lignes distinctes, même en PWA paysage ; les alertes peuvent accompagner
-le titre. Réserver l’état de validation complet aux
-Informations techniques repliées : Validation de la fiche (`valid`) et
-Validation du tracé (`valide`), si applicables. Afficher Validée, À vérifier
-ou Non renseignée suivant vrai, faux ou NULL. Seul un état explicitement
-faux donne un signalement d’en-tête, « À vérifier » ou « Géométrie à vérifier » ;
-pas de badge positif ou d’absence, pas de doublon dans les caractéristiques.
-Les statuts métier, l’archivage et l’urgence conservent leur traitement.
+des lignes distinctes, même en PWA paysage. Les statuts métier, l’archivage
+et l’urgence peuvent accompagner le titre. Placer la validation métier
+(`valid`) exclusivement dans Informations techniques, repliée par défaut.
+Afficher Validée, À vérifier ou Non renseignée selon la valeur. Le champ
+`valide` appartient aux cours d’eau et signifie que `direction IS TRUE`
+et que `ST_NumGeometries(geom)=1`. Le restituer sous « Sens d’écoulement
+confirmé et tracé d’un seul tenant », avec Oui ou Non. Omettre les champs
+inapplicables.
 Préserver les capacités de l’objet et de l’hôte,
 y compris en cas d’archivage. Placer navigation, modification et accès aux Vues
 près de l’identité. Dans Base, Retour remonte la pile interne ou ferme la fiche
@@ -156,7 +156,10 @@ panneau Carte et portrait. En PWA, préserver les cibles de 44 px, le libellé
 Modifier et un défilement unique entre les barres. Terminer par les informations
 techniques, séparées et repliées.
 
-**Valeurs et espace.** Montrer les caractéristiques structurantes même absentes.
+**Valeurs et espace.** Reprendre les espacements compacts et les en-têtes
+flexibles de B dans les sections communes. Le titre et ses commandes tiennent
+sur une ligne à largeur suffisante et se replient ensemble dans les panneaux
+étroits. Montrer les caractéristiques structurantes même absentes.
 Garder les compléments renseignés et rendre les autres accessibles discrètement.
 Omettre l’inapplicable. Distinguer absence, Indéfini du référentiel, zéro et non.
 Rapprocher quantité et unité, début et fin. Réserver la ligne aux textes longs.
@@ -179,8 +182,9 @@ que la lecture WGS 84. Identifier chaque référentiel une seule fois.
 Ces conventions prospectives ne concernent ni la saisie ni les données stockées.
 Garder dans Base une carte visible, cadrée sur l’objet entier, avec marge et
 attributions, proche de 16:9 à 2:1. La réintroduire en haut des consultations
-plein écran PWA, en portrait et paysage, en adaptant sa taille sans couper
-le cadrage ni multiplier les commandes de navigation. Dans Carte Desktop,
+plein écran PWA, en portrait et paysage, avec le repérage métier au-dessus
+de l’encart et les coordonnées repliées au-dessous. Afficher une icône
+d’agrandissement sur fond contrasté avec une cible de 44 px. Dans Carte Desktop,
 la carte principale reste visible : pas d’encart. Les coordonnées seules
 sont alors dans un bloc compact teinté en B ; si une carte ou un repérage
 métier existe, les coordonnées y restent intégrées. Les coordonnées sont
@@ -200,11 +204,24 @@ Placer la collecte dans la catégorie concernée ou en action rapide terrain,
 sans doublon. Rassembler désordres, observations directes et prestations avec
 leurs historiques et médias respectifs. Conserver les objets sans photo dans
 les listes. Rendre la dernière observation et les photos disponibles immédiatement
-visibles. Les vues Liste et Photographies gardent le même périmètre. Chaque image
+visibles. Dans Base, proposer la galerie des observations en premier lorsqu’elle
+contient des photos. Les modes Liste et Photographies affichent une seule vue
+à la fois. La liste donne accès aux observations et à leurs propres albums.
+Sans galerie disponible, la liste seule suffit. Les albums autonomes et les
+carrousels intégrés utilisent la même grille, photo à gauche et métadonnées à
+droite dès que le conteneur atteint 340 px. La création d’une photo dans une
+fiche observation ou prestation se trouve dans l’en-tête de la section.
+Chaque image
 conserve propriétaire, date, légende et accès d’origine. Les photos relèvent des
 observations ou des prestations. Une observation de désordre reste dans ce suivi.
 Distinguer liste vide, absence de photo, image indisponible et lecture partielle.
 Ne jamais afficher de carrousel vide.
+
+Pour les listes de suivi et les rattachements, montrer initialement cinq
+objets par liste. Le volet indique le nombre d’objets chargés et donne accès
+aux suivants. Si le service fournit une autre page, sa commande de pagination
+reste accessible. Les effectifs relationnels portent sur les objets chargés,
+et ceux des synthèses sur le périmètre de leur propre service.
 
 **Parité des consultations compactes.** Carte Desktop et PWA portrait
 partagent les mêmes contenus, champs optionnels, historiques, albums et

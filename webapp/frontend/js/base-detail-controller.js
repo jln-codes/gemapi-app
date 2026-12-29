@@ -46,8 +46,9 @@
       const carousel = view.children?.querySelector?.("[data-section=suivi] .base-followup__carousel");
       const albums = Array.from(view.children?.querySelectorAll?.("[data-gallery-for]") || []);
       const localIndices = Object.fromEntries(albums.map(album => [album.dataset.galleryFor, Number(album.dataset.photoIndex || 0)]));
+      const photoMode = view.children?.querySelector?.("[data-section=suivi] .base-followup__modes:not([hidden]) > button:nth-child(2)");
       return { localIndices, observations: rows.filter(row => row.open).map(row => row.dataset.observationId), observationCount: rows.length,
-        photosMode: Boolean(view.children?.querySelector?.("[data-section=suivi] .base-followup__modes > button:nth-child(2)[aria-pressed=true]")), photoIndex: Number(carousel?.dataset.photoIndex || 0) };
+        photosMode: photoMode ? photoMode.getAttribute("aria-pressed")==="true" : undefined, photoIndex: Number(carousel?.dataset.photoIndex || 0) };
     }
     function snapshot() { return target && { ...target, scroll: view.scroll.hidden || editContext?.parent ? readScroll : view.scroll.scrollTop,
       sections: [...view.slots].filter(([, section]) => section.open).map(([key]) => key),
@@ -59,7 +60,7 @@
       finally { if (currentRead === operation) currentRead = null; }
     }
     async function performLoad({ scroll = 0, focus = true, propagateError = false, sections = [],
-      observations = [], observationCount = 0, localIndices = {}, photosMode = false, photoIndex = 0 } = {}) {
+      observations = [], observationCount = 0, localIndices = {}, photosMode, photoIndex = 0 } = {}) {
       const token = ++generation, selected = { ...target };
       const previous = current?.id === selected.id && current.resource === selected.resource ? current : null;
       loading = true; stale = false;

@@ -287,7 +287,7 @@
       note.textContent=roles.join(" · ");
       row.append(note);
     }
-    group.append(row);
+    appendReadItem(group, row);
     const heading=group.querySelector("h4") || block.querySelector("h2");
     let count=heading.querySelector(".read-count");
     if (!count) {
@@ -1060,12 +1060,45 @@
     niveau_protection:"Niveau de protection",population_protegee:"Population protégée"};
   const readLabels = {...structural,insee:"Code INSEE",categorie:"Catégorie",unite:"Unité",
     cours_eau:"Cours d’eau",type_geometrie:"Type de géométrie",quantite:"Quantité déclarée",
-    valid:"Validation de la fiche",valide:"Validation du tracé",date_debut:"Date de début",date_fin:"Date de fin"};
+    valid:"Validation de la fiche",valide:"Sens d’écoulement confirmé et tracé d’un seul tenant",
+    date_debut:"Date de début",date_fin:"Date de fin"};
   function readArea(m2) {
     if (m2>0 && m2<.5) return "< 1 m²";
     const [scale,unit] = m2<10000 ? [1,"m²"] : m2<1000000 ? [10000,"ha"] : [1000000,"km²"];
     const digits = scale===1 ? 0 : 2;
     return (m2/scale).toLocaleString("fr-FR",{minimumFractionDigits:digits,maximumFractionDigits:digits})+" "+unit;
+  }
+  function readSection(doc, key, title, collapsed = false) {
+    const block = collapsed ? disclosure(doc,title) : doc.createElement("section");
+    block.classList.add("read-block");
+    block.dataset.section = key;
+    if (!collapsed) {
+      const heading = doc.createElement("h2");
+      heading.textContent = title;
+      const header = doc.createElement("header");
+      header.className = "read-section-header";
+      header.append(heading);
+      block.append(header);
+    }
+    return block;
+  }
+  const readListLimit = 5;
+  function appendReadItem(list, item) {
+    let remaining = list.querySelector(":scope > .read-list-remainder");
+    const count = Number(list.dataset.readCount || 0) + 1;
+    list.dataset.readCount = String(count);
+    if (count <= readListLimit) {
+      list.append(item);
+      return;
+    }
+    if (!remaining) {
+      remaining = disclosure(list.ownerDocument,"");
+      remaining.classList.add("read-list-remainder");
+      list.append(remaining);
+    }
+    const more = count - readListLimit;
+    remaining.firstElementChild.textContent = `${count} objets chargés · Voir les ${more} autres`;
+    remaining.append(item);
   }
   function reading(doc,detail,fields) {
     const make = (tag,text) => {
@@ -1076,18 +1109,10 @@
     const values=detail.champs, family=detail.famille;
     const blocks=new Map();
     function section(key,title) {
-      if (!blocks.has(key)) {
-        const block=key==="technical" ? disclosure(doc,title) : make("section");
-        block.dataset.section=key;
-        block.classList.add("read-block");
-        if (key!=="technical") block.append(make("h2",title));
-        blocks.set(key,block);
-      }
+      if (!blocks.has(key)) blocks.set(key,readSection(doc,key,title,key==="technical"));
       return blocks.get(key);
     }
     const alerts=[];
-    if (values.valid===false) alerts.push("À vérifier");
-    if (values.valide===false) alerts.push("Géométrie à vérifier");
     if (values.statut) alerts.push(values.statut);
     if (family==="desordres") alerts.push(values.date_fin ? "Archivé" : "Actif");
     if (detail.historique_partiel) alerts.push("Historique partiel");
@@ -1096,6 +1121,7 @@
     const formatted=new Map(fields.map(field=>[field.name,field.text]));
     for (const {name,label,text,technical:internal} of fields) {
       const validation=["valid","valide"].includes(name);
+      if (name==="valide" && family!=="cours_eau") continue;
       const origin=["localisation","geometry"].includes(name);
       const raw=values[name];
       if (["statut","urgence_recente"].includes(name) ||
@@ -1110,7 +1136,8 @@
         continue;
       }
       const absent=!origin && Object.hasOwn(values,name) && (raw==null || raw==="");
-      if (validation) value=raw==null ? "Non renseignée" : raw ? "Validée" : "À vérifier";
+      if (name==="valide") value=raw==null ? "Non renseigné" : raw ? "Oui" : "Non";
+      else if (validation) value=raw==null ? "Non renseignée" : raw ? "Validée" : "À vérifier";
       else if (absent) value="Non renseigné";
       else if (name==="date_debut" && values.date_fin && raw) {
         title="Période";
@@ -1151,7 +1178,7 @@
       const add=command(doc,"secondary","+ "+item.label,item.run);
       add.classList.add("read-add");
       add.setAttribute("aria-label",item.label);
-      block.prepend(add);
+      block.firstElementChild.append(add);
     }
     if (!patrimony.length) return;
     const parent=slot("enfants","Patrimoine rattaché");
@@ -1159,13 +1186,13 @@
       : contextualCreations(doc,patrimony);
     if (patrimony.length>1) group.querySelector("summary").textContent="Ajouter au patrimoine";
     group.dataset.section="create-children";
-    parent.querySelector("h2").after(group);
+    parent.firstElementChild.after(group);
     return group;
   }
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { readRelation, reading, readLayout, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
+  return { readRelation, reading, readLayout, readSection, appendReadItem, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
     terrainReader, mountTerrainEditor, mountTerrainRead,
     validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

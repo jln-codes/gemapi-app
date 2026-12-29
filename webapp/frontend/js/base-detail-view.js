@@ -92,10 +92,7 @@
     const slots = new Map();
     let contextualSubtitle = "Consultation", childEditor = false, releasePreview = null;
     function section(key, titleText, parent = extensions, collapsed = false) {
-      const element = node(collapsed ? "details" : "section", "read-block");
-      element.dataset.section = key;
-      element.append(node(collapsed ? "summary" : "h2", null, titleText));
-      if (collapsed) element.classList.add("entity-disclosure");
+      const element = EntityFormView.readSection(doc,key,titleText,collapsed);
       parent.append(element); return element;
     }
     function clearPreview() {

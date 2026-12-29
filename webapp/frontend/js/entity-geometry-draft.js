@@ -247,6 +247,8 @@
       note.textContent = detail.spatialNotice;
       section.append(note);
     }
+    const measures = doc.createElement("div");
+    measures.className = "read-location-metrics";
     for (const [i, measure] of (detail.reperage_metrique || []).entries()) {
       const row = doc.createElement("p");
       const label = detail.reperage_metrique.length === 1 ? "Position" : (i ? "Fin" : "Début");
@@ -256,8 +258,9 @@
         : label + " projetée sur le tracé de la digue · " +
           metres(measure.depuis_debut_m) + " depuis le début · " +
           metres(measure.depuis_fin_m) + " depuis la fin · écart " + metres(measure.ecart_m);
-      section.append(row);
+      measures.append(row);
     }
+    if (measures.childElementCount) container.append(measures);
     if (coordinates.length) {
       const pairs = doc.createElement("div");
       pairs.className = "read-coordinates";

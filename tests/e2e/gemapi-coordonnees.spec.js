@@ -449,7 +449,7 @@ test("Bornage métrique : prévisualiser, annuler, confirmer les extrémités et
   expect(point.champs.geometry.type).toBe("Point");
   expect(point.champs.geometry.coordinates[1]).toBeCloseTo(50.01, 10);
   await open(page, "desordres", record.id);
-  const reading = page.locator("[data-spatial-read]").first();
+  const reading = page.locator(".read-location-metrics").first();
   await expect(reading).toContainText("Position projetée sur le tracé de la digue");
   await expect(reading).toContainText("écart 0\u00a0m");
 });

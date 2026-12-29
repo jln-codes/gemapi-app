@@ -107,6 +107,13 @@ n’autorise aucune refonte graphique implicite.
   par leurs intitulés et leurs espacements, sans séparateur horizontal entre
   les objets d’une même famille.
 
+- **Mise en œuvre des maquettes validées.** Reprendre leurs règles HTML et CSS
+  dans les composants communs lorsqu’elles s’appliquent à l’interface réelle.
+  Justifier les adaptations et vérifier visuellement la fidélité et la compacité
+  aux largeurs utiles, en clair et sombre, en complément des tests. Mutualiser
+  les en-têtes de section, galeries, listes progressives et volets techniques
+  selon le [contrat de composition graphique](webapp/README.md#contrat-de-composition-graphique).
+
 - **Localisation des consultations.** Garder l’encart cartographique visible
   dans Base et le réintroduire en haut de la PWA portrait et paysage, dont la
   fiche plein écran masque la carte. Adapter sa hauteur sans recadrage coupé ni
@@ -137,15 +144,10 @@ n’autorise aucune refonte graphique implicite.
   titre, sans réduire les cibles tactiles ni tronquer les ascendants.
 
 - **Validation en consultation.** Dans les quatre interfaces, présenter
-  l’état complet de la validation dans Informations techniques, repliée
-  par défaut. Distinguer « Validation de la fiche » (`valid`) et « Validation
-  du tracé » (`valide`), avec Validée, À vérifier ou Non renseignée selon
-  la valeur réelle. Omettre le champ inapplicable. Seul un état explicitement
-  faux justifie un signalement « À vérifier » ou « Géométrie à vérifier »
-  dans l’en-tête ; ni badge positif ni badge d’absence pour les valeurs
-  vraies ou NULL. Ne pas dupliquer ces champs dans les caractéristiques.
-  Préserver les statuts, l’archivage, l’urgence et les règles métier de
-  validation, notamment en collecte terrain.
+  `valid` exclusivement dans Informations techniques, repliée par défaut.
+  Pour les cours d’eau, y présenter aussi `valide`, indicateur de sens
+  d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
+  inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
 
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,

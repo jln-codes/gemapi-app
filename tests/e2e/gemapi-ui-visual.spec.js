@@ -77,8 +77,12 @@ async function layout(sheet) {
       const ops = ["Transférer", "Reclasser", "Éditer un rapport"].filter(name=>buttons.includes(name));
       if (ops.some((name,i)=>i && buttons.indexOf(name)<buttons.indexOf(ops[i-1]))) issues.push("Ordre des opérations");
       const expand = root.querySelector(".terrain-sheet__overview > button");
-      if (expand && getComputedStyle(expand).backgroundColor === "rgba(0, 0, 0, 0)")
+      if (expand && (rect(expand).height < 44 || rect(expand).width < 44 ||
+          getComputedStyle(expand.firstElementChild).backgroundColor === "rgba(0, 0, 0, 0)"))
         issues.push("Commande illisible sur le fond cartographique");
+      const readHead = root.querySelector(".read-heading, .base-detail__identity, .entity-form__identity");
+      if (/À vérifier|Géométrie à vérifier/.test(readHead?.innerText || ""))
+        issues.push("Validation métier hors des informations techniques");
       const chevron = (element, pseudo) => {
         const style = getComputedStyle(element, pseudo);
         return style.display !== "none" && style.content.includes("›");
@@ -119,6 +123,83 @@ async function layout(sheet) {
   });
   expect(problems).toEqual([]);
 }
+
+test("Base · galerie commune, modes et en-tête de section", async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width:1440, height:1000 });
+  await setup({page,context,baseURL},false);
+  const {witnesses} = require("../../scripts/form-snapshots/comparator.config.cjs");
+  const sheet = await record(page,"base","desordres",witnesses.desordres);
+  const followup = sheet.locator("[data-section=suivi]");
+  const photos = followup.getByRole("button",{name:"Photographies",exact:true});
+  const list = followup.getByRole("button",{name:"Liste",exact:true});
+  const gallery = followup.locator(".base-followup__carousel");
+  await expect(photos).toHaveAttribute("aria-pressed","true");
+  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
+  await expect(gallery.locator("figure")).toBeVisible();
+  async function horizontal(figure) {
+    await expect(figure).toBeVisible();
+    const [photo, caption] = await Promise.all([
+      figure.locator(".base-followup__thumbnail").boundingBox(),figure.locator("figcaption").boundingBox(),
+    ]);
+    expect(photo.x + photo.width).toBeLessThan(caption.x);
+    expect(Math.abs(photo.y - caption.y)).toBeLessThan(2);
+  }
+  await horizontal(gallery.locator("figure"));
+  await gallery.getByRole("button",{name:/Ouvrir Réparation constatée/}).click();
+  const photoSection = sheet.locator("[data-section=photos]");
+  await horizontal(photoSection.locator("figure"));
+  const [title, add] = await Promise.all([
+    photoSection.getByRole("heading").boundingBox(),
+    photoSection.getByRole("button",{name:"Ajouter une photographie"}).boundingBox(),
+  ]);
+  expect(add.x).toBeGreaterThanOrEqual(title.x + title.width);
+  expect(title.y).toBeLessThan(add.y + add.height);
+  expect(add.y).toBeLessThan(title.y + title.height);
+  await sheet.getByRole("button",{name:"Retour",exact:true}).click();
+  await list.click();
+  await expect(list).toHaveAttribute("aria-pressed","true");
+  await expect(gallery).toBeHidden();
+  await expect(followup.locator(".base-followup__observation").first()).toBeVisible();
+  await photos.click();
+  await expect(gallery.locator("figure")).toBeVisible();
+  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
+});
+
+for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattachements progressifs et validation technique`, async ({page,context,baseURL}) => {
+  await page.setViewportSize(terrain ? {width:390,height:844} : {width:1440,height:1000});
+  await setup({page,context,baseURL},terrain);
+  const basin = await page.evaluate(async () => (await GemapiEditing.send(
+    "/api/consultation/recherche?famille=ah_stockage&q=Bassin%20RC%20Pr%C3%A9%20des%20Saules")).items[0].id);
+  const sheet = await record(page,"carte","ah_stockage",basin);
+  await expect(sheet).toHaveAttribute("aria-busy","false");
+  const longList = sheet.locator("[data-read-count]:has(> .read-list-remainder)").first();
+  await expect(longList).toBeVisible();
+  const folded = longList.locator(":scope > .read-list-remainder");
+  const all = await longList.locator("[data-identity]").count();
+  expect(all).toBeGreaterThan(5);
+  await expect(longList.locator("[data-identity]:visible")).toHaveCount(5);
+  await folded.locator("summary").click();
+  await expect(longList.locator("[data-identity]:visible")).toHaveCount(all);
+  await folded.locator("summary").click();
+  const {witnesses} = require("../../scripts/form-snapshots/comparator.config.cjs");
+  await record(page,"carte","cours_eau",witnesses.cours_eau);
+  const technical = sheet.locator("[data-section=technical]");
+  for (const theme of ["light", "dark"]) {
+    await page.locator("html").evaluate((el,value)=>{el.dataset.theme=value},theme);
+    if (terrain && theme==="dark") await page.setViewportSize({width:844,height:390});
+    await layout(sheet);
+    if (terrain) {
+      const expand = sheet.getByRole("button",{name:"Agrandir la carte"});
+      await expand.click();
+      await expect(sheet.getByRole("button",{name:"Réduire la carte"})).toHaveAttribute("aria-expanded","true");
+      await sheet.getByRole("button",{name:"Réduire la carte"}).click();
+    }
+  }
+  await technical.locator("summary").click();
+  const computed = technical.locator("[data-validation-field=valide]");
+  await expect(computed).toContainText("Sens d’écoulement confirmé et tracé d’un seul tenant");
+  await expect(computed.locator("dd")).toHaveText(/^(Oui|Non)$/);
+});
 
 async function shot(target, info, name) {
   name = name.replaceAll("_", "-");
