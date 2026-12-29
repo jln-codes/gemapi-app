@@ -66,8 +66,12 @@ function mapPreview(map,origin) {
 }
 
 function excluded(action,cell) {
-  return cell.mode==="consultation" && cell.interface!=="base" &&
-    consultationPolicy.locationLabels.includes(action.label);
+  if (cell.mode!=="consultation") return null;
+  if (cell.interface!=="base" && consultationPolicy.locationLabels.includes(action.label))
+    return "Retour à la carte";
+  if (cell.interface.startsWith("pwa-") && consultationPolicy.reportLabels.includes(action.label))
+    return "Rapport réservé au Desktop";
+  return null;
 }
 
 function fromSource(value,cell,prefix) {
@@ -786,6 +790,40 @@ function prepareTerrainPhotos(source,cell) {
   }
 }
 
+// Ordre métier partagé, indépendant de l’arrivée asynchrone des commandes.
+function consultationOperations(source,cell) {
+  let operations=source.querySelector("[data-action-zone=operations]");
+  const terrain=cell.interface.startsWith("pwa-");
+  const eligible=terrain && cell.source.capabilities?.reclassement &&
+    cell.source.actions.some(action=>action.label==="Modifier") && !cell.source.detail.historique_partiel;
+  if (eligible && !operations?.querySelector('[data-proposal-command="reclassement"]') &&
+      !all(operations || source,"button").some(button=>textOf(button)==="Reclasser")) {
+    if (!operations) {
+      operations=node("div",null,"entity-actions");
+      operations.dataset.actionZone="operations";
+      operations.setAttribute("role","group");
+      operations.setAttribute("aria-label","Opérations métier");
+    }
+    const button=node("button","Reclasser");
+    button.type="button";
+    button.dataset.commandRole="secondary";
+    button.dataset.proposalCommand="reclassement";
+    button.title="Proposition de reclassement sur PWA connectée";
+    button.onclick=()=>show("Reclasser",node("p","Commande prospective sur PWA connectée. Le reclassement terrain doit encore être implémenté et qualifié ; aucune donnée n’est modifiée."));
+    operations.append(button);
+  }
+  if (!operations) return null;
+  operations.dataset.section="operations";
+  const buttons=all(operations,":scope > button");
+  const rank=button=>textOf(button)==="Transférer" ? 0 : textOf(button)==="Reclasser" ? 1 :
+    consultationPolicy.reportLabels.includes(textOf(button)) ? 3 : 2;
+  const heading=operations.querySelector(".entity-actions__heading");
+  if (buttons.length===1) heading?.remove();
+  if (buttons.length>1 && !heading) operations.prepend(node("h3","Opérations métier","entity-actions__heading"));
+  operations.append(...buttons.sort((a,b)=>rank(a)-rank(b)));
+  return operations;
+}
+
 function decorate(source,cell) {
   for (const control of all(source,'[data-command-role="primary"]')) control.classList.add("primary");
   if (cell.mode!=="consultation" || !cell.source.detail) return [];
@@ -815,11 +853,7 @@ function decorate(source,cell) {
     if (cell.source.detail.champs.longueur_m!=null) summary.querySelector(".heritage-measures")?.remove();
     for (const metric of all(summary,".heritage-metrics button")) metric.lastElementChild?.classList.add("count");
   }
-  const operations=source.querySelector("[data-action-zone=operations]");
-  if (operations) {
-    operations.dataset.section="operations";
-    if (operations.querySelectorAll("button").length===1) operations.querySelector(".entity-actions__heading")?.remove();
-  }
+  const operations=consultationOperations(source,cell);
   const header=source.querySelector(":scope > header");
   const footer=source.querySelector(":scope > footer");
   if (cell.interface.startsWith("pwa-")) for (const button of all(footer || source,":scope > button")) {
@@ -904,7 +938,7 @@ function showMetadata(cell) {
       commands:cell.source.actions.map((action,i)=>{
         const element=article.querySelector('[data-source-command="'+i+'"]');
         return {label:action.label,placement:element?.closest("[data-section]")?.dataset.section ||
-          element?.closest("header,footer")?.tagName,reason:excluded(action,cell) ? "Retour à la carte" : element?.dataset.omitted};
+          element?.closest("header,footer")?.tagName,reason:excluded(action,cell) || element?.dataset.omitted};
       }),
       prospectiveCommands:all(article,"[data-proposal-command]").map(el=>({
         label:textOf(el),role:el.dataset.proposalCommand,section:el.closest("[data-section]")?.dataset.section

@@ -264,7 +264,12 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
 3. La fiche de revue trace les déplacements et retraits de commandes.
    « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
    le patrimoine ou le suivi concerné. Les actions terrain rapides restent
-   en pied. Carte Desktop omet l’aperçu ; la PWA portrait et paysage le
+   en pied. Ordonner Transférer, Reclasser puis les autres opérations et
+   les rapports réservés au Desktop. La commande Reclasser en PWA est une
+   proposition explicitement tracée dans la fiche de revue, issue de la
+   capacité de reclassement réellement extraite et de la fiche modifiable.
+   Elle ne correspond pas encore à une mutation terrain disponible.
+   Carte Desktop omet l’aperçu ; la PWA portrait et paysage le
    présentent en haut. Carte et PWA omettent Localiser. Pour une ancienne
    extraction sans PNG PWA, réutiliser uniquement l’aperçu Base de la même
    fiche et des mêmes capacités. Ne pas recapturer pour un simple changement

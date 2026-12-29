@@ -199,9 +199,16 @@ actions métier sous les mêmes droits. L’encart cartographique dépend de la
 visibilité de la carte principale et ne constitue pas un écart fonctionnel. Le paysage adapte cette composition
 sans modifier son périmètre. La dernière observation, sa date et ses
 photographies ainsi que l’accès à l’historique sont communs. Les prestations
-ont un raccourci Associer si la modification est autorisée. Les rapports,
-l’accès à Base et le reclassement restent au bureau, la collecte peut être
-placée en pied sur le terrain. Respecter les restrictions hors connexion et
+ont un raccourci Associer si la modification est autorisée. Ordonner les
+opérations métier : Transférer, Reclasser, les autres opérations métier, puis
+Éditer un rapport (ou PDF). Les rapports et l’accès à Base restent au bureau.
+Le reclassement doit également être accessible sur PWA, lorsque la famille,
+les droits et l’état de l’objet le permettent. Cette commande est prospective
+sur PWA connectée : le serveur interdit actuellement son exécution en
+contexte terrain. Qualifier cette ouverture sans changer le contexte de
+saisie, les contrôles de révision, de prévisualisation et de reçu. Le
+reclassement différé hors connexion reste à cadrer distinctement de Transférer.
+La collecte peut être placée en pied sur le terrain. Respecter les restrictions hors connexion et
 signaler les données partielles. Les auteurs techniques inconnus peuvent
 être omis des deux consultations compactes. Aucun ajout de droit ou de
 mutation par le comparateur.

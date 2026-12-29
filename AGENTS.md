@@ -135,7 +135,16 @@ n’autorise aucune refonte graphique implicite.
   y compris la dernière observation et les métadonnées des photographies.
   Les mêmes opérations métier accessibles aux mêmes droits et au même état
   de l’objet doivent être proposées, dont Associer sur une prestation
-  modifiable. Seuls le contexte cartographique, la navigation, la collecte propre au terminal,
+  modifiable. Disposer les opérations dans l’ordre Transférer, Reclasser,
+  autres opérations métier, puis Éditer un rapport (ou PDF). Les rapports
+  restent réservés à Base et Carte Desktop. L’arbitrage prospectif réintègre
+  Reclasser sur PWA pour les familles et droits compatibles, comme Transférer :
+  commencer par les fiches connectées, avec les protections métier intactes.
+  Le comparateur identifie le reclassement terrain comme prospectif tant que
+  l’API l’interdit ; ne pas contourner le contexte terrain. La disponibilité
+  du transfert hors connexion ne signifie pas que le reclassement différé est
+  qualifié : le cadrer séparément avant toute mutation. Seuls le contexte
+  cartographique, la navigation, la collecte propre au terminal,
   les droits, la disponibilité hors connexion et les opérations explicitement
   réservées au bureau ou au terrain justifient un écart. Documenter ces écarts.
   Vérifier la parité sur les mêmes témoins dans les tests du comparateur,

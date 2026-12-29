@@ -187,6 +187,22 @@ async function checkGeography(frame,cell,variant,manifest) {
   }
 }
 
+const reportLabels=["Éditer un rapport","Fiche PDF","Catalogue des désordres…"];
+async function checkOperations(frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const labels=await frame.locator("[data-section=operations] button").allTextContents();
+  const rank=label=>label==="Transférer" ? 0 : label==="Reclasser" ? 1 :
+    reportLabels.includes(label) ? 3 : 2;
+  assert.deepEqual(labels.map(rank),labels.map(rank).sort((a,b)=>a-b),title+" / ordre des opérations");
+  const terrain=cell.interface.startsWith("pwa-");
+  const actual=cell.source.actions.some(action=>action.label==="Reclasser");
+  const prospective=terrain && !actual && !!cell.source.capabilities?.reclassement &&
+    cell.source.actions.some(action=>action.label==="Modifier") && !cell.source.detail.historique_partiel;
+  assert.equal(labels.filter(label=>label==="Reclasser").length,actual || prospective ? 1 : 0,title+" / reclassement");
+  assert.equal(await frame.locator('[data-proposal-command="reclassement"]').count(),prospective ? 1 : 0,title+" / provenance prospective");
+  if (terrain) assert(!labels.some(label=>reportLabels.includes(label)),title+" / aucun rapport terrain");
+}
+
 async function checkConsultation(page,frame,cell) {
   const title=cell.family+"/"+cell.interface;
   assert.equal(await frame.locator(".heading h1").textContent(),cell.source.witness.label,title);
@@ -339,8 +355,8 @@ async function compactSignature(page,frame,cell) {
   const association=await frame.getByRole("button",{name:"Associer",exact:true}).count();
   if (cell.family==="prestations" && cell.source.capabilities?.edition &&
       cell.source.actions.some(action=>action.label==="Modifier")) assert.equal(association,1,title);
-  const operations=await frame.locator("[data-section=operations] button").evaluateAll(rows=>rows
-    .map(button=>button.textContent.trim()).filter(label=>!["Éditer un rapport","Fiche PDF","Reclasser"].includes(label)).sort());
+  const operations=(await frame.locator("[data-section=operations] button").allTextContents())
+    .map(label=>label.trim()).filter(label=>!reportLabels.includes(label)).sort();
   return {fields,galleries,history,operations,association};
 }
 
@@ -403,7 +419,8 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
       }
       const expected=cell.source.actions.flatMap((action,index)=>{
         const localiser=["Localiser","Localiser sur la carte","Localiser les descendants","Localiser le rattachement"];
-        return cell.mode==="consultation" && cell.interface!=="base" && localiser.includes(action.label) ? [] : [index];
+        return cell.mode==="consultation" && ((cell.interface!=="base" && localiser.includes(action.label)) ||
+          (cell.interface.startsWith("pwa-") && reportLabels.includes(action.label))) ? [] : [index];
       });
       if (cell.mode==="consultation" && !["observations","prestations"].includes(cell.family))
         assert(!cell.source.children.includes("photos"),cell.family);
@@ -422,6 +439,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
           await checkEmptySections(frame,cell,variant);
           await checkRelationSeparators(frame,cell,variant);
           await checkGeography(frame,cell,variant,manifest);
+          await checkOperations(frame,cell);
         }
         texts.push(await frame.textContent());
         const ids=await frame.locator("[data-source-command]").evaluateAll(nodes=>nodes.map(el=>
@@ -455,12 +473,15 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         await checkEmptySections(frame,cell,"b");
         await checkRelationSeparators(frame,cell,"b");
         await checkGeography(frame,cell,"b",manifest);
+        await checkOperations(frame,cell);
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
         await page.selectOption("#layout","b");
         await page.click("#metadata");
         const note=JSON.parse(await page.textContent("#demo-content pre"));
         assert.equal(note.revision,manifest.generation.revision);
+        const proposed=await frame.locator('[data-proposal-command="reclassement"]').count();
+        assert.equal(note.proposals[0].prospectiveCommands.filter(action=>action.role==="reclassement").length,proposed);
         const map=expectedMap(manifest,cell);
         assert.equal(note.proposals[0].mapOrigin,map?.origin);
         assert.equal(note.proposals[0].mapAsset,map?.asset);
