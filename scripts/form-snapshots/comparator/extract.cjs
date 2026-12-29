@@ -191,7 +191,12 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   await attach(tree);
 
   const readings = {};
-  for (const method of new Set(Object.values(readouts))) {
+  // Le contenu de suivi ne dépend plus de la présence d’un bouton dans le DOM.
+  const compact = mode==="consultation" && !base && detail;
+  const methods = new Set(Object.values(readouts));
+  if (compact && relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
+    methods.add("history");
+  for (const method of methods) {
     if (method==="balance") {
       const data = await send("/api/base/digues/"+id+"/bilan-troncons-virtuels");
       const measure = (field,value) => EntityFormView.readMeasure(field,value);
@@ -207,8 +212,36 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
         const observation = await send(observations.fiche+row.id);
         const {date_observation,urgence,commentaire,suite_apporter} = observation.champs;
         const photos = [];
-        for (const media of observation.photos || []) photos.push(await photo(media));
+        for (const media of observation.photos || [])
+          photos.push({...await photo(media),owner:{family:"observations",id:row.id,label:observation.libelle}});
         readings.history.push({id:row.id,label:observation.libelle,date:date_observation,urgence,commentaire,suite:suite_apporter,photos});
+      }
+    }
+  }
+  if (compact) {
+    // Mêmes périmètres et mêmes droits de lecture que les galeries de Base.
+    // Les albums du comparateur sont distincts des galeries présentes dans le DOM.
+    // Les champs optionnels masqués par la présentation terrain restent lisibles
+    // dans le descripteur existant, sans inventer des libellés de famille.
+    readings.compactFields = [...root.querySelectorAll(
+      ":is([data-section=characteristics],[data-section=geometry]) :is(dt,.entity-form__label)"
+    )].filter(label=>!label.closest("[data-spatial-read]"))
+      .map(label=>({label:label.textContent.trim(),value:label.nextElementSibling?.textContent.trim()}));
+    const albums = readings.compactAlbums = {};
+    if (Array.isArray(detail.photos)) {
+      albums.photos = [];
+      for (const media of detail.photos)
+        albums.photos.push({...await photo(media),owner:{family:key,id,label:detail.libelle}});
+    }
+    const patrimony = HeritagePanel.isPatrimony(key) && key!=="troncons_virtuels";
+    if (patrimony && !detail.historique_partiel) for (const group of ["desordres","prestations"]) {
+      try {
+        const entries=await rows("/api/base/suivi/"+key+"/"+id+"?photographies=true&galerie="+group);
+        const album=[];
+        for (const row of entries) album.push(await photo(row));
+        albums[group]=album;
+      } catch (error) {
+        notes.push("Galerie "+group+" non extraite : "+error.message);
       }
     }
   }

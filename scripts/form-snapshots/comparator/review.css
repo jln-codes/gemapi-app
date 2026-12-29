@@ -352,3 +352,16 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 .quiet-category { border-bottom:1px solid var(--line); padding-bottom:7px }
 .consultation .category-title > button { white-space:nowrap }
 .consultation [data-section=enfants] > button { margin-bottom:4px }
+
+/* Suivi commun des consultations compactes, y compris en paysage. */
+.compact-observation { display:grid; gap:7px; margin-top:8px }
+.compact-observation > small,.compact-caption small { color:var(--quiet); font-size:13px }
+.compact-gallery { display:grid; gap:7px; margin:9px 0 }
+.frame button.compact-picture { width:100%; padding:0; border:0; background:transparent }
+.compact-picture img { width:100%; max-height:250px; object-fit:contain; display:block; border-radius:6px }
+.compact-caption { display:grid; gap:3px; overflow-wrap:anywhere }
+.compact-nav { display:flex; align-items:center; justify-content:center; gap:9px; font-variant-numeric:tabular-nums }
+.compact-thumbnails { display:grid; grid-template-columns:repeat(auto-fit,minmax(65px,1fr)); gap:6px }
+.frame .compact-thumbnails button { padding:3px; background:transparent; min-width:0 }
+.compact-thumbnails button[aria-pressed=true] { border-color:var(--focus); outline:1px solid var(--focus) }
+.compact-thumbnails img { width:100%; height:58px; object-fit:cover; display:block; border-radius:4px }

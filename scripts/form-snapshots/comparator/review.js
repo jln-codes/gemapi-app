@@ -314,13 +314,23 @@ function characteristics(source,cell) {
     "Unité","Quantité déclarée","Localisation"]);
   for (const [key,label] of Object.entries(structural))
     if (Object.hasOwn(fields,key)) values.set(label,fields[key]);
-  for (const label of all(source,":is([data-section=characteristics],[data-section=geometry]) :is(dt,.entity-form__label)")) {
-    if (label.closest("[data-spatial-read]")) continue;
-    const name=labels[textOf(label)] || textOf(label);
-    const value=textOf(label.nextElementSibling);
+  const fieldsSelector=":is([data-section=characteristics],[data-section=geometry]) :is(dt,.entity-form__label)";
+  const desktop=cell.interface.startsWith("pwa-") && otherSource(cell,"carte");
+  const fieldRows=root=>all(root,fieldsSelector).filter(label=>!label.closest("[data-spatial-read]"))
+    .map(label=>({label:textOf(label),value:textOf(label.nextElementSibling)}));
+  const descriptorSource=desktop && !cell.source.readings.compactFields
+    ? fromSource(desktop.tree,{...cell,source:desktop},"descriptors-") : null;
+  for (const row of [...(descriptorSource ? fieldRows(descriptorSource) : []),
+    ...(cell.source.readings.compactFields || []),...fieldRows(source)]) {
+    const name=labels[row.label] || row.label;
     if (grouped.has(name) || /^(Surface |Longueur )/.test(name)) continue;
-    values.set(name,value==="Non renseigné" ? null : value);
+    values.set(name,row.value==="Non renseigné" ? null : row.value);
   }
+  // Présentation terrain : un champ retiré du DOM peut être présent dans les
+  // données métier. Les libellés sont communs, jamais liés à une famille témoin.
+  if (cell.interface!=="base") for (const [field,label] of Object.entries({
+      commentaire:"Commentaire",direction:"Direction",source:"Origine de la donnée"}))
+    if (Object.hasOwn(fields,field) && fields[field]==null && !values.has(label)) values.set(label,null);
   if (fields.quantite!=null) {
     const quantity=fields.quantite.toLocaleString("fr-FR",{maximumFractionDigits:12});
     values.set("Quantité déclarée",[quantity,fields.unite].filter(Boolean).join(" "));
@@ -393,7 +403,7 @@ function relationGroups(source,cell,sections) {
   // Reprendre les noms de groupes Desktop également pour les listes plates terrain.
   const names=new Map();
   function readGroups(item) {
-    if (item?.attr?.class==="entity-relation-group") {
+    if (base && item?.attr?.class==="entity-relation-group") {
       const title=item.children.find(child=>child.tag==="h4")?.children[0];
       for (const row of item.children.filter(child=>child.attr?.class?.includes("entity-relation-row"))) {
         const label=row.children.find(child=>child.tag==="button")?.children[0];
@@ -446,9 +456,141 @@ function omit(container,reason) {
   container.hidden=true;
 }
 
+// Les anciens extraits peuvent être complétés sans nouvelle capture, à identité,
+// lecture, capacités et relations identiques. Les nouveaux extraits portent leurs
+// albums et leurs historiques indépendamment du DOM de l’application.
+function compactReadings(cell) {
+  if (cell.mode!=="consultation" || cell.interface==="base") return null;
+  const own=cell.source;
+  const compatible=["carte","pwa-portrait","pwa-paysage","base"]
+    .filter(host=>host!==cell.interface).map(host=>otherSource(cell,host))
+    .filter(peer=>peer && JSON.stringify(peer.relations.map(({start,end,...row})=>row))===
+      JSON.stringify(own.relations.map(({start,end,...row})=>row)));
+  // Ne pas importer de médias d’un dossier partiel ou d’une autre lecture.
+  const peers=own.detail.historique_partiel ? [] : compatible.filter(peer=>!peer.detail.historique_partiel);
+  const sources=[own,...peers];
+  const direct=own.relations.filter(row=>row.famille==="observations" && row.liens.includes("Enfant direct"));
+  const historyRows=(sources.find(peer=>peer.readings.history?.length)?.readings.history || [])
+    .map(row=>{
+      const matches=direct.filter(link=>row.id ? link.id===row.id : link.libelle===row.label);
+      if (matches.length!==1) return null;
+      const owner={family:"observations",id:matches[0].id,label:row.label};
+      return {...row,id:owner.id,photos:row.photos.map(photo=>({...photo,owner}))};
+    }).filter(Boolean);
+  const distinct=rows=>[...new Map(rows.map(row=>[row.id,row])).values()];
+  const history=distinct(historyRows).sort((a,b)=>(b.date || "").localeCompare(a.date || "") || a.id.localeCompare(b.id));
+  const media=sources.flatMap(peer=>[...Object.values(peer.galleries || {}).flat(),
+    ...Object.values(peer.readings.compactAlbums || {}).flat()]);
+  function fromAlbum(group) {
+    const album=sources.find(peer=>Array.isArray(peer.readings.compactAlbums?.[group]))?.readings.compactAlbums[group] ??
+      sources.find(peer=>Array.isArray(peer.galleries?.[group]))?.galleries[group];
+    return album ? distinct(album) : [];
+  }
+  const photos=Array.isArray(own.detail.photos) ? own.detail.photos.map(photo=>{
+    const preview=media.find(item=>item.id===photo.id && item.src);
+    return {id:photo.id,label:photo.libelle,date:photo.champs?.date_photo,commentaire:photo.champs?.commentaire,
+      src:preview?.src || null,owner:{family:cell.family,id:cell.id,label:own.detail.libelle}};
+  }) : [];
+  return {history,complete:history.length===direct.length && !own.detail.historique_partiel,
+    albums:{photos,desordres:fromAlbum("desordres"),prestations:fromAlbum("prestations")}};
+}
+
+function compactGallery(photos,{owner=false}={}) {
+  if (!photos.length) return null;
+  const host=node("div",null,"compact-gallery");
+  const picture=node("button",null,"compact-picture");
+  picture.type="button";
+  const caption=node("div",null,"compact-caption");
+  const nav=node("div",null,"compact-nav");
+  const previous=node("button","‹"), next=node("button","›"), counter=node("span");
+  previous.type=next.type="button";
+  previous.setAttribute("aria-label","Photo précédente");
+  next.setAttribute("aria-label","Photo suivante");
+  nav.append(previous,counter,next);
+  const strip=node("div",null,"compact-thumbnails");
+  const thumbnails=photos.length>1 && photos.length<=4 ? photos.map((photo,i)=>{
+    const button=node("button");
+    button.type="button";
+    button.dataset.photoId=photo.id;
+    button.setAttribute("aria-label","Sélectionner · "+(photo.label || "Photographie"));
+    const image=node("img");
+    image.alt=photo.label || "Photographie";
+    if (photo.src) image.src=photo.src;
+    button.append(photo.src ? image : node("span","Indisponible"));
+    button.onclick=()=>select(i);
+    strip.append(button);
+    return button;
+  }) : [];
+  let index=0;
+  function select(i) {
+    index=i;
+    const photo=photos[i], label=photo.label || "Photographie";
+    host.dataset.activePhoto=photo.id;
+    host.dataset.owner=photo.owner?.id || "";
+    const image=node("img");
+    image.alt=label;
+    if (photo.src) image.src=photo.src;
+    picture.replaceChildren(photo.src ? image : node("span","Aperçu indisponible"));
+    picture.setAttribute("aria-label","Ouvrir en grand · "+label);
+    picture.disabled=!photo.src;
+    caption.replaceChildren(node("strong",label));
+    if (photo.date) caption.append(node("small",date(photo.date)));
+    if (owner && photo.owner?.label) caption.append(node("small",
+      [photo.owner.disorder,photo.owner.label].filter(Boolean).join(" · ")));
+    if (photo.commentaire) caption.append(node("small",photo.commentaire));
+    counter.textContent=(index+1)+" / "+photos.length;
+    thumbnails.forEach((button,j)=>button.setAttribute("aria-pressed",String(i===j)));
+    previous.disabled=index===0;
+    next.disabled=index===photos.length-1;
+  }
+  picture.onclick=()=>showPhoto(photos[index]);
+  previous.onclick=()=>select(index-1);
+  next.onclick=()=>select(index+1);
+  host.append(picture,caption);
+  if (thumbnails.length) host.append(strip);
+  else if (photos.length>1) host.append(nav);
+  select(0);
+  return host;
+}
+
+function compactObservation(panel,top,model,last,history) {
+  if (!model.history.length || !model.complete) return false;
+  const latest=model.history[0];
+  const visit=last?.querySelector(".terrain-sheet__visit-link");
+  const latestRow=panel.querySelector('[data-identity="observations:'+latest.id+'"]');
+  const link=latestRow?.querySelector("button") || visit || node("button",latest.label);
+  link.type="button";
+  if (!link.hasAttribute("data-source-command"))
+    link.onclick=()=>showHistory(latest.label,[latest]);
+  link.classList.add("terrain-sheet__visit-link");
+  link.textContent=latest.label;
+  const current=node("div",null,"compact-observation");
+  current.dataset.observation=latest.id;
+  current.append(node("strong","Dernière observation"),node("small",date(latest.date)),link);
+  for (const value of [latest.commentaire,latest.suite && "Suite à apporter · "+latest.suite])
+    if (value) current.append(node("p",value));
+  const gallery=compactGallery(latest.photos);
+  if (gallery) current.append(gallery);
+  for (const group of all(panel,".entity-relation-group")) {
+    omit(group,"Relations accessibles dans l’historique commun");
+    group.remove();
+  }
+  if (last) omit(last,"Dernière observation et galerie communes");
+  const action=history || node("button");
+  action.type="button";
+  action.textContent="Historique · "+model.history.length;
+  action.dataset.proposalCommand="history";
+  action.onclick=()=>showHistory("Historique des observations",model.history);
+  current.append(action);
+  top.firstChild.append(node("span",String(model.history.length),"count"));
+  panel.append(current);
+  return true;
+}
+
 function followupSections(source,cell,context) {
   const sections={};
   const creations={};
+  const compact=compactReadings(cell);
   const create=source.querySelector("[data-section=create-children]");
   for (const button of all(source,"[data-section=create-children] button,.base-followup__modes .base-followup__command")) {
     const label=textOf(button).replace(/^\+ /,"");
@@ -479,12 +621,18 @@ function followupSections(source,cell,context) {
   for (const [key,[,title]] of Object.entries(followups)) {
     const original=source.querySelector('[data-section="'+blocks[key]+'"]');
     const historyHere=key==="observations" && (last || history || current);
-    if (!original && !sections[key] && !creations[key] && !historyHere && !(key==="photos" && photos)) continue;
+    const album=compact?.albums[key];
+    if (!original && !sections[key] && !creations[key] && !historyHere &&
+        !(key==="photos" && photos) && !album?.length) continue;
     const panel=sections[key] || section(key);
     const top=node("div",null,"category-title");
     top.append(node("h3",title));
     if (creations[key]) top.append(creations[key]);
     panel.prepend(top);
+    if (key==="observations" && compact && compactObservation(panel,top,compact,last,history)) {
+      context.append(panel);
+      continue;
+    }
     if (historyHere) {
       if (last?.querySelector(".terrain-sheet__visit")) panel.append(last);
       if (history) {
@@ -501,7 +649,13 @@ function followupSections(source,cell,context) {
         else panel.append(current);
       }
     }
-    if (key==="photos" && photos) panel.append(photos);
+    if (album?.length && key==="photos" && (album.some(photo=>photo.src) || !photos)) {
+      // Les commandes de l’extrait restent traçables dans la fiche de revue.
+      if (photos) omit(photos,"Galerie photographique commune");
+      for (const group of all(panel,".entity-relation-group")) {
+        omit(group,"Galerie photographique commune"); group.remove();
+      }
+    } else if (key==="photos" && photos) panel.append(photos);
     const rows=all(panel,".entity-relation-row");
     if (rows.length) {
       const indirect=rows.every(el=>all(el,":scope > small").some(note=>textOf(note)==="Rattachement indirect"));
@@ -547,10 +701,15 @@ function followupSections(source,cell,context) {
         panel.append(album);
       }
     }
+    if (album?.length && !(key==="photos" && photos && !album.some(photo=>photo.src)))
+      panel.append(compactGallery(album,{owner:key!=="photos"}));
+    if (key==="observations" && compact && !compact.complete &&
+        cell.source.relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
+      panel.append(node("small","Historique complet non disponible dans cet extrait.","scope"));
     if (panel.childElementCount===1 && creations[key] && key!=="photos") {
       const known=cell.source.relations.some(item=>item.famille===key);
       top.firstChild.append(node("small",known || cell.source.detail.historique_partiel ?
-        "Liste incomplète" : "Aucun lien direct","scope"));
+        "Liste incomplète" : key==="observations" && compact ? "Aucune observation" : "Aucun lien direct","scope"));
     }
     if (panel.childElementCount===1 && !panel.querySelector("button")) continue;
     if (key==="observations" && !rows.length && !timeline?.querySelector("details") &&
@@ -562,6 +721,20 @@ function followupSections(source,cell,context) {
     }
     if (panel.childElementCount===1 || (history?.dataset.omitted && panel.contains(history))) panel.className="quiet-category";
     context.append(panel);
+  }
+  if (compact && cell.family==="prestations" && cell.source.capabilities?.edition &&
+      cell.source.actions.some(action=>action.label==="Modifier")) {
+    // Raccourci prospectif vers la composition existante de la prestation.
+    let associate=all(source,"button").find(button=>textOf(button)==="Associer");
+    if (!associate) {
+      associate=node("button","Associer");
+      associate.type="button";
+      associate.dataset.proposalCommand="association";
+      associate.onclick=()=>show("Associer",node("p","Accès direct à la composition existante de la prestation."));
+    }
+    associate.dataset.proposalCommand="association";
+    const target=sections.relations || (sections.relations=section("relations","Relations"));
+    target.insertBefore(associate,target.firstElementChild.nextSibling);
   }
   for (const key of ["enfants","relations"]) if (sections[key]) context.append(sections[key]);
 }
@@ -622,7 +795,11 @@ function decorate(source,cell) {
   for (const item of terminal) {
     item.classList.add("technical");
     item.open=false;
-    for (const label of all(item,"dt,.entity-form__label")) if (textOf(label)==="Validé") label.parentElement.remove();
+    for (const label of all(item,"dt,.entity-form__label")) {
+      if (textOf(label)==="Validé" || (cell.interface!=="base" &&
+          ["Créé par","Modifié par"].includes(textOf(label)) &&
+          textOf(label.nextElementSibling)==="Non renseigné")) label.parentElement.remove();
+    }
   }
   const heading=identity(source,cell);
   prepareTerrainPhotos(source,cell);
@@ -645,8 +822,15 @@ function decorate(source,cell) {
   }
   const header=source.querySelector(":scope > header");
   const footer=source.querySelector(":scope > footer");
+  if (cell.interface.startsWith("pwa-")) for (const button of all(footer || source,":scope > button")) {
+    if (button.closest("footer")) {
+      const label=textOf(button).replace(/^＋\s*/,"");
+      if (["Observation","Ajouter une observation"].includes(label)) button.textContent="+ Observation";
+      if (label==="Ajouter une photo") button.textContent="+ Photo";
+    }
+  }
   followupSections(source,cell,context);
-  const rich=context.querySelector(".terrain-sheet__visit,.base-followup__slide,.terrain-sheet__photos");
+  const rich=context.querySelector(".terrain-sheet__visit,.base-followup__slide,.terrain-sheet__photos,.compact-gallery");
   const split=rich || context.childElementCount>1 || context.querySelectorAll(".entity-relation-row").length>1;
   columns.className=split ? "columns" : "overview";
   primary.append(...[facts,spatial,summary,operations].filter(Boolean));
@@ -709,7 +893,7 @@ function showMetadata(cell) {
     revision:reviewData.generation.revision, dirty:reviewData.generation.dirty,
     reference:reviewData.references?.[cell.reference] ?? null,
     extractionDirty:cell.generation.dirty, extraction:cell.generation.revision, extractedAt:cell.generation.date,
-    complements:["base","carte"].filter(host=>host!==cell.interface && otherSource(cell,host))
+    complements:["base","carte","pwa-portrait","pwa-paysage"].filter(host=>host!==cell.interface && otherSource(cell,host))
       .map(host=>({host,...cells[[cell.family,cell.id,cell.mode,host].join(":")].generation})),
     proposals:[...comparison.children].map(article=>({
       variant:article.dataset.variant,
@@ -721,6 +905,9 @@ function showMetadata(cell) {
         return {label:action.label,placement:element?.closest("[data-section]")?.dataset.section ||
           element?.closest("header,footer")?.tagName,reason:excluded(action,cell) ? "Retour à la carte" : element?.dataset.omitted};
       }),
+      prospectiveCommands:all(article,"[data-proposal-command]").map(el=>({
+        label:textOf(el),role:el.dataset.proposalCommand,section:el.closest("[data-section]")?.dataset.section
+      })),
       scrollTop:article.querySelector(".sheet-scroll").scrollTop,
       coordinates:article.querySelector("[data-origin]")?.dataset.origin,
       tabs:[...article.querySelectorAll('[aria-pressed="true"]')].map(tab=>tab.textContent.trim()),

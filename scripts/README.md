@@ -269,6 +269,15 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
    peuvent compléter un libellé, une date ou une projection brute à partir
    du même objet, à fiche et capacités identiques. Ne pas déduire une
    précision à partir d’une chaîne arrondie.
+   Le suivi compact utilise les historiques et albums lus indépendamment
+   de leur présence dans le DOM. Les anciens extraits peuvent être complétés
+   à partir du même témoin dans les autres interfaces si lecture, capacités
+   et relations concordent. Les albums de patrimoine gardent le périmètre
+   direct ou explicitement associé du service de suivi. Un extrait partiel
+   ne doit pas recevoir les médias du dossier complet. La fiche de revue
+   identifie les compléments et les commandes prospectives. Les tests
+   comparent les contenus et commandes communs de Carte et PWA sans PNG
+   supplémentaires.
 4. Choisir B seule et ouvrir **Fiche de revue**. Vérifier UUID, famille, mode,
    interface, dimensions cibles et effectives, thème, volets, photographie
    active et propriétaire, révisions et état Git du rendu et des extractions.

@@ -169,6 +169,18 @@ observations ou des prestations. Une observation de désordre reste dans ce suiv
 Distinguer liste vide, absence de photo, image indisponible et lecture partielle.
 Ne jamais afficher de carrousel vide.
 
+**Parité des consultations compactes.** Carte Desktop et PWA portrait
+partagent les mêmes contenus, champs optionnels, historiques, albums et
+actions métier sous les mêmes droits. Le paysage adapte cette composition
+sans modifier son périmètre. La dernière observation, sa date et ses
+photographies ainsi que l’accès à l’historique sont communs. Les prestations
+ont un raccourci Associer si la modification est autorisée. Les rapports,
+l’accès à Base et le reclassement restent au bureau, la collecte peut être
+placée en pied sur le terrain. Respecter les restrictions hors connexion et
+signaler les données partielles. Les auteurs techniques inconnus peuvent
+être omis des deux consultations compactes. Aucun ajout de droit ou de
+mutation par le comparateur.
+
 **Périmètres.** La synthèse de Base utilise les identités de la filiation de
 gestion, descendants inclus (`heritage.descendant_ctes`, `base_statistics.statistics`).
 Les relations reprennent les liens déclarés par le service de consultation.

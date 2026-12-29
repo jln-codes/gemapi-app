@@ -95,6 +95,18 @@ de Montagny pour les propositions. La direction retenue ne dispense pas de la
 validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
 n’autorise aucune refonte graphique implicite.
 
+- **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
+  partagent les mêmes contenus métier, relations, historiques et galeries,
+  y compris la dernière observation et les métadonnées des photographies.
+  Les mêmes opérations métier accessibles aux mêmes droits et au même état
+  de l’objet doivent être proposées, dont Associer sur une prestation
+  modifiable. Seuls la navigation, la collecte propre au terminal,
+  les droits, la disponibilité hors connexion et les opérations explicitement
+  réservées au bureau ou au terrain justifient un écart. Documenter ces écarts.
+  Vérifier la parité sur les mêmes témoins dans les tests du comparateur,
+  puis dans Playwright lors de l’implémentation, sans nouvelles références
+  PNG systématiques. La PWA paysage adapte cette composition aux colonnes.
+
 1. **Correction mineure** (marge, alignement, libellé, retour à une présentation approuvée). Corriger directement et cibler les contrôles ou captures utiles. Aucune nouvelle maquette obligatoire ni régénération exhaustive.
 2. **Évolution significative** (disposition, hiérarchie, commandes, sections). Générer une ou plusieurs propositions ciblées sur Montagny avec le comparateur. Obtenir la validation humaine explicite avant de modifier les composants applicatifs communs. Implémenter la proposition retenue, comparer les captures du catalogue aux témoins approuvés et adapter les contrôles de non-régression.
 3. **Refonte transversale majeure**. Soumettre au préalable des témoins représentatifs dans le comparateur. Après validation humaine, réaliser l’implémentation factorisée, produire le catalogue exhaustif des familles concernées, comparer les témoins approuvés, adapter Playwright et obtenir une validation graphique finale.

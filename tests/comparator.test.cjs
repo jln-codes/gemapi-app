@@ -127,6 +127,73 @@ async function checkConsultation(page,frame,cell) {
   }
 }
 
+// Vérifier les contenus réels des propositions compactes, sans référence PNG.
+// Les commandes réservées au bureau et la position des commandes de collecte
+// ne participent pas à la signature commune.
+async function compactSignature(page,frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const expected=await page.evaluate(key=>compactReadings(reviewData.cells[key]),
+    [cell.family,cell.id,cell.mode,cell.interface].join(":"));
+  const galleries=await frame.locator(".compact-gallery").evaluateAll(async hosts=>{
+    const groups=[];
+    for (const host of hosts) {
+      const photos=[];
+      const capture=async()=>{
+        const image=host.querySelector(".compact-picture img");
+        if (image) {await image.decode();}
+        photos.push({id:host.dataset.activePhoto,owner:host.dataset.owner,
+          caption:host.querySelector(".compact-caption").textContent,available:!!image?.naturalWidth});
+      };
+      const tabs=[...host.querySelectorAll("[data-photo-id]")];
+      if (tabs.length) {
+        for (const tab of tabs) {tab.click();await capture();}
+        tabs[0].click();
+      } else {
+        const next=host.querySelector('[aria-label="Photo suivante"]');
+        await capture();
+        if (next) {
+          while (!next.disabled) {next.click();await capture();}
+          const prev=host.querySelector('[aria-label="Photo précédente"]');
+          while (!prev.disabled) prev.click();
+        }
+      }
+      groups.push({section:host.closest("[data-section]").dataset.section,photos});
+    }
+    return groups;
+  });
+  const expectedAlbums=Object.entries(expected.albums).filter(([,photos])=>photos.length);
+  if (expected.complete && expected.history[0]?.photos.length)
+    expectedAlbums.push(["observations",expected.history[0].photos]);
+  for (const [section,photos] of expectedAlbums) {
+    // Une ancienne extraction partielle de média peut garder son aperçu initial.
+    if (!photos.some(photo=>photo.src)) continue;
+    const gallery=galleries.find(group=>group.section===section);
+    assert(gallery,title+" / galerie "+section);
+    assert.deepEqual(gallery.photos.map(({id,owner})=>[id,owner]),
+      photos.map(photo=>[photo.id,photo.owner?.id || ""]),title);
+    for (const [index,photo] of photos.entries())
+      if (photo.src) assert(gallery.photos[index].available,title+" / "+photo.id);
+  }
+  const action=frame.locator('[data-proposal-command="history"]');
+  let history=null;
+  if (expected.complete && expected.history.length) {
+    assert.equal(await action.count(),1,title);
+    await action.evaluate(button=>button.click());
+    history=await page.locator("#demo-content").textContent();
+    for (const row of expected.history) assert(history.includes(row.label),title);
+    await page.keyboard.press("Escape");
+  }
+  const fields=await frame.locator("[data-section=characteristics] dt,.technical dt,.technical .entity-form__label")
+    .evaluateAll(rows=>rows.map(label=>[label.textContent.trim(),label.nextElementSibling?.textContent.trim()])
+      .sort((a,b)=>a[0].localeCompare(b[0])));
+  const association=await frame.getByRole("button",{name:"Associer",exact:true}).count();
+  if (cell.family==="prestations" && cell.source.capabilities?.edition &&
+      cell.source.actions.some(action=>action.label==="Modifier")) assert.equal(association,1,title);
+  const operations=await frame.locator("[data-section=operations] button").evaluateAll(rows=>rows
+    .map(button=>button.textContent.trim()).filter(label=>!["Éditer un rapport","Fiche PDF","Reclasser"].includes(label)).sort());
+  return {fields,galleries,history,operations,association};
+}
+
 const output = process.env.GEMAPI_COMPARATOR_CHECK;
 test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:!output}, async ()=>{
   const root=path.resolve(output);
@@ -150,6 +217,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
     await page.goto(pathToFileURL(path.join(root,"index.html")).href);
     const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
     const visited=new Set();
+    const compactPairs=new Map();
     assert.deepEqual(await page.evaluate(()=>[area(24005),area(2354),area(1000000),area(0.02)]),
       ["2,40 ha","2 354 m²","1,00 km²","< 1 m²"]);
     for (const cell of Object.values(manifest.cells)) {
@@ -220,6 +288,15 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         // Rouvrir la source pour vérifier la première photo indépendamment du mode ajusté.
         await page.dispatchEvent("#object","change");
         await checkConsultation(page,frame,cell);
+        if (["carte","pwa-portrait","pwa-paysage"].includes(cell.interface)) {
+          const key=[cell.family,cell.id,cell.mode].join(":");
+          const signature=await compactSignature(page,frame,cell);
+          // La parité ne se contrôle qu’entre lectures et capacités identiques.
+          const fingerprint=JSON.stringify([cell.source.detail,cell.source.capabilities,cell.source.relations]);
+          const previous=compactPairs.get(key);
+          if (previous?.fingerprint===fingerprint) assert.deepEqual(signature,previous.signature,key+" / parité "+cell.interface);
+          else compactPairs.set(key,{fingerprint,signature});
+        }
         await page.locator("#dark").check();
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
