@@ -16,7 +16,7 @@ async function paginate(page, panel) {
   await settle(page,panel,{deferredMedia:true});
 }
 
-async function extractMaps(page, panel, asset, warnings) {
+async function extractMaps(page, panel, asset, warnings, consultation) {
   const maps = await panel.locator(mapSelector).all();
   const result = {};
   if (!maps.length) {
@@ -24,6 +24,13 @@ async function extractMaps(page, panel, asset, warnings) {
     return result;
   }
   try {
+    // Redimensionner la carte réelle avant le recadrage par son ResizeObserver.
+    if (consultation) for (const map of maps) await map.evaluate(el => {
+      for (const [name,value] of Object.entries({width:"100%", "max-width":"760px",
+        height:"auto","max-height":"none","aspect-ratio":"1.9","margin-inline":"auto"}))
+        el.style.setProperty(name,value,"important");
+    });
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     await waitForMapPreviews(page,panel,browserConfig);
     for (const [index,map] of maps.entries()) {
       if (!await map.isVisible()) continue;
@@ -69,6 +76,31 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   }
   const relations = detail ? await rows("/api/consultation/"+key+"/"+id+"/relations?chronologie=true") : [];
 
+  const coordinates = [];
+  if (base && detail?.geometry && mode==="consultation") {
+    const crs = EntityGeometryDraft.businessCRS(detail.srid);
+    const projection = EntityGeometryDraft.projectedCRS[crs?.srid];
+    function endpoints(shape) {
+      if (shape.type==="GeometryCollection") return shape.geometries.forEach(endpoints);
+      if (["MultiPoint","MultiLineString"].includes(shape.type))
+        return shape.coordinates.forEach(coordinates=>endpoints({type:shape.type.slice(5),coordinates}));
+      const points = shape.type==="Point" ? [shape.coordinates] :
+        shape.type==="LineString" ? [shape.coordinates[0],shape.coordinates.at(-1)] : [];
+      for (const point of points) {
+        const lonlat = point.slice(0,2);
+        coordinates.push({lonlat,xy:projection ? proj4("EPSG:4326",projection,lonlat) : null,crs:crs?.code});
+      }
+    }
+    endpoints(detail.geometry);
+  }
+  if (base && mode==="consultation") {
+    for (const row of relations.filter(item=>item.famille==="prestations")) {
+      const record = await send(catalog.find(entry=>entry.famille===row.famille).fiche+row.id);
+      row.start = record.champs.date_debut;
+      row.end = record.champs.date_fin;
+    }
+  }
+
   async function imageData(url) {
     if (!url) return null;
     const source = new URL(url,location.href);
@@ -94,6 +126,8 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
       if (!src) notes.push("Aperçu photographique indisponible : "+row.id);
     }
     return {id:row.id, label:row.libelle ?? row.designation ?? null, src,
+      owner:row.observation_id ? {family:"observations",id:row.observation_id,label:row.observation,disorder:row.desordre}
+        : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation} : null,
       date:row.champs?.date_photo ?? row.date_photo ?? null,
       commentaire:row.champs?.commentaire ?? row.commentaire ?? null};
   }
@@ -174,7 +208,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
         const {date_observation,urgence,commentaire,suite_apporter} = observation.champs;
         const photos = [];
         for (const media of observation.photos || []) photos.push(await photo(media));
-        readings.history.push({label:observation.libelle,date:date_observation,urgence,commentaire,suite:suite_apporter,photos});
+        readings.history.push({id:row.id,label:observation.libelle,date:date_observation,urgence,commentaire,suite:suite_apporter,photos});
       }
     }
   }
@@ -193,7 +227,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   }
   return {tree,actions,readings,readouts,galleries,notes,transformations,
     witness:detail ? {id:detail.id,label:detail.libelle} : null,
-    detail, relations, capabilities:GemapiEditing.capabilities.get(key),
+    detail, relations, coordinates, capabilities:GemapiEditing.capabilities.get(key),
     children:BusinessEditing.children(GemapiEditing,key).map(row=>row.family)};
 }
 
@@ -219,7 +253,7 @@ async function extract(page, panel, context, asset) {
   }
   const warnings = [];
   const captureMap = context.interfaceName==="base" || context.mode!=="consultation";
-  const maps = captureMap ? await extractMaps(page,panel,asset,warnings) : {};
+  const maps = captureMap ? await extractMaps(page,panel,asset,warnings,context.mode==="consultation") : {};
   const result = await panel.evaluate(readPanel,{...context,maps,mapSelector,mapContainers});
   return {...result,notes:[...warnings,...result.notes]};
 }

@@ -234,37 +234,49 @@ embarqués peuvent être consultés localement.
 
 #### Revue de composition et préparation de la comparaison 02B
 
-1. Choisir le témoin et l’interface. Base (1440 × 1000) et PWA paysage
-   (844 × 390) affichent une proposition à la fois. Changer de variante
-   individuelle conserve les ouvertures et la galerie courante. Carte
-   (panneau de 448 px) et PWA portrait (390 × 844) permettent aussi la
-   comparaison côte à côte. Faire défiler horizontalement si nécessaire.
-   Le lien de l’application ouvre le PNG existant à sa résolution d’origine.
-2. Examiner en clair et sombre les séparateurs A, les fonds teintés B et le
-   traitement hybride C. Dans C, les caractéristiques et la localisation
-   restent sur la surface principale, les groupes fonctionnels sont teintés.
-   Le [contrat de composition](../webapp/README.md#contrat-de-composition-graphique)
-   s’applique à toutes les variantes.
-3. La proposition 02A rapproche « Ouvrir dans Vues » de la navigation et
-   remonte « Ajouter à cette fiche » pour rendre les créations repérables.
-   Elle laisse les opérations métier groupées et les actions rapides terrain
-   au pied de la fiche. L’aperçu reste visible dans Base. Carte et PWA
-   s’appuient sur la carte principale, sans « Localiser » ni commande
-   d’agrandissement de l’aperçu. Les transformations d’aperçu figurent dans
-   `source.transformations`. Quand le volet de coordonnées existe dans la
-   PWA mais que sa lecture différée est vide, seuls les couples de libellés et
-   valeurs de Carte sont repris pour une fiche et des capacités identiques.
-   La fiche de revue signale alors `coordinates: "carte"`. Les validations
-   répétées sont regroupées et les champs non renseignés restent consultables.
-4. Sélectionner la variante individuellement puis ouvrir **Fiche de revue**.
-   Vérifier l’UUID, la famille, le mode, l’interface, les dimensions, le thème,
-   les ouvertures, les onglets et le SHA du rendu. Une hauteur nulle dans les
-   métadonnées (`null`) désigne le panneau de hauteur libre. Le SHA et la date
-   d’extraction identifient séparément les données. Ne figer qu’un rendu
-   issu d’une révision propre et explicitement validé par le responsable.
-   Conserver alors le ZIP inchangé et uniquement les fiches de revue retenues
-   dans un dossier d’audit dédié à la révision. La sélection seule ne donne
-   aucune approbation.
+La revue courante se trouve dans `audits/GEMAPI-UI-CONSULTATION-02A-B/`.
+La page d’accès **locale** distingue les propositions et le catalogue exhaustif
+de l’existant. Elle reste hors du ZIP autonome, qui embarque uniquement les
+références des témoins. Le dossier antérieur `GEMAPI-UI-CONSULTATION-02A-final`
+conserve la revue de départ.
+
+```sh
+revue=audits/GEMAPI-UI-CONSULTATION-02A-B
+xdg-open "$revue/acces.html"
+xdg-open "$revue/index.html"
+xdg-open audits/GEMAPI-UI-CONSOLIDATION-01/catalogue-montagny-exhaustif/index.html
+# Après une modification de présentation du comparateur
+node scripts/form-snapshots/comparator.cjs --render-only --output "$revue"
+GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
+```
+
+1. Choisir le témoin et l’interface. B est l’orientation approuvée. Base
+   s’adapte à la fenêtre et **Taille de référence** restitue 1440 × 1000.
+   Base et PWA paysage (844 × 390) affichent une proposition à la fois.
+   Carte (448 px) et PWA portrait (390 × 844) permettent la juxtaposition
+   explicite. Le changement de variante individuelle conserve les ouvertures
+   et la galerie courante. Le lien Application ouvre le PNG original.
+2. Examiner B et, au besoin, A et C dans les deux thèmes. Se référer au
+   [contrat de composition](../webapp/README.md#contrat-de-composition-graphique).
+   Choisir `--update --family ... --interface ...` uniquement lorsqu’une
+   extraction doit changer. Pour les cartes Base, le distributeur IGN de
+   recette est nécessaire au nouveau cadrage Leaflet avant capture.
+3. La fiche de revue trace les déplacements et retraits de commandes.
+   « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
+   le patrimoine ou le suivi concerné. Les actions terrain rapides restent
+   en pied. Carte et PWA omettent l’aperçu et Localiser. Les commandes de
+   l’aperçu figurent dans `source.transformations`. Les autres interfaces
+   peuvent compléter un libellé, une date ou une projection brute à partir
+   du même objet, à fiche et capacités identiques. Ne pas déduire une
+   précision à partir d’une chaîne arrondie.
+4. Choisir B seule et ouvrir **Fiche de revue**. Vérifier UUID, famille, mode,
+   interface, dimensions cibles et effectives, thème, volets, photographie
+   active et propriétaire, révisions et état Git du rendu et des extractions.
+   La hauteur cible libre de Carte vaut `null`. L’option `--references`
+   accepte aussi le rendu seul pour renseigner les provenances du manifeste
+   sur identité et empreinte PNG identiques. Laisser inconnue toute information
+   absente. Ne figer que les fiches B approuvées explicitement sur un rendu
+   propre, avec le ZIP inchangé et leur fiche de revue dans un audit distinct.
 5. En 02B seulement, rapprocher la proposition retenue et la capture réelle
    du `catalogue.json` par famille, `witness.id` et case `mode:interface`.
    Vérifier les dimensions de `viewport`, le thème et le même état de lecture

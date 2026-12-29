@@ -159,7 +159,7 @@ async function main() {
   const args = options(true,{witness:{type:"string"},references:{type:"string"},"all-families":{type:"boolean"},
     "render-only":{type:"boolean"}});
   const renderOnly = args["render-only"];
-  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args.references || args["all-families"]))
+  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args["all-families"]))
     throw Error("Le rendu seul reprend toutes les fiches du dossier --output.");
   if (!renderOnly && (process.env.GEMAPI_CATALOGUE_MONTAGNY!=="1" || args.hostname!=="127.0.0.1"))
     throw Error("Utiliser le lanceur Montagny jetable avec --comparator.");
@@ -186,6 +186,18 @@ async function main() {
       manifest.issues = Object.fromEntries(Object.entries(previous.issues).filter(([,issue])=>!selected(issue,args)));
       await generate(args,manifest,storage);
       preserveCells(previous.cells,manifest.cells,args);
+    }
+    // Une ancienne capture ne reçoit une provenance que sur identité et octets identiques.
+    const catalogue = references(args.references);
+    if (catalogue) {
+      manifest.references ??= {};
+      for (const cell of Object.values(manifest.cells)) {
+        const {family:key,id,mode,interface:interfaceName,reference} = cell;
+        if (!reference || lookupReference(catalogue,{key,id,mode,interfaceName},storage.asset)!==reference) continue;
+        const row = catalogue.manifest.families.find(entry=>entry.key===key).cells[mode+":"+interfaceName];
+        const {file,width,height} = row.full || row.preview;
+        manifest.references[reference] = {file,width,height,viewport:row.viewport,generation:row.generation};
+      }
     }
     const assets = storage.writeAssets(manifest);
     for (const name of resources)

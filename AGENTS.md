@@ -88,10 +88,12 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 ### Composition graphique et validation humaine
 
 Le [contrat de composition graphique](webapp/README.md#contrat-de-composition-graphique)
-complète la factorisation. Vérifier la hiérarchie, la compacité, les marges,
-les alignements, le rôle des commandes, les relations et les états vides.
-Adapter les colonnes au contenu et à la place réelle dans Base, Carte et la
-PWA. Une évolution fonctionnelle n’autorise aucune refonte graphique implicite.
+fait autorité et complète obligatoirement la factorisation historique.
+Respecter la composition responsive commune et l’orientation B des consultations
+dans Base, Carte et la PWA. Utiliser uniquement les données et capacités réelles
+de Montagny pour les propositions. La direction retenue ne dispense pas de la
+validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
+n’autorise aucune refonte graphique implicite.
 
 1. **Correction mineure** (marge, alignement, libellé, retour à une présentation approuvée). Corriger directement et cibler les contrôles ou captures utiles. Aucune nouvelle maquette obligatoire ni régénération exhaustive.
 2. **Évolution significative** (disposition, hiérarchie, commandes, sections). Générer une ou plusieurs propositions ciblées sur Montagny avec le comparateur. Obtenir la validation humaine explicite avant de modifier les composants applicatifs communs. Implémenter la proposition retenue, comparer les captures du catalogue aux témoins approuvés et adapter les contrôles de non-régression.

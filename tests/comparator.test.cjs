@@ -37,6 +37,96 @@ test("archive autonome : chemins des ressources conservés à l’extraction",t=
   assert.equal(fs.readFileSync(path.join(unpacked,asset),"utf8"),asset);
 });
 
+async function checkConsultation(page,frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  assert.equal(await frame.locator(".heading h1").textContent(),cell.source.witness.label,title);
+  const fields=cell.source.detail.champs;
+  if (Number.isFinite(fields.surface_m2)) {
+    const formatted=await page.evaluate(value=>area(value),fields.surface_m2);
+    assert((await frame.locator("[data-section=characteristics]").textContent()).includes(formatted),title);
+  }
+  const links=cell.source.relations.filter(row=>row.famille==="prestations" && !row.liens.includes("Parent direct"));
+  if (links.length) {
+    const ids=await frame.locator('[data-identity^="prestations:"]').evaluateAll(rows=>rows.map(row=>row.dataset.identity));
+    assert.deepEqual(ids.sort(),[...new Set(links.map(row=>"prestations:"+row.id))].sort(),title);
+  }
+  assert.equal(await frame.locator(".base-followup__carousel:not(:has(.base-followup__slide))").count(),0,title);
+  assert.equal(await frame.locator(".sheet-scroll > .technical[open]").count(),0,title);
+  const errors=await frame.evaluate(async root=>{
+    const issues=[];
+    const scroll=root.querySelector(".sheet-scroll");
+    // Chromium conserve des rectangles même pour le contenu masqué des details fermés.
+    const visible=element=>element.checkVisibility({visibilityProperty:true});
+    const rect=element=>element.getBoundingClientRect();
+    const areas=[root.querySelector("header"),scroll,root.querySelector("footer")].filter(Boolean);
+    for (const [i,area] of areas.entries()) {
+      if (i && rect(area).top<rect(areas[i-1]).bottom-1) issues.push("barres fixes");
+    }
+    const panels=[...root.querySelectorAll("details")];
+    const state=panels.map(el=>el.open);
+    const check=()=>{
+      if (scroll.scrollWidth>scroll.clientWidth+1) issues.push("débordement");
+      const buttons=[...root.querySelectorAll("button,summary")].filter(visible);
+      for (const [i,button] of buttons.entries()) {
+        const box=rect(button);
+        if (button.scrollWidth>button.clientWidth+1 || button.scrollHeight>button.clientHeight+1)
+          issues.push("commande coupée "+button.textContent);
+        if (root.matches(".mobile") && (box.width<44 || box.height<44)) issues.push("cible "+button.textContent);
+        if (button.textContent==="Modifier" && getComputedStyle(button).whiteSpace!=="nowrap" &&
+            box.height>2*parseFloat(getComputedStyle(button).lineHeight)+10) issues.push("Modifier");
+        for (const other of buttons.slice(i+1)) {
+          if (scroll.contains(button)!==scroll.contains(other)) continue;
+          const b=rect(other);
+          if (Math.min(box.right,b.right)-Math.max(box.left,b.left)>1 &&
+              Math.min(box.bottom,b.bottom)-Math.max(box.top,b.top)>1)
+            issues.push("chevauchement "+button.textContent+" / "+other.textContent);
+        }
+      }
+    };
+    check();
+    panels.forEach(el=>el.open=true);
+    check();
+    scroll.scrollTop=scroll.scrollHeight;
+    const last=[...scroll.querySelectorAll("summary,button")].filter(visible).at(-1);
+    if (last && rect(last).bottom>rect(scroll).bottom+1) issues.push("dernière commande");
+    panels.forEach((el,i)=>el.open=state[i]);
+    scroll.scrollTop=0;
+    for (const image of root.querySelectorAll("img[src]")) await image.decode();
+    return issues;
+  });
+  assert.deepEqual(errors,[],title);
+  for (const [key,photos] of Object.entries(cell.source.galleries)) {
+    if (!photos.length) continue;
+    const album=frame.locator(key==="direct" ? ".base-followup__carousel:not([data-gallery-for])" :
+      '[data-gallery-for="'+key+'"]');
+    assert.equal(await album.count(),1,title+" "+key);
+    for (let i=0;i<photos.length;i++) {
+      if (i) await album.locator('[aria-label="Photo suivante"]').evaluate(button=>button.click());
+      const photo=photos[i];
+      assert.equal(await album.getAttribute("data-active-photo"),photo.id,title);
+      if (photo.owner) assert.equal(await album.getAttribute("data-owner"),photo.owner.id,title);
+      if (photo.src) assert.equal(await album.locator(".base-followup__slide img").getAttribute("src"),photo.src);
+      if (photo.label) assert.equal(await album.locator("figcaption strong").textContent(),photo.label);
+    }
+    if (photos.length>1) await album.locator('[aria-label="Photo précédente"]').evaluate(button=>button.click());
+  }
+  const tabs=frame.locator(".base-followup__modes [aria-pressed]");
+  if (await tabs.count()) {
+    await tabs.first().click();
+    assert(await frame.locator(".base-followup__timeline").isVisible());
+    await tabs.last().click();
+    assert(await frame.locator(".base-followup__carousel:not([data-gallery-for])").isVisible());
+  }
+  const thumbnails=frame.locator(".terrain-sheet__photos button");
+  const pictures=cell.source.readings.history?.[0]?.photos || cell.source.detail.photos || [];
+  if (await thumbnails.count()>1) {
+    for(let i=1;i<pictures.length;i++) {
+      await thumbnails.nth(i).click();
+      assert.equal(await frame.locator(".terrain-photo").getAttribute("data-active-photo"),pictures[i].id,title);
+    }
+  }
+}
+
 const output = process.env.GEMAPI_COMPARATOR_CHECK;
 test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:!output}, async ()=>{
   const root=path.resolve(output);
@@ -51,20 +141,44 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
   const {chromium}=require("playwright");
   const browser=await chromium.launch();
   try {
-    const page=await browser.newPage({viewport:{width:1600,height:1000}});
+    const page=await browser.newPage({viewport:{width:1366,height:768}});
     const errors=[];
     page.on("pageerror",error=>errors.push(error.message));
     page.on("requestfailed",request=>errors.push(request.url()));
     await page.route(/https?:.*/,route=>{errors.push(route.request().url());return route.abort();});
+    await page.context().setOffline(true);
     await page.goto(pathToFileURL(path.join(root,"index.html")).href);
     const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
+    const visited=new Set();
+    assert.deepEqual(await page.evaluate(()=>[area(24005),area(2354),area(1000000),area(0.02)]),
+      ["2,40 ha","2 354 m²","1,00 km²","< 1 m²"]);
     for (const cell of Object.values(manifest.cells)) {
       await page.selectOption("#family",cell.family);
       await page.selectOption("#mode",cell.mode);
       await page.selectOption("#object",cell.id??"");
       await page.selectOption("#interface",cell.interface);
-      if (cell.reference) assert.equal(await page.getAttribute("#reference","href"),cell.reference);
+      if (cell.reference) {
+        assert.equal(await page.getAttribute("#reference","href"),cell.reference);
+        await page.locator("#reference").evaluate(async link=>{
+          const image=new Image();
+          image.src=link.href;
+          await image.decode();
+        });
+      }
       const frame=page.locator(".frame");
+      if (!visited.has(cell.interface)) {
+        assert.equal(await page.inputValue("#layout"),"b");
+        visited.add(cell.interface);
+      }
+      await page.selectOption("#layout","b");
+      if (cell.interface==="base") {
+        await page.uncheck("#native");
+        assert(await page.locator(".compare-scroll").evaluate(el=>el.scrollWidth===el.clientWidth));
+        const fit=await frame.boundingBox();
+        assert(fit.width<1366 && fit.width>1200 && fit.height<768);
+        if (cell.mode==="consultation") await checkConsultation(page,frame,cell);
+        await page.check("#native");
+      }
       const expected=cell.source.actions.flatMap((action,index)=>{
         const localiser=["Localiser","Localiser sur la carte","Localiser les descendants","Localiser le rattachement"];
         return cell.mode==="consultation" && cell.interface!=="base" && localiser.includes(action.label) ? [] : [index];
@@ -72,7 +186,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
       if (cell.mode==="consultation" && !["observations","prestations"].includes(cell.family))
         assert(!cell.source.children.includes("photos"),cell.family);
       const texts=[];
-      for(const variant of ["a","b","c"]){
+      for(const variant of ["b","a","c"]){
         await page.selectOption("#layout",variant);
         assert.equal(await frame.count(),1);
         const box=await frame.boundingBox();
@@ -95,10 +209,17 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
           await Promise.all(imgs.map(img=>img.decode()));
           return imgs.map(img=>[img.naturalWidth,img.naturalHeight]);
         });
-        for (const [width,height] of maps) assert(width>0 && height>0);
+        for (const [width,height] of maps) {
+          assert(width>0 && height>0);
+          if (cell.mode==="consultation") assert(width/height>=1.75 && width/height<=2,cell.family+"/"+cell.interface);
+        }
       }
       assert.equal(new Set(texts).size,1,cell.family+"/"+cell.interface);
       if (cell.mode==="consultation") {
+        await page.selectOption("#layout","b");
+        // Rouvrir la source pour vérifier la première photo indépendamment du mode ajusté.
+        await page.dispatchEvent("#object","change");
+        await checkConsultation(page,frame,cell);
         await page.locator("#dark").check();
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
@@ -107,6 +228,9 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         const note=JSON.parse(await page.textContent("#demo-content pre"));
         assert.equal(note.revision,manifest.generation.revision);
         assert.equal(note.extraction,cell.generation.revision);
+        assert.equal(note.extractionDirty,cell.generation.dirty);
+        const box=await frame.boundingBox();
+        assert.deepEqual(note.proposals[0].effectiveSize,[box.width,Math.round(box.height)]);
         assert.deepEqual([note.family,note.id,note.mode,note.interface,note.theme],
           [cell.family,cell.id,cell.mode,cell.interface,"dark"]);
         assert.deepEqual([note.width,note.height], [dimensions[cell.interface][0],dimensions[cell.interface][1]??null]);

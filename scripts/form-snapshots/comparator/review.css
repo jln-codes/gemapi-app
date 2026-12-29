@@ -211,19 +211,11 @@ main { max-width:1552px; margin:auto; padding:16px 20px }
 .snapshot .entity-command-list { background:var(--paper); border:1px solid var(--edge); border-radius:0 0 7px 7px; display:grid; gap:0 }
 .entity-command-list button { background:transparent; text-align:left; border:none; border-radius:0; padding:9px 12px; border-bottom:1px solid var(--line) }
 @container frame (min-width:710px) {
-  .columns { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); align-items:start; gap:24px }
   .landscape .entity-form__fields:has(>[data-section=characteristics]):has(>[data-section=geometry]) {
     display:grid;
     grid-template-columns:1fr 1fr;
     column-gap:20px;
   }
-  .web-base .columns { grid-template-columns:minmax(0,1.17fr) minmax(0,1fr); gap:32px }
-  .web-base .snapshot .entity-command-list { grid-template-columns:1fr 1fr }
-  .web-base .overview { display:grid; grid-template-columns:1fr 2fr; gap:28px; align-items:start }
-  .web-base .overview > :not([data-section=characteristics],[data-section=geometry]) { grid-column:1/-1 }
-  :where(.variant.a,.variant.c) .web-base .base-detail__column > .block:first-child:not(.grouped),
-  :where(.variant.a,.variant.c) .web-base .overview > [data-section=geometry] { border-top:0; padding-top:0 }
-  .web-base .base-detail__scroll:has(> .heritage-path:not([hidden])) > .base-detail__grid { margin-top:-7px }
 }
 .snapshot .technical { color:var(--quiet); padding-top:6px; margin-top:var(--gap); border-top:1px solid var(--line) }
 .snapshot .technical>summary { font-size:13px; font-weight:550; color:var(--quiet) }
@@ -287,3 +279,76 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 .snapshot-history details { margin:10px 0 }
 .snapshot-history summary { cursor:pointer; font-weight:600 }
 .snapshot-history p { margin:6px 0 }
+
+/* Consultation. Les deux zones restent indépendantes de l'ouverture des volets. */
+.identity { flex-wrap:wrap }
+.identity .entity-actions { margin-left:auto }
+.heading { flex:1 1 270px }
+.heading .kind { display:block; margin-bottom:4px }
+.heading h1 { line-height:1.2 }
+.shell button,.terrain-sheet__connection { flex:none; white-space:nowrap }
+.shell h2 { overflow-wrap:normal; line-height:1.15; font-size:15px }
+.terrain-sheet__connection { width:10px; height:10px; border-radius:50%; background:currentColor }
+.states { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; font-size:13px }
+.states span { color:var(--quiet); background:var(--tint); padding:2px 8px; border-radius:5px }
+.states .urgency,.states .status { background:var(--accent); color:var(--green); font-weight:650 }
+.consultation { padding-top:var(--gap) }
+.consultation .heading { margin-bottom:10px }
+.consultation .main-zone,.context-zone { display:grid; gap:var(--gap); align-content:start }
+.consultation :is(.block,.entity-actions,.snapshot-map,.base-followup__modes) { margin:0 }
+.consultation .block:first-child { border-top:0; padding-top:0 }
+.consultation .entity-actions__heading { font-size:14px; color:var(--quiet) }
+.consultation .category-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+.category-title h3 { margin-right:auto }
+.scope,.origin { font-size:13px; color:var(--quiet); display:block }
+.origin { margin-block:5px }
+.scope { margin:4px 0 9px }
+.consultation .snapshot-map:not(:first-child) { margin-top:9px }
+.consultation .snapshot-map img { max-width:790px; margin:auto }
+.consultation .wide { grid-column:1/-1 }
+.consultation .missing { margin-top:5px }
+.consultation .terrain-sheet__last h3,.consultation .terrain-sheet__quiet { font-size:13px; margin-top:8px }
+.consultation .entity-relation-row button small { display:block; color:var(--quiet); font-weight:450 }
+.consultation .entity-relation-group h4 { margin:0 }
+.consultation .base-followup__observation-body { margin-top:8px }
+.consultation .base-followup__thumbnail img { max-height:285px }
+.consultation .base-followup__slide { grid-template-columns:1.4fr 1fr; margin-bottom:4px }
+.consultation .base-followup__miniature[aria-pressed=true] { outline:2px solid var(--focus) }
+.consultation .terrain-sheet__photo:only-child img { height:auto; max-height:240px; object-fit:contain }
+.pairs { display:grid; grid-template-columns:auto 1fr 1fr; gap:8px; font-variant-numeric:tabular-nums; font-size:13px }
+.pairs strong { font-size:12px; color:var(--quiet) }
+.consultation [data-section=geometry] p { margin:6px 0; font-weight:550 }
+.consultation .columns { display:grid; align-items:start; gap:var(--gap); grid-template-columns:1fr }
+@container frame (min-width:710px) {
+  .consultation .columns { grid-template-columns:minmax(0,45fr) minmax(0,55fr) }
+  .consultation .overview { display:block }
+  .consultation .overview .main-zone:has(.snapshot-map) { grid-template-columns:minmax(0,2fr) minmax(0,3fr); align-items:start }
+  .consultation .overview .main-zone:has(.snapshot-map) > :not([data-section=characteristics],[data-section=geometry]) { grid-column:1 }
+  .consultation .overview .main-zone [data-section=geometry]:has(.snapshot-map) { grid-area:1/2/5/3 }
+  .consultation .overview .main-zone:has(.snapshot-map) { grid-template-rows:auto auto auto 1fr }
+  .consultation .entity-command-list { grid-template-columns:1fr 1fr }
+  .mobile .consultation .heading { display:flex; flex-wrap:wrap; align-items:center; gap:0 12px }
+  .mobile .heading .states { margin-top:0 }
+}
+@container frame (max-width:709px) {
+  .consultation .base-followup__slide { grid-template-columns:1fr }
+  .consultation .entity-command-list { grid-template-columns:1fr }
+}
+.consultation .heritage-metrics { grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)); margin:10px 0 }
+.consultation .heritage-metrics button { overflow-wrap:normal; padding:7px; gap:4px; font-size:13px }
+.consultation .heritage-metrics .count { margin-left:0; flex:none }
+.consultation .entity-relation-row button small { max-width:none; text-align:left }
+.consultation .scope { font-weight:400; margin:2px 0 6px }
+.consultation .base-followup__slide figcaption .base-followup__actions { margin-top:5px }
+.consultation .base-followup__slide figcaption :empty { display:none }
+.consultation .base-followup__slide figcaption { align-content:start }
+.consultation .base-followup__slide figcaption button { text-wrap:pretty }
+.consultation .terrain-photo { margin-top:6px; cursor:pointer }
+.consultation .terrain-photo img { display:block; border-radius:6px; max-height:250px; width:100%; object-fit:contain; height:auto }
+.terrain-photo figcaption { margin-top:5px; font-size:13px; font-weight:600 }
+.terrain-sheet__photo.solo > :not(.terrain-photo) { display:none }
+.terrain-sheet__photo:not(.solo)[aria-pressed=true] img { outline:2px solid var(--focus) }
+.consultation .terrain-sheet__photos:has(.solo) { margin:0 }
+.quiet-category { border-bottom:1px solid var(--line); padding-bottom:7px }
+.consultation .category-title > button { white-space:nowrap }
+.consultation [data-section=enfants] > button { margin-bottom:4px }

@@ -110,22 +110,74 @@ et le vert GEMAPI. Aligner les bords, les libellés, les valeurs et les actions
 de même rôle. Utiliser un rythme d’espacement régulier et un seul niveau de
 séparation visuelle par groupe. Réserver les teintes aux regroupements utiles.
 
-En consultation, placer l’identité et les états en tête. Montrer les
-caractéristiques métier sans ouverture préalable. Donner un accès direct et
-identifiable aux créations contextuelles compatibles. Regrouper les autres
-commandes selon leur rôle. Distinguer filiations et associations, annoncer
-les effectifs disponibles et rattacher les photographies à leur historique.
-Éviter les intitulés répétés et les cadres vides. Préserver une absence
-significative, une valeur nulle, zéro et une réponse négative. Terminer par
-les informations techniques repliées.
+La variante **B**, avec des fonds légèrement teintés pour les vraies sections,
+est l’orientation approuvée des consultations. La validation du rendu de chaque
+témoin reste distincte. Séparer données et capacités, règles de présentation,
+composition des sections et adaptation responsive. Utiliser les descripteurs
+et des qualifications déclaratives partagées. Aucun branchement graphique sur
+un UUID, une désignation ou le nombre de valeurs absentes. Une commande isolée
+ou un état vide tient sur une ligne sobre. Réserver les couleurs fortes aux
+actions principales et aux états significatifs.
 
-Dimensionner les colonnes d’après le contenu disponible. Dans Base, garder
-l’aperçu pertinent visible, associer les relations et le suivi aux
-caractéristiques et autoriser la pleine largeur pour une synthèse ou une
-section isolée. Dans Carte et la PWA, éviter la répétition de la carte
-principale. Utiliser une colonne en panneau étroit, deux en paysage si le
-contenu le justifie. Préserver les cibles tactiles de 44 px, le défilement
-entre les barres fixes et l’accès à la dernière commande.
+**Lecture et navigation.** Afficher une fois la famille précise, les ascendants
+connus puis la désignation. Distinguer validation métier, validation du tracé,
+archivage, urgence et statut. Préserver les capacités de l’objet et de l’hôte,
+y compris en cas d’archivage. Placer navigation, modification et accès aux Vues
+près de l’identité. Dans Base, Retour remonte la pile interne ou ferme la fiche
+si elle est vide. Fermer vide la pile et rend le focus à l’origine. Conserver les
+deux commandes. Dans Carte et la PWA, le retour retrouve la carte sans ajouter
+une commande Localiser redondante. Maintenir le réseau à droite du bandeau terrain.
+
+**Deux zones stables.** La zone principale montre les caractéristiques, le
+repérage, la carte de Base, la synthèse disponible et les opérations métier.
+L’autre rassemble le suivi et le contexte. Dans Base et en paysage, viser
+environ 45/55 selon le contenu. Élargir la première zone si la seconde est
+pauvre, rapprocher carte et caractéristiques sur une fiche simple. Autoriser la
+pleine largeur. L’ouverture d’un volet ne réaffecte aucune section. Empiler en
+panneau Carte et portrait. En PWA, préserver les cibles de 44 px, le libellé
+Modifier et un défilement unique entre les barres. Terminer par les informations
+techniques, séparées et repliées.
+
+**Valeurs et espace.** Montrer les caractéristiques structurantes même absentes.
+Garder les compléments renseignés et rendre les autres accessibles discrètement.
+Omettre l’inapplicable. Distinguer absence, Indéfini du référentiel, zéro et non.
+Rapprocher quantité et unité, début et fin. Réserver la ligne aux textes longs.
+Employer les conventions françaises. Utiliser les valeurs brutes pour afficher
+les longueurs et repères en mètres et les superficies en m² sous 1 ha, en ha
+jusqu’à 100 ha exclus puis en km². Préserver les petites valeurs positives et
+distinguer les mesures historiques. Valoriser début, fin et écart au tracé.
+Mentionner l’origine pertinente (emprise déclarée, héritage, objets associés).
+Éviter une rubrique spatiale vide. Replier les coordonnées et grouper X/Y au mètre
+en projection métrique et latitude/longitude à cinq décimales pour les positions
+WGS 84 de la consultation. Identifier chaque référentiel une seule fois.
+Ces conventions prospectives ne concernent ni la saisie ni les données stockées.
+Réserver à Base une carte visible, cadrée sur l’objet entier, avec marge et
+attributions, proche de 16:9 à 2:1. L’application gardera le fond choisi par
+l’utilisateur. Le retrait du pictogramme du préfixe Leaflet préserve ses crédits.
+
+**Relations et suivi.** Grouper les enfants directs par famille, distinguer
+les références et associations. Dédupliquer dans chaque périmètre par famille
+et UUID en gardant les provenances. Dater les homonymes quand la donnée existe.
+Une création patrimoniale possible donne un bouton direct, plusieurs un groupe.
+Placer la collecte dans la catégorie concernée ou en action rapide terrain,
+sans doublon. Rassembler désordres, observations directes et prestations avec
+leurs historiques et médias respectifs. Conserver les objets sans photo dans
+les listes. Rendre la dernière observation et les photos disponibles immédiatement
+visibles. Les vues Liste et Photographies gardent le même périmètre. Chaque image
+conserve propriétaire, date, légende et accès d’origine. Les photos relèvent des
+observations ou des prestations. Une observation de désordre reste dans ce suivi.
+Distinguer liste vide, absence de photo, image indisponible et lecture partielle.
+Ne jamais afficher de carrousel vide.
+
+**Périmètres.** La synthèse de Base utilise les identités de la filiation de
+gestion, descendants inclus (`heritage.descendant_ctes`, `base_statistics.statistics`).
+Les relations reprennent les liens déclarés par le service de consultation.
+Les galeries patrimoniales de `base_routes` suivent les observations directes,
+les observations des désordres directs ou les prestations directes et explicitement
+associées. Elles ne s’étendent pas à tous les descendants. Ne déduire aucun lien
+par différence de compteurs. Préserver les accès aux Vues et aux Statistiques.
+Sans synthèse fournie à Carte ou au terrain, garder les listes disponibles et
+qualifier toute couverture partielle, sans transposer les totaux de Base.
 
 Avant une évolution significative, appliquer les [niveaux de revue](../AGENTS.md#composition-graphique-et-validation-humaine).
 Comparer des propositions alimentées par la même consultation réelle de
