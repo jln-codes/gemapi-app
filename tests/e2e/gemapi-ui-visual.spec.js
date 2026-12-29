@@ -76,6 +76,17 @@ async function layout(sheet) {
       if (root.id === "map-read-detail" && buttons.includes("Localiser")) issues.push("Localisation redondante");
       const ops = ["Transférer", "Reclasser", "Éditer un rapport"].filter(name=>buttons.includes(name));
       if (ops.some((name,i)=>i && buttons.indexOf(name)<buttons.indexOf(ops[i-1]))) issues.push("Ordre des opérations");
+      const expand = root.querySelector(".terrain-sheet__overview > button");
+      if (expand && getComputedStyle(expand).backgroundColor === "rgba(0, 0, 0, 0)")
+        issues.push("Commande illisible sur le fond cartographique");
+      const chevron = (element, pseudo) => {
+        const style = getComputedStyle(element, pseudo);
+        return style.display !== "none" && style.content.includes("›");
+      };
+      for (const link of root.querySelectorAll(".terrain-sheet__path button + button")) {
+        if (chevron(link.previousElementSibling, "::after") && chevron(link, "::before"))
+          issues.push("Double séparateur du fil d’Ariane");
+      }
       const path = root.querySelector(".read-heading nav");
       if (path && visible(path) && rect(path).bottom > rect(root.querySelector(".read-heading h1")).top + 1)
         issues.push("Désignation sur le fil d’Ariane");

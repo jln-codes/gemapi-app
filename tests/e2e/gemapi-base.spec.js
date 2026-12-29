@@ -692,7 +692,8 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
     id: observationId, famille: "observations", libelle: designation,
     champs: {famille_cible: "structures_constitutives", id_cible: structure.id},
   });
-  await expect(pane.locator("h1")).toHaveText(`Observations — ${designation}`);
+  await expect(pane.locator(".read-kind")).toHaveText("Observation");
+  await expect(pane.locator("h1")).toHaveText(designation);
 });
 
 test.describe("Fenêtre étroite",()=>{

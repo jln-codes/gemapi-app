@@ -357,7 +357,7 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
   aspect-ratio:1.9; width:100%; height:auto; max-width:790px; max-height:420px; margin:auto; border-radius:6px;
 }
 .read-columns .terrain-sheet__overview:not(.expanded) { background:none }
-.read-columns .terrain-sheet__overview > button { color:var(--read-green); background:var(--app-white); font-size:12px }
+.consultation .read-columns .terrain-sheet__overview > button { color:var(--read-green); background:var(--app-white); font-size:12px }
 .read-columns .entity-actions[data-action-zone=operations] { margin:0; padding:0; border:0 }
 .read-columns .entity-actions:not(:has(button ~ button)) > h3 { display:none }
 .read-columns .read-add { float:right; margin:0 0 4px 6px }
@@ -399,7 +399,7 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
 .read-context .base-followup__album .base-followup__slide .base-followup__thumbnail img { max-height:430px }
 .read-columns .read-context .base-followup__slide .base-followup__thumbnail { background:transparent; border:none }
 .read-context .entity-relation-row { gap:.45rem; justify-content:space-between }
-.read-heading .heritage-path button:last-child::after { display:none }
+.consultation .terrain-sheet__path button::after { display:none }
 .read-columns .read-block .base-followup__slide .base-followup__thumbnail { block-size:auto }
 .read-columns .read-block .base-followup__slide .base-followup__thumbnail img { max-height:285px }
 .read-columns .read-block .base-followup__carousel { clear:both; margin-top:8px }

@@ -142,6 +142,8 @@
         return false;
       }),slot);
       if (data.photos?.length) album(slot("photos"),data.photos);
+      else if (Array.isArray(data.photos) && !offline && !data.historique_partiel && actions.some(item=>item.family==="photos"))
+        slot("photos").append(node("small","read-empty","Aucune photographie."));
       if (key==="photos") album(slot("photos"),[data]);
     }
     if (history && actions.some(item=>item.family==="observations"))

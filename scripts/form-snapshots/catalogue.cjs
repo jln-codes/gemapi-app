@@ -200,7 +200,14 @@ async function generate(config, manifest, storage) {
             if (mode==="consultation") {
               await settle(page,panel,{deferredMedia:true});
               for (const preview of await panel.locator(".base-followup__thumbnail,.base-followup__miniature,.terrain-sheet__photo,.read-links .entity-relation-row").all()) {
-                if (await preview.isVisible()) await preview.scrollIntoViewIfNeeded();
+                if (!await preview.isVisible()) continue;
+                await preview.scrollIntoViewIfNeeded();
+                // Les miniatures de suivi sont chargées à l’intersection et peuvent
+                // attendre derrière les lectures métier de la même session.
+                if (await preview.evaluate(button=>button.matches(".terrain-sheet__photo"))) {
+                  await preview.locator("img").waitFor({state:"attached",timeout:browserConfig.readyTimeout});
+                  await preview.locator("img").evaluate(image=>image.decode());
+                }
               }
               await panel.evaluate(root=>root.querySelectorAll(".base-detail__scroll,.terrain-sheet__scroll,.entity-form__body")
                 .forEach(el=>el.scrollTop=0));
