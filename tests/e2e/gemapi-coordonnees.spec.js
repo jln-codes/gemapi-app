@@ -161,7 +161,11 @@ for (const role of ["lecteur", "prestataire", "gestion"])
       await page.goto("/" + host + "?entity=desordres&id=" + rec.id);
       const panel = page.locator(host === "carte" ? "#map-read-detail" : "#data-entity-detail");
       await expect(panel).toContainText("Géométrie propre",{timeout:45000});
-      await expect(panel.locator("[data-spatial-read] dt")).toHaveCount(0);
+      const coordinates = panel.locator("[data-spatial-read] details");
+      await expect(coordinates).not.toHaveAttribute("open","");
+      await coordinates.locator("summary").click();
+      await expect(coordinates.locator(".read-coordinates span")).toHaveText(["Position","700000 / 6989055","50,00000 / 3,00000"]);
+      await expect(coordinates.getByText(/WGS 84/)).toHaveCount(1);
       if (role !== "gestion")
         await expect(panel.getByRole("button", { name: "Modifier", exact: true })).toHaveCount(0);
     }

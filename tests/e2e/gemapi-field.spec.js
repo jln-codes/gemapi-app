@@ -57,8 +57,10 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await login(page, "gestion");
   await openRecord(page, "observations", parent);
   const consultation = page.locator("#map-read-detail");
-  await expect(consultation.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await expect(consultation.locator("output[name=valid]").filter({hasText:"Oui"})).toBeVisible();
+  await expect(consultation.locator("[data-field=date_observation]")).toHaveText("10/01/2026");
+  await expect(consultation.locator("[data-section=technical]")).not.toHaveAttribute("open","");
+  await consultation.locator("[data-section=technical] summary").click();
+  await expect(consultation.locator("[data-validation-field=valid] dd")).toHaveText("Validée");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await prepare(page,roots,1);
   await context.setOffline(true);
@@ -68,8 +70,10 @@ test("Réouverture sans réseau, saisie liée, original, synchronisation et isol
   await field.goto("/carte?entity=observations&id="+parent);
   await expect(field.locator("#toggle-create-menu")).toBeEnabled();
   const storedSheet = field.locator("#map-read-detail");
-  await expect(storedSheet.getByText("10/01/2026", {exact:true})).toBeVisible();
-  await expect(storedSheet.locator("output[name=valid]").filter({hasText:"Oui"})).toBeVisible();
+  await expect(storedSheet.locator("[data-field=date_observation]")).toHaveText("10/01/2026");
+  await expect(storedSheet.locator("[data-section=technical]")).not.toHaveAttribute("open","");
+  await storedSheet.locator("[data-section=technical] summary").click();
+  await expect(storedSheet.locator("[data-validation-field=valid] dd")).toHaveText("Validée");
   await field.clock.setFixedTime("2026-12-20T07:59:59Z");
   await createFromMap(field,"observations");
   const form = field.locator("#terrain-edition");

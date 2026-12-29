@@ -114,10 +114,13 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchroni
   await base(page,"lecteur");
   await page.locator("#toggle-heritage").click();
   await familyRow(page,"systemes").click();
-  const child = page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:"Digues",exact:true})}).locator(".base-relation button").first();
+  const child = page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:/^Digues\s*[1-9]\d*$/})}).locator(".base-relation button").first();
+  const childName=await child.textContent();
   await child.click();
   const trail = page.getByRole("navigation",{name:"Fil d’Ariane patrimonial"});
-  const current = trail.locator("[aria-current]");
+  const current = page.locator("#data-entity-detail h1");
+  await expect(current).toHaveText(childName);
+  await expect(trail.getByRole("button")).toBeVisible();
   await expect(current).toBeVisible();
   const name = await current.textContent();
   await expect(page.locator("#transfer-object")).toHaveCount(0);
@@ -132,13 +135,13 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchroni
   const popup = context.waitForEvent("page");
   await page.locator("#data-entity-detail-map").click();
   const map = await popup;
-  await expect(map.locator("#map-read-detail .heritage-path [aria-current]")).toHaveText(name,{timeout:30000});
+  await expect(map.locator("#map-read-detail .entity-form__title")).toHaveText(name,{timeout:30000});
   await expect(map.locator("#map .leaflet-gemapi-selection-pane path").first()).toBeAttached();
   await expect(digue.getByRole("checkbox")).not.toBeChecked();
   await page.locator("#data-entity-detail-map").click();
   expect(context.pages().length).toBe(2);
   await map.getByRole("button",{name:"Voir dans Base"}).click();
-  await expect(page.locator("#data-entity-detail .heritage-path [aria-current]")).toHaveText(name);
+  await expect(page.locator("#data-entity-detail h1")).toHaveText(name);
   expect(context.pages().length).toBe(2);
   await map.close();
   await page.locator("#data-entity-detail-back").click();
@@ -172,10 +175,12 @@ test("Deux onglets synchronisent la consultation dans les deux sens", async ({pa
   await page.locator("#data-entity-detail-map").click();
   expect((await zoom).ok()).toBe(true);
   expect(context.pages().length).toBe(2);
-  await map.locator(".entity-relation-group").filter({has:map.getByRole("heading",{name:"Digues",exact:true})}).locator(".map-read-relation button").first().click();
-  const name = map.locator(".heritage-path [aria-current]");
-  await expect(name).toBeVisible();
-  await expect(page.locator(".heritage-path [aria-current]")).toHaveText(await name.textContent());
+  const child = map.locator(".entity-relation-group").filter({has:map.getByRole("heading",{name:/^Digues\s*[1-9]\d*$/})}).locator(".map-read-relation button").first();
+  const childName = await child.textContent();
+  await child.click();
+  const name = map.locator("#map-read-detail .entity-form__title");
+  await expect(name).toHaveText(childName);
+  await expect(page.locator("#data-entity-detail h1")).toHaveText(await name.textContent());
   await map.close();
 });
 

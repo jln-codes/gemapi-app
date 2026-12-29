@@ -111,7 +111,12 @@ de même rôle. Utiliser un rythme d’espacement régulier et un seul niveau de
 séparation visuelle par groupe. Réserver les teintes aux regroupements utiles.
 
 La variante **B**, avec des fonds légèrement teintés pour les vraies sections,
-est l’orientation approuvée des consultations. La validation du rendu de chaque
+est la référence approuvée des consultations. Les hôtes de Base et de Carte
+fournissent les champs à `EntityFormView.reading`, les commandes à
+`consultationActions` et leurs sections à `readLayout`. La largeur utile
+du corps défilant détermine la composition dans `entity-forms.css`.
+Carte et PWA partagent `PwaFollowup.readEntity`. `EntityGeometryDraft.summarizeCoordinates`
+sert exclusivement à la lecture. La validation du rendu de chaque
 témoin reste distincte. Séparer données et capacités, règles de présentation,
 composition des sections et adaptation responsive. Utiliser les descripteurs
 et des qualifications déclaratives partagées. Aucun branchement graphique sur
@@ -182,7 +187,7 @@ métier existe, les coordonnées y restent intégrées. Les coordonnées sont
 repliées par défaut, sans double titre, sans section vide. Le comparateur
 utilise l’aperçu IGN de la lecture réelle, y compris celui de Base pour le
 même témoin si la capture PWA n’est pas disponible, avec provenance.
-L’application gardera le fond choisi par l’utilisateur. Le retrait du
+L’application respecte le fond choisi par l’utilisateur. Le retrait du
 pictogramme du préfixe Leaflet préserve ses crédits.
 
 **Relations et suivi.** Grouper les enfants directs par famille, distinguer
@@ -242,7 +247,7 @@ références expressément approuvées.
 Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
-emploient le fond local PLAN.IGN lorsque le service répond.
+lisent la préférence de Carte dans le catalogue des fonds disponibles et utilisent PLAN.IGN par défaut.
 
 ### Navigation et commandes Web
 

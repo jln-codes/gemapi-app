@@ -169,6 +169,28 @@ un jeu distinct de cas représentatifs approuvés pour la non-régression.
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 911 installe une base neuve.
 
 
+## Comparaison des consultations
+
+Sur la démonstration jetable, `--mode consultation` conserve les UUID du
+comparateur pour ses témoins. Avec `GEMAPI_TEMOINS_SEULS=1`, la campagne
+se limite à ces familles. Conserver à part la référence approuvée issue de
+la révision avant travaux. Copier son seul dossier `variante-B/` (PNG intégraux
+et `index.json` des métadonnées du comparateur avec le nom de fichier `image`)
+dans la campagne finale. Réindexer sans nouvelle acquisition.
+
+```bash
+lot=audits/GEMAPI-UI-CONSULTATION-02B
+.venv/bin/python scripts/form-snapshots/montagny.py --mode consultation --output "$lot/catalogue"
+cp -r audits/GEMAPI-UI-CONSULTATION-02A-B-3817609-Linux/variante-B "$lot/catalogue/"
+.venv/bin/python scripts/form-snapshots/indexer.py "$lot/catalogue" --catalogue
+```
+
+Le rapprochement exige la même famille, le même UUID, le même mode et
+la même interface. L’index propose bascule, juxtaposition et taille originale.
+Distribuer uniquement l’index, le manifeste et les deux dossiers d’images.
+Pour une correction ciblée, ajouter `--update --family digues --interface base`
+à la génération. Ne jamais modifier les PNG approuvés.
+
 ## Comparateur de maquettes prospectives
 
 Le [comparateur](form-snapshots/comparator.cjs) réutilise le

@@ -78,6 +78,7 @@
     host.append(canvas);
     const map = L.map(canvas,{attributionControl:basemap,zoomControl:false,dragging:false,
       scrollWheelZoom:false,keyboard:false,doubleClickZoom:false,maxZoom:18});
+    if (basemap) map.attributionControl.setPrefix("Leaflet");
     LeafletLayerOrder.install(map);
     const features = shape.type === "FeatureCollection" ? shape.features : [shape];
     const layer = L.featureGroup(features.map(feature => {
@@ -99,7 +100,7 @@
       const unavailable = () => {
         if (!disposed && isCurrent()) canvas.setAttribute("aria-label","Aperçu de la géométrie — fond indisponible");
       };
-      window.Basemap?.loadStrict("/basemap/plan-ign.json").then(tile => {
+      window.BasemapSelector.previewSource(window).then(url=>window.Basemap.loadStrict(url)).then(tile => {
         if (!disposed && isCurrent()) L.tileLayer(tile.url,tile.options).on("tileerror",unavailable).addTo(map);
       }).catch(unavailable);
     }
@@ -689,10 +690,11 @@
     });
     host.prepend(button,message);
   }
-  async function relations({related, operations, followup = related, readGeometry, setStatus},api,key,id,navigate,refresh,transfer) {
+  async function relations({related, operations, followup = related, readGeometry, setStatus, isCurrent = () => true},api,key,id,navigate,refresh,transfer) {
     const doc = related.ownerDocument;
     const operation = (label, run) => EntityFormView.command(doc,"secondary",label,run);
-    if (transfer) operations.append(transfer);
+    const insert = button => operations.insertBefore(button,operations.querySelector("[data-report]"));
+    if (transfer) insert(transfer);
     if (api.local || ![...targets(api),"prestations","digues",segments].includes(key)) return;
     recovery(operations,api,key);
     const done = (family,identifier) => {
@@ -703,16 +705,28 @@
     };
     try {
       const spec = await api.loadForm(key,id);
-      if (!related.isConnected || api.local) return;
+      if (!related.isConnected || !isCurrent() || api.local) return;
+      function associate(group, family, identifier, label, contributes) {
+        const role=contributes ? "Contributeur" : "Informatif";
+        const identity=family+":"+identifier;
+        const existing=related.closest(".read-context").querySelector('[data-identity="'+identity+'"]');
+        if (existing) {
+          existing.append(Object.assign(doc.createElement("small"), {textContent:role}));
+          return;
+        }
+        const row=EntityFormView.relationRow(doc,label,()=>navigate(family,identifier),role);
+        row.dataset.association=identity;
+        group.append(row);
+      }
       const state = spec.objet;
       if (state.revision.startsWith("local:")) return;
       if (api.capabilities.get(key)?.reclassement && contextFor(api)==="bureau")
-        operations.append(operation("Reclasser",()=>reclassify(api,key,id,done)));
+        insert(operation("Reclasser",()=>reclassify(api,key,id,done)));
       if (key==="digues" || key===segments) {
         const axis = key==="digues"?id:state.champs.digue_id;
         const rights = api.capabilities.get(segments);
         if (rights?.creation || rights?.edition || rights?.suppression)
-          operations.append(operation("Découpage de la digue",()=>divide(api,axis,done)));
+          insert(operation("Découpage de la digue",()=>divide(api,axis,done)));
         if (key===segments && state.longueur_m!=null) intervals(readGeometry,[{...state.champs,longueur_m:state.longueur_m}]);
       }
       if (key==="prestations") {
@@ -721,18 +735,17 @@
           if (!rows.length) continue;
           const target = disorders ? followup : related;
           const links = EntityFormView.relationGroup(doc,disorders?"Désordres associés":"Composants associés");
-          target.append(links);
-          for (const r of rows) links.append(EntityFormView.relationRow(doc,[r.designation,family(r.famille),r.parent]
-            .filter(Boolean).join(" · "),()=>navigate(r.famille,r.objet),r.contribue_emprise?"Contributeur":"Informatif"));
+          for (const r of rows) associate(links,r.famille,r.objet,
+            [r.designation,family(r.famille),r.parent].filter(Boolean).join(" · "),r.contribue_emprise);
+          if (links.querySelector("button")) target.append(links);
         }
       } else if (spec.associations?.length) {
         followup.hidden = false;
         const links = EntityFormView.relationGroup(doc,"Prestations associées");
-        followup.append(links);
-        for (const r of spec.associations) links.append(EntityFormView.relationRow(doc,r.designation,
-          ()=>navigate("prestations",r.prestation_id),r.contribue_emprise?"Contributeur":"Informatif"));
+        for (const r of spec.associations) associate(links,"prestations",r.prestation_id,r.designation,r.contribue_emprise);
+        if (links.querySelector("button")) followup.append(links);
       }
-    } catch(e) { if (related.isConnected) setStatus(e.message, true); }
+    } catch(e) { if (isCurrent() && related.isConnected) setStatus(e.message, true); }
   }
   window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservationSpec,firstObservation};
 })();

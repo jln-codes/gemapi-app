@@ -5,6 +5,7 @@
 })(typeof window !== "undefined" ? window : globalThis, function () {
   "use strict";
 
+  const choiceKey = win => win.BusinessRuntime?.key?.("basemap-choice-v1") || "gemapi:carte:fond-public:v1";
   const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
   function normalizeCatalogue(payload) {
@@ -330,7 +331,7 @@
     }
 
     // Le shell monobase peut mémoriser le fond public même avant connexion.
-    const preferenceKey = win.BusinessRuntime?.key?.("basemap-choice-v1") || "gemapi:carte:fond-public:v1";
+    const preferenceKey = choiceKey(win);
     async function showIgnRasterFallback(unavailable, canSwitch) {
       for (const entry of entries.filter(({ id }) => id === "ign-plan" || id === "ign-ortho")) {
         if (!canSwitch()) return false;
@@ -513,5 +514,20 @@
     };
   }
 
-  return { create, normalizeCatalogue };
+  // Dans Base, respecter la préférence de Carte sans installer un second sélecteur.
+  async function previewSource(win) {
+    const key = choiceKey(win);
+    let choice;
+    try { choice = win.localStorage?.getItem(key); } catch { /* Stockage facultatif. */ }
+    if (choice) {
+      const response = await win.fetch("/api/basemaps", {credentials:"same-origin"});
+      if (response.ok) {
+        const {entries} = normalizeCatalogue(await response.json());
+        const entry = entries.find(item=>item.id===choice);
+        if (entry) return entry.delivery.url;
+      }
+    }
+    return "/basemap/plan-ign.json";
+  }
+  return { create, normalizeCatalogue, previewSource };
 });

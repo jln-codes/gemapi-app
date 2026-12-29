@@ -58,10 +58,11 @@
   function extensions(view,item,navigate,isCurrent,createRelated) {
     const {resource:key,id} = item;
     if (item.links.chemin?.length)
-      view.primary.prepend(HeritagePanel.breadcrumb(item.links.chemin,item.title,
+      view.path.replaceChildren(HeritagePanel.breadcrumb(item.links.chemin,item.title,
         family => definitions[family].label, navigate));
+    view.path.querySelector("[aria-current]")?.remove();
     if (HeritagePanel.isPatrimony(key)) {
-      view.primary.append(view.button("Ouvrir dans Vues", () =>
+      view.navigation.append(view.button("Ouvrir dans Vues", () =>
         showCounter(key,"tous",{famille:key,id},{
           valid:() => isCurrent() && !detail.getState().editing, label:item.title, error:view.error,
         }), "view-object"));
@@ -76,8 +77,9 @@
         });
       }, "transfer-object");
     }
-    const readGeometry = view.slots.get("geometry") || view.readGeometry;
-    void BusinessEditing.relations({...view,readGeometry,followup:view.children},GemapiEditing,key,id,navigate,
+    const spatial = item.payload.geometry || item.payload.reperage_metrique?.length || item.payload.spatialNotice;
+    const readGeometry = spatial ? view.slot("geometry","Localisation",{parent:view.primary}) : view.readGeometry;
+    void BusinessEditing.relations({...view,readGeometry,isCurrent,followup:view.children},GemapiEditing,key,id,navigate,
       target=>invalidateFamilies([key,target,"prestations","observations","desordres","troncons_virtuels"]),transfer);
     if (statisticsRoots.has(key)) void showSummary(view,item,isCurrent);
     EntityGeometryDraft.mountReadDetail(readGeometry,item.payload,isCurrent);
@@ -88,32 +90,19 @@
       }).catch(() => { if (own.length && isCurrent()) view.preview?.(own[0],isCurrent); });
     } else if (item.payload.geometry) view.preview?.(item.payload.geometry,isCurrent);
 
-    if (key === "desordres") {
-      const current = item.payload.derniere_observation;
-      const summary = view.slot("disorder-current", "État et dernière observation", {parent:view.primary});
-      summary.append(view.node("p", null, item.values.date_fin ? "Archivé" : "Actif"));
-      if (current) {
-        summary.append(view.node("p", null, "Urgence actuelle · " + (current.urgence || "Non renseignée")));
-        const date = DisplayDate.format(current.date_observation);
-        summary.append(view.button([date, current.designation || "Observation"]
-          .filter(Boolean).join(" · "), () => navigate("observations", current.id)));
-      } else {
-        summary.append(view.node("p", null, "Jamais observé"));
-      }
-    }
     followup.open({view,item,navigate,isCurrent,createRelated,
       canCreate:key => Boolean(GemapiEditing.capabilities.get(key)?.creation)});
     const children = BusinessEditing.children(GemapiEditing,key).filter(child => !["observations","photos"].includes(child.family));
     if (children.length) {
-      const group = EntityFormView.contextualCreations(document,children.map(child => {
+      const group = EntityFormView.consultationActions(document,children.map(child => {
         const inBase = ["desordres","troncons_virtuels","prestations"].includes(child.family);
-        return {label: EntityFormView.familyLabel(child.family),
+        return {family:child.family,label: EntityFormView.familyLabel(child.family),
           run: () => inBase ? createRelated(child.family,{[child.field]:id},item.title) : locate(key,id,child.family)};
-      }));
-      view.creations.append(group);
-      view.slots.set("create-children",group);
+      }), (family,title) => view.slot(EntityFormView.followupTitles[family] ? "galerie-"+family : family,
+        title,{parent:view.children}));
+      if (group) view.slots.set("create-children",group);
     }
-    const relationGroups = new Map();
+    const relationGroups = new Map(), identities = new Set();
     const ancestors = new Set((item.links.chemin || []).map(row => row.famille + ":" + row.id));
     function append(page) {
       for (const row of page.items) {
@@ -121,19 +110,23 @@
             (["observations","prestations"].includes(key) && row.famille === "photos")) continue;
         if (row.liens.length === 1 && row.liens[0] === "Parent direct" &&
             ancestors.has(row.famille + ":" + row.id)) continue;
+        const identity=row.famille+":"+row.id;
+        if (identities.has(identity)) continue;
+        identities.add(identity);
         const activity = ["desordres","observations","prestations","photos"].includes(row.famille);
         const child = row.liens.includes("Enfant direct");
-        const section = activity ? "objets-suivis" : child ? "enfants" : "relations";
-        const block = view.slot(section,activity ? "Objets de suivi" : child ? "Patrimoine rattaché" : "Relations",{parent:activity ? view.children : view.related});
+        const section = activity ? "galerie-"+row.famille : child ? "enfants" : "relations";
+        const block = view.slot(section,activity ? EntityFormView.followupTitles[row.famille] : child ? "Patrimoine rattaché" : "Relations",{parent:view.children});
         if (activity) view.children.hidden = false;
         const groupKey = section + "-" + row.famille;
         if (!relationGroups.has(groupKey)) {
-          const group = EntityFormView.relationGroup(document,definitions[row.famille].label);
-          block.append(group);
+          const group = activity ? view.node("div","read-links") : EntityFormView.relationGroup(document,definitions[row.famille].label);
+          const album=block.querySelector(".base-followup__carousel");
+          block.insertBefore(group,album);
           relationGroups.set(groupKey,group);
         }
-        const roles = row.liens.filter(role => role !== "Enfant direct");
-        const entry = EntityFormView.relationRow(document,row.libelle,() => navigate(row.famille,row.id),roles.join(" · "));
+        const entry = EntityFormView.readRelation(block,relationGroups.get(groupKey),row,
+          () => navigate(row.famille,row.id),identifier=>json(definitions.prestations.fiche+identifier));
         entry.classList.add("base-relation");
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
@@ -142,7 +135,7 @@
           focus.classList.add("base-relation__locate");
           entry.append(focus);
         }
-        relationGroups.get(groupKey).append(entry);
+
       }
       if (page.suite != null) {
         const button = view.button("Afficher la suite",async () => {
@@ -193,6 +186,7 @@
           prestationReports.open(family,target,button);
         }
       });
+      button.dataset.report="";
       view.operations.append(button);
     }
   }
@@ -479,11 +473,11 @@
         action.append(view.node("strong","",statisticNumber.format(effectifs[key])));
         metrics.append(action);
       }
-      note.remove();
+      note.textContent="Filiation complète, descendants inclus";
       block.append(metrics);
       const dimensions = [];
       for (const [key,label,unit] of [["digues_km","Digues","km"],["sections_m","Sections","m"]]) {
-        if (mesures[key] != null) dimensions.push(label + " · " + DataStatistics.formatMeasure(mesures[key],unit));
+        if (mesures[key] != null && item.values.longueur_m==null) dimensions.push(label + " · " + DataStatistics.formatMeasure(mesures[key],unit));
       }
       if (dimensions.length) block.append(view.node("p","heritage-measures",dimensions.join("   /   ")));
       block.append(view.button("Statistiques de ce patrimoine", () => {

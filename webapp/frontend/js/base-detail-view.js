@@ -55,7 +55,8 @@
     const header = node("header", "base-detail__header");
     const identity = node("div", "base-detail__identity");
     const title = node("h1"); title.id = "data-entity-detail-title";
-    const subtitle = node("p", "base-detail__subtitle"); identity.append(title, subtitle);
+    const subtitle = node("p", "base-detail__subtitle"); const kind = node("div","read-kind"), path = node("div","read-path");
+    identity.append(kind, path, title, subtitle);
     const actions = node("div", "base-detail__actions");
     const navigation = EntityFormView.actionRegion(doc,"navigation");
     const primaryActions = EntityFormView.actionRegion(doc,"primary");
@@ -81,33 +82,21 @@
     const editorHost = node("div", "base-detail__editor-host");
     editorHost.hidden = true;
     const object = node("div", "base-detail__object");
-    object.append(primary, editorHost, readGeometry, operations, creations, related, extensions);
+    object.append(primary, editorHost, readGeometry, operations, extensions);
+    context.append(creations,related);
     context.classList.add("base-detail__children");
     grid.classList.add("base-detail__object-layout");
     grid.replaceChildren(object, context);
     scroll.append(grid);
     panel.replaceChildren(header, status, error, scroll);
-    const slots = new Map(), properties = new Map();
+    const slots = new Map();
     let contextualSubtitle = "Consultation", childEditor = false, releasePreview = null;
     function section(key, titleText, parent = extensions, collapsed = false) {
-      const element = node(collapsed ? "details" : "section", "base-detail__section");
+      const element = node(collapsed ? "details" : "section", "read-block");
       element.dataset.section = key;
-      element.append(node(collapsed ? "summary" : "h2", "base-detail__section-title", titleText));
+      element.append(node(collapsed ? "summary" : "h2", null, titleText));
       if (collapsed) element.classList.add("entity-disclosure");
       parent.append(element); return element;
-    }
-    function renderValue(output, detail, spec) {
-      output.replaceChildren();
-      const result = Repository.value(detail, spec); output.dataset.valueState = result.state;
-      output.textContent = format(spec, result);
-    }
-    function updateProperties(detail) {
-      for (const { output, spec } of properties.values()) renderValue(output, detail, spec);
-      title.textContent = `${detail.definition.label} — ${detail.title}`;
-      const validation = Object.hasOwn(detail.values,"valid")
-        ? detail.values.valid === true ? "Validé" : detail.values.valid === false ? "À vérifier" : "Validation non renseignée" : "";
-      contextualSubtitle = [detail.subtitle,validation].filter(Boolean).join(" · ");
-      subtitle.textContent = contextualSubtitle;
     }
     function clearPreview() {
       releasePreview?.();
@@ -116,31 +105,29 @@
     function preview(geometry, isCurrent) {
       if (!geometry || !globalThis.BusinessEditing || !globalThis.L || !isCurrent()) return;
       clearPreview();
-      const block = slot("geometry", "Géométrie et repérage");
+      const block = slot("geometry", "Localisation",{parent:primary});
       releasePreview = globalThis.BusinessEditing.previewShape(block,geometry,{basemap:true,isCurrent});
     }
     function render(detail) {
       clearPreview();
       for (const region of [primary,context,readGeometry,creations,related,extensions]) region.replaceChildren();
       operations.replaceChildren(operations.firstElementChild);
-      context.hidden = !(detail.definition.observationParent || ["prestations","observations","photos"].includes(detail.resource) || detail.resource === "cours_eau");
-      slots.clear(); properties.clear();
-      const fields = detail.fields;
-      for (const group of detail.definition.sections) {
-        const entries = fields.filter(spec => spec.section === group.key && spec.key !== "valid" &&
-          !(["designation","nom","libelle"].includes(spec.key) && detail.values[spec.key] === detail.title));
-        if (!entries.length) continue;
-        const block = section(group.key, group.title, group.key === "technical" ? extensions : primary, group.collapsed);
-        const list = node("dl", "base-detail__properties");
-        for (const spec of entries) {
-          const row = node("div", "base-field--" + fieldSize(spec.key,spec.format,spec.reference)),
-            term = node("dt", null, spec.label), output = node("dd");
-          output.dataset.field = spec.key; row.append(term, output); list.append(row);
-          properties.set(spec.key, { spec, output });
-        }
-        block.append(list); slots.set(group.key, block);
-      }
-      updateProperties(detail);
+      path.replaceChildren();
+      navigation.querySelector("#view-object")?.remove();
+      context.hidden = false;
+      context.append(creations,related);
+      slots.clear();
+      const facts = EntityFormView.reading(doc,detail.payload,detail.fields.map(spec => ({
+        name:spec.key,label:spec.label,technical:spec.section==="technical",
+        text:format(spec,Repository.value(detail,spec)),
+      })));
+      for (const [key,block] of facts.blocks) slots.set(key,block);
+      EntityFormView.readLayout(grid,object,context,slots.get("technical"));
+      for (const name of ["characteristics","geometry"]) if (slots.has(name)) primary.append(slots.get(name));
+      kind.textContent = EntityFormView.familyLabel(detail.resource) || detail.definition.label;
+      title.textContent = detail.title;
+      contextualSubtitle = facts.alerts.join(" · ");
+      subtitle.textContent = contextualSubtitle;
       error.textContent = "";
     }
     function slot(key, titleText, { collapsed = false, parent } = {}) {
@@ -165,10 +152,14 @@
       map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
       primary.hidden = editing; editorHost.hidden = !editing;
       operations.hidden = creations.hidden = editing;
+      path.hidden = editing || loading;
+      kind.hidden = editing || loading;
+      const views = navigation.querySelector("#view-object");
+      if (views) views.hidden = editing || loading;
     }
     return { node, button, preview, clearPreview, panel, header, actions, title, subtitle, status, error, back, close, map, edit,
       scroll, grid, primary, extensions, operations, related, readGeometry, creations, children: context, editorHost,
-      slots, slot, render, updateProperties, sync,
+      slots, slot, render, path, navigation, sync,
       setStatus(message) { error.textContent = message; } };
   }
   return { create, format, fieldSize, fieldLabel };

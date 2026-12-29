@@ -142,6 +142,50 @@ def generation_label(generation):
     return f"Git {revision} · {date}{dirty}"
 
 
+COMPARISON = """
+<style>
+button{font:inherit;background:#155a4b;color:white;border:none;border-radius:6px;padding:.5rem;cursor:pointer}
+td,th{padding:.3rem .6rem;text-align:left}details{overflow:auto}
+dialog{border:none;width:98vw;height:96vh;max-width:none;padding:0}
+dialog::backdrop{background:#10231eee}
+dialog header{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.6rem}
+dialog header strong{margin-right:auto}
+dialog[open]{display:flex;flex-direction:column}
+dialog div{display:flex;gap:12px;overflow:auto;padding:0 10px 10px;justify-content:safe center}
+dialog figure{min-width:0;margin:0}dialog [hidden]{display:none}
+dialog.native figure{flex:none}dialog.native img{max-width:none}
+dialog [aria-pressed=false]{background:#e2eee7;color:#155a4b}
+</style>
+<dialog aria-label="Comparaison avec la variante B">
+<header><strong></strong><button>Application</button><button>Maquette B</button><button>Côte à côte</button>
+<label><input type="checkbox"> Taille originale</label><button>Fermer</button></header>
+<div><figure><figcaption>Application</figcaption><a target="_blank"><img alt="Application"></a></figure>
+<figure><figcaption>Maquette B · 02A</figcaption><a target="_blank"><img alt="Référence validée"></a></figure></div>
+</dialog>
+<script>
+const modal=document.querySelector("dialog"), controls=modal.querySelectorAll("button"),
+  figures=modal.querySelectorAll("figure"), viewport=modal.querySelector("div");
+function show(index){
+  figures.forEach((f,i)=>f.hidden=index!==2 && i!==index);
+  controls.forEach((b,i)=>{if(i<3)b.setAttribute("aria-pressed",String(i===index))});
+}
+controls.forEach((b,i)=>b.onclick=()=>i===3?modal.close():show(i));
+modal.querySelector("input").onchange=e=>modal.classList.toggle("native",e.target.checked);
+document.addEventListener("click",event=>{
+  const button=event.target.closest("[data-reference]");
+  if(!button)return;
+  const section=button.closest("section"), source=section.querySelector("img");
+  modal.querySelector("strong").textContent=button.closest("article").querySelector("h2").textContent+
+    " · "+section.querySelector("h4").textContent;
+  figures.forEach((f,i)=>f.querySelector("a").href=f.querySelector("img").src=i?button.dataset.reference:source.src);
+  show(innerWidth>2*Number(source.getAttribute("width"))+60?2:0);
+  modal.showModal();
+  viewport.scrollTo(0,0);
+});
+</script>
+"""
+
+
 def catalogue_document(root, data, selected_mode):
     modes = {selected_mode: CATALOGUE_MODES[selected_mode]} if selected_mode else CATALOGUE_MODES
     problems = {}
@@ -152,6 +196,20 @@ def catalogue_document(root, data, selected_mode):
     for family in data["families"]:
         if family["key"] in problems or any(key.split(":")[0] in modes for key in family["cells"]):
             group_rows.setdefault(family["group"], []).append(family)
+    # Seul le dossier explicitement figé avant implémentation est admissible.
+    references = {}
+    manifest = root / "variante-B" / "index.json"
+    if manifest.is_file() and "consultation" in modes:
+        for item in json.loads(manifest.read_text(encoding="utf-8")):
+            key = item["family"], item["id"], item["mode"], CATALOGUE_INTERFACES[item["interface"]]
+            if (item["proposals"][0]["variant"] != "b" or item["theme"] != "light"
+                    or item["extractionDirty"] or item["mode"] != "consultation"
+                    or key in references or Path(item["image"]).name != item["image"]):
+                raise ValueError(f"Référence B incohérente pour {key}")
+            file = manifest.parent / item["image"]
+            with Image.open(file) as png:
+                png.verify()
+            references[key] = file.relative_to(root).as_posix()
     title = "Catalogue graphique des formulaires"
     if selected_mode:
         title += f" · {modes[selected_mode]}"
@@ -170,6 +228,19 @@ Cliquer sur une image pour ouvrir le PNG à sa résolution originale.</p>
 """]
     if generation := data.get("generation"):
         rendered.append(f'<p>Dernière génération · {escape(generation_label(generation))}</p>')
+    if references:
+        rendered.append(COMPARISON)
+        rendered.append('<details><summary>Couverture des consultations</summary><table><tr><th>Famille</th>')
+        rendered.extend(f"<th>{label}</th>" for label in CATALOGUE_INTERFACES.values())
+        rendered.append("</tr>")
+        for row in data["families"]:
+            rendered.append(f'<tr><th>{escape(row["label"])}</th>')
+            for interface in CATALOGUE_INTERFACES:
+                cell = row["cells"].get("consultation:" + interface)
+                state = ("Intégrale" if cell.get("full") else "Écran") if cell else "Indisponible"
+                rendered.append(f"<td>{state}</td>")
+            rendered.append("</tr>")
+        rendered.append("</table></details>")
     rendered.append('<nav aria-label="Familles métier">')
     for group, rows in group_rows.items():
         rendered.append(f'<h3>{escape(group)}</h3><ul class="catalogue-nav">')
@@ -204,6 +275,12 @@ Cliquer sur une image pour ouvrir le PNG à sa résolution originale.</p>
                     rendered.append(f'<section><h4>{interface_label}</h4>')
                     if mode == "creation" and (parent := cell.get("witness")):
                         rendered.append(f'<small>Rattachement : {escape(parent["libelle"])}</small>')
+                    if references and mode == "consultation":
+                        key = row["key"], cell["witness"]["id"], mode, interface_label
+                        if ref := references.get(key):
+                            rendered.append(f'<button data-reference="{escape(ref)}">Comparer à la maquette B</button>')
+                        else:
+                            rendered.append("<small>Sans maquette individuelle</small>")
                     screen = f"Vue écran · fenêtre {width} × {height}"
                     if full := cell.get("full"):
                         catalogue_file(root, full)

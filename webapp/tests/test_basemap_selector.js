@@ -399,3 +399,14 @@ test("print descriptors honor the catalogue without switching the interactive ma
   await assert.rejects(h.selector.printDescriptor("ign-epure"),/HTTP 503/);
   assert.equal(h.selector.getActive(),active);
 });
+
+test("L’aperçu de Base respecte le choix enregistré et refuse un fond inconnu", async () => {
+  const {previewSource} = require("../frontend/js/basemap-selector.js");
+  const win = {
+    localStorage:{ getItem:()=> "ign-ortho" },
+    fetch:async () => ({ok:true,json:async()=>catalogue(["ign-ortho"])}),
+  };
+  assert.equal(await previewSource(win),"/basemap/ign-ortho.json");
+  win.localStorage.getItem=()=>"fond-inconnu";
+  assert.equal(await previewSource(win),"/basemap/plan-ign.json");
+});

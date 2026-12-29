@@ -62,16 +62,16 @@ test("visibilités, légende, arbre patrimonial et sélection des descendants",a
   const systemRead = page.waitForResponse(r => new URL(r.url()).pathname === "/api/systemes-endiguement/"+systemId);
   await system.click();
   expect((await systemRead).status()).toBe(200);
-  await expect(page.locator("#map-read-detail")).toContainText("Localiser les descendants");
+  await expect(page.locator("#map-read-detail")).toContainText("Localisation par les composantes");
   await expect(page.locator(".map-read-relation").first()).toBeVisible();
-  await page.getByRole("button",{name:"Localiser les descendants"}).click();
+  await expect(page.locator("#map-read-detail").getByRole("button",{name:/^Localiser/})).toHaveCount(0);
   await expect(page.locator('path[stroke="#ffab00"]').first()).toBeAttached();
   await expect(system).toHaveAttribute("aria-current","true");
   await page.locator("#toggle-map-legend").click();
   await expect(page.locator("#heritage-panel")).toBeHidden();
   await page.locator("#toggle-heritage").click();
   await expect(system).toHaveAttribute("aria-current","true");
-  await expect(page.locator("#map-read-detail")).toContainText("Localiser les descendants");
+  await expect(page.locator("#map-read-detail")).toContainText("Localisation par les composantes");
   await capture(page,"patrimoine-systeme");
   const base = await page.context().newPage();
   await base.goto("/base");
@@ -106,7 +106,7 @@ test("recherche, objets sans géométrie, galerie et changement de compte",async
   }
   await find("desordres", "Érosion en berge");
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
-  await page.locator("#map-read-detail").getByRole("button",{name:"Localiser",exact:true}).click();
+  await expect(page.locator("#map-read-detail").getByRole("button",{name:/^Localiser/})).toHaveCount(0);
   await page.locator("#map-read-detail [data-role=close]").click();
   await find("photos","1152e948-40b5-5e58-98c1-e49578a17d46");
   const jpeg = page.waitForResponse(response => new URL(response.url()).pathname === "/api/photos/1152e948-40b5-5e58-98c1-e49578a17d46/content");
@@ -181,7 +181,7 @@ test("filtre communal, tronçons, aménagements et archives depuis Carte", async
   await form.getByRole("button",{name:"Rechercher",exact:true}).click();
   await page.locator("#map-results button").filter({hasText:"Tronçons"}).first().click();
   await expect(page.locator("#map-read-detail")).toContainText("Tracé calculé sur la digue");
-  await page.locator(".entity-relation-group").filter({has:page.getByRole("heading",{name:"Digues",exact:true})}).locator(".map-read-relation button").first().click();
+  await page.locator("#map-read-detail .heritage-path button").last().click();
   await expect(page.locator("#map-read-detail")).toContainText("Géométrie propre");
   await page.locator("#map-read-detail [data-role=close]").click();
   await page.locator("#toggle-heritage").click();

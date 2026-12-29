@@ -88,7 +88,11 @@ async function discover(page, config, manifest) {
     row.group = secondaryGroups.includes(group) ? "Patrimoines secondaires" : group || "Territoire";
     row.edition = Boolean(caps[key]?.edition);
     row.creationCarte = Object.hasOwn(menu,key);
-    if (config.witnesses?.[key]) row.witness = {id:config.witnesses[key]};
+    if (config.witnesses?.[key]) {
+      const id = config.witnesses[key];
+      const detail = await read(catalog.find(f => f.famille === key).fiche + encodeURIComponent(id));
+      row.witness = {id,libelle:detail.libelle};
+    }
     if ((!config.mode || config.mode !== "creation") && !row.witness) {
       if (row.edition) await pick(read,key,row, object => key !== "photos" ||
         caps.photos.parents_par_operation.UPDATE.includes(object.champs.prestation_id ? "prestations" : "observations"));
@@ -135,8 +139,9 @@ async function openBaseCreation(page, origin, row) {
     const name = row.key === "observations" ? "Ajouter une observation" : "Ajouter une photographie";
     await detail.getByRole("button",{ name, exact:true }).first().click();
   } else {
-    const context = detail.locator("[data-section=create-children]");
-    await context.locator("summary").click();
+    const context = detail.locator(["desordres","prestations"].includes(row.key) ?
+      "[data-section=galerie-"+row.key+"]" : "[data-section=create-children]");
+    if (await context.locator("summary").count()) await context.locator("summary").click();
     const label = await page.evaluate(key => EntityFormView.familyLabel(key),row.key);
     await context.getByRole("button",{ name:label, exact:true }).first().click();
   }
@@ -192,6 +197,14 @@ async function generate(config, manifest, storage) {
                 message:row.cells[key] ? "Fiche indisponible. Dernière capture valide conservée." : "Fiche indisponible."});
               continue;
             }
+            if (mode==="consultation") {
+              await settle(page,panel,{deferredMedia:true});
+              for (const preview of await panel.locator(".base-followup__thumbnail,.base-followup__miniature,.terrain-sheet__photo,.read-links .entity-relation-row").all()) {
+                if (await preview.isVisible()) await preview.scrollIntoViewIfNeeded();
+              }
+              await panel.evaluate(root=>root.querySelectorAll(".base-detail__scroll,.terrain-sheet__scroll,.entity-form__body")
+                .forEach(el=>el.scrollTop=0));
+            }
             await settle(page,panel);
             const images = await capturePanel(page,panel, () => waitForMapPreviews(page,panel,browserConfig));
             storage.record(row,key,images,{viewport,generation:manifest.generation,
@@ -209,6 +222,10 @@ async function generate(config, manifest, storage) {
 
 async function main() {
   const config = options(true);
+  if (config.mode === "consultation" && process.env.GEMAPI_CATALOGUE_MONTAGNY === "1") {
+    config.witnesses = require("./comparator.config.cjs").witnesses;
+    if (process.env.GEMAPI_TEMOINS_SEULS === "1") config.families = Object.keys(config.witnesses);
+  }
   if (!["127.0.0.1","localhost","[::1]"].includes(config.hostname)) throw Error("Utiliser une démonstration fictive sur boucle locale.");
   if (config.mode && !modes.includes(config.mode)) throw Error("Mode inconnu : " + config.mode);
   if (config.interface && !interfaces.includes(config.interface)) throw Error("Interface inconnue : " + config.interface);

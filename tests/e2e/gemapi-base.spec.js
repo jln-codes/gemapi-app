@@ -195,7 +195,7 @@ async function expectValidation(pane,key,value) {
   const technical = pane.locator("[data-section=technical]");
   const field = pane.locator(`[data-field="${key}"]`);
   await expect(field).toHaveCount(1);
-  await expect(technical.locator(`[data-field="${key}"]`)).toHaveText(value === null ? "Non renseigné" : value ? "Oui" : "Non");
+  await expect(technical.locator(`[data-field="${key}"]`)).toHaveText(value === null ? "Non renseignée" : value ? "Validée" : "À vérifier");
 }
 async function expectChildForm(pane,child,parent) {
   const editor = pane.locator(".base-detail-editor");
@@ -363,12 +363,12 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   page.on("request", r=>{const url=new URL(r.url()); if (/\/photos\/[^/]+\/content$/.test(url.pathname)) media.push(url.search);});
   await directFiche(page,"desordres",ficheId(810));
   const pane=page.locator("#data-entity-detail"), left=pane.locator(".base-detail__object"),
-    right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Carrousel",exact:true}),
-    observations=right.getByRole("button",{name:"Observations",exact:true}), cards=right.locator("[data-observation-id]"),
+    right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Photographies",exact:true}),
+    observations=right.getByRole("button",{name:"Liste",exact:true}), cards=right.locator("[data-observation-id]"),
     globalAlbum=right.locator("[data-section=suivi] .base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
     next=globalAlbum.getByRole("button",{name:"Photo suivante"}), previous=globalAlbum.getByRole("button",{name:"Photo précédente"});
-  await expect(left.locator("[data-section=technical]")).toHaveCount(1);
-  await expect(left.locator("[data-section=reports]")).toHaveCount(1);
+  await expect(pane.locator(".read-columns > [data-section=technical]")).toHaveCount(1);
+  await expect(left.locator("[data-action-zone=operations] [data-report]")).toHaveCount(1);
   await expect(left.locator("[data-field=designation]")).toHaveCount(0);
   for (const card of [cards.nth(0),cards.nth(1)]) {
     await card.locator("summary").click();
@@ -447,7 +447,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await capture(page,"carrousel-sans-photo");
   const photo=await page.evaluate(async()=> (await BaseAccess.json("/api/consultation/recherche?famille=photos&q=Vue%20du%20site")).items[0].id);
   await directFiche(page,"photos",photo);
-  await expect(left.locator(".heritage-path")).toBeVisible();
+  await expect(pane.locator(".heritage-path")).toBeVisible();
   await expect(right).toBeVisible();
   for (const width of [1280,720]) {
     await page.setViewportSize({width,height:900});
@@ -497,8 +497,8 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await capture(page,`observation-deux-photos-${orientation}`);
     await photoLink.click();
     await checkPhoto(individual,ratio);
-    await expect(pane.locator(".base-detail__subtitle")).toContainText(/Validé|À vérifier|Validation non renseignée/);
-    await expect(left.locator(".heritage-path")).toBeVisible();
+    await expect(pane.locator("[data-validation-field=valid]")).toContainText(/Validée|À vérifier|Non renseignée/);
+    await expect(pane.locator(".heritage-path")).toBeVisible();
     const columns = await Promise.all([left.boundingBox(),right.boundingBox()]);
     expect(columns[1].x).toBeGreaterThan(columns[0].x + columns[0].width - 1);
     await capture(page,`fiche-photo-${orientation}-consultation`);
@@ -575,7 +575,7 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await expect(observation.getByRole("button",{name:"Modifier l’observation"})).toHaveCount(0);
   await observation.getByRole("button",{name:"Ouvrir l’observation"}).click();
   await expect(pane.getByRole("button",{name:"Fiche PDF"})).toHaveCount(0);
-  await expect(pane.locator(".base-detail__subtitle")).toContainText(/Validé|À vérifier/);
+  await expect(pane.locator("[data-validation-field=valid]")).toContainText(/Validée|À vérifier|Non renseignée/);
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
   await openRelationPicker(editor.locator('[name="desordre_id"]'));
   await expect(editor.locator('.entity-form__field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();

@@ -75,8 +75,7 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await expect(sheet.locator(".terrain-sheet__last")).toContainText("Suivi récent");
   await sheet.locator(".terrain-sheet__path button").last().click();
   const patrimony = page.locator("#map-read-detail");
-  await patrimony.getByText("Ajouter à cette fiche",{exact:true}).click();
-  await patrimony.locator('[data-action-zone="contextual-create"]').getByRole("button",{name:"Observation",exact:true}).click();
+  await patrimony.locator('[data-section="observations"]').getByRole("button",{name:"Observation",exact:true}).click();
   await expect(form.locator(".terrain-sheet__urgent-field")).toBeHidden();
   await expect(form.locator("[name=urgence_id]")).toHaveValue("RefUrgence:99");
   await form.locator('input[aria-label="Galerie"]').setInputFiles(["demo/photos/photo_4x3.jpg","demo/photos/photo_16x9.jpg"]);
@@ -139,7 +138,7 @@ test("huit familles patrimoniales et prestations sur la présentation terrain co
   await page.setViewportSize({width:390,height:844});
   await connect(page,path("ouvrages_hydrauliques",rows.ouvrages_hydrauliques));
   const sheet = page.locator(".terrain-sheet");
-  await expect(sheet.getByRole("heading",{name:"Patrimoine",exact:true})).toBeVisible({timeout:30000});
+  await expect(sheet.getByRole("heading",{name:"Ouvrage hydraulique",exact:true})).toBeVisible({timeout:30000});
   await capture(info,page,"patrimoine-portrait");
   await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
   await expect(sheet.getByRole("heading",{name:"Modifier le patrimoine"})).toBeVisible();
@@ -148,8 +147,8 @@ test("huit familles patrimoniales et prestations sur la présentation terrain co
   for (const [family,id] of Object.entries(rows).filter(([family]) => family !== "prestations")) {
     if (family === "ouvrages_hydrauliques") continue;
     await page.goto(path(family,id));
-    await expect(sheet.getByRole("heading",{name:"Patrimoine",exact:true})).toBeVisible({timeout:30000});
-    await expect(sheet.locator("summary").filter({hasText:"Caractéristiques"})).toBeVisible();
+    await expect(sheet.getByRole("heading",{name:await page.evaluate(key=>EntityFormView.familyLabel(key),family),exact:true})).toBeVisible({timeout:30000});
+    await expect(sheet.locator("[data-section=characteristics] h2")).toBeVisible();
   }
   await page.goto(path("prestations",rows.prestations));
   await expect(sheet.getByRole("heading",{name:"Prestation",exact:true})).toBeVisible({timeout:30000});
@@ -218,10 +217,10 @@ test("recherche de terrain à proximité et choix du rattachement sans préséle
   const sheet = page.locator("#map-read-detail");
   await expect(sheet.getByRole("heading",{level:1})).toBeVisible({timeout:30000});
   await capture(info,page,"digue-360");
-  await sheet.getByText("Ajouter à cette fiche",{exact:true}).click();
+  await sheet.getByText("Ajouter au patrimoine",{exact:true}).click();
   const contextual = sheet.locator('[data-action-zone="contextual-create"]');
   await expect(contextual.getByRole("button").first()).toBeVisible();
-  await expect(contextual.getByRole("button",{name:"Observation",exact:true})).toBeVisible();
+  await expect(sheet.locator("[data-section=observations]").getByRole("button",{name:"Observation",exact:true})).toBeVisible();
   await expect(sheet.locator(".terrain-sheet__footer")).toHaveCount(0);
   await expect(contextual).not.toContainText("Créer ·");
   await contextual.evaluate(list => list.scrollIntoView({block:"start"}));

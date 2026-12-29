@@ -220,7 +220,16 @@
               miniatures.forEach(discardPreview); miniatures = [];
               navigation.hidden = figure.hidden = true;
               status.hidden = false;
-              status.textContent = "Aucune photographie.";
+              container.classList.remove("base-followup__carousel");
+              const block=container.closest("[data-section]");
+              const modes=block?.querySelector(".base-followup__modes");
+              if (modes) {
+                modes.firstElementChild.click();
+                for (const button of modes.querySelectorAll("[aria-pressed]")) button.hidden=true;
+                status.hidden=true;
+              } else {
+                status.textContent=category && !block.querySelector(".entity-relation-row") ? "Aucun lien direct" : "Aucune photographie.";
+              }
               return;
             }
             navigation.hidden = total === 1;
@@ -286,22 +295,27 @@
         block.append(host);
         carousel(host,followupPath(resource,id),item.followupState?.localIndices?.[category] || 0,category);
       };
-      if (patrimony && definition.observationParent) photoGallery("desordres","Désordres · Photographies");
+      if (patrimony && definition.observationParent) photoGallery("desordres","Désordres");
       if (definition.observationParent) {
         const restored = item.followupState;
-        const block = view.slot("suivi", patrimony ? "Observations directes" : "Observations et photographies", {parent:view.children});
+        const block = view.slot("suivi", "Observations directes", {parent:view.children});
         const modes = view.node("div", "base-followup__modes");
         modes.setAttribute("role", "group");
         modes.setAttribute("aria-label", "Présentation du suivi");
         const observations = view.node("div");
         const photographs = view.node("div", "base-followup__carousel");
         const timeline = view.node("div", "base-followup__timeline");
-        const byObservation = view.button("Observations", () => switchMode(false));
-        const byPhoto = view.button("Carrousel", () => switchMode(true));
+        const byObservation = view.button("Liste", () => switchMode(false));
+        const byPhoto = view.button("Photographies", () => switchMode(true));
         modes.append(byObservation, byPhoto);
         const add = canCreate("observations") && command("Ajouter une observation", "+ Observation", () =>
           createRelated("observations", {[definition.observationParent]: id}));
-        if (add) modes.append(add);
+        if (add) { add.classList.add("read-add"); block.prepend(add); }
+        const latest = item.payload.derniere_observation;
+        if (latest) {
+          const label = ["Dernière observation", date(latest.date_observation), latest.designation].filter(Boolean).join(" · ");
+          block.append(EntityFormView.command(document,"link",label,()=>navigate("observations",latest.id)));
+        }
         observations.append(timeline);
         block.append(modes, photographs, observations);
         function switchMode(photos) {
@@ -359,7 +373,7 @@
         gallery(block, id, null, "Prestation", resource);
       }
       if (patrimony && (definition.observationParent || resource === "cours_eau"))
-        photoGallery("prestations","Prestations · Photographies");
+        photoGallery("prestations","Prestations");
     }
     return {open, clear};
   }

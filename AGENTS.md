@@ -89,7 +89,7 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 
 Le [contrat de composition graphique](webapp/README.md#contrat-de-composition-graphique)
 fait autorité et complète obligatoirement la factorisation historique.
-Respecter la composition responsive commune et l’orientation B des consultations
+Respecter la composition responsive commune et la variante B validée des consultations
 dans Base, Carte et la PWA. Utiliser uniquement les données et capacités réelles
 de Montagny pour les propositions. La direction retenue ne dispense pas de la
 validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
@@ -187,6 +187,10 @@ automatique pour masquer une régression.
 - Maintenir une référence par configuration dans le catalogue courant. Remplacer la capture après validation des nouvelles images, de la couverture et des liens. Conserver la dernière intégrale valide, ou la vue écran si aucune intégrale n’est disponible. En cas d’échec, garder la référence précédente avec sa date et son SHA Git. Une mise à jour ciblée préserve les références hors sélection. Si un historique est nécessaire, utiliser un dossier d’audit distinct identifié par le chantier et la révision Git.
 - Le catalogue sert à la validation graphique humaine. Conserver intégralement ses PNG, planches, manifestes et archives dans `audits/`, hors Git. Les références de non-régression Playwright restent un jeu distinct de cas représentatifs approuvés et versionnés.
 
+
+Avant implémentation, figer les références approuvées avec leur identité et
+leur révision dans une campagne distincte. Ne jamais les réextraire depuis
+l’application modifiée. Le [catalogue](scripts/README.md#comparaison-des-consultations) associe uniquement les témoins correspondants.
 
 ### Comparateur de maquettes prospectives
 

@@ -63,6 +63,23 @@ async function layout(sheet) {
     const visible = element => rect(element).width > 0 && rect(element).height > 0;
     const containsX = (outer, inner) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
     const issues = [];
+    if (root.matches("#map-read-detail, #data-entity-detail")) {
+      const grid = root.querySelector(".read-columns");
+      if (!grid || !grid.querySelector(":scope > .read-main + .read-context")) issues.push("Composition de consultation absente");
+      const technical = grid?.querySelector(":scope > [data-section=technical]");
+      if (!technical || technical.open || technical !== grid.lastElementChild) issues.push("Informations techniques non terminales ou ouvertes");
+      for (const section of root.querySelectorAll(".read-block")) {
+        if (visible(section) && (!containsX(rect(root),rect(section)) || section.scrollWidth > section.clientWidth + 1))
+          issues.push("Section trop large · " + section.dataset.section);
+      }
+      const buttons = [...root.querySelectorAll("button")].filter(visible).map(b=>b.textContent.trim());
+      if (root.id === "map-read-detail" && buttons.includes("Localiser")) issues.push("Localisation redondante");
+      const ops = ["Transférer", "Reclasser", "Éditer un rapport"].filter(name=>buttons.includes(name));
+      if (ops.some((name,i)=>i && buttons.indexOf(name)<buttons.indexOf(ops[i-1]))) issues.push("Ordre des opérations");
+      const path = root.querySelector(".read-heading nav");
+      if (path && visible(path) && rect(path).bottom > rect(root.querySelector(".read-heading h1")).top + 1)
+        issues.push("Désignation sur le fil d’Ariane");
+    }
     const minimumHeight = root.matches('.terrain-sheet, [data-presentation="terrain"]') || root.querySelector(".terrain-sheet") ? 44 : 36;
     const zones = [...root.querySelectorAll(".entity-form__command-bar, [data-geometry-toolbar], [data-action-zone=operations], [data-action-zone=submit]")].filter(visible);
     for (const zone of zones) {
@@ -181,7 +198,7 @@ for (const terrain of [false, true]) {
       if (!terrain) await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
       await layout(sheet);
       await shot(sheet, info, `${platform}-digue-repliee`);
-      await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
+      await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
       await shot(sheet, info, `${platform}-digue-depliee`);
       if (terrain) {
         await page.setViewportSize({ width: 844, height: 390 });
@@ -253,7 +270,7 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   await expect(edit.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
   await shot(edit, info, "base-digue-edition");
   await record(page, "base", "digues", id);
-  await sheet.getByText("Ajouter à cette fiche", { exact: true }).click();
+  await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
   await sheet.getByRole("button", { name: "Désordre", exact: true }).click();
   await expect(edit.locator("[data-entity-form]")).toBeVisible();
   await edit.locator("[name=date_debut]").fill("2026-12-28");
