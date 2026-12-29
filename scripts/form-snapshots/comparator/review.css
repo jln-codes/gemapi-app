@@ -332,6 +332,8 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
   .consultation .overview .main-zone:has(.snapshot-map) { grid-template-rows:auto auto auto 1fr }
   .consultation .entity-command-list { grid-template-columns:1fr 1fr }
   .mobile .consultation .heading { display:flex; flex-wrap:wrap; align-items:center; gap:0 12px }
+  /* Le fil d’Ariane occupe sa propre ligne, même lorsque le titre tient à côté. */
+  .mobile .consultation .heading > :is(.heritage-path,.terrain-sheet__path) { flex:0 0 100% }
   .mobile .heading .states { margin-top:0 }
 }
 @container frame (max-width:709px) {

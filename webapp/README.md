@@ -124,7 +124,9 @@ Une commande isolée reste sobre et sans cadre de section. Réserver les
 couleurs fortes aux actions principales et aux états significatifs.
 
 **Lecture et navigation.** Afficher une fois la famille précise, les ascendants
-connus puis la désignation. Réserver l’état de validation complet aux
+connus puis la désignation. Le fil d’Ariane et le titre occupent toujours
+des lignes distinctes, même en PWA paysage ; les alertes peuvent accompagner
+le titre. Réserver l’état de validation complet aux
 Informations techniques repliées : Validation de la fiche (`valid`) et
 Validation du tracé (`valide`), si applicables. Afficher Validée, À vérifier
 ou Non renseignée suivant vrai, faux ou NULL. Seul un état explicitement

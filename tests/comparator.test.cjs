@@ -203,6 +203,15 @@ async function checkOperations(frame,cell) {
   if (terrain) assert(!labels.some(label=>reportLabels.includes(label)),title+" / aucun rapport terrain");
 }
 
+async function checkHeading(frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const path=frame.locator(".heading > :is(.heritage-path,.terrain-sheet__path)");
+  if (!await path.count()) return;
+  const breadcrumb=await path.boundingBox(),designation=await frame.locator(".heading h1").boundingBox();
+  assert(breadcrumb && designation && breadcrumb.y+breadcrumb.height<=designation.y+1,
+    title+" / fil d’Ariane et désignation sur des lignes distinctes");
+}
+
 async function checkValidation(frame,cell) {
   const title=cell.family+"/"+cell.interface;
   const fields=cell.source.detail.champs;
@@ -471,6 +480,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
           await checkGeography(frame,cell,variant,manifest);
           await checkOperations(frame,cell);
           await checkValidation(frame,cell);
+          await checkHeading(frame,cell);
         }
         texts.push(await frame.textContent());
         const ids=await frame.locator("[data-source-command]").evaluateAll(nodes=>nodes.map(el=>
@@ -506,6 +516,7 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
         await checkGeography(frame,cell,"b",manifest);
         await checkOperations(frame,cell);
         await checkValidation(frame,cell);
+        await checkHeading(frame,cell);
         const panels=frame.locator("details:not([hidden])");
         if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
         await page.selectOption("#layout","b");

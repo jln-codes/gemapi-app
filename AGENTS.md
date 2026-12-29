@@ -130,6 +130,12 @@ n’autorise aucune refonte graphique implicite.
   quatre interfaces, indépendamment de l’encart cartographique. La règle ne
   concerne pas les sommets de saisie ni les données géométriques stockées.
 
+- **Identité de la fiche.** Le fil d’Ariane des ascendants et la désignation
+  sont sur des lignes distinctes dans toutes les interfaces, notamment PWA
+  paysage. Le titre reste lisible et ne partage pas la ligne du fil d’Ariane,
+  même si les deux textes sont courts. Les alertes peuvent accompagner le
+  titre, sans réduire les cibles tactiles ni tronquer les ascendants.
+
 - **Validation en consultation.** Dans les quatre interfaces, présenter
   l’état complet de la validation dans Informations techniques, repliée
   par défaut. Distinguer « Validation de la fiche » (`valid`) et « Validation
