@@ -46,3 +46,14 @@ Les 36 originaux, 123 copies et 20 absences intentionnelles du scénario PDF
 sont conservés. Le jeu SQLite complet expose les mêmes données métier,
 identités et historiques. Son manifeste de copies omet les 20 chemins
 intentionnellement absents que PostgreSQL déclare avec une valeur JSON nulle.
+
+
+Pour la recette des fiches sans titre, les désignations suivantes sont
+remplacées par `NULL` dans les données fictives. Les dates, identités,
+géométries, liens et clés de médias restent identiques.
+
+| Famille | UUID | Ancienne désignation |
+|---|---|---|
+| Prestation | `a8d7b24f-3507-59f6-ab46-cd18c23647b2` | Étude des habitats de la zone humide — rive gauche |
+| Observation avec photo | `da1449a0-5d93-541e-bed9-65321f37ebfd` | Érosion constatée |
+| Observation sans photo | `9b43b2ec-2129-5980-8dd3-5935cbeb5acd` | Retrait des eaux |

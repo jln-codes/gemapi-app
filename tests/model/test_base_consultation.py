@@ -41,6 +41,23 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
             self.assertEqual([row["id"] for row in visits[:5]], [row["id"] for row in reversed(scenario["observations"])])
             self.assertFalse(any(row["famille"] == "observations" for row in relations("desordres", bare_disorder)))
 
+            catalogue = client.get("/api/consultation/catalogue-carte").json()
+            paths = {row["famille"]: row["fiche"] for row in catalogue}
+            witnesses = json.loads((ROOT / "demo/data/temoins_montagny.json").read_text())
+            unnamed = [row for row in witnesses if row["designation"] is None]
+            self.assertEqual(len(unnamed), 3)
+            for witness in unnamed:
+                family, uid = witness["famille"], witness["id"]
+                response = client.get(paths[family] + uid)
+                self.assertEqual(response.status_code, 200)
+                detail = response.json()
+                self.assertIsNone(detail["champs"]["designation"])
+                self.assertTrue(detail["libelle"])
+                date = "date_observation" if family == "observations" else "date_debut"
+                self.assertEqual(detail["champs"][date], witness["date_reference"])
+                if family == "observations":
+                    self.assertEqual(len(detail["photos"]), witness["attendus"]["directs"].get("photos", 0))
+
             photos = client.get(f"/api/base/suivi/parties_physiques/{bank}?galerie=desordres").json()
             self.assertEqual(photos["total"], 3)
             for photo in photos["items"]:

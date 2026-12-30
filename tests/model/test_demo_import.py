@@ -82,6 +82,7 @@ def check_database(cursor, schema, reference=None):
 
     enrichment = json.loads(ENRICHMENT.read_text())
     renames = {row["id"]: row for row in enrichment["renommages"]}
+    unnamed = {(row["famille"], row["id"]): row["ancienne"] for row in enrichment["sans_designation"]}
     oracle = json.loads(ORACLE.read_text())
     actual = {}
     if reference:
@@ -136,6 +137,10 @@ def check_database(cursor, schema, reference=None):
                 assert row[index] == rename["nouvelle"], uid
                 assert row[columns.index("type_partie_id")] == rename["type_partie_id"], uid
                 row = (*row[:index], rename["ancienne"], *row[index + 1:])
+            if (name, uid) in unnamed:
+                index = columns.index("designation")
+                assert row[index] is None, (name, uid)
+                row = (*row[:index], unnamed.pop((name, uid)), *row[index + 1:])
             original_rows.append(row)
         assert found == additions.keys(), (name, "Objets ajoutés manquants")
         rows = original_rows
@@ -148,6 +153,7 @@ def check_database(cursor, schema, reference=None):
             else:
                 assert rows == source_rows[name], name
         assert (len(rows), fingerprint(rows)) == (expected["count"], expected["sha256"]), name
+    assert not unnamed, unnamed
 
     # Les sources territoriales redistribuées conservent les mêmes WKB.
     for name, expected in territories():

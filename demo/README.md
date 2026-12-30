@@ -70,6 +70,15 @@ précise, donc ce libellé reste en place. La [table de correspondance](data/mon
 conserve les noms précédents et les UUID. Les véritables tronçons virtuels
 gardent leur désignation.
 
+Trois fiches ont une désignation SQL nulle. Il s’agit de l’étude de la rive
+gauche du bassin du Pré des Saules et de deux observations de l’érosion,
+celle du 10 janvier avec une photographie et celle du 12 mars sans
+photographie. Chacune côtoie des fiches nommées dans le même suivi. Les
+[témoins](data/temoins_montagny.json) fixent leurs dates de référence.
+Le ravinement du 4 mai reste nommé dans les deux démonstrations. PostgreSQL
+911 attribue un nom au nouveau désordre lorsque la désignation est vide et
+refuse ensuite son effacement.
+
 ## Vérification indépendante
 
 Le test crée deux bases sur un cluster PostgreSQL privé, une avec `gemapi` et PostGIS dans `public`, l’autre avec des schémas distincts. Il compare les lignes ordonnées par identifiant sur les 49 tables et 497 colonnes avec le témoin métier figé. Il comprend les dates d’écriture, les géométries, les mesures et les nomenclatures. Il exerce aussi le corps SQL du reset sur des données modifiées et reconstruit deux photothèques dans des répertoires isolés. Une sauvegarde coordonnée de la base au repos (`pg_dump -Fc`) et de la photothèque est restaurée dans une troisième base et un répertoire neufs avant comparaison des lignes et empreintes des fichiers.

@@ -83,7 +83,7 @@
       "desordre_id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
       "urgence_id": "RefUrgence:3",
       "date_observation": "2026-03-12",
-      "designation": "Retrait des eaux",
+      "designation": null,
       "commentaire": "Le pied de berge est de nouveau accessible. Aucune extension visible depuis le dernier contrôle."
     },
     {
@@ -118,6 +118,18 @@
       "date_observation": "2026-05-05",
       "designation": "Contrôle de printemps",
       "commentaire": "La jonction est stable. La végétation reprend en haut de berge."
+    }
+  ],
+  "sans_designation": [
+    {
+      "famille": "prestations",
+      "id": "a8d7b24f-3507-59f6-ab46-cd18c23647b2",
+      "ancienne": "Étude des habitats de la zone humide — rive gauche"
+    },
+    {
+      "famille": "observations",
+      "id": "da1449a0-5d93-541e-bed9-65321f37ebfd",
+      "ancienne": "Érosion constatée"
     }
   ]
 }

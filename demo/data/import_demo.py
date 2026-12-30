@@ -24,7 +24,7 @@ FILES = {
     "16_suivi.sql": "8683f49f6f916f104c56681366ce15f92a8337fe10442de9899d0fe137229f34",
 }
 ENRICHMENT = DIRECTORY / "montagny-02.json"
-ENRICHMENT_SHA256 = "79dff0a3b215479be761b5231c384998118de33a8df0894619e7585bce5009a6"
+ENRICHMENT_SHA256 = "c3bfb8dde018f91439e6803f7e16cb7804620b1d28870b1becb22a379a5df703"
 
 
 def demo(database, schema, *, installation_marker=None):
@@ -97,6 +97,13 @@ def enrichment_sql(schema):
                                "NULL" if value is None else literal(value)
                                for key, value in row.items())
             statements.append(f"INSERT INTO {target}.{table} ({columns}) VALUES ({values});")
+    for row in data["sans_designation"]:
+        if row["famille"] not in {"observations", "prestations"}:
+            raise ValueError("Famille inattendue pour le témoin sans désignation")
+        statements.append(
+            f"UPDATE {target}.{identifier(row['famille'])} SET designation=NULL"
+            f" WHERE id={literal(row['id'])} AND designation={literal(row['ancienne'])};"
+        )
     return "\n".join(statements)
 
 

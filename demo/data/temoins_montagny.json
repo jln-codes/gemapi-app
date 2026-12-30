@@ -305,9 +305,10 @@
   {
     "id": "a8d7b24f-3507-59f6-ab46-cd18c23647b2",
     "famille": "prestations",
-    "designation": "Étude des habitats de la zone humide — rive gauche",
+    "designation": null,
     "situations": [
-      "prestation-sans-photo"
+      "prestation-sans-photo",
+      "prestation-sans-designation"
     ],
     "attendus": {
       "directs": {},
@@ -315,7 +316,8 @@
       "profondeur": 0,
       "liens": 0,
       "actifs_archives": {}
-    }
+    },
+    "date_reference": "2026-09-05"
   },
   {
     "id": "32c196e6-5719-5e42-9611-300886624d87",
@@ -335,5 +337,41 @@
       "liens": 0,
       "actifs_archives": {}
     }
+  },
+  {
+    "id": "da1449a0-5d93-541e-bed9-65321f37ebfd",
+    "famille": "observations",
+    "designation": null,
+    "situations": [
+      "observation-sans-designation-avec-photo"
+    ],
+    "attendus": {
+      "directs": {
+        "photos": 1
+      },
+      "descendants": {
+        "photos": 1
+      },
+      "profondeur": 1,
+      "liens": 0,
+      "actifs_archives": {}
+    },
+    "date_reference": "2026-01-10"
+  },
+  {
+    "id": "9b43b2ec-2129-5980-8dd3-5935cbeb5acd",
+    "famille": "observations",
+    "designation": null,
+    "situations": [
+      "observation-sans-designation-sans-photo"
+    ],
+    "attendus": {
+      "directs": {},
+      "descendants": {},
+      "profondeur": 0,
+      "liens": 0,
+      "actifs_archives": {}
+    },
+    "date_reference": "2026-03-12"
   }
 ]
