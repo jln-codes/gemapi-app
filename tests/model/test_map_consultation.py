@@ -487,7 +487,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             selection = c.get("/api/desordres/selection", params={"ids": requested}).json()
             self.assertEqual([row["id"] for row in selection["items"]], [requested[0], requested[2]])
             self.assertEqual(selection["missing_ids"], [missing])
-            self.assertEqual(self.admin.execute("SELECT count(*) FROM desordres WHERE geometry IS NULL").fetchone()[0], 0)
+            self.assertEqual(self.admin.execute("SELECT count(*) FROM desordres WHERE geometry IS NULL").fetchone()[0], 1)
             photo_id, observation = self.admin.execute("SELECT id, observation_id FROM photos WHERE observation_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
             self.assertEqual(c.get(f"/api/photos/{photo_id}/content").content[:2], b"\xff\xd8")
             absent = self.admin.execute("INSERT INTO photos(observation_id, storage_key) VALUES (%s,'photos/temoin-absent.jpg') RETURNING id", (observation,)).fetchone()[0]

@@ -1,0 +1,339 @@
+[
+  {
+    "id": "5ece0f77-e006-58e3-b3da-e86888dd052c",
+    "famille": "structures_constitutives",
+    "designation": "Enrochement du remblai",
+    "situations": [
+      "sans-suivi"
+    ],
+    "attendus": {
+      "directs": {},
+      "descendants": {},
+      "profondeur": 0,
+      "liens": 0,
+      "actifs_archives": {}
+    }
+  },
+  {
+    "id": "e72ebf5e-6083-595a-b23d-05d549c987d8",
+    "famille": "desordres",
+    "designation": "Érosion de berge · 007",
+    "situations": [
+      "observation-unique-sans-photo"
+    ],
+    "attendus": {
+      "directs": {
+        "observations": 1
+      },
+      "descendants": {
+        "observations": 1
+      },
+      "profondeur": 1,
+      "liens": 0,
+      "actifs_archives": {},
+      "observations_avec_photo": 0
+    }
+  },
+  {
+    "id": "81ad283b-11cd-5436-9668-bfcda8a84de5",
+    "famille": "desordres",
+    "designation": "Affaissement de crête réparé",
+    "situations": [
+      "observation-unique-avec-album"
+    ],
+    "attendus": {
+      "directs": {
+        "observations": 1
+      },
+      "descendants": {
+        "photos": 3,
+        "observations": 1
+      },
+      "profondeur": 2,
+      "liens": 0,
+      "actifs_archives": {},
+      "observations_avec_photo": 1
+    }
+  },
+  {
+    "id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+    "famille": "desordres",
+    "designation": "Érosion en berge",
+    "situations": [
+      "historique-long",
+      "urgences-variees"
+    ],
+    "attendus": {
+      "directs": {
+        "observations": 7
+      },
+      "descendants": {
+        "observations": 7,
+        "photos": 3
+      },
+      "profondeur": 2,
+      "liens": 0,
+      "actifs_archives": {},
+      "observations_avec_photo": 2,
+      "urgences": [
+        "RefUrgence:1",
+        "RefUrgence:3",
+        "RefUrgence:4"
+      ]
+    }
+  },
+  {
+    "id": "9071d7ea-5077-538f-9008-8d04b712f6b8",
+    "famille": "desordres",
+    "designation": "Ravinement au débouché du ruissellement",
+    "situations": [
+      "desordre-non-observe"
+    ],
+    "attendus": {
+      "directs": {},
+      "descendants": {},
+      "profondeur": 0,
+      "liens": 0,
+      "actifs_archives": {},
+      "observations_avec_photo": 0
+    }
+  },
+  {
+    "id": "f41c613e-9039-5ab7-85a9-6e3d6d5042d9",
+    "famille": "parties_physiques",
+    "designation": "Berge de la digue des Prés",
+    "situations": [
+      "suivi-mixte",
+      "desordres-avec-et-sans-observation"
+    ],
+    "attendus": {
+      "directs": {
+        "desordres": 4,
+        "prestations": 1,
+        "observations": 1
+      },
+      "descendants": {
+        "photos": 7,
+        "desordres": 4,
+        "observations": 10,
+        "prestations": 1
+      },
+      "profondeur": 3,
+      "liens": 0,
+      "actifs_archives": {
+        "actif": 3,
+        "archive": 1
+      },
+      "desordres_directs_sans_observation": 1
+    }
+  },
+  {
+    "id": "162c4869-a992-4ae2-8d95-32388a74076d",
+    "famille": "systemes",
+    "designation": "SE des Prés",
+    "situations": [
+      "filiation-profonde"
+    ],
+    "attendus": {
+      "directs": {
+        "digues": 2
+      },
+      "descendants": {
+        "desordres": 28,
+        "observations": 48,
+        "parties_physiques": 6,
+        "ouvrages_hydrauliques": 1,
+        "photos": 16,
+        "troncons_virtuels": 3,
+        "prestations": 3,
+        "digues": 2,
+        "structures_constitutives": 1,
+        "ouvrages_particuliers": 1,
+        "cheminements": 1,
+        "equipements_mesure": 1,
+        "vegetation": 1
+      },
+      "profondeur": 5,
+      "liens": 0,
+      "actifs_archives": {
+        "archive": 19,
+        "actif": 9
+      }
+    }
+  },
+  {
+    "id": "0b603afc-4782-5b91-a191-1e679fcce037",
+    "famille": "digues",
+    "designation": "Digue des Prés",
+    "situations": [
+      "digue-avec-suivi"
+    ],
+    "attendus": {
+      "directs": {
+        "parties_physiques": 3,
+        "structures_constitutives": 1,
+        "equipements_mesure": 1,
+        "ouvrages_hydrauliques": 1,
+        "cheminements": 1,
+        "troncons_virtuels": 3,
+        "desordres": 5
+      },
+      "descendants": {
+        "desordres": 16,
+        "troncons_virtuels": 3,
+        "observations": 30,
+        "structures_constitutives": 1,
+        "photos": 13,
+        "parties_physiques": 3,
+        "prestations": 1,
+        "ouvrages_hydrauliques": 1,
+        "cheminements": 1,
+        "equipements_mesure": 1
+      },
+      "profondeur": 4,
+      "liens": 0,
+      "actifs_archives": {
+        "archive": 10,
+        "actif": 6
+      }
+    }
+  },
+  {
+    "id": "d2d53b23-fb49-3e5b-a152-85458ad2e5ca",
+    "famille": "ah",
+    "designation": "RC du Pré des Saules",
+    "situations": [
+      "agregation-ah"
+    ],
+    "attendus": {
+      "directs": {
+        "ah_sections": 1,
+        "ah_stockage": 1,
+        "ah_ouvrage": 2
+      },
+      "descendants": {
+        "observations": 37,
+        "ah_ouvrage": 2,
+        "photos": 29,
+        "prestations": 17,
+        "desordres": 20,
+        "ah_stockage": 1,
+        "cheminements": 2,
+        "structures_constitutives": 2,
+        "ah_sections": 1,
+        "ouvrages_particuliers": 1
+      },
+      "profondeur": 4,
+      "liens": 0,
+      "actifs_archives": {
+        "archive": 17,
+        "actif": 3
+      }
+    }
+  },
+  {
+    "id": "19880be4-f81e-58a8-be6a-4b09b031fd31",
+    "famille": "ah_stockage",
+    "designation": "Bassin RC Pré des Saules",
+    "situations": [
+      "listes-longues",
+      "prestations-avec-et-sans-photo"
+    ],
+    "attendus": {
+      "directs": {
+        "structures_constitutives": 1,
+        "cheminements": 1,
+        "desordres": 6,
+        "prestations": 11,
+        "observations": 1
+      },
+      "descendants": {
+        "observations": 13,
+        "prestations": 12,
+        "photos": 16,
+        "desordres": 6,
+        "structures_constitutives": 1,
+        "cheminements": 1
+      },
+      "profondeur": 3,
+      "liens": 0,
+      "actifs_archives": {
+        "archive": 6
+      },
+      "prestations_directes_avec_photo": 7
+    }
+  },
+  {
+    "id": "fa31f0ec-1a72-58e0-a7cb-ecc4851f7f1d",
+    "famille": "ouvrages_hydrauliques",
+    "designation": "Vanne de régulation",
+    "situations": [
+      "observation-directe-photographique"
+    ],
+    "attendus": {
+      "directs": {
+        "observations": 1
+      },
+      "descendants": {
+        "observations": 1,
+        "photos": 1
+      },
+      "profondeur": 2,
+      "liens": 0,
+      "actifs_archives": {}
+    }
+  },
+  {
+    "id": "a93e4edf-3011-5879-9fa4-0da1189e2c62",
+    "famille": "prestations",
+    "designation": "Cartographie de terrain — digue de l’Yzeron",
+    "situations": [
+      "prestation-multi-rattachements"
+    ],
+    "attendus": {
+      "directs": {
+        "photos": 1
+      },
+      "descendants": {
+        "photos": 1
+      },
+      "profondeur": 1,
+      "liens": 4,
+      "actifs_archives": {}
+    }
+  },
+  {
+    "id": "a8d7b24f-3507-59f6-ab46-cd18c23647b2",
+    "famille": "prestations",
+    "designation": "Étude des habitats de la zone humide — rive gauche",
+    "situations": [
+      "prestation-sans-photo"
+    ],
+    "attendus": {
+      "directs": {},
+      "descendants": {},
+      "profondeur": 0,
+      "liens": 0,
+      "actifs_archives": {}
+    }
+  },
+  {
+    "id": "32c196e6-5719-5e42-9611-300886624d87",
+    "famille": "prestations",
+    "designation": "Débroussaillage de la zone humide — secteur aval",
+    "situations": [
+      "prestation-avec-album"
+    ],
+    "attendus": {
+      "directs": {
+        "photos": 2
+      },
+      "descendants": {
+        "photos": 2
+      },
+      "profondeur": 1,
+      "liens": 0,
+      "actifs_archives": {}
+    }
+  }
+]

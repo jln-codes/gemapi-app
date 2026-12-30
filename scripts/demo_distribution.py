@@ -19,6 +19,8 @@ DATA_SQL = tuple(f"demo/sql/{name}.sql" for name in (
 ))
 PUBLIC_FILES = {"docker/compose.demo-public.yaml", "docker/caddy/Caddyfile.public"}
 PROXY_FILES = {"scripts/proxy.py", "docker/compose.proxy.yaml", "docker/caddy/Caddyfile.proxy"}
+DATA_FILES = {"demo/data/reconstruction-901.json", "demo/data/photos_montagny.json",
+              "demo/data/montagny-02.json"}
 FILES = frozenset((
     ".env.example", "LICENSE", "NOTICE", "compose.yaml", "demo/data/SOURCES.md",
     "demo/data/import_demo.py", "docs/GEMAPI-DISTRIBUTION.md", "model/install.py",
@@ -30,7 +32,7 @@ FILES = frozenset((
     "scripts/demo_images.py", "scripts/demo_distribution.py", "scripts/demo_update.py",
     "webapp/backend/gemapi_webapp/basemaps.toml",
     "webapp/backend/gemapi_webapp/cartographic_caches.json",
-    "demo/data/reconstruction-901.json", "demo/data/photos_montagny.json", *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES,
+    *DATA_FILES, *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES,
 ))
 PHOTO = re.compile(r"demo/photos/[A-Za-z0-9_-]+\.jpg")
 
@@ -84,4 +86,4 @@ def load(root, registry, *, verify_files=True):
 def data_fingerprint(manifest):
     return {name: digest for name, digest in manifest["files"].items()
             if name in (*MODEL_SQL, *DATA_SQL, "model/install.py", "demo/data/import_demo.py")
-            or name in {"demo/data/reconstruction-901.json", "demo/data/photos_montagny.json"} or PHOTO.fullmatch(name)}
+            or name in DATA_FILES or PHOTO.fullmatch(name)}

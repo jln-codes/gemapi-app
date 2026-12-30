@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import closing
+import json
 import os
 import signal
 from pathlib import Path
@@ -13,6 +14,7 @@ from urllib.request import urlopen
 
 
 ROOT = Path(__file__).resolve().parents[2]
+WITNESSES = ROOT / "demo/data/temoins_montagny.json"
 
 
 def wait_ready(server, origin):
@@ -32,6 +34,7 @@ def main():
     parser.add_argument("--comparator", action="store_true", help="Générer le comparateur de maquettes")
     parser.add_argument("--all-families", action="store_true", help="Inclure les familles disponibles")
     parser.add_argument("--witness", help="UUID du témoin pour --family")
+    parser.add_argument("--situation", help="Situation recensée dans la matrice des témoins Montagny")
     parser.add_argument("--references", help="Manifeste catalogue.json figurant sous audits/")
     parser.add_argument("--basemap-url", help="Origine HTTP du service cartographique local de recette")
     parser.add_argument("--family", help="Identifiant de la famille")
@@ -39,12 +42,31 @@ def main():
     parser.add_argument("--interface", choices=("base", "carte", "pwa-portrait", "pwa-paysage"))
     parser.add_argument("--update", action="store_true", help="Actualiser le dossier existant")
     args = parser.parse_args()
-    if (args.witness or args.references or args.all_families or args.mode == "all") and not args.comparator:
-        parser.error("--witness, --references, --all-families et --mode all exigent --comparator")
+    parent = None
+    if args.situation:
+        if args.witness or args.all_families or args.mode == "all":
+            parser.error("--situation désigne un témoin et un seul mode")
+        args.mode = args.mode or "consultation"
+        candidates = [row for row in json.loads(WITNESSES.read_text())
+                      if args.situation in row["situations"]
+                      and (args.mode == "creation" or args.family in (None, row["famille"]))]
+        if len(candidates) != 1:
+            parser.error("Situation inconnue ou ambiguë. Consulter la matrice et préciser la famille si nécessaire.")
+        row, = candidates
+        if args.mode == "creation":
+            if not args.family:
+                parser.error("--family doit désigner la famille à créer dans le contexte du témoin")
+            parent = f"{row['famille']}:{row['id']}"
+        else:
+            args.family, args.witness = row["famille"], row["id"]
+    if (args.references or args.all_families or args.mode == "all") and not args.comparator:
+        parser.error("--references, --all-families et --mode all exigent --comparator")
     if args.all_families and args.family:
         parser.error("Choisir --all-families ou --family")
-    if args.witness and not args.family:
-        parser.error("--witness exige --family")
+    if args.witness:
+        if not args.family or args.mode in ("creation", "all"):
+            parser.error("--witness exige --family en consultation ou édition")
+        args.mode = args.mode or "consultation"
     output = Path(args.output).absolute()
     options = ["--output", str(output)]
     for name in ("family", "mode", "interface", "basemap_url", "witness", "references"):
@@ -54,10 +76,13 @@ def main():
         options.append("--update")
     if args.all_families:
         options.append("--all-families")
+    if parent:
+        options.extend(("--parent", parent))
 
     # Même démonstration, rôles et originaux fictifs que les tests intégrés.
     sys.path.insert(0, str(ROOT / "tests" / "model"))
-    from test_map_consultation import DisposableDemo
+    from test_map_consultation import DisposableDemo, SCHEMA
+    from montagny_witnesses import check_witnesses
     from unittest import TestCase
 
     class Demo(DisposableDemo, TestCase):
@@ -65,6 +90,8 @@ def main():
 
     try:
         Demo.setUpClass()
+        with Demo.admin.cursor() as cursor:
+            check_witnesses(cursor, schema=SCHEMA)
         with closing(socket.socket()) as listener:
             listener.bind(("127.0.0.1", 0))
             listener.listen()

@@ -1,6 +1,7 @@
 """Qualification des restitutions HTTP de Base sur une installation 901 jetable."""
 import csv
 import io
+import json
 import sqlite3
 import tempfile
 import time
@@ -10,10 +11,11 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from psycopg import sql
+from montagny_witnesses import check_witnesses
 from test_disorder_reports import DisorderReportClient, REPORT
 
 from gemapi_webapp.app import create_app
-from test_map_consultation import DisposableDemo, ORIGIN
+from test_map_consultation import DisposableDemo, ORIGIN, ROOT, SCHEMA
 
 
 def payload(root, *columns, **options):
@@ -21,6 +23,33 @@ def payload(root, *columns, **options):
 
 
 class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCase):
+    def test_montagny_enriched_followup(self):
+        with self.admin.cursor() as cursor:
+            check_witnesses(cursor, schema=SCHEMA)
+        scenario = json.loads((ROOT / "demo/data/montagny-02.json").read_text())
+        disorder = scenario["observations"][0]["desordre_id"]
+        bare_disorder = scenario["desordres"][0]["id"]
+        bank = scenario["desordres"][0]["partie_physique_id"]
+        with self.login("lecture") as client:
+            def relations(family, uid):
+                response = client.get(f"/api/consultation/{family}/{uid}/relations?chronologie=true")
+                self.assertEqual(response.status_code, 200)
+                return response.json()["items"]
+
+            visits = [row for row in relations("desordres", disorder) if row["famille"] == "observations"]
+            self.assertEqual(len(visits), 7)
+            self.assertEqual([row["id"] for row in visits[:5]], [row["id"] for row in reversed(scenario["observations"])])
+            self.assertFalse(any(row["famille"] == "observations" for row in relations("desordres", bare_disorder)))
+
+            photos = client.get(f"/api/base/suivi/parties_physiques/{bank}?galerie=desordres").json()
+            self.assertEqual(photos["total"], 3)
+            for photo in photos["items"]:
+                album = client.get(f"/api/base/suivi/observations/{photo['observation_id']}?photographies=true").json()
+                self.assertIn(photo["id"], {row["id"] for row in album["items"]})
+                response = client.get(f"/api/photos/{photo['id']}/content")
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.content.startswith(b"\xff\xd8"))
+
     def test_photo_carousel_uses_each_direct_observation_parent(self):
         # Déduire les parents du DDL installé, indépendamment du registre HTTP.
         parents = self.admin.execute("""SELECT parent.relname, col.attname
@@ -178,7 +207,7 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                 cat = c.get("/api/data/view-catalog").json()
                 stats = c.get("/api/base-summary").json()["effectifs"]
                 self.assertEqual((len(cat["roots"]), cat["default_root"]), (21, "desordres"))
-                self.assertEqual((stats["desordres_actifs"], stats["desordres_archives"]), (25, 75))
+                self.assertEqual((stats["desordres_actifs"], stats["desordres_archives"]), (26, 75))
                 root_ids = {r["id"] for r in cat["roots"]}
                 for t in cat["tables"]:
                     root = t["id"]

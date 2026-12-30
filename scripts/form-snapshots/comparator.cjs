@@ -4,7 +4,7 @@ const {createHash} = require("node:crypto");
 const {execFileSync} = require("node:child_process");
 const {isDeepStrictEqual} = require("node:util");
 const {options,newDirectory,withDemo} = require("./session.cjs");
-const {discover,applicable,openCell,viewportFor,provenance,modes} = require("./catalogue.cjs");
+const {discover,applicable,openCell,viewportFor,provenance,modes,selectionOptions} = require("./catalogue.cjs");
 const {outsideSelection} = require("./catalogue-storage.cjs");
 const config = require("./comparator.config.cjs");
 const browserConfig = require("./catalogue.config.cjs");
@@ -37,7 +37,8 @@ function references(file) {
 }
 
 function selected(entry, opts) {
-  return !outsideSelection(entry,opts) && (!opts.witness || opts.witness===entry.id);
+  const id = opts.witness || opts.parent?.split(":")[1];
+  return !outsideSelection(entry,opts) && (!id || id===entry.id);
 }
 
 function preserveCells(previous, current, opts) {
@@ -157,10 +158,10 @@ async function generate(opts, manifest, storage) {
 }
 
 async function main() {
-  const args = options(true,{witness:{type:"string"},references:{type:"string"},"all-families":{type:"boolean"},
+  const args = options(true,{...selectionOptions,references:{type:"string"},"all-families":{type:"boolean"},
     "render-only":{type:"boolean"}});
   const renderOnly = args["render-only"];
-  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args["all-families"]))
+  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args.parent || args["all-families"]))
     throw Error("Le rendu seul reprend toutes les fiches du dossier --output.");
   if (!renderOnly && (process.env.GEMAPI_CATALOGUE_MONTAGNY!=="1" || args.hostname!=="127.0.0.1"))
     throw Error("Utiliser le lanceur Montagny jetable avec --comparator.");

@@ -67,7 +67,7 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     await login(page);
     const dialog = await openReport(page);
     await dialog.locator("[data-report-family]").selectOption("desordres");
-    await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
+    await expect(countLabel(dialog)).toHaveText(/^26 désordres sélectionnés/);
     const groups = dialog.locator("[data-report-groups]");
     await expect(groups).toBeHidden();
     await expect(dialog.locator("[data-report-photo-mode]")).toHaveValue("2");
@@ -86,7 +86,7 @@ test("désordres dans le dialogue commun, état initial et rapports détaillés 
     await expect(groups).toBeVisible();
     await expect(dialog.locator("[data-report-photo-mode]")).toBeHidden();
     await groups.locator("select").nth(0).selectOption("urgence");
-    await expect(countLabel(dialog)).toHaveText(/^25 désordres sélectionnés/);
+    await expect(countLabel(dialog)).toHaveText(/^26 désordres sélectionnés/);
     await dialog.locator("[data-report-map]").selectOption("sans");
     await expect(dialog.locator("[data-report-background]")).toBeDisabled();
     await generate(dialog).click();

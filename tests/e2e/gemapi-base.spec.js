@@ -7,7 +7,7 @@ const password=process.env.GEMAPI_TEST_PASSWORD;
 // La fixture optionnelle ajoute un désordre archivé, trois sites, 26 observations et 23 photos.
 const withSheets=Boolean(process.env.GEMAPI_TEST_BASE_FICHES);
 const expected={archives:withSheets?76:75,sites:withSheets?8:5,
-  observations:withSheets?187:161,photos:withSheets?166:143};
+  observations:withSheets?192:166,photos:withSheets?166:143};
 test.skip(!password,"Recette avec le cluster SCRAM jetable.");
 test.use({trace:"off",timezoneId:"Europe/Paris",serviceWorkers:"block"});
 test.describe.configure({timeout:240000});
@@ -71,7 +71,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await rows.filter({hasText:"Affaissement de crête réparé"}).getByRole("button",{name:"Fiche",exact:true}).click();
   await expect(page.locator('[data-field="localisation"]')).toContainText("Géométrie propre");
   await expect(page.locator("#data-entity-detail-map")).toBeVisible();
-  await expect(page.locator(".heritage-path").getByRole("button",{name:/Tron-02/})).toBeVisible();
+  await expect(page.locator(".heritage-path").getByRole("button",{name:"Crête de la digue des Prés"})).toBeVisible();
   await page.getByRole("button",{name:"Fiche PDF"}).click();
   const report = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(report.locator("[data-report-count]")).toHaveText("1 désordre sélectionné");

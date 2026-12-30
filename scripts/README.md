@@ -169,6 +169,34 @@ un jeu distinct de cas représentatifs approuvés pour la non-régression.
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 911 installe une base neuve.
 
 
+### Témoins Montagny par situation
+
+La [matrice commune](../demo/data/temoins_montagny.json) décrit les témoins
+par famille et UUID, les situations qu’ils couvrent et les effectifs
+vérifiés après reconstruction. Le catalogue et le comparateur utilisent
+le même lanceur. Chaque situation remplace le choix de témoin uniquement
+pour la configuration ciblée, en conservant les témoins par défaut ailleurs.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --situation historique-long \
+  --mode consultation --interface carte --output audits/historique-montagny
+
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --situation suivi-mixte \
+  --mode edition --interface carte --output audits/edition-berge
+
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --situation historique-long \
+  --mode creation --family observations --interface carte --output audits/creation-visite
+```
+
+Le mode est `consultation` par défaut avec `--situation`. En création,
+`--family` indique l’objet à créer et le témoin désigne son parent.
+Le formulaire doit autoriser le rattachement dans l’interface choisie.
+En consultation et édition, `--family` peut préciser la famille du témoin.
+`--witness UUID` et `--family` restent utilisables pour viser un autre objet
+dans les deux outils. Utiliser un dossier distinct pour comparer deux objets
+dans une même configuration du catalogue, ou `--update` pour remplacer la
+capture concernée. Toute actualisation conserve les configurations hors sélection.
+
 ## Comparaison des consultations
 
 Sur la démonstration jetable, `--mode consultation` conserve les UUID du

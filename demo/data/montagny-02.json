@@ -1,0 +1,123 @@
+{
+  "renommages": [
+    {
+      "id": "f41c613e-9039-5ab7-85a9-6e3d6d5042d9",
+      "type_partie_id": "BERGE",
+      "ancienne": "Tron-01",
+      "nouvelle": "Berge de la digue des Prés"
+    },
+    {
+      "id": "1024598f-8f4c-5e57-8a28-22c942f6cc5a",
+      "type_partie_id": "CRETE",
+      "ancienne": "Tron-02",
+      "nouvelle": "Crête de la digue des Prés"
+    },
+    {
+      "id": "fed94aec-fcb8-5963-a467-d8022bbd6b13",
+      "type_partie_id": "FRANC_BORD",
+      "ancienne": "Tron-03",
+      "nouvelle": "Franc-bord de la digue des Prés"
+    },
+    {
+      "id": "283b5b3c-6d7d-5881-8765-5f56e681cf8b",
+      "type_partie_id": "RISBERME",
+      "ancienne": "Tron-05",
+      "nouvelle": "Risberme de la digue des Prés — section aval"
+    },
+    {
+      "id": "24abd174-e7ba-567b-bdb1-ead66f10827e",
+      "type_partie_id": "TALUS",
+      "ancienne": "Tron-06",
+      "nouvelle": "Talus de la digue des Prés — section aval"
+    },
+    {
+      "id": "e61e3cf4-07e9-5137-8473-a74ae9f8f442",
+      "type_partie_id": "TALUS",
+      "ancienne": "Tron-07",
+      "nouvelle": "Talus de la digue des Saules"
+    },
+    {
+      "id": "98e10c99-84ac-51e1-b8a5-982cd19da890",
+      "type_partie_id": "CRETE",
+      "ancienne": "Crete du Yzeron",
+      "nouvelle": "Crête de l’Yzeron"
+    },
+    {
+      "id": "45129c32-463a-535a-b08b-49c9c28af6a0",
+      "type_partie_id": "TALUS",
+      "ancienne": "Talus du Yzeron",
+      "nouvelle": "Talus de l’Yzeron"
+    }
+  ],
+  "desordres": [
+    {
+      "id": "9071d7ea-5077-538f-9008-8d04b712f6b8",
+      "valid": 1,
+      "version": 1,
+      "cree_le": "2026-05-04T12:00:00.000000+00:00",
+      "partie_physique_id": "f41c613e-9039-5ab7-85a9-6e3d6d5042d9",
+      "date_debut": "2026-05-04",
+      "designation": "Ravinement au débouché du ruissellement",
+      "commentaire": "Signalement reporté à la visite programmée de la berge. La localisation reste celle de la partie physique.",
+      "type_desordre_id": "RefTypeDesordre:6",
+      "categorie_desordre_id": "RefCategorieDesordre:1"
+    }
+  ],
+  "observations": [
+    {
+      "id": "f3f46bf9-73ac-5288-9fec-8ebe39d3bdbf",
+      "valid": 1,
+      "version": 1,
+      "cree_le": "2026-03-03T12:00:00.000000+00:00",
+      "desordre_id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+      "urgence_id": "RefUrgence:4",
+      "date_observation": "2026-03-03",
+      "designation": "Reprise après la crue",
+      "commentaire": "La rive présente un décrochement frais en pied de berge. Restreindre l’accès sur la zone concernée et comparer l’extension au prochain passage."
+    },
+    {
+      "id": "9b43b2ec-2129-5980-8dd3-5935cbeb5acd",
+      "valid": 1,
+      "version": 1,
+      "cree_le": "2026-03-12T12:00:00.000000+00:00",
+      "desordre_id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+      "urgence_id": "RefUrgence:3",
+      "date_observation": "2026-03-12",
+      "designation": "Retrait des eaux",
+      "commentaire": "Le pied de berge est de nouveau accessible. Aucune extension visible depuis le dernier contrôle."
+    },
+    {
+      "id": "1775b87a-8f56-54ba-90d0-2d269636a5e7",
+      "valid": 1,
+      "version": 1,
+      "cree_le": "2026-04-02T12:00:00.000000+00:00",
+      "desordre_id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+      "urgence_id": "RefUrgence:1",
+      "date_observation": "2026-04-02",
+      "designation": "Contrôle de la protection du pied de berge après l’intervention",
+      "commentaire": "Les matériaux de protection sont en place. Vérifier la jonction amont lors du prochain contrôle après pluie."
+    },
+    {
+      "id": "fe5475cf-7e5e-5241-8e6d-d2c55253ab52",
+      "valid": 1,
+      "version": 1,
+      "cree_le": "2026-04-15T12:00:00.000000+00:00",
+      "desordre_id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+      "urgence_id": "RefUrgence:1",
+      "date_observation": "2026-04-15",
+      "designation": "Stable",
+      "commentaire": null
+    },
+    {
+      "id": "6ac68540-dcdc-5a5d-b7c8-ce7fcd9c55bf",
+      "valid": 1,
+      "version": 1,
+      "cree_le": "2026-05-05T12:00:00.000000+00:00",
+      "desordre_id": "c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",
+      "urgence_id": "RefUrgence:1",
+      "date_observation": "2026-05-05",
+      "designation": "Contrôle de printemps",
+      "commentaire": "La jonction est stable. La végétation reprend en haut de berge."
+    }
+  ]
+}
