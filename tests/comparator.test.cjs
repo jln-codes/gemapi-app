@@ -17,6 +17,9 @@ test("actualisation ciblée : hors sélection et autres témoins préservés",()
   preserveCells(baseline,current,filters);
   assert.throws(()=>preserveCells(baseline,{...current,two:{...pwa,value:null}},filters),/hors sélection/);
   assert.throws(()=>preserveCells(baseline,{...current,three:undefined},filters),/hors sélection/);
+  const followup={"followup-witness":["digues:a"],interface:"base"};
+  preserveCells(baseline,current,followup);
+  assert.throws(()=>preserveCells(baseline,{...current,three:undefined},followup),/hors sélection/);
 });
 
 test("dépôt de ressources : un chemin local vérifiable par empreinte",()=>{
@@ -31,7 +34,7 @@ test("archive autonome : chemins des ressources conservés à l’extraction",t=
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const asset="assets/"+"a".repeat(64)+".png";
   fs.mkdirSync(path.join(root,"assets"));
-  for (const file of ["index.html","review.js","review.css","variants.js","variants.css","data.js",asset])
+  for (const file of ["index.html","review.js","review.css","variants.js","variants.css","followup.js","data.js",asset])
     fs.writeFileSync(path.join(root,file),file);
   packageBundle(root,[asset]);
   require("node:child_process").execFileSync("python3",["-m","zipfile","-e",path.join(root,"comparateur.zip"),unpacked]);
@@ -391,6 +394,160 @@ async function compactSignature(page,frame,cell) {
 }
 
 const output = process.env.GEMAPI_COMPARATOR_CHECK;
+const followupOutput = process.env.GEMAPI_FOLLOWUP_CHECK;
+
+test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interfaces", {skip:!followupOutput}, async t=>{
+  const root=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"gemapi-suivi-"));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  require("node:child_process").execFileSync("python3",["-m","zipfile","-e",
+    path.join(followupOutput,"comparateur.zip"),root]);
+  const manifest=JSON.parse(fs.readFileSync(path.join(root,"data.js"),"utf8").slice("const reviewData = ".length,-2));
+  assert.equal(manifest.profile,"followup");
+  assert.deepEqual(manifest.issues,{});
+  const cells=Object.values(manifest.cells);
+  const matrix=require("../demo/data/temoins_montagny.json");
+  const situations=["observation-unique-sans-photo","observation-unique-avec-album","historique-long",
+    "suivi-mixte","listes-longues","prestation-multi-rattachements","prestation-sans-designation"];
+  const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
+  assert.equal(cells.length,situations.length*Object.keys(dimensions).length);
+  const stored=new Map();
+  for (const situation of situations) {
+    const witness=matrix.find(row=>row.situations.includes(situation));
+    const choices=cells.filter(cell=>cell.id===witness.id);
+    assert.deepEqual(choices.map(cell=>cell.interface).sort(),Object.keys(dimensions).sort(),situation);
+    for (const cell of choices) {
+      assert.equal(cell.family,witness.famille);
+      assert.deepEqual(cell.source.followup,choices[0].source.followup,situation);
+      const {attendus}=witness;
+      if (attendus.observations_avec_photo!==undefined) {
+        const history=cell.source.readings.history || [];
+        assert.equal(history.length,attendus.directs.observations || 0);
+        assert.equal(history.filter(row=>row.photos.length).length,attendus.observations_avec_photo);
+        for (const row of history) for (const photo of row.photos) {
+          assert.equal(photo.owner.id,row.id);
+          assert(photo.src,photo.id);
+        }
+      }
+      for (const [identity,row] of Object.entries(cell.source.followup)) stored.set(identity,row);
+    }
+  }
+  for (const situation of ["prestation-sans-designation","observation-sans-designation-avec-photo",
+    "observation-sans-designation-sans-photo"]) {
+    const row=matrix.find(row=>row.situations.includes(situation));
+    const extracted=stored.get(row.famille+":"+row.id);
+    assert(extracted,situation);
+    assert.equal(extracted.designation,null,situation);
+    assert.equal(extracted.from,row.date_reference);
+  }
+  for (const resource of assetsOf(manifest)) {
+    const hash=createHash("sha256").update(fs.readFileSync(path.join(root,resource))).digest("hex");
+    assert.equal(hash,path.basename(resource).split(".")[0]);
+  }
+  const {chromium}=require("playwright");
+  const browser=await chromium.launch();
+  try {
+    const page=await browser.newPage({viewport:{width:1366,height:768},locale:"fr-FR"});
+    const errors=[];
+    page.on("pageerror",error=>errors.push(error.message));
+    page.on("requestfailed",request=>errors.push(request.url()));
+    await page.route(/https?:.*/,route=>{errors.push(route.request().url());return route.abort();});
+    await page.context().setOffline(true);
+    await page.goto(pathToFileURL(path.join(root,"index.html")).href);
+    for (const cell of cells) {
+      const title=cell.id+"/"+cell.interface;
+      await page.selectOption("#family",cell.family);
+      await page.selectOption("#object",cell.id);
+      await page.selectOption("#interface",cell.interface);
+      assert.equal(await page.getAttribute("#reference","href"),cell.reference,title);
+      await page.locator("#reference").evaluate(async link=>{
+        const image=new Image();
+        image.src=link.href;
+        await image.decode();
+      });
+      if (cell.interface==="base") {
+        await page.uncheck("#native");
+        assert(await page.locator(".compare-scroll").evaluate(el=>el.scrollWidth===el.clientWidth));
+        await page.check("#native");
+      }
+      const frame=page.locator(".frame");
+      await page.selectOption("#layout","b1");
+      const signature=await frame.evaluate(el=>[el.textContent,
+        [...el.querySelectorAll("[data-source-command]")].map(button=>button.dataset.sourceCommand)]);
+      const preserved=new Set(signature[1].map(Number));
+      for (const [i,action] of cell.source.actions.entries()) {
+        const mustKeep=/^Ajouter une? (observation|photo)|^Fiche photographique$|^Voir la photographie$|^Historique des observations/
+          .test(action.label) || ["Désordre","Observation","Prestation","Photo"].includes(action.label);
+        if (mustKeep) assert(preserved.has(i),title+" / "+action.label);
+      }
+      for (const variant of ["b1","b2"]) {
+        await page.selectOption("#layout",variant);
+        assert.deepEqual(await frame.evaluate(el=>[el.textContent,
+          [...el.querySelectorAll("[data-source-command]")].map(button=>button.dataset.sourceCommand)]),signature,title);
+        const {width,height}=await frame.boundingBox();
+        assert.equal(width,dimensions[cell.interface][0],title);
+        if (dimensions[cell.interface][1]) assert.equal(height,dimensions[cell.interface][1],title);
+        for (const dark of [false,true]) {
+          await page.locator("#dark").setChecked(dark);
+          const scroll=frame.locator(".sheet-scroll");
+          assert(await scroll.evaluate(el=>el.scrollWidth<=el.clientWidth+1),title+"/"+variant);
+          assert(await frame.locator(".followup-fallback.has-date").evaluateAll((nodes,variant)=>
+            nodes.every(el=>(getComputedStyle(el).display==="none")===(variant==="b2")),variant));
+          assert(await frame.locator(".followup-date:visible").evaluateAll((dates,variant)=>
+            dates.every(el=>Number(getComputedStyle(el).order)===(variant==="b2" ? -1 : 0)),variant));
+          assert(await frame.locator(".followup-line:visible").evaluateAll(lines=>lines.every(line=>
+            [...line.children].filter(el=>el.checkVisibility()).every(child=>{
+              const outer=line.getBoundingClientRect(), inner=child.getBoundingClientRect();
+              return inner.left>=outer.left-1 && inner.right<=outer.right+1;
+            }))),title+"/"+variant+" / contenu suivi");
+        }
+      }
+      const modes=frame.getByRole("group",{name:"Présentation du suivi"});
+      const expectedAlbum=cell.interface==="base" && cell.source.readings.history?.some(row=>row.photos.length);
+      if (expectedAlbum)
+        assert(await frame.locator("[data-section=observations]").getByRole("group",{name:"Présentation du suivi"}).count(),title);
+      for (const mode of await modes.all()) {
+        await mode.getByRole("button",{name:"Liste",exact:true}).click();
+        assert.equal(await mode.getByRole("button",{name:"Liste",exact:true}).getAttribute("aria-pressed"),"true");
+        assert(await mode.locator("..").locator("..").locator(".followup-list").isVisible());
+        await mode.getByRole("button",{name:"Photographies",exact:true}).click();
+        assert.equal(await mode.getByRole("button",{name:"Photographies",exact:true}).getAttribute("aria-pressed"),"true");
+        assert.equal(await page.locator("#demo-dialog[open]").count(),0,title);
+      }
+      assert.equal(await frame.locator(".frame > header .base-followup__modes").count(),0,title);
+      const history=frame.getByRole("button",{name:/^Historique · /});
+      if (await history.count()) {
+        await history.click();
+        assert.equal(await page.locator("#demo-content [data-followup]").count(),cell.source.readings.history.length);
+        assert.equal(await page.locator("#demo-content .followup-fallback.has-date:visible").count(),0);
+        await page.keyboard.press("Escape");
+      }
+      const album=frame.locator("[data-active-photo]:visible").first();
+      if (await album.count()) {
+        const id=await album.getAttribute("data-active-photo");
+        const source=[...Object.values(cell.source.galleries).flat(),
+          ...Object.values(cell.source.readings.compactAlbums || {}).flat(),
+          ...(cell.source.readings.history || []).flatMap(row=>row.photos)].find(photo=>photo.id===id);
+        const picture=album.locator(".compact-picture, .base-followup__thumbnail").first();
+        assert(await picture.isVisible(),title+" / aperçu photographique");
+        const image=picture.locator("img");
+        if (source?.src) assert.equal(await image.getAttribute("src"),source.src,title+" / photographie active");
+        if (await image.count()) assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0;}),title);
+      }
+      const next=album.getByRole("button",{name:"Photo suivante"});
+      if (await next.isVisible() && await next.isEnabled()) {
+        const first=await album.getAttribute("data-active-photo");
+        await next.click();
+        assert.notEqual(await album.getAttribute("data-active-photo"),first,title);
+      }
+      if (["carte","pwa-portrait"].includes(cell.interface)) {
+        await page.selectOption("#layout","trio");
+        assert.equal(await frame.count(),2);
+      }
+    }
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+});
+
 test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:!output}, async ()=>{
   const root=path.resolve(output);
   const manifest=JSON.parse(fs.readFileSync(path.join(root,"data.js"),"utf8").slice("const reviewData = ".length,-2));

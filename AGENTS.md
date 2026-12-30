@@ -149,6 +149,22 @@ n’autorise aucune refonte graphique implicite.
   d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
   inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
 
+- **Revue des panneaux de suivi.** Sur le socle B teinté, distinguer Désordres,
+  Observations directes et Prestations. L’historique d’un désordre reste sous ce
+  désordre. Intégrer les photographies à la catégorie propriétaire et séparer
+  leurs métadonnées des dates et états du suivi. Présenter un même périmètre en
+  liste et en galerie sans répétition simultanée. Conserver les commandes
+  autorisées, les libellés complets d’urgence et des historiques compacts.
+  Disposer les informations horizontalement quand la place le permet et les
+  répartir sur deux lignes si nécessaire. Une information absente ne réserve
+  aucun emplacement. Utiliser la désignation enregistrée pour distinguer une
+  absence du libellé de secours de l’API. Pour les en-têtes représentés,
+  aligner commandes et chevrons, laisser le fil d’Ariane sans soulignement
+  permanent et placer les états sous le titre. L’ordre désignation/date
+  (B1/B2) relève d’un arbitrage humain encore ouvert. Utiliser la
+  [campagne ciblée du comparateur](scripts/README.md#revue-des-panneaux-de-suivi-b1b2)
+  avant toute évolution applicative.
+
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,
   y compris la dernière observation et les métadonnées des photographies.

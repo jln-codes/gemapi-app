@@ -4,7 +4,7 @@ const {createHash} = require("node:crypto");
 const {execFileSync} = require("node:child_process");
 const {isDeepStrictEqual} = require("node:util");
 const {options,newDirectory,withDemo} = require("./session.cjs");
-const {discover,applicable,openCell,viewportFor,provenance,modes,selectionOptions} = require("./catalogue.cjs");
+const {discover,applicable,openCell,viewportFor,provenance,modes,selectionOptions,settle} = require("./catalogue.cjs");
 const {outsideSelection} = require("./catalogue-storage.cjs");
 const config = require("./comparator.config.cjs");
 const browserConfig = require("./catalogue.config.cjs");
@@ -12,7 +12,7 @@ const {extract} = require("./comparator/extract.cjs");
 const {summarizeCoordinates} = require("./comparator/coordinates.cjs");
 
 const template = path.join(__dirname,"comparator");
-const resources = ["index.html","review.js","review.css","variants.js","variants.css"];
+const resources = ["index.html","review.js","review.css","variants.js","variants.css","followup.js"];
 const audits = path.resolve(__dirname,"../../audits");
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -20,7 +20,7 @@ function lookupReference(catalogue, context, asset) {
   const {key,id,mode,interfaceName} = context;
   const row = catalogue?.manifest.families.find(entry=>entry.key===key);
   const cell = row?.cells[mode+":"+interfaceName];
-  if (!cell || (cell.witness?.id ?? null)!==(id ?? null)) return null;
+  if ((!cell?.full && !cell?.preview) || (cell.witness?.id ?? null)!==(id ?? null)) return null;
   const {file} = cell.full || cell.preview;
   const target = path.resolve(catalogue.directory,file);
   if (!target.startsWith(catalogue.directory+path.sep) || fs.realpathSync(target)!==target ||
@@ -37,6 +37,7 @@ function references(file) {
 }
 
 function selected(entry, opts) {
+  if (opts["followup-witness"] && !opts["followup-witness"].includes(entry.family+":"+entry.id)) return false;
   const id = opts.witness || opts.parent?.split(":")[1];
   return !outsideSelection(entry,opts) && (!id || id===entry.id);
 }
@@ -127,7 +128,16 @@ async function generate(opts, manifest, storage) {
   for (const interfaceName of chosen) {
     const viewport = viewportFor(interfaceName,opts.viewport);
     await withDemo({...opts,viewport,standalone:interfaceName.startsWith("pwa-"),browserConfig}, async (page,blocked)=>{
-      if (!discovered.families.length) await discover(page,selection,discovered);
+      if (!discovered.families.length) {
+        if (opts["followup-witness"]) {
+          for (const target of opts["followup-witness"]) {
+            const [family,witness] = target.split(":");
+            const one = {families:[]};
+            await discover(page,{...selection,families:undefined,family,witness},one);
+            discovered.families.push(...one.families);
+          }
+        } else await discover(page,selection,discovered);
+      }
       for (const row of discovered.families) for (const mode of sources) {
         const id = mode==="creation" ? row.parent?.id : row.witness?.id;
         const key = [row.key,id || "nouveau",mode,interfaceName].join(":");
@@ -142,8 +152,17 @@ async function generate(opts, manifest, storage) {
             continue;
           }
           attempted = true;
-          const source = storage.materialize(await extract(page,panel,context,storage.asset));
-          const reference = lookupReference(catalogue,context,storage.asset) ?? manifest.cells[key]?.reference ?? null;
+          let reference = lookupReference(catalogue,context,storage.asset) ?? manifest.cells[key]?.reference ?? null;
+          if (!reference && manifest.profile==="followup") {
+            await settle(page,panel,{deferredMedia:true});
+            const screenshot = await page.screenshot({animations:"disabled"});
+            reference = storage.asset(screenshot,"png");
+            manifest.references ??= {};
+            manifest.references[reference] = {width:viewport.width,height:viewport.height,
+              generation:manifest.generation};
+          }
+          const source = storage.materialize(await extract(page,panel,{...context,profile:manifest.profile},storage.asset));
+          delete manifest.issues[key];
           manifest.cells[key] = {...entry,source,reference,generation:manifest.generation};
           console.log(row.key,mode,interfaceName,source.actions.length+" commandes");
         } catch (error) {
@@ -159,7 +178,7 @@ async function generate(opts, manifest, storage) {
 
 async function main() {
   const args = options(true,{...selectionOptions,references:{type:"string"},"all-families":{type:"boolean"},
-    "render-only":{type:"boolean"}});
+    "render-only":{type:"boolean"},"followup-witness":{type:"string",multiple:true}});
   const renderOnly = args["render-only"];
   if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args.parent || args["all-families"]))
     throw Error("Le rendu seul reprend toutes les fiches du dossier --output.");
@@ -171,6 +190,9 @@ async function main() {
   if (args.interface && !Object.hasOwn(config.interfaces,args.interface)) throw Error("Interface inconnue.");
   if (args.mode==="all") delete args.mode;
   else args.mode ||= config.defaultMode;
+  if (args["followup-witness"] && (renderOnly || args.mode!=="consultation" ||
+      args["followup-witness"].some(value=>!uuid.test(value.split(":")[1]))))
+    throw Error("Les témoins de suivi sont réservés à l’extraction en consultation.");
   const directory = newDirectory(args.output,renderOnly || args.update);
   const lock = path.join(directory,".comparateur.lock");
   fs.closeSync(fs.openSync(lock,"wx"));
@@ -180,7 +202,10 @@ async function main() {
     const previous = renderOnly || args.update ? JSON.parse(fs.readFileSync(file,"utf8").slice("const reviewData = ".length,-2))
       : {version:1, cells:{}, issues:{}};
     if (previous.version!==1) throw Error("Format de comparateur incompatible.");
+    if (args.update && (previous.profile==="followup")!==Boolean(args["followup-witness"]))
+      throw Error("Poursuivre la revue dans son profil d’origine.");
     const manifest = structuredClone(previous);
+    if (args["followup-witness"]) manifest.profile = "followup";
     manifest.interfaces = config.interfaces;
     manifest.generation = provenance();
     const storage = assetStore(directory);

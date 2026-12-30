@@ -374,6 +374,44 @@ présente des captures de **l'application existante**. Ces deux productions de
 revue restent dans `audits/`. Les références graphiques Playwright constituent
 le jeu représentatif approuvé et versionné pour la **non-régression**.
 
+#### Revue des panneaux de suivi B1/B2
+
+Utiliser `--comparator --followup` avec une ou plusieurs options `--situation`
+de la [matrice Montagny](../demo/data/temoins_montagny.json). Un seul lancement
+reconstruit et vérifie la démonstration jetable, puis extrait les mêmes UUID
+dans Base, Carte, PWA portrait et PWA paysage. La désignation brute provient
+de `champs.designation` dans le service de consultation, y compris si le
+libellé de navigation a été complété par l’API. La même fiche alimente B1
+(désignation, puis date ou période) et B2 (date ou période, puis désignation
+si elle existe). Les propositions gardent la présentation B et les
+commandes effectivement disponibles sur la fiche lue. Elles attendent un
+arbitrage humain.
+
+```sh
+revue=audits/GEMAPI-UI-SUIVI-03A/revue
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --followup \
+  --output "$revue" --basemap-url http://127.0.0.1:8788 \
+  --situation observation-unique-sans-photo --situation observation-unique-avec-album \
+  --situation historique-long --situation suivi-mixte --situation listes-longues \
+  --situation prestation-multi-rattachements --situation prestation-sans-designation
+xdg-open "$revue/index.html"
+GEMAPI_FOLLOWUP_CHECK="$revue" node --test tests/comparator.test.cjs
+```
+
+Le long historique couvre les observations sans désignation, avec et sans
+photo. Les témoins de suivi mixte et de listes longues couvrent les désordres
+actifs, archivés et sans observation ainsi que les prestations avec et sans
+photo. Le dernier témoin vérifie la présentation d’une prestation dont la
+désignation est absente.
+
+Pour actualiser une seule fiche, ajouter `--update --interface` et passer
+uniquement sa `--situation`. Le `--render-only` documenté plus haut conserve
+le profil et les extractions. Le lien Application ouvre une capture du
+même objet et de la même interface. L’option `--references` accepte une
+capture existante de même UUID et, à défaut, la première extraction de la
+case prend une vue écran de l’application. Garder les références B
+approuvées et les campagnes antérieures dans leurs dossiers propres.
+
 ## Qualification des rapports de prestations
 
 Le banc `python tests/model/qualify_prestation_reports.py audits/rapports-01-nouvelle-recette` reconstruit Montagny sous PostgreSQL/PostGIS jetable, produit les fiches et synthèses PDF et mesure une charge de 500 prestations supplémentaires sur sa copie locale. Il demande l’environnement Python de la webapp, PostgreSQL, PostGIS et un dossier de résultats neuf. [Contrats et recette manuelle](../docs/GEMAPI-RAPPORTS-PRESTATIONS.md)
