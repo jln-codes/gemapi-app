@@ -18,7 +18,7 @@
       if (!def) throw new Error("Famille de fiche inconnue.");
       const data = await request(def.fiche + encodeURIComponent(id));
       if (data.famille !== key || String(data.id) !== String(id)) throw new Error("Identité de fiche incohérente.");
-      const links = await request(`/api/consultation/${key}/${id}/relations`);
+      const links = await request(`/api/consultation/${key}/${id}/relations?chronologie=true`);
       const values = {...data.champs, id, localisation:geo[data.origine]};
       const structural = key === "ah" || key === "systemes";
       if (structural) values.localisation = data.geometry ? "Emprise patrimoniale déclarée" :

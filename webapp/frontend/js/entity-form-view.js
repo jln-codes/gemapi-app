@@ -1,9 +1,9 @@
 /* Composition des formulaires. Les sessions et mutations restent chez leurs propriétaires. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === "object" && module.exports ? require("./entity-graphics.js") : root.EntityGraphics);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.EntityFormView = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (graphics) {
   "use strict";
   const SECTIONS = Object.freeze(["identification", "classification", "characteristics", "attachments", "geometry", "historical", "technical", "actions"]);
   const LABELS = Object.freeze({ identification: "Identification", classification: "Classification",
@@ -265,9 +265,14 @@
     }
     return row;
   }
+  function followupRecord(fields) {
+    return {designation:fields.designation,from:fields.date_observation ?? fields.date_debut,
+      to:fields.date_fin,urgency:fields.urgence ?? fields.urgence_recente,
+      status:fields.statut,archived:Boolean(fields.date_fin)};
+  }
   // Un lien d’association peut également être décrit par la lecture d’édition.
   // Conserver sa qualification sans créer deux entrées pour la même identité.
-  function readRelation(block, group, item, run, readService) {
+  function readRelation(block, group, item, run) {
     const doc=block.ownerDocument;
     const identity=item.famille+":"+item.id;
     const context=block.closest(".read-context");
@@ -296,23 +301,9 @@
       heading.append(count);
     }
     count.textContent=group.querySelectorAll("[data-identity]").length;
-    // La page de liens ne contient pas les dates. Ne charger les compléments
-    // que pour les lignes de prestation affichées, sous le même droit de lecture.
-    if (item.famille==="prestations" && readService) {
-      const observer=new IntersectionObserver(entries=>{
-        if (!entries.some(entry=>entry.isIntersecting)) return;
-        observer.disconnect();
-        readService(item.id).then(result=>{
-          if (!row.isConnected) return;
-          const values=result.champs;
-          const period=[values.date_debut,values.date_fin].filter(Boolean).map(date=>DisplayDate.format(date));
-          if (!period.length) return;
-          const line=doc.createElement("small");
-          line.textContent=period.join(" – ");
-          row.firstChild.append(line);
-        }).catch(()=>{}); // Le lien reste utilisable même en l’absence du détail local.
-      });
-      observer.observe(row);
+    if (item.suivi) {
+      row.firstChild.classList.add("followup-link");
+      row.firstChild.replaceChildren(graphics.followupEntry(identity,followupRecord(item.suivi)));
     }
     return row;
   }
@@ -1073,35 +1064,13 @@
     block.classList.add("read-block");
     block.dataset.section = key;
     if (!collapsed) {
-      const heading = doc.createElement("h2");
-      heading.textContent = title;
-      const header = doc.createElement("header");
-      header.className = "read-section-header";
-      header.append(heading);
+      const header = graphics.sectionHeader(title,"h2",doc);
+      header.classList.add("read-section-header");
       block.append(header);
     }
     return block;
   }
-  const readListLimit = 5;
-  function appendReadItem(list, item) {
-    let remaining = list.querySelector(":scope > .read-list-remainder");
-    const count = Number(list.dataset.readCount || 0) + 1;
-    list.dataset.readCount = String(count);
-    if (count <= readListLimit) {
-      list.append(item);
-      return;
-    }
-    if (!remaining) {
-      remaining = disclosure(list.ownerDocument,"");
-      remaining.classList.add("read-list-remainder");
-      list.append(remaining);
-    }
-    const more = count - readListLimit;
-    remaining.firstElementChild.textContent = more === 1
-      ? "Voir 1 élément supplémentaire"
-      : `Voir ${more} éléments supplémentaires`;
-    remaining.append(item);
-  }
+  const {appendReadItem}=graphics;
   function reading(doc,detail,fields) {
     const make = (tag,text) => {
       const el=doc.createElement(tag);
@@ -1114,11 +1083,7 @@
       if (!blocks.has(key)) blocks.set(key,readSection(doc,key,title,key==="technical"));
       return blocks.get(key);
     }
-    const alerts=[];
-    if (values.statut) alerts.push(values.statut);
-    if (family==="desordres") alerts.push(values.date_fin ? "Archivé" : "Actif");
-    if (detail.historique_partiel) alerts.push("Historique partiel");
-    else if (values.urgence_recente) alerts.push("Urgence · "+values.urgence_recente);
+    const alerts=graphics.readStates(family,values,detail.historique_partiel);
     const visible=make("dl"), missing=make("dl"), technical=make("dl");
     const formatted=new Map(fields.map(field=>[field.name,field.text]));
     for (const {name,label,text,technical:internal} of fields) {
@@ -1194,7 +1159,7 @@
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { readRelation, reading, readLayout, readSection, appendReadItem, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
+  return { followupRecord, readRelation, reading, readLayout, readSection, appendReadItem, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
     terrainReader, mountTerrainEditor, mountTerrainRead,
     validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

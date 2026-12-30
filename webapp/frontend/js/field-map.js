@@ -233,7 +233,18 @@
       if (!row || row.removed) throw absent();
       if (spec) return details(row);
       if (parts[5]==="relations") return {chemin:ancestry(row).map(link),suite:null,
-        items:(children.get(row)||[]).map(child => ({...link(child),liens:["Rattachement direct"]}))};
+        items:(children.get(row)||[]).map(child => {
+          const item={...link(child),liens:["Rattachement direct"]};
+          if (q.get("chronologie")==="true" && ["observations","desordres","prestations"].includes(child.family)) {
+            const detail=details(child);
+            item.suivi=detail.champs;
+            if (detail.photos) item.photos=detail.photos;
+          }
+          return item;
+        }).sort((a,b)=>{
+          const date=item=>item.suivi?.date_observation || item.suivi?.date_debut || item.suivi?.date_fin || "";
+          return a.famille.localeCompare(b.famille) || date(b).localeCompare(date(a));
+        })};
       if (parts[5]==="descendants") return {features:features(descendants(row))};
       if (parts[5]==="emprise") return bounds(row.family === "cours_eau" ? [row] : [row,...descendants(row)]);
       throw absent();

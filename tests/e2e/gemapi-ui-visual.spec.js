@@ -130,12 +130,11 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
   const {witnesses} = require("../../scripts/form-snapshots/comparator.config.cjs");
   const sheet = await record(page,"base","desordres",witnesses.desordres);
   const followup = sheet.locator("[data-section=suivi]");
-  const photos = followup.getByRole("button",{name:"Photographies",exact:true});
-  const list = followup.getByRole("button",{name:"Liste",exact:true});
-  const gallery = followup.locator(".base-followup__carousel");
-  await expect(photos).toHaveAttribute("aria-pressed","true");
-  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
-  await expect(gallery.locator("figure")).toBeVisible();
+  const direct = followup.locator(".compact-observation");
+  await expect(direct).toBeVisible();
+  await expect(followup.getByRole("group",{name:"Présentation du suivi"})).toHaveCount(0);
+  await expect(direct.locator(".followup-date")).toBeVisible();
+  const gallery = direct.locator(".base-followup__album");
   async function horizontal(figure) {
     await expect(figure).toBeVisible();
     const [photo, caption] = await Promise.all([
@@ -145,7 +144,7 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
     expect(Math.abs(photo.y - caption.y)).toBeLessThan(2);
   }
   await horizontal(gallery.locator("figure"));
-  await gallery.getByRole("button",{name:/Ouvrir Réparation constatée/}).click();
+  await direct.getByRole("button",{name:"Ouvrir l’observation"}).click();
   const photoSection = sheet.locator("[data-section=photos]");
   await horizontal(photoSection.locator("figure"));
   const [title, add] = await Promise.all([
@@ -156,13 +155,8 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
   expect(title.y).toBeLessThan(add.y + add.height);
   expect(add.y).toBeLessThan(title.y + title.height);
   await sheet.getByRole("button",{name:"Retour",exact:true}).click();
-  await list.click();
-  await expect(list).toHaveAttribute("aria-pressed","true");
-  await expect(gallery).toBeHidden();
-  await expect(followup.locator(".base-followup__observation").first()).toBeVisible();
-  await photos.click();
-  await expect(gallery.locator("figure")).toBeVisible();
-  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
+  await expect(direct).toBeVisible();
+  await horizontal(gallery.locator("figure"));
 });
 
 for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattachements progressifs et validation technique`, async ({page,context,baseURL}) => {
@@ -429,3 +423,51 @@ test("Carte et PWA · modales sous la barre", async ({ page, context, baseURL },
   await check(settings);
   await shot(settings, info, "pwa-modale-parametres");
 });
+
+
+const matrix=require("../../demo/data/temoins_montagny.json");
+for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["portrait",390,844],["paysage",844,390]]) {
+  test("B2 · chronologie, album et filiation · "+host,async({page,context,baseURL})=>{
+    await page.setViewportSize({width,height});
+    await setup({page,context,baseURL},["portrait","paysage"].includes(host));
+    const witness=matrix.find(row=>row.situations.includes("historique-long"));
+    const sheet=await record(page,host==="base"?"base":"carte",witness.famille,witness.id);
+    const heading=sheet.locator(".graphic-heading");
+    await expect(heading.locator(".graphic-title")).toHaveText(witness.designation);
+    await expect(heading.locator(".followup-date")).toHaveCount(0);
+    const section=sheet.locator("[data-section=suivi],[data-section=observations]").first();
+    const rows=section.locator("[data-observation-id]:visible");
+    await expect(rows).toHaveCount(5);
+    const list=section.getByRole("button",{name:"Liste",exact:true});
+    const photos=section.getByRole("button",{name:"Photographies",exact:true});
+    await expect(list).toHaveAttribute("aria-pressed","true");
+    await section.locator(".read-list-remainder > summary").click();
+    await expect(rows).toHaveCount(witness.attendus.directs.observations);
+    for (const theme of ["light","dark"]) {
+      await page.locator("html").evaluate((root,value)=>root.dataset.theme=value,theme);
+      await layout(sheet);
+      const measured=await rows.evaluateAll(items=>items.map(item=>{
+        const line=item.querySelector(".followup-line");
+        const top=key=>line.querySelector(key)?.getBoundingClientRect().top;
+        return {width:line.clientWidth,overflow:line.scrollWidth-line.clientWidth,date:top(".followup-date"),
+          name:top(".followup-name"),states:top(".followup-states"),
+          fallback:line.querySelector(".followup-fallback")?.checkVisibility()};
+      }));
+      expect(measured.some(item=>item.name==null)).toBe(true);
+      for (const item of measured) {
+        expect(item.overflow).toBeLessThanOrEqual(1);
+        expect(Math.abs(item.date-item.states)).toBeLessThan(6);
+        if (item.name==null) expect(item.fallback).toBe(false);
+        else expect(item.name-item.date>7).toBe(item.width<=375);
+      }
+    }
+    await photos.click();
+    await expect(rows).toHaveCount(0);
+    await expect(section.locator(".photo-filiation:visible")).toContainText(/Observation.*\d{2}\/\d{2}\/\d{4}/);
+    await list.click();
+    await expect(rows).toHaveCount(7);
+    const unnamed=rows.filter({has:page.locator(".followup-fallback")}).first();
+    await unnamed.locator("summary").click();
+    await expect(unnamed.getByRole("button",{name:/Ouvrir l’observation|Fiche de l’observation/})).toBeVisible();
+  });
+}

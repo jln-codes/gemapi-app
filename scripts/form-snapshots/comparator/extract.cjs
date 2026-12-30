@@ -89,21 +89,13 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
       archived:family==="desordres" && Boolean(fields.date_fin),
     };
   }
-  if (profile==="followup" && detail) {
+  if (mode==="consultation" && detail) {
     if (following.has(key)) remember(key,detail);
-    for (const {famille,id} of relations.filter(row=>following.has(row.famille) &&
+    for (const {famille,id,suivi} of relations.filter(row=>following.has(row.famille) &&
       !row.liens.includes("Parent direct"))) {
       if (followup[famille+":"+id]) continue;
-      const record = await send(catalog.find(entry=>entry.famille===famille).fiche+id);
+      const record = suivi ? {id,champs:suivi} : await send(catalog.find(entry=>entry.famille===famille).fiche+id);
       remember(famille,record);
-    }
-  }
-
-  if (base && mode==="consultation" && profile!=="followup") {
-    for (const row of relations.filter(item=>item.famille==="prestations")) {
-      const record = await send(catalog.find(entry=>entry.famille===row.famille).fiche+row.id);
-      row.start = record.champs.date_debut;
-      row.end = record.champs.date_fin;
     }
   }
 
@@ -133,7 +125,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
     }
     return {id:row.id, label:row.libelle ?? row.designation ?? null, src,
       owner:row.observation_id ? {family:"observations",id:row.observation_id,label:row.observation,disorder:row.desordre,
-        ...(profile==="followup" ? {disorderId:row.desordre_id,date:row.date_observation} : {})}
+        ...(mode==="consultation" ? {disorderId:row.desordre_id,date:row.date_observation} : {})}
         : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation} : null,
       date:row.champs?.date_photo ?? row.date_photo ?? null,
       commentaire:row.champs?.commentaire ?? row.commentaire ?? null};
@@ -144,7 +136,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
   const attributes = ["class","id","for","name","aria-label","aria-pressed","aria-expanded","role","title","data-section",
     "data-command-role","data-action-zone","data-entity-port","data-gallery-for","data-spatial-read","datetime","type","placeholder",
     "required","disabled","readonly","multiple","min","max","step","rows","colspan","rowspan","data-photo-index","data-entity-form"];
-  if (profile==="followup") attributes.push("data-identity","data-association","data-observation-id");
+  if (mode==="consultation") attributes.push("data-identity","data-association","data-observation-id");
   function visit(el) {
     if (el.nodeType===3) return el.textContent || null;
     if (el.nodeType!==1 || ignoredTags.has(el.localName) || el.matches("input[type=hidden],input[type=password]")) return null;
@@ -202,9 +194,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
   // Le contenu de suivi ne dépend plus de la présence d’un bouton dans le DOM.
   const compact = mode==="consultation" && !base && detail;
   const methods = new Set(Object.values(readouts));
-  if (compact && relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
-    methods.add("history");
-  if (profile==="followup" && relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
+  if (mode==="consultation" && relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
     methods.add("history");
   for (const method of methods) {
     if (method==="balance") {
@@ -269,7 +259,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
     }
   }
   return {tree,actions,readings,readouts,galleries,notes,transformations,
-    ...(profile==="followup" ? {followup} : {}),
+    ...(mode==="consultation" ? {followup} : {}),
     witness:detail ? {id:detail.id,label:detail.libelle} : null,
     detail, relations, capabilities:GemapiEditing.capabilities.get(key),
     children:BusinessEditing.children(GemapiEditing,key).map(row=>row.family)};
@@ -292,9 +282,9 @@ async function revealPhotos(page,panel) {
 async function extract(page, panel, context, asset) {
   await settle(page,panel,{deferredMedia:true});
   if (context.mode==="consultation") {
-    if (context.profile==="followup" && context.interfaceName==="base") {
-      const list = panel.locator(".base-followup__modes").getByRole("button",{name:"Liste",exact:true});
-      if (await list.isVisible()) await list.click();
+    if (context.interfaceName==="base") {
+      for (const list of await panel.locator(".base-followup__modes").getByRole("button",{name:"Liste",exact:true}).all())
+        if (await list.isVisible()) await list.click();
     }
     await paginate(page,panel);
     await revealPhotos(page,panel);

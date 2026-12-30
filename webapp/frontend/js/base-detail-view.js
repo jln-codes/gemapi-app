@@ -3,10 +3,11 @@
   const common = typeof module === "object" && module.exports;
   const api = factory(common ? require("./base-detail-repository.js") : root.BaseDetailRepository,
     common ? require("./display-date.js") : root.DisplayDate,
-    common ? require("./entity-form-view.js") : root.EntityFormView);
+    common ? require("./entity-form-view.js") : root.EntityFormView,
+    common ? require("./entity-graphics.js") : root.EntityGraphics);
   if (common) module.exports = api;
   root.BaseDetailView = api;
-})(globalThis, function (Repository, DisplayDate, EntityFormView) {
+})(globalThis, function (Repository, DisplayDate, EntityFormView, graphics) {
   "use strict";
   const states = { notLoaded: "Non chargé", unset: "Non renseigné", empty: "Vide", unresolved: "Valeur non résolue", error: "Indisponible" };
 
@@ -56,7 +57,8 @@
     const identity = node("div", "base-detail__identity");
     const title = node("h1"); title.id = "data-entity-detail-title";
     const subtitle = node("p", "base-detail__subtitle"); const kind = node("div","read-kind"), path = node("div","read-path");
-    identity.append(kind, path, title, subtitle);
+    identity.append(kind);
+    graphics.heading(identity,path,title,subtitle);
     const actions = node("div", "base-detail__actions");
     const navigation = EntityFormView.actionRegion(doc,"navigation");
     const primaryActions = EntityFormView.actionRegion(doc,"primary");
@@ -90,7 +92,7 @@
     scroll.append(grid);
     panel.replaceChildren(header, status, error, scroll);
     const slots = new Map();
-    let contextualSubtitle = "Consultation", childEditor = false, releasePreview = null;
+    let contextualSubtitle = [], childEditor = false, releasePreview = null;
     function section(key, titleText, parent = extensions, collapsed = false) {
       const element = EntityFormView.readSection(doc,key,titleText,collapsed);
       parent.append(element); return element;
@@ -123,8 +125,8 @@
       for (const name of ["characteristics","geometry"]) if (slots.has(name)) primary.append(slots.get(name));
       kind.textContent = EntityFormView.familyLabel(detail.resource) || detail.definition.label;
       title.textContent = detail.title;
-      contextualSubtitle = facts.alerts.join(" · ");
-      subtitle.textContent = contextualSubtitle;
+      contextualSubtitle = facts.alerts;
+      graphics.badges(subtitle,contextualSubtitle);
       error.textContent = "";
     }
     function slot(key, titleText, { collapsed = false, parent } = {}) {
@@ -141,10 +143,12 @@
         grid.hidden = creatingChild || !hasDetail;
       }
       panel.setAttribute("aria-busy", String(loading || pending));
+      identity.classList.toggle("graphic-heading",!editing);
       panel.dataset.mode = editing ? "edit" : "read";
       actions.hidden = creatingChild;
-      subtitle.textContent = creatingChild ? ["Contexte parental", parentContext].filter(Boolean).join(" · ")
-        : loading ? "Chargement…" : editing ? "Édition" : contextualSubtitle;
+      if (!creatingChild && !loading && !editing) graphics.badges(subtitle,contextualSubtitle);
+      else subtitle.textContent = creatingChild ? ["Contexte parental", parentContext].filter(Boolean).join(" · ")
+        : loading ? "Chargement…" : "Édition";
       back.disabled = close.disabled = pending; map.disabled = pending || loading || editing;
       map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
       primary.hidden = editing; editorHost.hidden = !editing;

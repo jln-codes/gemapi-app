@@ -203,9 +203,12 @@ Une création patrimoniale possible donne un bouton direct, plusieurs un groupe.
 Placer la collecte dans la catégorie concernée ou en action rapide terrain,
 sans doublon. Rassembler désordres, observations directes et prestations avec
 leurs historiques et médias respectifs. Conserver les objets sans photo dans
-les listes. Rendre la dernière observation et les photos disponibles immédiatement
-visibles. Dans Base, proposer la galerie des observations en premier lorsqu’elle
-contient des photos. Les modes Liste et Photographies affichent une seule vue
+les listes. B2 place la date ou période en premier et indique les états en
+toutes lettres. La désignation réelle, si elle existe, reste sur la même ligne
+au-dessus de 375 px utiles dans l’entrée et passe dessous en largeur réduite.
+Trier par date décroissante et conserver l’ordre canonique des observations.
+Afficher directement une observation unique avec son album. Ouvrir un
+historique multiple en liste et donner accès à chaque observation. Les modes Liste et Photographies affichent une seule vue
 à la fois. La liste donne accès aux observations et à leurs propres albums.
 Sans galerie disponible, la liste seule suffit. Les albums autonomes et les
 carrousels intégrés utilisent la même grille, photo à gauche et métadonnées à
@@ -266,6 +269,34 @@ Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
 lisent la préférence de Carte dans le catalogue des fonds disponibles et utilisent PLAN.IGN par défaut.
+
+### Socle graphique partagé
+
+[entity-graphics.js](frontend/js/entity-graphics.js) construit le DOM et
+[entity-graphics.css](frontend/css/entity-graphics.css) en définit la présentation
+et les seuils de conteneur. Base et Carte chargent ces sources directement
+dans `data.html` et `map.html`. Le service worker les conserve pour la PWA.
+Le [générateur](../scripts/form-snapshots/comparator.cjs) les embarque telles
+quelles dans chaque nouvelle archive. Figer les références approuvées avant
+tout changement du socle.
+
+| Responsabilité | Source commune | Consommateurs |
+| --- | --- | --- |
+| Titre, chemin, états et titres de sections | `heading`, `badges`, `readStates`, `sectionHeader` et grilles teintées | `entity-form-view.js`, `base-detail-view.js`, `pwa-followup.js`, `comparator/review.js` selon les données disponibles |
+| Suivi de consultation | `followupEntry`, `observation`, `followupModes`, `date`, `urgency` | `entity-form-view.js`, `base-followup.js`, `pwa-followup.js`, adaptateur `comparator/followup.js` et rendu `review.js` |
+| Photos | `photoNavigation`, `photoCaption`, `photoFiliation` et grille des diapositives | `base-followup.js`, `pwa-followup.js`, `comparator/review.js` |
+
+Les primitives de titre, section, grille et typographie ne dépendent pas du
+mode de formulaire. Réutiliser ce socle en création et édition lors de leur
+ouverture au comparateur. Conserver séparément les comportements propres au
+mode et les adaptateurs. Les hôtes fournissent leurs commandes et leurs droits.
+Base conserve sa pagination serveur et ses miniatures, Carte et PWA leur
+visionneuse et la lecture du dossier local. La projection de lecture
+`chronologie=true` groupe les valeurs de suivi dans la requête de relations.
+Le dossier local les projette depuis les fiches embarquées, sans nouveau stockage.
+Le comparateur conserve son cadre de simulation, les actions extraites et les
+variantes expérimentales isolées. Ces différences de contexte justifient
+des enveloppes distinctes autour du même contenu graphique.
 
 ### Navigation et commandes Web
 

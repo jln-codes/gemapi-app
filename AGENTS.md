@@ -95,6 +95,21 @@ de Montagny pour les propositions. La direction retenue ne dispense pas de la
 validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
 n’autorise aucune refonte graphique implicite.
 
+- **Mutualisation graphique permanente, tous chantiers.** Privilégier une
+  source HTML/JS et CSS commune à l’application et au comparateur. Réutiliser
+  les composants avant d’en créer. Interdire toute duplication manuelle sans
+  justification technique documentée. Réserver les expérimentations au
+  comparateur puis intégrer les évolutions validées au socle commun. La copie
+  automatique des ressources dans les archives autonomes est autorisée.
+  Garder les primitives indépendantes du mode et les réutiliser pour les
+  futures maquettes de création et d’édition. Isoler les adaptateurs de données,
+  droits, navigation et actions. Voir le [socle partagé](webapp/README.md#socle-graphique-partagé).
+  Pour une évolution significative, valider graphiquement puis figer la
+  référence avant intervention. Comparer ensuite les mêmes témoins Montagny
+  avec cette référence indépendante. Vérifier les imports, les consommateurs,
+  l’archive et les exceptions résiduelles. Une correction mineure se contrôle
+  sur les seuls composants et témoins concernés.
+
 - **Cohérence des sections de consultation (variante B).** Toute section métier
   affichée garde son fond légèrement teinté, même si sa liste ou son suivi est
   vide. Réduire les espacements verticaux de la section vide et conserver le
@@ -149,10 +164,10 @@ n’autorise aucune refonte graphique implicite.
   d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
   inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
 
-- **Composition de référence des panneaux de suivi.** B2 est validée pour les
+- **Composition de référence des panneaux de suivi B2, R1 et R2.** B2 est validée pour les
   entrées de Désordres, Observations directes et Prestations dans les quatre
   interfaces. Réutiliser le même composant, sa structure HTML et ses styles
-  responsives dans les prochaines maquettes. Les familles fournissent leurs
+  responsives dans l’application et les maquettes, même hors profil de suivi. Les familles fournissent leurs
   données, dates ou périodes, états, urgences et photographies. Travailler sans
   gabarit propre à une famille ou à un témoin. Afficher date, désignation et
   état sur une ligne si la largeur le permet. Sur deux lignes, conserver la
@@ -168,9 +183,9 @@ n’autorise aucune refonte graphique implicite.
   conservent la désignation comme titre, le fil d’Ariane séparé sans
   soulignement permanent, les commandes alignées, les chevrons centrés et les
   états sous le titre. Les règles B2 concernent exclusivement les entrées de
-  suivi. Utiliser la
+  suivi. Pour une évolution significative, utiliser la
   [campagne ciblée du comparateur](scripts/README.md#revue-des-panneaux-de-suivi-b1b2)
-  avant toute évolution applicative.
+  avant de modifier les composants applicatifs concernés.
 
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,

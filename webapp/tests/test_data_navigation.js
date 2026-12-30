@@ -62,7 +62,7 @@ function page(search="", {hasCatalogue=true}={}) {
       if(uri==="/api/consultation/catalogue-carte") return mapCatalog;
       if(uri==="/api/data/view-catalog") return catalog;
       if(uri==="/api/base/statistiques") return {effectifs:{parties_physiques:1,systemes:1},crs:{label:"SCR"}};
-      if(uri.endsWith("/relations")) return {items:[]};
+      if(uri.endsWith("/relations?chronologie=true")) return {items:[]};
       if(state.pending) await state.pending;
       const [, , , famille, id]=uri.split("/");
       return {id,famille,champs:{version:1},libelle:"Objet",origine:"propre"};

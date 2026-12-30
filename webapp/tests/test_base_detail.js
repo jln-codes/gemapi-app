@@ -25,11 +25,11 @@ test("chaque famille du catalogue utilise sa fiche et ses relations explicites",
     const urls=[];
     const repository=repo(async url=>{
       urls.push(url);
-      return url.endsWith("/relations") ? links : {famille,id:id(1),libelle:"Essai",localisable:true,
+      return url.endsWith("/relations?chronologie=true") ? links : {famille,id:id(1),libelle:"Essai",localisable:true,
         origine:"propre",champs:{nom:"Essai",digue_id:id(2),date_modification:"2025-01-03",actif:false,longueur:0}};
     });
     const detail=await repository.read(famille,id(1));
-    assert.deepEqual(urls,[fiche+id(1),fiche+id(1)+"/relations"]);
+    assert.deepEqual(urls,[fiche+id(1),fiche+id(1)+"/relations?chronologie=true"]);
     assert.equal(detail.map,true);
     assert.deepEqual(detail.links,links);
     assert.deepEqual(detail.fields.filter(field=>["nom","digue_id"].includes(field.key)),[]);
@@ -43,7 +43,7 @@ test("réponses incohérentes et lectures de relations refusées sont remontées
   await assert.rejects(repo(async()=>({famille:"systemes",id:id(1)})).read("digues",id(1)),/Identité/);
   await assert.rejects(repo(()=>{throw Error("appel inattendu")}).read("indefini",id(1)),/inconnue/);
   await assert.rejects(repo(async url=>{
-    if(url.endsWith("/relations")) throw Error("Session fermée");
+    if(url.endsWith("/relations?chronologie=true")) throw Error("Session fermée");
     return {famille:"systemes",id:id(1)};
   }).read("systemes",id(1)),/Session fermée/);
 });

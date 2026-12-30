@@ -597,13 +597,29 @@ class MapReader:
 
         def add(target, join, predicate, nature):
             order = "NULL::date"
-            if chronological and target == "observations" and nature == "Enfant direct":
-                order = "t.date_observation"
+            # Projection de lecture uniquement. Le paquet terrain ne demande pas la chronologie.
+            summary = "NULL::jsonb"
+            if chronological and target in ("observations", "prestations", "desordres"):
+                if target == "observations":
+                    order = "t.date_observation"
+                    join += f" LEFT JOIN {self.schema}.urgences u ON u.id=t.urgence_id"
+                    fields = "'date_observation',t.date_observation,'urgence',u.libelle"
+                else:
+                    order = "coalesce(t.date_debut,t.date_fin)"
+                    fields = "'date_debut',t.date_debut,'date_fin',t.date_fin"
+                    if target == "prestations":
+                        join += f" LEFT JOIN {self.schema}.statuts_prestations st ON st.id=t.statut_id"
+                        fields += ",'statut',st.libelle"
+                    else:
+                        join += " " + latest_observation(self.schema, "t")
+                        fields += """,'urgence_recente',CASE WHEN obs.id IS NULL THEN 'Sans observation'
+                                      ELSE coalesce(u.libelle,'Non renseignée') END"""
+                summary = f"jsonb_build_object('designation',t.designation,{fields})"
             if target == "photos":
                 order = (f"coalesce(t.date_photo, (SELECT date_observation FROM {self.schema}.observations WHERE id=t.observation_id),"
                          f" (SELECT date_fin FROM {self.schema}.prestations WHERE id=t.prestation_id))")
             parts.append(
-                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, {order} AS ordre, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
+                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, {order} AS ordre, {summary} AS suivi, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
             )
 
         for child, parents in PARENTS.items():
@@ -641,9 +657,10 @@ class MapReader:
             return {"items": [], "suite": None}
         order = "CASE WHEN famille='observations' AND bool_or(nature='Enfant direct') THEN 0 ELSE 1 END," if chronological else ""
         rows = self.rows(
-            "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens FROM ("
+            "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens"
+            + (",suivi" if chronological else "") + " FROM ("
             + " UNION ALL ".join(parts)
-            + f") links GROUP BY famille,id,libelle,ordre ORDER BY {order}famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
+            + f") links GROUP BY famille,id,libelle,ordre,suivi ORDER BY {order}famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
             {"id": identifier, "offset": offset, "limit": limit + 1},
         )
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None,

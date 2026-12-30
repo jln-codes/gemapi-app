@@ -42,6 +42,56 @@ test("archive autonome : chemins des ressources conservés à l’extraction",t=
 });
 
 
+test("socle commun : une seule source servie, mise en cache et embarquée dans le ZIP",t=>{
+  const repo=path.resolve(__dirname,"..");
+  const frontend=path.join(repo,"webapp/frontend");
+  const read=file=>fs.readFileSync(file,"utf8");
+  const template=path.join(repo,"scripts/form-snapshots/comparator");
+  for (const ext of ["js","css"]) {
+    const name="entity-graphics."+ext;
+    for (const file of ["map.html","data.html","service-worker.js"])
+      assert.equal(read(path.join(frontend,file)).split("/static/"+ext+"/"+name).length,2,file);
+    assert.equal(read(path.join(template,"index.html")).split('"'+name+'"').length,2);
+    assert.ok(!fs.existsSync(path.join(template,name)));
+  }
+  for (const [file,components] of [
+    ["js/base-followup.js",["followupEntry","photoCaption","photoNavigation","followupModes"]],
+    ["js/pwa-followup.js",["followupEntry","photoCaption","photoNavigation","followupModes"]],
+    ["js/base-detail-view.js",["heading"]],
+    [path.join(template,"followup.js"),["followupEntry","photoFiliation","followupModes"]],
+    [path.join(template,"review.js"),["heading","photoCaption","photoNavigation"]]
+  ]) {
+    const source=read(path.resolve(frontend,file));
+    for (const component of components)
+      assert.ok(source.includes("EntityGraphics."+component+"(") || source.includes("graphics."+component+"("),file+" / "+component);
+  }
+  assert.equal(require("../webapp/frontend/js/entity-graphics.js").urgency("Indéfini"),"Urgence indéfinie");
+  // Démonstration isolée sans écrire dans les sources, les maquettes ou les références.
+  const audits=path.join(repo,"audits");
+  fs.mkdirSync(audits,{recursive:true});
+  const copy=fs.mkdtempSync(path.join(audits,"socle-"));
+  t.after(()=>fs.rmSync(copy,{recursive:true,force:true}));
+  const tools=path.join(copy,"scripts/form-snapshots");
+  fs.cpSync(path.dirname(template),tools,{recursive:true});
+  const app=path.join(copy,"webapp/frontend");
+  for (const file of ["js/entity-graphics.js","css/entity-graphics.css","vendor/proj4/proj4.js","js/entity-geometry-draft.js","js/entity-form-view.js"])
+    fs.cpSync(path.join(frontend,file),path.join(app,file));
+  const css=path.join(app,"css/entity-graphics.css");
+  const before=read(css);
+  fs.writeFileSync(css,before.replace(/(\.graphic-heading \{[^}]*gap:)4px/,"$1 5px"));
+  assert.notEqual(read(css),before);
+  const output=path.join(copy,"revue");
+  fs.cpSync(template,output,{recursive:true});
+  fs.writeFileSync(path.join(output,"data.js"),"const reviewData={};");
+  require(path.join(tools,"comparator.cjs")).packageBundle(output,[]);
+  const extracted=path.join(copy,"extraite");
+  require("node:child_process").execFileSync("python3",["-m","zipfile","-e",path.join(output,"comparateur.zip"),extracted]);
+  for (const ext of ["css","js"]) {
+    const name="entity-graphics."+ext;
+    assert.equal(read(path.join(extracted,name)),read(path.join(app,ext,name)));
+  }
+});
+
 test("repérage synthétique : positions, lignes, centroïdes pondérés et collection",()=>{
   const {summarizeCoordinates}=require("../scripts/form-snapshots/comparator/coordinates.cjs");
   const proj4=require("../webapp/frontend/vendor/proj4/proj4.js");

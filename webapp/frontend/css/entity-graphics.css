@@ -1,0 +1,137 @@
+/* La grille se mesure dans la largeur utile du composant. */
+.graphic-heading { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; min-width:0; text-align:start }
+.graphic-heading .graphic-title { margin:0; overflow-wrap:anywhere; line-height:1.22; letter-spacing:-.025em }
+.graphic-heading :is(.graphic-path,.graphic-states):empty { display:none }
+.graphic-heading .graphic-states:not(:empty) { display:flex; flex-wrap:wrap; gap:5px; margin:0; font-size:13px }
+.graphic-states > span { padding:2px 8px; border-radius:5px; color:var(--read-green,var(--green)); background:var(--read-tint,var(--accent)); font-weight:650 }
+.graphic-heading .heritage-path { display:flex; flex-wrap:wrap; gap:3px 7px; align-items:center; margin:0; padding:0; line-height:1.2 }
+.graphic-heading .heritage-path button {
+  display:inline-flex; align-items:center; gap:7px; text-decoration:none; text-align:start;
+  font-size:13px; font-weight:550; padding:2px 0; border:0; background:transparent;
+  color:var(--read-green,var(--green)); overflow-wrap:anywhere; min-width:0;
+}
+.graphic-heading .heritage-path button:is(:hover,:focus-visible) { text-decoration:underline }
+.graphic-heading .heritage-path button::after { content:none }
+.graphic-heading .heritage-path button+button::before { content:"›"; margin:0; line-height:1 }
+.graphic-section-title { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-bottom:6px }
+.graphic-section-title > :is(h2,h3) { margin:0 auto 0 0; font-size:16px; line-height:1.25; color:var(--read-ink,var(--ink)) }
+.read-columns .read-block, .variant.b .block:not([data-section=create-children]), .variant.b .quiet-category {
+  background:var(--read-tint,var(--tint)); border:1px solid var(--read-line,var(--line));
+  padding:var(--section-padding,13px 15px); border-radius:9px;
+}
+:is(.followup-review,[data-mode=read]) .base-followup__slide:not([hidden]) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px; align-items:start;
+}
+:is(.followup-review,[data-mode=read]) .base-followup__slide figcaption { min-width:0; overflow-wrap:anywhere }
+@container photo (min-width:340px) {
+  :is(.followup-review,[data-mode=read]) .base-followup__slide:not([hidden]) { grid-template-columns:minmax(0,7fr) minmax(0,5fr) }
+}
+@container frame (min-width:710px) {
+  .followup-review .web-base .base-followup__slide:not([hidden]) { grid-template-columns:minmax(0,7fr) minmax(0,5fr) }
+}
+/* La priorité change dans un même DOM, y compris au milieu d’un album. */
+:is(.followup-review,[data-entity-view][data-mode=read]) .followup-line {
+  display:block;
+  container-type:inline-size;
+  width:100%;
+  min-width:0;
+  text-align:start;
+  overflow-wrap:anywhere;
+}
+.followup-fields {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:2px 8px;
+  min-width:0;
+}
+.followup-fields > span { min-width:0 }
+:is(.followup-review,[data-entity-view][data-mode=read]) :is(.followup-name,.followup-fallback) { font-weight:650 }
+:is(.followup-review,[data-entity-view][data-mode=read]) .followup-date {
+  font-variant-numeric:tabular-nums;
+  color:var(--read-muted,var(--quiet));
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields {
+  display:grid;
+  grid-template-columns:fit-content(40%) minmax(0,1fr) fit-content(34%);
+  grid-template-areas:"date name states";
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields:not(:has(.followup-name,.followup-fallback:not(.has-date))) {
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"date states";
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields:not(:has(.followup-date)) {
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"name states";
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields:not(:has(.followup-states)) {
+  grid-template-columns:fit-content(45%) minmax(0,1fr);
+  grid-template-areas:"date name";
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields:not(:has(.followup-states)):not(:has(.followup-name,.followup-fallback:not(.has-date))) {
+  grid-template-columns:1fr;
+  grid-template-areas:"date";
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-date { grid-area:date; color:var(--read-ink,var(--ink)); font-weight:650 }
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) :is(.followup-name,.followup-fallback) { grid-area:name; font-weight:560 }
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-states { grid-area:states }
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fallback.has-date { display:none }
+@container (max-width:375px) {
+  :is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields:has(.followup-date):has(.followup-name) {
+    grid-template-columns:minmax(0,1fr) fit-content(56%);
+    grid-template-areas:"date states" "name name";
+  }
+}
+:is(.followup-review.b2,[data-entity-view][data-mode=read]) .followup-fields:not(:has(.followup-date,.followup-states)) {
+  grid-template-columns:1fr;
+  grid-template-areas:"name";
+}
+:is(.followup-review,[data-entity-view][data-mode=read]) .followup-states {
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:3px 5px;
+  margin-inline-start:auto;
+  font-size:.8rem;
+  font-weight:550;
+  color:var(--read-muted,var(--quiet));
+}
+:is(.followup-review,[data-entity-view][data-mode=read]) .followup-states > span { border-radius:4px; background:var(--app-green-pale,var(--accent)); padding-inline:5px }
+:is(.followup-review,[data-entity-view][data-mode=read]) .followup-link { align-self:stretch; width:100%; min-width:0 }
+:is(.followup-review,[data-entity-view][data-mode=read]) .mobile :is(.followup-link,.base-followup__observation > summary,.base-followup__modes button) {
+  min-height:44px;
+}
+:is(.followup-review,[data-entity-view][data-mode=read]) .base-followup__observation > summary,
+.snapshot-history:is(.followup-review,[data-entity-view][data-mode=read]) summary {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  align-content:center;
+  align-items:center;
+  gap:0 7px;
+}
+.snapshot-history:is(.followup-review,[data-entity-view][data-mode=read]) summary::before { content:"›"; font-size:1.15em }
+.snapshot-history:is(.followup-review,[data-entity-view][data-mode=read]) details[open] > summary::before { transform:rotate(90deg) }
+.snapshot-history:is(.followup-review,[data-entity-view][data-mode=read]) details { margin:5px 0 }
+:is(.followup-review,[data-entity-view][data-mode=read]) .landscape .compact-picture img { max-height:180px }
+:is(.followup-review,[data-entity-view][data-mode=read]) .category-title { column-gap:8px; row-gap:4px }
+:is(.followup-review,[data-entity-view][data-mode=read]) .followup-list { min-width:0 }
+:is(.followup-review,[data-entity-view][data-mode=read]) .photo-filiation {
+  border-top:1px solid var(--read-line,var(--line));
+  margin-top:3px;
+  padding-top:4px;
+}
+.photo-filiation > div { display:flex; flex-wrap:wrap; gap:0 6px }
+.photo-filiation strong { font-weight:650 }
+
+:is(.followup-review,[data-mode=read]) .base-followup__observation > summary { cursor:pointer; list-style:none }
+:is(.followup-review,[data-mode=read]) .base-followup__observation > summary::before { content:"›"; font-size:20px; line-height:1 }
+:is(.followup-review,[data-mode=read]) .base-followup__observation[open] > summary::before { transform:rotate(90deg) }
+:is(.followup-review,[data-mode=read]) :is(.followup-list,.read-links,.read-album,.base-followup__carousel,.base-followup__modes)[hidden] { display:none }
+.followup-link { white-space:normal; flex:1 1 100%; text-decoration:none }
+.followup-link .followup-line { line-height:1.35 }
+
+.graphic-caption { display:grid; gap:4px; align-content:start; min-width:0; font-size:13px; overflow-wrap:anywhere }
+.graphic-caption > strong { font-size:14px }
+.graphic-photo-nav { display:flex; align-items:center; justify-content:center; gap:8px; font-variant-numeric:tabular-nums }
+.graphic-photo-nav[hidden] { display:none }
+.graphic-photo-nav > button { font-size:20px; min-width:32px; border-radius:6px; cursor:pointer }
+.graphic-photo-nav > button:disabled { opacity:.5; cursor:default }

@@ -394,11 +394,21 @@ disponible. Les en-têtes restent dans le compositeur des fiches. Présenter
 directement l’observation unique et ses photos. Ouvrir les historiques
 multiples en liste avec accès à la galerie. Utiliser `photoFiliation` pour
 afficher les liens métier et la date d’observation indépendamment des
-métadonnées de prise de vue. [Composant](form-snapshots/comparator/followup.js) ·
-[Styles](form-snapshots/comparator/variants.css)
+métadonnées de prise de vue. [Source DOM](../webapp/frontend/js/entity-graphics.js) ·
+[CSS commun](../webapp/frontend/css/entity-graphics.css) ·
+[Adaptateur de revue](form-snapshots/comparator/followup.js)
+
+Le rendu B2 vaut aussi pour les nouvelles extractions hors `--followup`.
+Le profil dédié permet de comparer B1 et B2. Le cadre A/B/C reste disponible.
+Pour un ajustement approuvé, modifier une seule fois la source dans
+`webapp/frontend`. La fonction `packageBundle` copie automatiquement ces deux
+ressources dans le dossier autonome et le ZIP. Vérifier les imports et la
+propagation d’un changement isolé avec `node --test tests/comparator.test.cjs`.
+Les adaptations spécifiques à une proposition restent dans le comparateur
+jusqu’à validation. [Répartition des responsabilités](../webapp/README.md#socle-graphique-partagé).
 
 ```sh
-revue=audits/GEMAPI-UI-SUIVI-03A/final-B2
+revue=audits/suivi-montagny-candidat
 .venv/bin/python scripts/form-snapshots/montagny.py --comparator --followup \
   --output "$revue" --basemap-url http://127.0.0.1:8788 \
   --situation observation-unique-sans-photo --situation observation-unique-avec-album \
@@ -407,6 +417,13 @@ revue=audits/GEMAPI-UI-SUIVI-03A/final-B2
 xdg-open "$revue/index.html"
 GEMAPI_FOLLOWUP_CHECK="$revue" node --test tests/comparator.test.cjs
 ```
+
+Pour une seule fiche, limiter la commande à `--situation historique-long`
+et éventuellement `--interface pwa-portrait`. Ajouter `--update` sur un dossier
+candidat existant. Pour le style seul, réutiliser ses données avec
+`node scripts/form-snapshots/comparator.cjs --render-only --output "$revue"`.
+Garder le ZIP validé à part. Le contrôle `GEMAPI_FOLLOWUP_CHECK` attend les
+sept témoins sur les quatre interfaces.
 
 Le long historique couvre les observations sans désignation, avec et sans
 photo. Les témoins de suivi mixte et de listes longues couvrent les désordres

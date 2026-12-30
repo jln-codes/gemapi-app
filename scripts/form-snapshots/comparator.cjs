@@ -12,7 +12,8 @@ const {extract} = require("./comparator/extract.cjs");
 const {summarizeCoordinates} = require("./comparator/coordinates.cjs");
 
 const template = path.join(__dirname,"comparator");
-const resources = ["index.html","review.js","review.css","variants.js","variants.css","followup.js"];
+const shared = ["entity-graphics.css","entity-graphics.js"];
+const resources = [...shared,"index.html","review.js","review.css","variants.js","variants.css","followup.js"];
 const audits = path.resolve(__dirname,"../../audits");
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -93,6 +94,10 @@ function assetStore(directory) {
 }
 
 function packageBundle(directory, assets) {
+  for (const name of shared) {
+    const source=path.join(__dirname,"../../webapp/frontend",path.extname(name).slice(1),name);
+    fs.copyFileSync(source,path.join(directory,name));
+  }
   const members = [...resources,"data.js",...assets];
   const temporary = path.join(directory,"comparateur.tmp.zip");
   try {
@@ -231,7 +236,7 @@ async function main() {
       .filter(([,cell])=>cell.mode==="consultation")
       .map(([key,cell])=>[key,summarizeCoordinates(cell.source.detail)]));
     const assets = storage.writeAssets(manifest);
-    for (const name of resources)
+    for (const name of resources.filter(file=>!shared.includes(file)))
       fs.copyFileSync(path.join(template,name),path.join(directory,name));
     const data = "const reviewData = "+JSON.stringify(manifest,null,2)+";\n";
     fs.writeFileSync(file+".tmp",data);

@@ -36,8 +36,10 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await connect(page,detail(disorder));
   const sheet = page.locator(".terrain-sheet");
   await expect(sheet.getByRole("heading",{name:"Désordre de qualification"})).toBeVisible({timeout:30000});
-  await expect(sheet.getByRole("button",{name:"Suivi récent"})).toBeVisible();
-  await expect(sheet.locator(".terrain-sheet__photo img").first()).toBeVisible();
+  const recent=sheet.locator(".terrain-sheet__visit").first();
+  await expect(recent.locator("summary")).toContainText("Suivi récent");
+  await recent.locator("summary").click();
+  await expect(recent.locator(".terrain-sheet__photo img").first()).toBeVisible();
   await capture(info,page,"desordre-clair");
   await sheet.getByRole("button",{name:"Vue récente A"}).click();
   await expect(page.locator("#lightbox-image")).toBeVisible();
@@ -47,14 +49,15 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await expect(sheet.locator(".terrain-sheet__map .leaflet-pane svg path[d]").first()).toBeVisible();
   await sheet.locator("[data-role=close]").click();
   await expect(sheet.locator("h1")).toHaveText("Désordre de qualification");
-  await sheet.getByRole("button",{name:/Historique des observations/}).click();
+  await expect(sheet.getByRole("button",{name:"Liste",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(sheet.locator(".terrain-sheet__visit").first()).toContainText("Suivi récent",{timeout:30000});
   await expect(sheet.locator(".terrain-sheet__visit").nth(1)).toContainText("Départage après UUID",{timeout:30000});
   await capture(info,page,"historique");
-  await sheet.getByRole("button",{name:"Suivi récent"}).click();
+  await recent.locator("summary").click();
+  await recent.locator(".terrain-sheet__visit-link").click();
   await expect(page.locator("#map-read-detail")).toBeVisible();
   await page.locator("#map-read-detail [data-role=close]").click();
-  await expect(sheet.getByRole("heading",{name:"Historique",exact:true})).toBeVisible();
+  await expect(sheet.getByRole("heading",{name:/Observations du désordre/})).toBeVisible();
   await sheet.getByRole("button",{name:/Ajouter une observation/}).click();
   const form = page.locator("#terrain-edition");
   await expect(form.getByRole("heading",{name:"Nouvelle observation",exact:true})).toBeVisible();
@@ -75,8 +78,7 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   await form.locator("[name=designation]").fill("Observation antidatée");
   await form.locator("[name=commentaire]").fill("Contrôle du formulaire terrain.");
   await form.getByRole("button",{name:"Enregistrer",exact:true}).click();
-  await expect(sheet.locator(".terrain-sheet__visit-link").first()).toHaveText("Suivi récent",{timeout:30000});
-  await sheet.getByRole("button",{name:"Retour"}).click();
+  await expect(recent.locator(".followup-name")).toHaveText("Suivi récent",{timeout:30000});
   await expect(sheet.locator(".terrain-sheet__last")).toContainText("Suivi récent");
   await sheet.locator(".terrain-sheet__path button").last().click();
   const patrimony = page.locator("#map-read-detail");
@@ -106,6 +108,28 @@ test("Montagny en consultation et Carte de bureau", async ({page,browser,baseURL
     await expect(web.locator("#map-read-detail")).toBeVisible({timeout:30000});
     await expect(web.locator(".terrain-sheet")).toHaveCount(0);
   } finally {await desktop.close();}
+});
+
+test("B2 · consultation de l’historique dans le dossier hors connexion", async ({page,context}) => {
+  test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
+  test.setTimeout(240000);
+  await page.setViewportSize({width:390,height:844});
+  await connect(page,detail(disorder));
+  const parent=await page.evaluate(async id=>(await GemapiEditing.loadForm("desordres",id)).objet.champs.digue_id,disorder);
+  const sheet=page.locator(".terrain-sheet");
+  await sheet.getByRole("button",{name:"Retour"}).click();
+  await prepare(page,["digues"],0,parent);
+  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  await context.setOffline(true);
+  try {
+    await page.goto(detail(disorder));
+    const first=sheet.locator(".terrain-sheet__visit summary").first();
+    await expect(first.locator(".followup-date")).toHaveText("21/12/2024");
+    await expect(first.locator(".followup-name")).toHaveText("Suivi récent");
+    await first.click();
+    await expect(sheet.getByText("Évolution renseignée · Contrôle")).toBeVisible();
+    await expect(sheet.locator(".graphic-title")).toHaveText("Désordre de qualification");
+  } finally { await context.setOffline(false); }
 });
 
 test("PWA, brouillon et observation liée enregistrés dans le dossier hors connexion", async ({page,context}) => {

@@ -801,14 +801,19 @@
     $("#previous-photo").onclick = () => void showPhoto(photoIndex-1);
     $("#next-photo").onclick = () => void showPhoto(photoIndex+1);
     function followupPhoto(item, signal, eager) {
-      const index = gallery.push({...item,media:typeof item.media==="string"?item.media:undefined})-1;
+      // Une observation dépliée peut réutiliser une photographie de la galerie globale.
+      const existing = gallery.findIndex(photo=>photo.id===item.id);
+      const index = existing>=0 ? existing : gallery.push({...item,media:typeof item.media==="string"?item.media:undefined})-1;
       const preview = button(item.libelle || "Voir la photographie", () => void showPhoto(index));
       preview.dataset.photoIndex = index;
       preview.className = "terrain-sheet__photo";
       const caption = document.createElement("span");
       caption.textContent = item.libelle || "Photographie";
       preview.replaceChildren(caption);
+      let requested=false;
       const load = () => {
+        if (requested || signal.aborted) return;
+        requested=true;
         void read("/api/photos/"+item.id+"/content?variant=preview",signal,{binary:true}).then(blob => {
           if (signal.aborted || !preview.isConnected) return;
           const url = URL.createObjectURL(blob);
@@ -822,6 +827,7 @@
           caption.textContent += " · Aperçu indisponible";
         });
       };
+      preview.loadPreview=load;
       if (eager) load();
       else PwaFollowup.whenVisible(preview,signal,load);
       return preview;
@@ -865,13 +871,13 @@
       await formEditor.open(family,null,null,{fixed:{[child.field]:data.id},
         parent:{key:data.famille,id:data.id},contextLabel:data.libelle});
     }
-    async function inspect(key,id,{focusDetail = false, announce = true, reveal = false, history = false, back} = {}) {
+    async function inspect(key,id,{focusDetail = false, announce = true, reveal = false, back} = {}) {
       if (!catalogue.has(key)) return false;
       const updating = active?.famille === key && active.id === id && !formEditor.isOpen();
-      if (updating && !announce) ({history,back} = followupNavigation || {});
+      if (updating && !announce) ({back} = followupNavigation || {});
       const changed = selectedObject?.resource !== key || selectedObject.item.id !== id;
       if (!updating && !closeDetail()) return false;
-      followupNavigation = {history,back};
+      followupNavigation = {back};
       const goBack = () => {
         if (back) return back();
         closeDetail();
@@ -924,19 +930,18 @@
           if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
         }));
       const terrain=AppHeader.isStandalone(window);
-      const open=(family,identifier,chronology=false)=>perform(inspect(family,identifier,{
-        history:chronology,focusDetail:true,
-        back:()=>perform(inspect(key,id,{history,back,focusDetail:true})),
+      const open=(family,identifier)=>perform(inspect(family,identifier,{
+        focusDetail:true,
+        back:()=>perform(inspect(key,id,{back,focusDetail:true})),
       }));
       const canModify=editing.canEdit(key,data.champs);
-      const sheet=PwaFollowup.readEntity({data,view,signal,read,map,history,open,onBack:goBack,terrain,
+      const sheet=PwaFollowup.readEntity({data,view,signal,read,map,open,onBack:goBack,terrain,
         fields:Object.entries(fields).flatMap(([section,items])=>items.map(({name,label})=>({
           name,label,technical:section==="technical",text:view.controls.get(name).textContent,
         }))),
         offline:field.local || !navigator.onLine,
         familyLabel:family=>EntityFormView.familyLabel(family) || catalogue.get(family)?.titre,
         groupLabel:family=>catalogue.get(family)?.titre || EntityFormView.familyLabel(family),
-        readService:identifier=>read(catalogue.get("prestations").fiche+encodeURIComponent(identifier),signal),
         readObservation:(identifier,abort)=>read(catalogue.get("observations").fiche+encodeURIComponent(identifier),abort),
         createBasemap:()=>getBasemap()?.previewLayer(field.local || !navigator.onLine),
         onModify:canModify ? ()=>perform(formEditor.open(key,id)) : null,
@@ -954,11 +959,11 @@
       map.invalidateSize();
       paintSelection();
       if (announce && changed) publishSelection();
-      if (!history) perform(BusinessEditing.relations(view,editing,key,id,open,target=>{
+      perform(BusinessEditing.relations(view,editing,key,id,open,target=>{
         perform(heritage.invalidate());
         for (const family of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(family);
       },transfer));
-      if (!history && !terrain) {
+      if (!terrain) {
         const reportTarget = DisorderReports.reportContext(key,id);
         if (reportTarget && webNavigation()) {
           const open = command("secondary","Éditer un rapport", () => openReport(key,id,open));

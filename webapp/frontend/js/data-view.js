@@ -126,7 +126,7 @@
           relationGroups.set(groupKey,group);
         }
         const entry = EntityFormView.readRelation(block,relationGroups.get(groupKey),row,
-          () => navigate(row.famille,row.id),identifier=>json(definitions.prestations.fiche+identifier));
+          () => navigate(row.famille,row.id));
         entry.classList.add("base-relation");
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
@@ -141,7 +141,7 @@
         const button = view.button("Afficher la suite",async () => {
           button.disabled = true;
           try {
-            const next = await json(`/api/consultation/${key}/${id}/relations?offset=${page.suite}`);
+            const next = await json(`/api/consultation/${key}/${id}/relations?chronologie=true&offset=${page.suite}`);
             if (isCurrent()) { button.remove(); append(next); }
           } catch (e) {
             if (isCurrent()) {
