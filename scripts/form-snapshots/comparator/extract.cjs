@@ -133,7 +133,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
     }
     return {id:row.id, label:row.libelle ?? row.designation ?? null, src,
       owner:row.observation_id ? {family:"observations",id:row.observation_id,label:row.observation,disorder:row.desordre,
-        ...(profile==="followup" ? {disorderId:row.desordre_id} : {})}
+        ...(profile==="followup" ? {disorderId:row.desordre_id,date:row.date_observation} : {})}
         : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation} : null,
       date:row.champs?.date_photo ?? row.date_photo ?? null,
       commentaire:row.champs?.commentaire ?? row.commentaire ?? null};

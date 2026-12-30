@@ -27,14 +27,18 @@ function date(value) {
     ? value.slice(0,10).split("-").reverse().join("/") : value;
 }
 
-function showPhoto(photo) {
+function showPhoto(photo,cell) {
   const item = node("div");
   if (photo.src) {
     const image=node("img",null,"snapshot-photo-full");
     image.src=photo.src; image.alt=photo.label ?? "";
     item.append(image);
   }
-  for(const value of [date(photo.date),photo.commentaire]) if(value!=null) item.append(node("p",value));
+  const taken=date(photo.date);
+  for(const value of [cell && taken ? "Prise de vue · "+taken : taken,photo.commentaire])
+    if(value!=null) item.append(node("p",value));
+  const related=cell && photoFiliation(photo,cell);
+  if (related) item.append(related);
   show(photo.label || "Photographie",item);
 }
 
@@ -44,7 +48,7 @@ function showHistory(label,rows,cell,variant) {
   for (const row of rows) {
     const entry=node("details");
     const summary=node("summary");
-    const content=cell && followupIdentity(cell,"observations:"+row.id);
+    const content=cell && followupEntry(cell,"observations:"+row.id);
     summary.append(content || [date(row.date),row.label,row.urgence].filter(value=>value!=null).join(" · "));
     entry.append(summary);
     for (const value of [row.commentaire,row.suite]) if(value!=null) entry.append(node("p",value));
@@ -135,6 +139,7 @@ function galleries(source,cell) {
     const timestamp=caption.querySelector("time") || node("time");
     const annotation=caption.querySelector("span") || node("span");
     const originalButtons=caption.querySelector(".base-followup__actions");
+    const filiation=followupReview ? node("div") : null;
     const commandRoles=["photo","owner","disorder"].filter(role=>{
       if (role==="photo") return true;
       const owner=photos[0].owner;
@@ -143,6 +148,7 @@ function galleries(source,cell) {
       return owner?.family==="prestations" && cell.family!=="prestations";
     });
     caption.append(timestamp,annotation);
+    if (filiation) caption.append(filiation);
     if (originalButtons) caption.append(originalButtons);
     let index=0;
     function select(position) {
@@ -152,8 +158,10 @@ function galleries(source,cell) {
       host.dataset.owner=photo.owner?.id || "";
       const title=photo.label || "Photographie";
       if (label) label.textContent=title;
-      timestamp.textContent=date(photo.date) ?? "";
+      timestamp.textContent=photo.date ? (followupReview ? "Prise de vue · " : "")+date(photo.date) : "";
       annotation.textContent=photo.commentaire ?? "";
+      const related=filiation && photoFiliation(photo,cell);
+      if (filiation) filiation.replaceChildren(...(related ? [related] : []));
       for (const [i,action] of [...(originalButtons?.querySelectorAll("button") || [])].entries()) {
         const owner=action.getAttribute("aria-label")!=="Ouvrir la fiche photographique";
         const role=followupReview ? commandRoles[i] : owner ? "owner" : "photo";
@@ -164,8 +172,8 @@ function galleries(source,cell) {
         action.dataset.target=target.id;
         if (owner) action.textContent=(target.label || "Fiche d’origine")+" ↗";
         action.setAttribute("aria-label",owner ? "Ouvrir "+action.textContent : "Ouvrir la fiche photographique");
-        if (followupReview && role!=="photo")
-          followupLink(action,cell,(role==="disorder" ? "desordres" : target.family)+":"+target.id);
+        if (followupReview && role==="owner" && !target.label && target.family==="observations")
+          action.textContent="Fiche de l’observation";
         action.onclick=()=>show(followupReview ? action.getAttribute("aria-label") : action.textContent,
           node("p",target.label || title));
       }
@@ -191,7 +199,7 @@ function galleries(source,cell) {
       if (photo.src) image.src=photo.src;
       picture.replaceChildren(photo.src ? image : node("span","Original indisponible"));
     }
-    if (picture) picture.onclick=()=>showPhoto(photos[index]);
+    if (picture) picture.onclick=()=>showPhoto(photos[index],followupReview ? cell : null);
     if (previous) previous.onclick=()=>select(index-1);
     if (next) next.onclick=()=>select(index+1);
     select(0);
@@ -280,9 +288,7 @@ function identity(source,cell) {
     if (textOf(path.lastElementChild)===witness.label && path.lastElementChild.matches("span")) path.lastElementChild.remove();
     card.append(path);
   }
-  const title=node("h1");
-  title.append((followupReview && followupIdentity(cell,cell.family+":"+cell.id,{states:false})) || witness.label);
-  card.append(title);
+  card.append(node("h1",witness.label));
   const badges=node("div",null,"states");
   function state(label,role) { badges.append(node("span",label,role)); }
   for (const validation of followupReview ? [] : validationStates(fields)) if (validation.alert)
@@ -527,7 +533,8 @@ function compactReadings(cell) {
       if (matches.length!==1) return null;
       const owner={family:"observations",id:matches[0].id,
         label:followupReview ? own.followup?.["observations:"+matches[0].id]?.designation : row.label};
-      return {...row,id:owner.id,photos:row.photos.map(photo=>({...photo,owner}))};
+      return {...row,id:owner.id,photos:row.photos.map(photo=>({...photo,
+        owner:followupReview ? {...photo.owner,...owner,date:row.date} : owner}))};
     }).filter(Boolean);
   const distinct=rows=>[...new Map(rows.map(row=>[row.id,row])).values()];
   const history=distinct(historyRows).sort((a,b)=>(b.date || "").localeCompare(a.date || "") || a.id.localeCompare(b.id));
@@ -597,10 +604,13 @@ function compactGallery(photos,{owner=false,origin,cell,observationId}={}) {
     picture.setAttribute("aria-label","Ouvrir en grand · "+label);
     picture.disabled=!photo.src;
     caption.replaceChildren(node("strong",label));
-    if (photo.date) caption.append(node("small",date(photo.date)));
+    if (photo.date) caption.append(node("small",(followupReview ? "Prise de vue · " : "")+date(photo.date)));
     if (followupReview && photo.commentaire) caption.append(node("small",photo.commentaire));
-    if (owner && !links.length && (photo.owner?.label || photo.owner?.disorder)) caption.append(node("small",
-      [photo.owner.disorder,photo.owner.label].filter(Boolean).join(" · "),followupReview ? "photo-owner" : ""));
+    if (followupReview) {
+      const related=photoFiliation(photo,cell,observationId);
+      if (related) caption.append(related);
+    } else if (owner && !links.length && (photo.owner?.label || photo.owner?.disorder)) caption.append(node("small",
+      [photo.owner.disorder,photo.owner.label].filter(Boolean).join(" · ")));
     if (!followupReview && photo.commentaire) caption.append(node("small",photo.commentaire));
     for (const [j,link] of links.entries()) {
       const role=linkRoles[j];
@@ -612,8 +622,6 @@ function compactGallery(photos,{owner=false,origin,cell,observationId}={}) {
         link.textContent=label;
         link.dataset.target=target.id;
         link.onclick=()=>show(label,node("p","Commande de l’application représentée pour la revue."));
-        if (role!=="photo")
-          followupLink(link,cell,(role==="disorder" ? "desordres" : target.family)+":"+target.id);
       }
       caption.append(link);
     }
@@ -622,7 +630,7 @@ function compactGallery(photos,{owner=false,origin,cell,observationId}={}) {
     previous.disabled=index===0;
     next.disabled=index===photos.length-1;
   }
-  picture.onclick=()=>showPhoto(photos[index]);
+  picture.onclick=()=>showPhoto(photos[index],cell);
   previous.onclick=()=>select(index-1);
   next.onclick=()=>select(index+1);
   host.append(picture,caption);
@@ -641,27 +649,67 @@ function compactGallery(photos,{owner=false,origin,cell,observationId}={}) {
 
 function compactObservation(panel,top,model,last,history,cell) {
   if (!model.history.length || !model.complete) return false;
+  if (followupReview) {
+    const visit=last?.querySelector(".terrain-sheet__visit-link");
+    const photos=last?.querySelector(".read-album");
+    const list=node("div",null,"followup-list compact-observation");
+    const single=model.history.length===1;
+    for (const [index,row] of model.history.entries()) {
+      const entry=node(single ? "div" : "details",null,single ? "compact-observation" : "base-followup__observation");
+      entry.dataset.observationId=row.id;
+      const identity=followupEntry(cell,"observations:"+row.id);
+      if (single) {
+        entry.append(identity);
+        if (visit) {
+          visit.textContent="Fiche de l’observation";
+          entry.append(visit);
+        }
+      } else {
+        const summary=node("summary");
+        summary.append(identity);
+        entry.append(summary);
+        if (index===0 && visit) {
+          visit.textContent="Fiche de l’observation";
+          entry.append(visit);
+        }
+      }
+      if (row.commentaire) entry.append(node("p",row.commentaire));
+      if (row.suite) entry.append(node("p","Suite à apporter · "+row.suite));
+      const album=compactGallery(row.photos,{origin:index===0 ? photos : null,cell,observationId:row.id});
+      if (album) entry.append(album);
+      list.append(entry);
+    }
+    foldFollowup(list,[...list.children]);
+    for (const group of all(panel,".entity-relation-group")) {
+      omit(group,"Relations accessibles dans la liste des observations");
+      group.remove();
+    }
+    if (history) omit(history,single ? "Observation présentée directement" : "Historique présenté dans la fiche");
+    if (last) omit(last,"Observations présentées dans la liste commune");
+    top.firstChild.append(node("span",String(model.history.length),"count"));
+    panel.append(list);
+    const album=!single && compactGallery(model.history.flatMap(row=>row.photos),{cell});
+    if (album) {
+      panel.append(album);
+      followupModes(top,list,album);
+    }
+    return true;
+  }
   const latest=model.history[0];
   const visit=last?.querySelector(".terrain-sheet__visit-link");
   const latestRow=panel.querySelector('[data-identity="observations:'+latest.id+'"]');
   const link=latestRow?.querySelector("button") || visit || node("button",latest.label);
   link.type="button";
   if (!link.hasAttribute("data-source-command"))
-    link.onclick=()=>showHistory(latest.label,[latest],followupReview ? cell : null,link.closest(".variant")?.dataset.variant);
+    link.onclick=()=>showHistory(latest.label,[latest]);
   link.classList.add("terrain-sheet__visit-link");
   link.textContent=latest.label;
   const current=node("div",null,"compact-observation");
   current.dataset.observation=latest.id;
-  if (followupReview) {
-    followupLink(link,cell,"observations:"+latest.id);
-    current.append(node("small","Dernière observation","scope"),link);
-    const alternate=visit && visit!==link ? visit : null;
-    if (alternate) omit(alternate,"Fiche accessible depuis la dernière observation");
-  } else current.append(node("strong","Dernière observation"),node("small",date(latest.date)),link);
+  current.append(node("strong","Dernière observation"),node("small",date(latest.date)),link);
   for (const value of [latest.commentaire,latest.suite && "Suite à apporter · "+latest.suite])
     if (value) current.append(node("p",value));
-  const gallery=compactGallery(latest.photos,followupReview ?
-    {origin:last?.querySelector(".read-album"),cell,observationId:latest.id} : {});
+  const gallery=compactGallery(latest.photos);
   if (gallery) current.append(gallery);
   for (const group of all(panel,".entity-relation-group")) {
     omit(group,"Relations accessibles dans l’historique commun");
@@ -672,8 +720,7 @@ function compactObservation(panel,top,model,last,history,cell) {
   action.type="button";
   action.textContent="Historique · "+model.history.length;
   action.dataset.proposalCommand="history";
-  action.onclick=()=>showHistory("Historique des observations",model.history,followupReview ? cell : null,
-    action.closest(".variant")?.dataset.variant);
+  action.onclick=()=>showHistory("Historique des observations",model.history);
   current.append(action);
   top.firstChild.append(node("span",String(model.history.length),"count"));
   panel.append(current);
@@ -781,6 +828,8 @@ function followupSections(source,cell,context) {
       const modes=original.querySelector(".base-followup__modes");
       const available=carousel?.querySelector(".base-followup__slide");
       const list=key==="observations" ? timeline : panel.querySelector(".entity-relation-group");
+      const single=followupReview && key==="observations" && cell.source.readings.history?.length===1 &&
+        timeline?.querySelector("[data-observation-id]");
       if (modes && !available) omit(modes,"Pas de galerie à parcourir");
       if (carousel && !available) {
         carousel.remove();
@@ -796,7 +845,7 @@ function followupSections(source,cell,context) {
       }
       if (key==="observations" && timeline?.querySelector("details")) {
         if (followupReview) {
-          followupTimeline(timeline,cell);
+          followupTimeline(timeline,cell,single);
           if (!top.querySelector(".count"))
             top.firstChild.append(node("span",String(all(timeline,"[data-observation-id]").length),"count"));
           for (const entry of all(panel,".entity-relation-row[data-identity]")) {
@@ -817,8 +866,16 @@ function followupSections(source,cell,context) {
           const duplicate=all(carousel,"[data-target]").find(button=>button.dataset.target===owner);
           if (duplicate) omit(duplicate,"Même fiche accessible dans la liste de la catégorie");
         }
-        panel.append(carousel);
-        galleryView=carousel;
+        if (single && timeline.querySelector("[data-active-photo]")) {
+          omit(carousel,"Photographies présentées directement dans l’observation");
+          if (modes) omit(modes,"Observation unique présentée directement");
+        } else {
+          panel.append(carousel);
+          if (single) {
+            carousel.hidden=false;
+            if (modes) omit(modes,"Observation unique présentée directement");
+          } else galleryView=carousel;
+        }
       }
       if (key==="photos" && album) {
         const action=album.querySelector(":scope > .base-followup__actions button");
@@ -837,7 +894,7 @@ function followupSections(source,cell,context) {
       if (list.childElementCount) panel.append(list);
       followupModes(top,list,galleryView,galleryTabs);
     }
-    if (followupReview && key!=="photos") foldFollowupRows(panel);
+    if (followupReview && key!=="photos") sortFollowupRows(panel,cell);
     if (key==="observations" && compact && !compact.complete &&
         cell.source.relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
       panel.append(node("small","Historique complet non disponible dans cet extrait.","scope"));
@@ -1104,7 +1161,8 @@ function showMetadata(cell) {
       }))
     }))
   };
-  show("Fiche de revue",node("p","Propositions en attente d’arbitrage"),node("pre",JSON.stringify(metadata,null,2)));
+  const status=followupReview ? "B2 validée pour les entrées de suivi" : "Propositions en attente d’arbitrage";
+  show("Fiche de revue",node("p",status),node("pre",JSON.stringify(metadata,null,2)));
 }
 
 function refresh() {
@@ -1128,7 +1186,7 @@ function refresh() {
   const selected=selections.get(host.value);
   if(choices.some(([id])=>id===selected))layout.value=selected;
   else layout.value=choices.find(([id])=>id==="b")?.[0] ?? choices[0][0];
-  if (followupReview && !choices.some(([id])=>id===selected)) layout.value="b1";
+  if (followupReview && !choices.some(([id])=>id===selected)) layout.value="b2";
   const ref=get("reference");
   ref.hidden=!cell?.reference;
   if(cell?.reference) {

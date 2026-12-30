@@ -396,7 +396,7 @@ async function compactSignature(page,frame,cell) {
 const output = process.env.GEMAPI_COMPARATOR_CHECK;
 const followupOutput = process.env.GEMAPI_FOLLOWUP_CHECK;
 
-test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interfaces", {skip:!followupOutput}, async t=>{
+test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les quatre interfaces", {skip:!followupOutput}, async t=>{
   const root=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"gemapi-suivi-"));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   require("node:child_process").execFileSync("python3",["-m","zipfile","-e",
@@ -453,6 +453,8 @@ test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interface
     await page.route(/https?:.*/,route=>{errors.push(route.request().url());return route.abort();});
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(path.join(root,"index.html")).href);
+    assert.equal(await page.inputValue("#layout"),"b2");
+    const seen={wide:false,narrow:false,unnamed:false,filiation:false};
     for (const cell of cells) {
       const title=cell.id+"/"+cell.interface;
       await page.selectOption("#family",cell.family);
@@ -479,10 +481,13 @@ test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interface
           .test(action.label) || ["Désordre","Observation","Prestation","Photo"].includes(action.label);
         if (mustKeep) assert(preserved.has(i),title+" / "+action.label);
       }
+      const heading=frame.locator(".heading h1");
+      assert.equal(await heading.textContent(),cell.source.witness.label,title);
       for (const variant of ["b1","b2"]) {
         await page.selectOption("#layout",variant);
         assert.deepEqual(await frame.evaluate(el=>[el.textContent,
           [...el.querySelectorAll("[data-source-command]")].map(button=>button.dataset.sourceCommand)]),signature,title);
+        assert.equal(await heading.locator(".followup-line").count(),0,title+" / désignation principale");
         const {width,height}=await frame.boundingBox();
         assert.equal(width,dimensions[cell.interface][0],title);
         if (dimensions[cell.interface][1]) assert.equal(height,dimensions[cell.interface][1],title);
@@ -492,21 +497,72 @@ test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interface
           assert(await scroll.evaluate(el=>el.scrollWidth<=el.clientWidth+1),title+"/"+variant);
           assert(await frame.locator(".followup-fallback.has-date").evaluateAll((nodes,variant)=>
             nodes.every(el=>(getComputedStyle(el).display==="none")===(variant==="b2")),variant));
-          assert(await frame.locator(".followup-date:visible").evaluateAll((dates,variant)=>
-            dates.every(el=>Number(getComputedStyle(el).order)===(variant==="b2" ? -1 : 0)),variant));
           assert(await frame.locator(".followup-line:visible").evaluateAll(lines=>lines.every(line=>
-            [...line.children].filter(el=>el.checkVisibility()).every(child=>{
+            [...line.querySelector(".followup-fields").children].filter(el=>el.checkVisibility()).every(child=>{
               const outer=line.getBoundingClientRect(), inner=child.getBoundingClientRect();
               return inner.left>=outer.left-1 && inner.right<=outer.right+1;
             }))),title+"/"+variant+" / contenu suivi");
         }
       }
+      for (const result of await frame.locator(".followup-line:visible").evaluateAll(lines=>lines.map(line=>{
+        const fields=line.querySelector(".followup-fields");
+        const name=fields.querySelector(".followup-name");
+        const date=fields.querySelector(".followup-date");
+        const status=fields.querySelector(".followup-states");
+        const top=el=>el?.getBoundingClientRect().top;
+        const rows=(getComputedStyle(fields).gridTemplateAreas.match(/"/g)?.length || 0)/2;
+        return {name:Boolean(name),date:Boolean(date),status:Boolean(status),rows,
+          wide:line.clientWidth>375,first:top(date),middle:top(name),last:top(status)};
+      }))) {
+        if (result.date && !result.name) {
+          assert.equal(result.rows,1,title+" / aucun emplacement pour la désignation absente");
+          seen.unnamed=true;
+        }
+        if (result.date && result.name && result.status) {
+          assert(Math.abs(result.first-result.last)<=5,title+" / date et statut alignés");
+          if (result.wide) {
+            assert.equal(result.rows,1,title);
+            assert(Math.abs(result.middle-result.first)<=5,title+" / ligne unique");
+            seen.wide=true;
+          } else {
+            assert.equal(result.rows,2,title);
+            assert(result.middle>result.first+8,title+" / désignation en seconde ligne");
+            seen.narrow=true;
+          }
+        }
+      }
+      const observations=cell.source.readings.history || [];
+      const observationPanel=frame.locator("[data-section=observations]");
+      if (observations.length===1) {
+        assert.equal(await observationPanel.locator("[data-observation-id]:visible").count(),1,title);
+        assert.equal(await observationPanel.getByText("Dernière observation",{exact:true}).count(),0,title);
+        assert.equal(await observationPanel.getByRole("button",{name:/^Historique/}).count(),0,title);
+        assert.equal(await observationPanel.getByRole("group",{name:"Présentation du suivi"}).count(),0,title);
+        assert.equal(await observationPanel.locator("[data-active-photo]:visible").count(),
+          observations[0].photos.length ? 1 : 0,title+" / album direct");
+      }
+      if (observations.length>1) {
+        const remainder=observationPanel.locator(".read-list-remainder > summary");
+        if (observations.length>5) {
+          assert.equal(await observationPanel.locator("[data-observation-id]:visible").count(),5,title);
+          await remainder.click();
+        }
+        assert.deepEqual(await observationPanel.locator("[data-observation-id]:visible").evaluateAll(nodes=>
+          nodes.map(el=>el.dataset.observationId)),observations.map(row=>row.id),title+" / ordre canonique");
+      }
+      for (const group of await frame.locator(":is([data-section=desordres],[data-section=prestations]) .entity-relation-group").all()) {
+        const identity=await group.locator(".followup-line").evaluateAll(nodes=>nodes.map(el=>el.dataset.followup));
+        const chronological=[...identity].sort((a,b)=>{
+          const time=key=>cell.source.followup[key].from || cell.source.followup[key].to || "";
+          return time(b).localeCompare(time(a)) || (time(a) ? a.localeCompare(b) : 0);
+        });
+        assert.deepEqual(identity,chronological,title+" / ordre chronologique");
+      }
       const modes=frame.getByRole("group",{name:"Présentation du suivi"});
-      const expectedAlbum=cell.interface==="base" && cell.source.readings.history?.some(row=>row.photos.length);
+      const expectedAlbum=observations.length>1 && observations.some(row=>row.photos.length);
       if (expectedAlbum)
         assert(await frame.locator("[data-section=observations]").getByRole("group",{name:"Présentation du suivi"}).count(),title);
       for (const mode of await modes.all()) {
-        await mode.getByRole("button",{name:"Liste",exact:true}).click();
         assert.equal(await mode.getByRole("button",{name:"Liste",exact:true}).getAttribute("aria-pressed"),"true");
         assert(await mode.locator("..").locator("..").locator(".followup-list").isVisible());
         await mode.getByRole("button",{name:"Photographies",exact:true}).click();
@@ -533,6 +589,14 @@ test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interface
         if (source?.src) assert.equal(await image.getAttribute("src"),source.src,title+" / photographie active");
         if (await image.count()) assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0;}),title);
       }
+      const nested=frame.locator('[data-photo-relation^="observations:"]:visible').first();
+      if (await nested.count()) {
+        const owner=await nested.getAttribute("data-photo-relation");
+        const gallery=nested.locator("xpath=ancestor::*[@data-active-photo][1]");
+        assert.equal(owner,"observations:"+await gallery.getAttribute("data-owner"),title);
+        assert.match(await nested.textContent(),/\d{2}\/\d{2}\/\d{4}/,title+" / date de l’observation propriétaire");
+        seen.filiation=true;
+      }
       const next=album.getByRole("button",{name:"Photo suivante"});
       if (await next.isVisible() && await next.isEnabled()) {
         const first=await album.getAttribute("data-active-photo");
@@ -544,6 +608,7 @@ test("revue B1/B2 de Montagny : fidélité et autonomie sur les quatre interface
         assert.equal(await frame.count(),2);
       }
     }
+    assert.deepEqual(seen,{wide:true,narrow:true,unnamed:true,filiation:true});
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
 });

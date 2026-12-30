@@ -140,8 +140,8 @@ n’autorise aucune refonte graphique implicite.
 - **Identité de la fiche.** Le fil d’Ariane des ascendants et la désignation
   sont sur des lignes distinctes dans toutes les interfaces, notamment PWA
   paysage. Le titre reste lisible et ne partage pas la ligne du fil d’Ariane,
-  même si les deux textes sont courts. Les alertes peuvent accompagner le
-  titre, sans réduire les cibles tactiles ni tronquer les ascendants.
+  même si les deux textes sont courts. Les états métier se placent sous le
+  titre. Préserver les cibles tactiles et la lisibilité des ascendants.
 
 - **Validation en consultation.** Dans les quatre interfaces, présenter
   `valid` exclusivement dans Informations techniques, repliée par défaut.
@@ -149,19 +149,26 @@ n’autorise aucune refonte graphique implicite.
   d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
   inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
 
-- **Revue des panneaux de suivi.** Sur le socle B teinté, distinguer Désordres,
-  Observations directes et Prestations. L’historique d’un désordre reste sous ce
-  désordre. Intégrer les photographies à la catégorie propriétaire et séparer
-  leurs métadonnées des dates et états du suivi. Présenter un même périmètre en
-  liste et en galerie sans répétition simultanée. Conserver les commandes
-  autorisées, les libellés complets d’urgence et des historiques compacts.
-  Disposer les informations horizontalement quand la place le permet et les
-  répartir sur deux lignes si nécessaire. Une information absente ne réserve
-  aucun emplacement. Utiliser la désignation enregistrée pour distinguer une
-  absence du libellé de secours de l’API. Pour les en-têtes représentés,
-  aligner commandes et chevrons, laisser le fil d’Ariane sans soulignement
-  permanent et placer les états sous le titre. L’ordre désignation/date
-  (B1/B2) relève d’un arbitrage humain encore ouvert. Utiliser la
+- **Composition de référence des panneaux de suivi.** B2 est validée pour les
+  entrées de Désordres, Observations directes et Prestations dans les quatre
+  interfaces. Réutiliser le même composant, sa structure HTML et ses styles
+  responsives dans les prochaines maquettes. Les familles fournissent leurs
+  données, dates ou périodes, états, urgences et photographies. Travailler sans
+  gabarit propre à une famille ou à un témoin. Afficher date, désignation et
+  état sur une ligne si la largeur le permet. Sur deux lignes, conserver la
+  date et l’état en haut, puis la désignation si elle est renseignée. Autoriser
+  les retours naturels et garder les libellés complets d’urgence. Utiliser la
+  désignation enregistrée. Trier du plus récent au plus ancien, sous réserve
+  d’un ordre métier justifié, en conservant l’ordre canonique des observations.
+  Présenter une observation unique directement avec ses photos. Privilégier la
+  liste quand plusieurs observations existent et conserver l’accès aux albums.
+  Garder les observations d’un désordre sous ce désordre. Dans les galeries,
+  distinguer les métadonnées de prise de vue de la filiation, avec la
+  désignation et la date d’observation disponibles. Les en-têtes principaux
+  conservent la désignation comme titre, le fil d’Ariane séparé sans
+  soulignement permanent, les commandes alignées, les chevrons centrés et les
+  états sous le titre. Les règles B2 concernent exclusivement les entrées de
+  suivi. Utiliser la
   [campagne ciblée du comparateur](scripts/README.md#revue-des-panneaux-de-suivi-b1b2)
   avant toute évolution applicative.
 

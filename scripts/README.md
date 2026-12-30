@@ -383,12 +383,22 @@ dans Base, Carte, PWA portrait et PWA paysage. La désignation brute provient
 de `champs.designation` dans le service de consultation, y compris si le
 libellé de navigation a été complété par l’API. La même fiche alimente B1
 (désignation, puis date ou période) et B2 (date ou période, puis désignation
-si elle existe). Les propositions gardent la présentation B et les
-commandes effectivement disponibles sur la fiche lue. Elles attendent un
-arbitrage humain.
+si elle existe). B2 est la référence validée et le choix affiché par défaut.
+B1 reste disponible pour la comparaison. Les en-têtes principaux utilisent
+la désignation comme titre et les alignements R2 dans les deux vues.
+
+Pour les prochaines maquettes, réutiliser `followupEntry` et ses styles
+responsives. Le composant reçoit l’identité de l’objet et les propriétés
+extraites, puis compose date, désignation et états selon la largeur
+disponible. Les en-têtes restent dans le compositeur des fiches. Présenter
+directement l’observation unique et ses photos. Ouvrir les historiques
+multiples en liste avec accès à la galerie. Utiliser `photoFiliation` pour
+afficher les liens métier et la date d’observation indépendamment des
+métadonnées de prise de vue. [Composant](form-snapshots/comparator/followup.js) ·
+[Styles](form-snapshots/comparator/variants.css)
 
 ```sh
-revue=audits/GEMAPI-UI-SUIVI-03A/revue
+revue=audits/GEMAPI-UI-SUIVI-03A/final-B2
 .venv/bin/python scripts/form-snapshots/montagny.py --comparator --followup \
   --output "$revue" --basemap-url http://127.0.0.1:8788 \
   --situation observation-unique-sans-photo --situation observation-unique-avec-album \
