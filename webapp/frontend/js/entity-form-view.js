@@ -1070,7 +1070,10 @@
     }
     return block;
   }
-  const {appendReadItem}=graphics;
+  // Les hôtes sans consultation peuvent charger le compositeur seul.
+  function appendReadItem(list,item) {
+    return graphics.appendReadItem(list,item);
+  }
   function reading(doc,detail,fields) {
     const make = (tag,text) => {
       const el=doc.createElement(tag);
