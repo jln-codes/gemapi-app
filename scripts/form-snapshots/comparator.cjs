@@ -146,7 +146,7 @@ async function followupStates(page,panel,source,asset) {
       }
     });
     const images=await capturePanel(page,panel);
-    const photos=await panel.locator(".graphic-gallery:visible").evaluateAll(nodes=>nodes.map(el=>({
+    const photos=await panel.locator(".graphic-gallery[data-active-photo]:visible").evaluateAll(nodes=>nodes.map(el=>({
       id:el.dataset.activePhoto,owner:el.dataset.owner,unavailable:!!el.querySelector(".graphic-preview.photo-missing")
     })));
     states.push({label,photos,file:asset(images.full || images.preview,"png")});
@@ -171,7 +171,7 @@ async function followupStates(page,panel,source,asset) {
   for (const group of await modes.all()) await group.locator("button").last().click();
   if (await modes.count()) await capture("Photographies");
   let changed=false;
-  for (const album of await panel.locator(".graphic-gallery:visible").all()) {
+  for (const album of await panel.locator(".graphic-gallery[data-active-photo]:visible").all()) {
     const next=album.locator('[aria-label="Photo suivante"]:visible');
     if (!await next.count()) continue;
     const owner=await album.getAttribute("data-owner");

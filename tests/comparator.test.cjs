@@ -569,7 +569,16 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
         assert.equal(cell.states[0].file,cell.reference,title);
         assert.deepEqual(await page.locator("#state-links a").evaluateAll(links=>links.map(a=>a.getAttribute("href"))),
           cell.states.slice(1).map(state=>state.file),title);
-        for (const {file} of cell.states) {
+        const media=new Map([...Object.values(cell.source.galleries),
+          ...Object.values(cell.source.readings.compactAlbums || {}),
+          ...(cell.source.readings.history || []).map(row=>row.photos)].flat().map(photo=>[photo.id,photo]));
+        for (const {file,photos} of cell.states) {
+          for (const active of photos) {
+            const item=media.get(active.id);
+            assert(item,title+" / photographie active non extraite");
+            assert.equal(active.unavailable,!item.src,title+" / fichier photographique");
+            if (active.owner) assert.equal(active.owner,item.owner?.id,title+" / propriétaire");
+          }
           const content=fs.readFileSync(path.join(root,file));
           assert.equal(file,"assets/"+createHash("sha256").update(content).digest("hex")+".png",title);
           assert.deepEqual(manifest.references[file].generation,cell.generation,title);

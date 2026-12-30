@@ -725,9 +725,9 @@ function followupSections(source,cell,context) {
       if (count) EntityGraphics.followupCount(top,count);
     }
     if (followupReview && key!=="photos" && galleryView) {
-      const list=node("div",null,"followup-list");
+      const list=panel.querySelector(":scope > .followup-list") || node("div",null,"followup-list");
       for (const body of all(panel,":scope > .entity-relation-group, :scope > div:has(> .base-followup__timeline)"))
-        if (body.querySelector("button,details")) list.append(body);
+        if (body!==list && body.querySelector("button,details")) list.append(body);
       if (list.childElementCount) galleryView.before(list);
       followupModes(top,list,galleryView,galleryTabs);
     }
