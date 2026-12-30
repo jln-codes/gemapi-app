@@ -177,6 +177,17 @@ for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattac
   const folded = longList.locator(":scope > .read-list-remainder");
   const all = await longList.locator("[data-identity]").count();
   expect(all).toBeGreaterThan(5);
+  await expect(folded.locator("summary")).toHaveText(all === 6
+    ? "Voir 1 élément supplémentaire" : `Voir ${all - 5} éléments supplémentaires`);
+  const labels = await page.evaluate(() => {
+    const list = document.createElement("div");
+    return Array.from({length: 7}, () => {
+      EntityFormView.appendReadItem(list, document.createElement("div"));
+      return list.querySelector("summary")?.textContent ?? null;
+    });
+  });
+  expect(labels).toEqual([null, null, null, null, null,
+    "Voir 1 élément supplémentaire", "Voir 2 éléments supplémentaires"]);
   await expect(longList.locator("[data-identity]:visible")).toHaveCount(5);
   await folded.locator("summary").click();
   await expect(longList.locator("[data-identity]:visible")).toHaveCount(all);

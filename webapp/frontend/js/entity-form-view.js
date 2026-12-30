@@ -1097,7 +1097,9 @@
       list.append(remaining);
     }
     const more = count - readListLimit;
-    remaining.firstElementChild.textContent = `${count} objets chargés · Voir les ${more} autres`;
+    remaining.firstElementChild.textContent = more === 1
+      ? "Voir 1 élément supplémentaire"
+      : `Voir ${more} éléments supplémentaires`;
     remaining.append(item);
   }
   function reading(doc,detail,fields) {

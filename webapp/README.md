@@ -218,8 +218,9 @@ Distinguer liste vide, absence de photo, image indisponible et lecture partielle
 Ne jamais afficher de carrousel vide.
 
 Pour les listes de suivi et les rattachements, montrer initialement cinq
-objets par liste. Le volet indique le nombre d’objets chargés et donne accès
-aux suivants. Si le service fournit une autre page, sa commande de pagination
+objets par liste. Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
+supplémentaires » ne compte que les lignes déjà reçues et repliées.
+Il ne préjuge pas du total métier. Si le service fournit une autre page, sa commande de pagination
 reste accessible. Les effectifs relationnels portent sur les objets chargés,
 et ceux des synthèses sur le périmètre de leur propre service.
 

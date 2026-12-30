@@ -51,7 +51,12 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
   await page.locator("#close-lightbox").click();
   expect(failedSessionReads).toEqual([]);
   await page.goto("/base");
-  await expect(page.locator("#family-statistics section")).toHaveCount(5, {timeout: 15000});
+  const statistics = page.locator("#family-statistics");
+  await expect(statistics.locator(":scope > section > h2")).toHaveText([
+    "Territoire et hydrographie", "Systèmes d’endiguement", "Digues et tronçons",
+    "Aménagements hydrauliques", "Milieux naturels", "Patrimoines secondaires et équipements",
+    "Interventions et suivi", "Répartitions des interventions et du suivi",
+  ], {timeout: 15000});
   await page.getByRole("button", {name:/Se déconnecter$/}).click();
   await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
   if (baseURL === "https://gemapi.dev") {
