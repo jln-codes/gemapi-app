@@ -345,3 +345,18 @@ test("la notification du premier Point expose le remplacement confirmé",()=>{
  assert.deepEqual(observed,[{changed:true,geometry:{type:'Point',coordinates:[3,49]}}]);
  assert.equal(h.draft.isDrawing(),false);h.draft.dispose();assert.equal(h.handlers.size,0);
 });
+
+test("Consultation · un repère synthétique sans altérer la géométrie multipartie", () => {
+  const summary = (type,coordinates) => GeometryDraft.summarizeCoordinates({geometry:{type,coordinates}});
+  const parts = [[[1,2],[3,4]],[[6,7],[8,9]]];
+  const before = JSON.stringify(parts);
+  assert.deepEqual(summary("MultiLineString",parts).map(row=>row.lonlat), [[1,2],[8,9]]);
+  assert.equal(JSON.stringify(parts),before);
+  const square = (x,size) => [[x,0],[x+size,0],[x+size,size],[x,size],[x,0]];
+  const center=summary("MultiPolygon",[[square(0,4),square(0,1)],[square(6,1)]]);
+  assert.equal(center.length,1);
+  assert.equal(center[0].label,"Centroïde");
+  assert.deepEqual(center[0].lonlat,[2.375,2]);
+  assert.deepEqual(summary("Point", [181,1]),[]);
+  assert.deepEqual(summary("Polygon", [[]]),[]);
+});

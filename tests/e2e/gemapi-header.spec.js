@@ -95,19 +95,17 @@ for (const [view, width, height] of [
     await login(page);
     if (view === "base") await page.goto("/base");
     await expect(priv).toBeEnabled({ timeout: 25000 });
-    if (width === 390) await page.locator("#toggle-header-more").click();
     await expect(page.getByRole("button", {name:/Se déconnecter$/})).toBeVisible();
-    if (width === 390) await page.locator("#toggle-header-more").click();
     const original = await layout(page);
     await capture(page, name + "-connecte");
-    await menu(page, "#toggle-tools-menu", "#tools-menu-list", name + "-outils");
-    if (width === 390) await page.locator("#toggle-header-more").click();
+    if (width !== 390) await menu(page, "#toggle-tools-menu", "#tools-menu-list", name + "-outils");
+    else await expect(page.locator("#open-field-terrain")).toBeVisible();
     await page.locator("#open-interface-settings").click();
     const preferences = page.getByRole("dialog",{name:width === 390 ? "Paramètres terrain" : "Paramètres de " + (view === "base" ? "Base" : "Carte")});
     await expect(preferences).toBeVisible();
     await capture(page,name + "-preferences");
     await preferences.getByRole("button",{name:"Fermer les paramètres"}).click();
-    await expect(page.locator(width === 390 ? "#toggle-header-more" : "#open-interface-settings")).toBeFocused();
+    await expect(page.locator("#open-interface-settings")).toBeFocused();
     if (view === "carte") {
       await menu(page, "#toggle-create-menu", "#create-menu-list", name + "-creer");
       await page.locator("#toggle-map-search").click();
@@ -121,7 +119,6 @@ for (const [view, width, height] of [
       await page.locator("#close-offline-consultation-modal").click();
       expect(await layout(page)).toEqual(original);
     }
-    if (width === 390) await page.locator("#toggle-header-more").click();
     await page.getByRole("button", {name:/Se déconnecter$/}).click();
     await expect(page).toHaveURL(/\/$/,{timeout:20000});
     await expectLoginOnly(page);

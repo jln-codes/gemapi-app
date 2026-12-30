@@ -1,0 +1,552 @@
+const {isDeepStrictEqual}=require("node:util");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const {pathToFileURL} = require("node:url");
+const {createHash} = require("node:crypto");
+const {assetsOf,packageBundle,preserveCells} = require("../scripts/form-snapshots/comparator.cjs");
+
+test("actualisation ciblée : hors sélection et autres témoins préservés",()=>{
+  const base={family:"digues",id:"a",mode:"consultation",interface:"base",value:0};
+  const pwa={...base,interface:"pwa-portrait",value:false};
+  const other={...base,id:"b",value:null};
+  const baseline={one:base,two:pwa,three:other};
+  const filters={family:"digues",mode:"consultation",interface:"base",witness:"a"};
+  const current={...baseline,one:{...base,value:null}};
+  preserveCells(baseline,current,filters);
+  assert.throws(()=>preserveCells(baseline,{...current,two:{...pwa,value:null}},filters),/hors sélection/);
+  assert.throws(()=>preserveCells(baseline,{...current,three:undefined},filters),/hors sélection/);
+});
+
+test("dépôt de ressources : un chemin local vérifiable par empreinte",()=>{
+  const asset="assets/"+"a".repeat(64)+".png";
+  assert.deepEqual([...assetsOf({cell:[{reference:asset},{map:{src:asset}},null]})],[asset]);
+  assert.equal(assetsOf(["../"+asset,"https://example.net/"+asset]).size,0);
+});
+
+test("archive autonome : chemins des ressources conservés à l’extraction",t=>{
+  const root=fs.mkdtempSync(path.join(require("node:os").tmpdir(),"gemapi-maquettes-"));
+  const unpacked=path.join(root,"extraite");
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const asset="assets/"+"a".repeat(64)+".png";
+  fs.mkdirSync(path.join(root,"assets"));
+  for (const file of ["index.html","review.js","review.css","variants.js","variants.css","data.js",asset])
+    fs.writeFileSync(path.join(root,file),file);
+  packageBundle(root,[asset]);
+  require("node:child_process").execFileSync("python3",["-m","zipfile","-e",path.join(root,"comparateur.zip"),unpacked]);
+  assert.equal(fs.readFileSync(path.join(unpacked,asset),"utf8"),asset);
+});
+
+
+test("repérage synthétique : positions, lignes, centroïdes pondérés et collection",()=>{
+  const {summarizeCoordinates}=require("../scripts/form-snapshots/comparator/coordinates.cjs");
+  const proj4=require("../webapp/frontend/vendor/proj4/proj4.js");
+  const {projectedCRS}=require("../webapp/frontend/js/entity-geometry-draft.js");
+  for (const [srid,offset] of [[2154,[840000,6515000]],[3950,[1700000,9200000]]]) {
+    const ll=(x,y)=>proj4(projectedCRS[srid],"EPSG:4326",[offset[0]+x,offset[1]+y]);
+    const square=(x,y,size)=>[ll(x,y),ll(x+size,y),ll(x+size,y+size),ll(x,y+size),ll(x,y)];
+    const check=(geometry,labels,expected)=>{
+      const result=summarizeCoordinates({geometry,srid});
+      assert.deepEqual(result.map(row=>row.label),labels);
+      for (const [i,row] of result.entries()) {
+        assert.equal(row.crs,"EPSG:"+srid);
+        assert(row.xy.every((n,j)=>Math.abs(n-offset[j]-expected[i][j])<0.001),JSON.stringify(row));
+        const forward=proj4("EPSG:4326",projectedCRS[srid],row.lonlat);
+        assert(forward.every((n,j)=>Math.abs(n-row.xy[j])<0.001));
+      }
+    };
+    check({type:"Point",coordinates:ll(10,20)},["Position"],[[10,20]]);
+    check({type:"MultiPoint",coordinates:[ll(0,0),ll(30,60),ll(60,0)]},["Centroïde"],[[30,20]]);
+    check({type:"LineString",coordinates:[ll(0,0),ll(150,100),ll(20,30)]},["Début","Fin"],[[0,0],[20,30]]);
+    check({type:"MultiLineString",coordinates:[[ll(0,0),ll(10,20)],[ll(90,80),ll(50,60)]]},
+      ["Début","Fin"],[[0,0],[50,60]]);
+    // Un trou orienté comme l’enveloppe doit tout de même être soustrait.
+    check({type:"Polygon",coordinates:[square(0,0,100),square(0,0,20)]},
+      ["Centroïde"],[[(10000*50-400*10)/9600,(10000*50-400*10)/9600]]);
+    check({type:"MultiPolygon",coordinates:[[square(0,0,100)],[square(200,0,50).reverse()]]},
+      ["Centroïde"],[[(10000*50+2500*225)/12500,(10000*50+2500*25)/12500]]);
+    check({type:"GeometryCollection",geometries:[
+      {type:"Point",coordinates:ll(0,0)},
+      {type:"LineString",coordinates:[ll(100,50),ll(200,100)]},
+      {type:"GeometryCollection",geometries:[{type:"Polygon",coordinates:[square(300,100,100)]}]}
+    ]},["Centre"],[[200,100]]);
+  }
+  assert.deepEqual(summarizeCoordinates({geometry:{type:"Point",coordinates:[null,45]},srid:2154}),[]);
+  assert.deepEqual(summarizeCoordinates({geometry:null,srid:2154}),[]);
+  assert.deepEqual(summarizeCoordinates({geometry:{type:"Point",coordinates:[4,45]},srid:null}),
+    [{label:"Position",lonlat:[4,45],xy:null,crs:null}]);
+});
+
+// Les états vides doivent garder le même traitement B que les vraies sections,
+// tout en restant plus compacts. Contrôle calculé dans Chromium, sans PNG.
+async function checkEmptySections(frame,cell,variant) {
+  const title=cell.family+"/"+cell.interface+"/"+variant;
+  const styles=await frame.locator(".consultation .quiet-category").evaluateAll(sections=>sections.map(section=>{
+    const style=getComputedStyle(section);
+    const probe=document.createElement("span");
+    probe.style.backgroundColor="var(--tint)";
+    section.append(probe);
+    const tint=getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return {fill:style.backgroundColor,tint,radius:parseFloat(style.borderRadius),
+      border:parseFloat(style.borderTopWidth),top:parseFloat(style.paddingTop),bottom:parseFloat(style.paddingBottom)};
+  }));
+  for (const style of styles) {
+    if (variant==="b") {
+      assert.equal(style.fill,style.tint,title+" / fond de section vide");
+      assert(style.fill!=="rgba(0, 0, 0, 0)" && style.radius>0 && style.border>0,title);
+      assert(style.top>0 && style.top<13 && style.bottom>0 && style.bottom<13,title+" / compacité");
+    } else assert.equal(style.fill,"rgba(0, 0, 0, 0)",title+" / variante inchangée");
+  }
+}
+
+
+async function checkRelationSeparators(frame,cell,variant) {
+  const groups=await frame.locator(".consultation :is([data-section=enfants],[data-section=relations]) .entity-relation-group").evaluateAll(groups=>groups.map(group=>[...group.querySelectorAll(".entity-relation-row")].map(row=>parseFloat(getComputedStyle(row).borderBottomWidth))));
+  for (const widths of groups.filter(group=>group.length>1)) {
+    for (const width of widths.slice(0,-1)) {
+      if (variant==="b") assert.equal(width,0,cell.family+"/"+cell.interface+" / rattachements sans séparateur");
+      else assert(width>0,cell.family+"/"+cell.interface+" / séparateurs inchangés");
+    }
+  }
+}
+
+// Vérifier le PNG réel choisi, y compris les archives antérieures sans capture PWA.
+function expectedMap(manifest,cell) {
+  function maps(tree) {
+    if (!tree || typeof tree!=="object") return [];
+    return tree.map ? [tree.map] : (tree.children || []).flatMap(maps);
+  }
+  if (cell.interface==="carte") return null;
+  const own=maps(cell.source.tree)[0];
+  if (own) return {asset:own.src,origin:cell.interface};
+  if (!cell.interface.startsWith("pwa-") || !cell.source.detail.geometry) return null;
+  const base=manifest.cells[[cell.family,cell.id,cell.mode,"base"].join(":")]?.source;
+  if (!base || !isDeepStrictEqual(base.detail,cell.source.detail) ||
+      !isDeepStrictEqual(base.capabilities,cell.source.capabilities)) return null;
+  const image=maps(base.tree)[0];
+  return image ? {asset:image.src,origin:"base"} : null;
+}
+
+function coordinateText(summary) {
+  const format=(value,digits)=>value.toLocaleString("fr-FR",{minimumFractionDigits:digits,maximumFractionDigits:digits});
+  return summary.flatMap(row=>[row.label,...(row.xy ? [row.xy.map(n=>format(n,0)).join(" / ")] : []),
+    [format(row.lonlat[1],5),format(row.lonlat[0],5)].join(" / ")]);
+}
+
+async function checkGeography(frame,cell,variant,manifest) {
+  const title=cell.family+"/"+cell.interface+"/"+variant;
+  const expected=expectedMap(manifest,cell);
+  const image=frame.locator(".consultation .snapshot-map img");
+  assert.equal(await image.count(),expected ? 1 : 0,title+" / nombre d’aperçus");
+  if (expected) {
+    assert.equal(await image.getAttribute("src"),expected.asset,title+" / ressource IGN");
+    assert.equal(await image.locator("..").getAttribute("data-map-origin"),expected.origin,title+" / provenance");
+    assert(await image.isVisible(),title+" / aperçu visible sans ouvrir de volet");
+    if (cell.interface.startsWith("pwa-")) {
+      assert.equal(await frame.locator(".consultation .main-zone > :first-child .snapshot-map").count(),1,title+" / aperçu en haut");
+      const size=await image.boundingBox();
+      if (cell.interface==="pwa-paysage") assert(size.height<=140.5,title+" / hauteur paysage");
+    }
+  } else if (cell.interface.startsWith("pwa-") && cell.source.detail.geometry) {
+    assert.equal(await frame.locator(".map-unavailable").count(),1,title+" / indisponibilité explicite");
+  }
+  const key=[cell.family,cell.id,cell.mode,cell.interface].join(":");
+  const summary=manifest.coordinateSummaries[key];
+  const positions=frame.locator(".coordinate-readout [data-coordinate-label]");
+  const labels=summary.map(row=>row.label);
+  const expectedLabels={Point:["Position"],LineString:["Début","Fin"],MultiLineString:["Début","Fin"],
+    Polygon:["Centroïde"],MultiPolygon:["Centroïde"],MultiPoint:["Centroïde"],GeometryCollection:["Centre"]};
+  if (summary.length) assert.deepEqual(labels,expectedLabels[cell.source.detail.geometry.type],title);
+  assert(summary.length<=2,title+" / pas de liste de sommets");
+  assert.deepEqual(await positions.evaluateAll(rows=>rows.map(row=>row.textContent)),labels,title+" / positions");
+  if (summary.length) {
+    const expected=coordinateText(summary);
+    assert.deepEqual(await frame.locator(".coordinate-readout .pairs span").allTextContents(),expected,title+" / valeurs arrondies");
+    assert.equal(await frame.locator(".coordinate-readout .pairs strong").count(),summary[0].xy ? 3 : 2);
+    assert.equal(await frame.locator(".coordinate-readout[open]").count(),0,title+" / volet replié");
+  }
+  const compact=frame.locator(".consultation .coordinate-only");
+  if (await compact.count()) {
+    assert.equal(await compact.locator("details[open]").count(),0,title+" / coordonnées repliées");
+    assert.equal(await compact.locator("summary").textContent(),"Coordonnées",title);
+    if (variant==="b") {
+      const style=await compact.evaluate(el=>{
+        const css=getComputedStyle(el);
+        const probe=document.createElement("span");
+        probe.style.backgroundColor="var(--tint)";
+        el.append(probe);
+        const tint=getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return [css.backgroundColor,tint,parseFloat(css.borderRadius),parseFloat(css.paddingTop)];
+      });
+      assert.equal(style[0],style[1],title+" / fond des coordonnées");
+      assert(style[2]>0 && style[3]>0 && style[3]<8,title+" / volet compact");
+    }
+  }
+}
+
+const reportLabels=["Éditer un rapport","Fiche PDF","Catalogue des désordres…"];
+async function checkOperations(frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const labels=await frame.locator("[data-section=operations] button").allTextContents();
+  const rank=label=>label==="Transférer" ? 0 : label==="Reclasser" ? 1 :
+    reportLabels.includes(label) ? 3 : 2;
+  assert.deepEqual(labels.map(rank),labels.map(rank).sort((a,b)=>a-b),title+" / ordre des opérations");
+  const terrain=cell.interface.startsWith("pwa-");
+  const actual=cell.source.actions.some(action=>action.label==="Reclasser");
+  const prospective=terrain && !actual && !!cell.source.capabilities?.reclassement &&
+    cell.source.actions.some(action=>action.label==="Modifier") && !cell.source.detail.historique_partiel;
+  assert.equal(labels.filter(label=>label==="Reclasser").length,actual || prospective ? 1 : 0,title+" / reclassement");
+  assert.equal(await frame.locator('[data-proposal-command="reclassement"]').count(),prospective ? 1 : 0,title+" / provenance prospective");
+  if (terrain) assert(!labels.some(label=>reportLabels.includes(label)),title+" / aucun rapport terrain");
+}
+
+async function checkHeading(frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const path=frame.locator(".heading > :is(.heritage-path,.terrain-sheet__path)");
+  if (!await path.count()) return;
+  const breadcrumb=await path.boundingBox(),designation=await frame.locator(".heading h1").boundingBox();
+  assert(breadcrumb && designation && breadcrumb.y+breadcrumb.height<=designation.y+1,
+    title+" / fil d’Ariane et désignation sur des lignes distinctes");
+}
+
+async function checkValidation(frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const fields=cell.source.detail.champs;
+  const descriptors=[["valid","Validation de la fiche","À vérifier"],["valide","Validation du tracé","Géométrie à vérifier"]];
+  const expected=descriptors.filter(([key])=>Object.hasOwn(fields,key)).map(([key,label,alert])=>({
+    key,label,value:fields[key]===true ? "Validée" : fields[key]===false ? "À vérifier" : "Non renseignée",
+    alert:fields[key]===false ? alert : null,
+  }));
+  const technical=await frame.locator(".technical [data-validation-field]").evaluateAll(rows=>rows.map(row=>({
+    key:row.dataset.validationField,label:row.querySelector("dt,.entity-form__label").textContent,value:row.querySelector("dd,.entity-form__control").textContent
+  })));
+  assert.deepEqual(technical,expected.map(({key,label,value})=>({key,label,value})),title+" / validation technique");
+  const badges=await frame.locator(".heading .states .validation").allTextContents();
+  assert.deepEqual(badges,expected.flatMap(row=>row.alert ? [row.alert] : []),title+" / alertes explicites");
+  assert.equal(await frame.locator("[data-validation-field]:not(.technical [data-validation-field])").count(),0,title);
+  const characteristics=await frame.locator("[data-section=characteristics] dt").allTextContents();
+  assert(!characteristics.some(label=>["Validé","Validée","Valide","Validation de la fiche","Validation du tracé",
+    "Validation métier","Validation géométrique"].includes(label)),title+" / aucun doublon");
+  assert.equal(await frame.locator(".technical[open]").count(),0,title);
+}
+
+async function checkConsultation(page,frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  assert.equal(await frame.locator(".heading h1").textContent(),cell.source.witness.label,title);
+  const fields=cell.source.detail.champs;
+  if (Number.isFinite(fields.surface_m2)) {
+    const formatted=await page.evaluate(value=>area(value),fields.surface_m2);
+    assert((await frame.locator("[data-section=characteristics]").textContent()).includes(formatted),title);
+  }
+  const links=cell.source.relations.filter(row=>row.famille==="prestations" && !row.liens.includes("Parent direct"));
+  if (links.length) {
+    const ids=await frame.locator('[data-identity^="prestations:"]').evaluateAll(rows=>rows.map(row=>row.dataset.identity));
+    assert.deepEqual(ids.sort(),[...new Set(links.map(row=>"prestations:"+row.id))].sort(),title);
+  }
+  assert.equal(await frame.locator(".base-followup__carousel:not(:has(.base-followup__slide))").count(),0,title);
+  assert.equal(await frame.locator(".sheet-scroll > .technical[open]").count(),0,title);
+  const errors=await frame.evaluate(async root=>{
+    const issues=[];
+    const scroll=root.querySelector(".sheet-scroll");
+    // Chromium conserve des rectangles même pour le contenu masqué des details fermés.
+    const visible=element=>element.checkVisibility({visibilityProperty:true});
+    const rect=element=>element.getBoundingClientRect();
+    const areas=[root.querySelector("header"),scroll,root.querySelector("footer")].filter(Boolean);
+    for (const [i,area] of areas.entries()) {
+      if (i && rect(area).top<rect(areas[i-1]).bottom-1) issues.push("barres fixes");
+    }
+    const panels=[...root.querySelectorAll("details")];
+    const state=panels.map(el=>el.open);
+    const check=()=>{
+      if (scroll.scrollWidth>scroll.clientWidth+1) issues.push("débordement");
+      const buttons=[...root.querySelectorAll("button,summary")].filter(visible);
+      for (const [i,button] of buttons.entries()) {
+        const box=rect(button);
+        if (button.scrollWidth>button.clientWidth+1 || button.scrollHeight>button.clientHeight+1)
+          issues.push("commande coupée "+button.textContent);
+        if (root.matches(".mobile") && (box.width<44 || box.height<44)) issues.push("cible "+button.textContent);
+        if (button.textContent==="Modifier" && getComputedStyle(button).whiteSpace!=="nowrap" &&
+            box.height>2*parseFloat(getComputedStyle(button).lineHeight)+10) issues.push("Modifier");
+        for (const other of buttons.slice(i+1)) {
+          if (scroll.contains(button)!==scroll.contains(other)) continue;
+          const b=rect(other);
+          if (Math.min(box.right,b.right)-Math.max(box.left,b.left)>1 &&
+              Math.min(box.bottom,b.bottom)-Math.max(box.top,b.top)>1)
+            issues.push("chevauchement "+button.textContent+" / "+other.textContent);
+        }
+      }
+    };
+    check();
+    panels.forEach(el=>el.open=true);
+    check();
+    scroll.scrollTop=scroll.scrollHeight;
+    const last=[...scroll.querySelectorAll("summary,button")].filter(visible).at(-1);
+    if (last && rect(last).bottom>rect(scroll).bottom+1) issues.push("dernière commande");
+    panels.forEach((el,i)=>el.open=state[i]);
+    scroll.scrollTop=0;
+    for (const image of root.querySelectorAll("img[src]")) await image.decode();
+    return issues;
+  });
+  assert.deepEqual(errors,[],title);
+  for (const [key,photos] of Object.entries(cell.source.galleries)) {
+    if (!photos.length) continue;
+    const album=frame.locator(key==="direct" ? ".base-followup__carousel:not([data-gallery-for])" :
+      '[data-gallery-for="'+key+'"]');
+    assert.equal(await album.count(),1,title+" "+key);
+    for (let i=0;i<photos.length;i++) {
+      if (i) await album.locator('[aria-label="Photo suivante"]').evaluate(button=>button.click());
+      const photo=photos[i];
+      assert.equal(await album.getAttribute("data-active-photo"),photo.id,title);
+      if (photo.owner) assert.equal(await album.getAttribute("data-owner"),photo.owner.id,title);
+      if (photo.src) assert.equal(await album.locator(".base-followup__slide img").getAttribute("src"),photo.src);
+      if (photo.label) assert.equal(await album.locator("figcaption strong").textContent(),photo.label);
+    }
+    if (photos.length>1) await album.locator('[aria-label="Photo précédente"]').evaluate(button=>button.click());
+  }
+  const tabs=frame.locator(".base-followup__modes [aria-pressed]");
+  if (await tabs.count()) {
+    await tabs.first().click();
+    assert(await frame.locator(".base-followup__timeline").isVisible());
+    await tabs.last().click();
+    assert(await frame.locator(".base-followup__carousel:not([data-gallery-for])").isVisible());
+  }
+  const thumbnails=frame.locator(".terrain-sheet__photos button");
+  const pictures=cell.source.readings.history?.[0]?.photos || cell.source.detail.photos || [];
+  if (await thumbnails.count()>1) {
+    for(let i=1;i<pictures.length;i++) {
+      await thumbnails.nth(i).click();
+      assert.equal(await frame.locator(".terrain-photo").getAttribute("data-active-photo"),pictures[i].id,title);
+    }
+  }
+}
+
+// Vérifier les contenus réels des propositions compactes, sans référence PNG.
+// Les commandes réservées au bureau et la position des commandes de collecte
+// ne participent pas à la signature commune.
+async function compactSignature(page,frame,cell) {
+  const title=cell.family+"/"+cell.interface;
+  const expected=await page.evaluate(key=>compactReadings(reviewData.cells[key]),
+    [cell.family,cell.id,cell.mode,cell.interface].join(":"));
+  const galleries=await frame.locator(".compact-gallery").evaluateAll(async hosts=>{
+    const groups=[];
+    for (const host of hosts) {
+      const photos=[];
+      const capture=async()=>{
+        const image=host.querySelector(".compact-picture img");
+        if (image) {await image.decode();}
+        photos.push({id:host.dataset.activePhoto,owner:host.dataset.owner,
+          caption:host.querySelector(".compact-caption").textContent,available:!!image?.naturalWidth});
+      };
+      const tabs=[...host.querySelectorAll("[data-photo-id]")];
+      if (tabs.length) {
+        for (const tab of tabs) {tab.click();await capture();}
+        tabs[0].click();
+      } else {
+        const next=host.querySelector('[aria-label="Photo suivante"]');
+        await capture();
+        if (next) {
+          while (!next.disabled) {next.click();await capture();}
+          const prev=host.querySelector('[aria-label="Photo précédente"]');
+          while (!prev.disabled) prev.click();
+        }
+      }
+      groups.push({section:host.closest("[data-section]").dataset.section,photos});
+    }
+    return groups;
+  });
+  const expectedAlbums=Object.entries(expected.albums).filter(([,photos])=>photos.length);
+  if (expected.complete && expected.history[0]?.photos.length)
+    expectedAlbums.push(["observations",expected.history[0].photos]);
+  for (const [section,photos] of expectedAlbums) {
+    // Une ancienne extraction partielle de média peut garder son aperçu initial.
+    if (!photos.some(photo=>photo.src)) continue;
+    const gallery=galleries.find(group=>group.section===section);
+    assert(gallery,title+" / galerie "+section);
+    assert.deepEqual(gallery.photos.map(({id,owner})=>[id,owner]),
+      photos.map(photo=>[photo.id,photo.owner?.id || ""]),title);
+    for (const [index,photo] of photos.entries())
+      if (photo.src) assert(gallery.photos[index].available,title+" / "+photo.id);
+  }
+  const action=frame.locator('[data-proposal-command="history"]');
+  let history=null;
+  if (expected.complete && expected.history.length) {
+    assert.equal(await action.count(),1,title);
+    await action.evaluate(button=>button.click());
+    history=await page.locator("#demo-content").textContent();
+    for (const row of expected.history) assert(history.includes(row.label),title);
+    await page.keyboard.press("Escape");
+  }
+  const fields=await frame.locator("[data-section=characteristics] dt,.technical dt,.technical .entity-form__label")
+    .evaluateAll(rows=>rows.map(label=>[label.textContent.trim(),label.nextElementSibling?.textContent.trim()])
+      .sort((a,b)=>a[0].localeCompare(b[0])));
+  const association=await frame.getByRole("button",{name:"Associer",exact:true}).count();
+  if (cell.family==="prestations" && cell.source.capabilities?.edition &&
+      cell.source.actions.some(action=>action.label==="Modifier")) assert.equal(association,1,title);
+  const operations=(await frame.locator("[data-section=operations] button").allTextContents())
+    .map(label=>label.trim()).filter(label=>!reportLabels.includes(label)).sort();
+  return {fields,galleries,history,operations,association};
+}
+
+const output = process.env.GEMAPI_COMPARATOR_CHECK;
+test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:!output}, async ()=>{
+  const root=path.resolve(output);
+  const manifest=JSON.parse(fs.readFileSync(path.join(root,"data.js"),"utf8").slice("const reviewData = ".length,-2));
+  assert(Object.keys(manifest.cells).length>=2);
+  const {summarizeCoordinates}=require("../scripts/form-snapshots/comparator/coordinates.cjs");
+  for (const [key,cell] of Object.entries(manifest.cells)) if (cell.mode==="consultation") {
+    assert.deepEqual(manifest.coordinateSummaries[key],summarizeCoordinates(cell.source.detail),key);
+  }
+  assert(Object.values(manifest.cells).some(cell=>cell.interface==="base" &&
+    cell.source.relations.length && Object.values(cell.source.galleries).some(photos=>photos.some(photo=>photo.src))));
+  for (const resource of assetsOf(manifest)) {
+    const hash=createHash("sha256").update(fs.readFileSync(path.join(root,resource))).digest("hex");
+    assert.equal(hash,path.basename(resource).split(".")[0]);
+  }
+  const {chromium}=require("playwright");
+  const browser=await chromium.launch();
+  try {
+    const page=await browser.newPage({viewport:{width:1366,height:768}});
+    const errors=[];
+    page.on("pageerror",error=>errors.push(error.message));
+    page.on("requestfailed",request=>errors.push(request.url()));
+    await page.route(/https?:.*/,route=>{errors.push(route.request().url());return route.abort();});
+    await page.context().setOffline(true);
+    await page.goto(pathToFileURL(path.join(root,"index.html")).href);
+    const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
+    assert.deepEqual(await page.evaluate(()=>[validationStates({}),validationStates({valid:null,valide:true}),
+      validationStates({valid:false,valide:false}),validationStates({valid:true,valide:null})]),[
+      [],[{key:"valid",label:"Validation de la fiche",value:"Non renseignée",alert:null},
+        {key:"valide",label:"Validation du tracé",value:"Validée",alert:null}],
+      [{key:"valid",label:"Validation de la fiche",value:"À vérifier",alert:"À vérifier"},
+        {key:"valide",label:"Validation du tracé",value:"À vérifier",alert:"Géométrie à vérifier"}],
+      [{key:"valid",label:"Validation de la fiche",value:"Validée",alert:null},
+        {key:"valide",label:"Validation du tracé",value:"Non renseignée",alert:null}],
+    ]);
+    const visited=new Set();
+    const compactPairs=new Map();
+    assert.deepEqual(await page.evaluate(()=>[area(24005),area(2354),area(1000000),area(0.02)]),
+      ["2,40 ha","2 354 m²","1,00 km²","< 1 m²"]);
+    for (const cell of Object.values(manifest.cells)) {
+      await page.selectOption("#family",cell.family);
+      await page.selectOption("#mode",cell.mode);
+      await page.selectOption("#object",cell.id??"");
+      await page.selectOption("#interface",cell.interface);
+      if (cell.reference) {
+        assert.equal(await page.getAttribute("#reference","href"),cell.reference);
+        await page.locator("#reference").evaluate(async link=>{
+          const image=new Image();
+          image.src=link.href;
+          await image.decode();
+        });
+      }
+      const frame=page.locator(".frame");
+      if (!visited.has(cell.interface)) {
+        assert.equal(await page.inputValue("#layout"),"b");
+        visited.add(cell.interface);
+      }
+      await page.selectOption("#layout","b");
+      if (cell.interface==="base") {
+        await page.uncheck("#native");
+        assert(await page.locator(".compare-scroll").evaluate(el=>el.scrollWidth===el.clientWidth));
+        const fit=await frame.boundingBox();
+        assert(fit.width<1366 && fit.width>1200 && fit.height<768);
+        if (cell.mode==="consultation") await checkConsultation(page,frame,cell);
+        await page.check("#native");
+      }
+      const expected=cell.source.actions.flatMap((action,index)=>{
+        const localiser=["Localiser","Localiser sur la carte","Localiser les descendants","Localiser le rattachement"];
+        return cell.mode==="consultation" && ((cell.interface!=="base" && localiser.includes(action.label)) ||
+          (cell.interface.startsWith("pwa-") && reportLabels.includes(action.label))) ? [] : [index];
+      });
+      if (cell.mode==="consultation" && !["observations","prestations"].includes(cell.family))
+        assert(!cell.source.children.includes("photos"),cell.family);
+      const texts=[];
+      for(const variant of ["b","a","c"]){
+        await page.selectOption("#layout",variant);
+        assert.equal(await frame.count(),1);
+        const box=await frame.boundingBox();
+        const [width,height]=dimensions[cell.interface];
+        assert.equal(box.width,width);
+        if (height) assert.equal(box.height,height);
+        const scroll=frame.locator(".sheet-scroll");
+        assert(await scroll.evaluate(el=>el.scrollWidth<=el.clientWidth+1),cell.family+"/"+cell.interface);
+        if (cell.mode==="consultation") {
+          assert.equal(await frame.locator(".technical[open]").count(),0);
+          await checkEmptySections(frame,cell,variant);
+          await checkRelationSeparators(frame,cell,variant);
+          await checkGeography(frame,cell,variant,manifest);
+          await checkOperations(frame,cell);
+          await checkValidation(frame,cell);
+          await checkHeading(frame,cell);
+        }
+        texts.push(await frame.textContent());
+        const ids=await frame.locator("[data-source-command]").evaluateAll(nodes=>nodes.map(el=>
+          Number(el.getAttribute("data-source-command"))).sort((a,b)=>a-b));
+        assert.deepEqual(ids,expected,cell.family+"/"+cell.interface);
+        const maps=await frame.locator(".snapshot-map img").evaluateAll(async imgs=>{
+          await Promise.all(imgs.map(img=>img.decode()));
+          return imgs.map(img=>[img.naturalWidth,img.naturalHeight]);
+        });
+        for (const [width,height] of maps) {
+          assert(width>0 && height>0);
+          if (cell.mode==="consultation") assert(width/height>=1.75 && width/height<=2,cell.family+"/"+cell.interface);
+        }
+      }
+      assert.equal(new Set(texts).size,1,cell.family+"/"+cell.interface);
+      if (cell.mode==="consultation") {
+        await page.selectOption("#layout","b");
+        // Rouvrir la source pour vérifier la première photo indépendamment du mode ajusté.
+        await page.dispatchEvent("#object","change");
+        await checkConsultation(page,frame,cell);
+        if (["carte","pwa-portrait","pwa-paysage"].includes(cell.interface)) {
+          const key=[cell.family,cell.id,cell.mode].join(":");
+          const signature=await compactSignature(page,frame,cell);
+          // La parité ne se contrôle qu’entre lectures et capacités identiques.
+          const fingerprint=JSON.stringify([cell.source.detail,cell.source.capabilities,cell.source.relations]);
+          const previous=compactPairs.get(key);
+          if (previous?.fingerprint===fingerprint) assert.deepEqual(signature,previous.signature,key+" / parité "+cell.interface);
+          else compactPairs.set(key,{fingerprint,signature});
+        }
+        await page.locator("#dark").check();
+        await checkEmptySections(frame,cell,"b");
+        await checkRelationSeparators(frame,cell,"b");
+        await checkGeography(frame,cell,"b",manifest);
+        await checkOperations(frame,cell);
+        await checkValidation(frame,cell);
+        await checkHeading(frame,cell);
+        const panels=frame.locator("details:not([hidden])");
+        if (await panels.count()) await panels.last().evaluate(el=>el.open=true);
+        await page.selectOption("#layout","b");
+        await page.click("#metadata");
+        const note=JSON.parse(await page.textContent("#demo-content pre"));
+        assert.equal(note.revision,manifest.generation.revision);
+        const proposed=await frame.locator('[data-proposal-command="reclassement"]').count();
+        assert.equal(note.proposals[0].prospectiveCommands.filter(action=>action.role==="reclassement").length,proposed);
+        const map=expectedMap(manifest,cell);
+        assert.equal(note.proposals[0].mapOrigin,map?.origin);
+        assert.equal(note.proposals[0].mapAsset,map?.asset);
+        assert.equal(note.extraction,cell.generation.revision);
+        assert.equal(note.extractionDirty,cell.generation.dirty);
+        const box=await frame.boundingBox();
+        assert.deepEqual(note.proposals[0].effectiveSize,[box.width,Math.round(box.height)]);
+        assert.deepEqual([note.family,note.id,note.mode,note.interface,note.theme],
+          [cell.family,cell.id,cell.mode,cell.interface,"dark"]);
+        assert.deepEqual([note.width,note.height], [dimensions[cell.interface][0],dimensions[cell.interface][1]??null]);
+        assert.deepEqual(note.proposals.map(item=>item.variant),["b"]);
+        if (await panels.count()) assert(note.proposals[0].sections.at(-1).open);
+        await page.keyboard.press("Escape");
+        await page.locator("#dark").uncheck();
+      }
+      if (["carte","pwa-portrait"].includes(cell.interface)){
+        await page.selectOption("#layout","trio");
+        assert.equal(await frame.count(),3);
+      }
+    }
+    await page.setViewportSize({width:320,height:820});
+    assert(await page.locator(".compare-scroll").evaluate(el=>el.scrollWidth>el.clientWidth));
+    assert.deepEqual(errors,[]);
+  } finally {await browser.close();}
+});

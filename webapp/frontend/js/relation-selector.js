@@ -482,9 +482,62 @@
     });
   }
 
+  function optionPicker(input, {label, search, nearby, more, onOpen}) {
+    const doc = input.ownerDocument;
+    const details = doc.createElement("details");
+    details.className = "entity-relation-picker entity-disclosure";
+    details.dataset.relationPicker = "";
+    const summary = doc.createElement("summary");
+    const content = doc.createElement("div");
+    content.className = "entity-relation-picker__choices";
+    if (!input.multiple) input.size = 4;
+    input.before(details);
+    details.append(summary,content);
+    content.append(search);
+    if (nearby) content.append(nearby);
+    content.append(input,more);
+    const refresh = () => {
+      summary.textContent = input.value ? input.selectedOptions[0]?.textContent || "Sélectionner…" : "Sélectionner…";
+      summary.setAttribute("aria-label", label + " — " + summary.textContent);
+      summary.setAttribute("aria-disabled",String(input.matches(":disabled")));
+    };
+    const observer = new MutationObserver(refresh);
+    observer.observe(input,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["disabled"]});
+    const fieldset = input.closest("fieldset");
+    if (fieldset) observer.observe(fieldset,{attributes:true,attributeFilter:["disabled"]});
+    input.form?.addEventListener("change",refresh);
+    summary.addEventListener("click", event => {
+      if (input.matches(":disabled")) event.preventDefault();
+    });
+    details.addEventListener("toggle", () => {
+      refresh();
+      if (details.open && !input.matches(":disabled")) onOpen();
+    });
+    details.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !details.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      details.open = false;
+      summary.focus();
+    });
+    input.addEventListener("invalid", () => { details.open = true; });
+    const accept = () => {
+      if (!details.open || input.multiple) return;
+      details.open = false;
+      summary.focus();
+    };
+    input.addEventListener("change", event => { refresh(); if (!event.isTrusted) accept(); });
+    input.addEventListener("click", event => { if (event.target.tagName === "OPTION") accept(); });
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); accept(); }
+    });
+    search.addEventListener("input",event=>event.stopPropagation());
+    queueMicrotask(refresh);
+  }
+
   return {
     choices, fill, values, selectionState, loadSelected, loadDisorders,
     sameValues, relationChanged, assignChanged,
-    attachSearch, fillDisorders, detachSearch, selectedRows,
+    attachSearch, fillDisorders, detachSearch, selectedRows, optionPicker,
   };
 });

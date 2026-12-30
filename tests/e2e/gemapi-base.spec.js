@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 const {closeTestSession} = require("./fixtures/close-test-session");
 const {expectLoginOnly} = require("./fixtures/session-login");
 const {test,expect} = require("@playwright/test");
@@ -37,7 +38,7 @@ async function openBase(page,user) {
   await page.getByRole("button",{name:"Se connecter"}).click();
   await page.waitForURL(url => url.pathname === "/base");
   expect((await summary).status()).toBe(200);
-  await expect(page.locator("#family-statistics section")).toHaveCount(6,{timeout:15000});
+  await expect(page.locator("#family-statistics > section")).toHaveCount(8,{timeout:15000});
 }
 async function capture(page,name) {
   if (process.env.GEMAPI_BASE_CAPTURES) await page.screenshot({path:path.join(process.env.GEMAPI_BASE_CAPTURES,name+".png"),animations:"disabled"});
@@ -194,7 +195,9 @@ async function expectValidation(pane,key,value) {
   const technical = pane.locator("[data-section=technical]");
   const field = pane.locator(`[data-field="${key}"]`);
   await expect(field).toHaveCount(1);
-  await expect(technical.locator(`[data-field="${key}"]`)).toHaveText(value === null ? "Non renseigné" : value ? "Oui" : "Non");
+  await expect(technical.locator(`[data-field="${key}"]`)).toHaveText(key==="valide"
+    ? (value ? "Oui" : "Non") : (value === null ? "Non renseignée" : value ? "Validée" : "À vérifier"));
+  await expect(pane.locator(".base-detail__identity")).not.toContainText(/À vérifier|Géométrie à vérifier/);
 }
 async function expectChildForm(pane,child,parent) {
   const editor = pane.locator(".base-detail-editor");
@@ -261,7 +264,7 @@ test("Validation technique sur les fiches du catalogue de consultation",async({p
   });
   expect(summaries).toBe(0);
   await page.getByRole("button",{name:"Statistiques",exact:true}).click();
-  await expect(page.locator("#family-statistics section")).toHaveCount(6,{timeout:30000});
+  await expect(page.locator("#family-statistics > section")).toHaveCount(8,{timeout:30000});
   expect(summaries).toBe(1);
 });
 
@@ -275,6 +278,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   const timeline = page.locator("[data-section=suivi]");
   const cards = timeline.locator("[data-observation-id]");
   await expect(cards).toHaveCount(20);
+  await timeline.getByRole("button",{name:"Liste",exact:true}).click();
   await expect(cards.nth(0).locator("summary")).toContainText("21/12/2024");
   await expect(cards.nth(1).locator("summary")).toContainText("Suivi précédent");
   await expect(timeline.getByRole("button",{name:"Ajouter une observation"})).toHaveCount(0);
@@ -362,13 +366,14 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   page.on("request", r=>{const url=new URL(r.url()); if (/\/photos\/[^/]+\/content$/.test(url.pathname)) media.push(url.search);});
   await directFiche(page,"desordres",ficheId(810));
   const pane=page.locator("#data-entity-detail"), left=pane.locator(".base-detail__object"),
-    right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Carrousel",exact:true}),
-    observations=right.getByRole("button",{name:"Observations",exact:true}), cards=right.locator("[data-observation-id]"),
+    right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Photographies",exact:true}),
+    observations=right.getByRole("button",{name:"Liste",exact:true}), cards=right.locator("[data-observation-id]"),
     globalAlbum=right.locator("[data-section=suivi] .base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
     next=globalAlbum.getByRole("button",{name:"Photo suivante"}), previous=globalAlbum.getByRole("button",{name:"Photo précédente"});
-  await expect(left.locator("[data-section=technical]")).toHaveCount(1);
-  await expect(left.locator("[data-section=reports]")).toHaveCount(1);
+  await expect(pane.locator(".read-columns > [data-section=technical]")).toHaveCount(1);
+  await expect(left.locator("[data-action-zone=operations] [data-report]")).toHaveCount(1);
   await expect(left.locator("[data-field=designation]")).toHaveCount(0);
+  await observations.click();
   for (const card of [cards.nth(0),cards.nth(1)]) {
     await card.locator("summary").click();
     await expect(card.locator("figure")).toHaveCount(1);
@@ -378,16 +383,21 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await page.setViewportSize({width,height:900});
     await pane.locator(".base-detail__scroll").evaluate(e=>e.scrollTop=0);
     const l=await left.boundingBox(), r=await right.boundingBox();
-    expect(r.x).toBeGreaterThan(l.x+l.width-1);
-    expect(Math.abs(l.y-r.y)).toBeLessThan(2);
-    expect(l.width/(l.width+r.width)).toBeCloseTo(.45,1);
+    if (width > 720) {
+      expect(r.x).toBeGreaterThan(l.x+l.width-1);
+      expect(Math.abs(l.y-r.y)).toBeLessThan(2);
+      expect(l.width/(l.width+r.width)).toBeCloseTo(.45,1);
+    } else {
+      expect(r.x).toBeCloseTo(l.x,0);
+      expect(r.y).toBeGreaterThanOrEqual(l.y+l.height);
+    }
     const info=await cards.first().locator(".base-followup__observation-meta").boundingBox();
     const album=await cards.first().locator(".base-followup__album").boundingBox();
     expect(album.y).toBeGreaterThanOrEqual(info.y + info.height);
     expect(album.width).toBeCloseTo(info.width,0);
     expect(await pane.locator(".base-detail__scroll").evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
     const landscape = await checkPhoto(cards.first().locator("figure"),16/9);
-    expect(landscape.width).toBeGreaterThan(landscape.frameWidth * .95);
+    expect(landscape.width).toBeLessThanOrEqual(landscape.frameWidth + 1);
     await capture(page,"observations-"+width);
     await mode.click();
     await expect(slide.locator("img")).toBeVisible();
@@ -399,7 +409,10 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await pane.locator("#data-entity-detail-edit").click();
     await expect(left.locator("form")).toBeVisible();
     await expect(right.locator("details[open]")).toHaveCount(2);
-    expect((await right.boundingBox()).x).toBeCloseTo(r.x,0);
+    const [editorColumn, contextColumn] = await Promise.all([left.boundingBox(), right.boundingBox()]);
+    expect(contextColumn.x).toBeGreaterThanOrEqual(editorColumn.x + editorColumn.width);
+    expect(Math.abs(editorColumn.y - contextColumn.y)).toBeLessThan(2);
+    expect(editorColumn.width / (editorColumn.width + contextColumn.width)).toBeCloseTo(.45,1);
     await capture(page,"edition-objet-"+width);
     await left.getByRole("button",{name:"Annuler"}).click();
   }
@@ -429,6 +442,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await previous.click(); await expect(counter).toHaveText("20 / 22");
   expect(media.filter(s=>s==="")).toHaveLength(1);
   await directFiche(page,"milieux_naturels",ficheId(815));
+  await observations.click();
   await cards.first().locator("summary").click();
   await checkPhoto(cards.first().locator("figure"),9/16);
   await expect(cards.first().locator(".base-followup__navigation")).toBeHidden();
@@ -440,13 +454,14 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   await capture(page,"carrousel-date-observation-720");
   await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
   await directFiche(page,"milieux_naturels",ficheId(814));
-  await mode.click(); await expect(globalAlbum.getByText("Aucune photographie.")).toBeVisible();
+  await expect(mode).toBeHidden();
+  await expect(right.getByText("Aucune observation.")).toBeVisible();
   await expect(slide).toBeHidden();
   await expect(globalAlbum.locator(".base-followup__navigation")).toBeHidden();
   await capture(page,"carrousel-sans-photo");
   const photo=await page.evaluate(async()=> (await BaseAccess.json("/api/consultation/recherche?famille=photos&q=Vue%20du%20site")).items[0].id);
   await directFiche(page,"photos",photo);
-  await expect(left.locator(".heritage-path")).toBeVisible();
+  await expect(pane.locator(".heritage-path")).toBeVisible();
   await expect(right).toBeVisible();
   for (const width of [1280,720]) {
     await page.setViewportSize({width,height:900});
@@ -491,13 +506,13 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await expect(navigation.locator("[aria-live]")).toHaveText(`${index} / 2`);
     const frame = await checkPhoto(slide,ratio);
     expect(frame.frameWidth).toBeCloseTo(single.frameWidth,0);
-    expect(frame.frameHeight).toBeCloseTo(single.frameHeight,0);
+    expect(frame.height).toBeLessThanOrEqual(285);
     await expect(slide.locator("img")).toHaveCount(1);
     await capture(page,`observation-deux-photos-${orientation}`);
     await photoLink.click();
     await checkPhoto(individual,ratio);
-    await expect(left.locator("[data-section=technical] [data-field=valid]")).toHaveCount(1);
-    await expect(left.locator(".heritage-path")).toBeVisible();
+    await expect(pane.locator("[data-validation-field=valid]")).toContainText(/Validée|À vérifier|Non renseignée/);
+    await expect(pane.locator(".heritage-path")).toBeVisible();
     const columns = await Promise.all([left.boundingBox(),right.boundingBox()]);
     expect(columns[1].x).toBeGreaterThan(columns[0].x + columns[0].width - 1);
     await capture(page,`fiche-photo-${orientation}-consultation`);
@@ -569,14 +584,16 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await editor.getByRole("button",{name:"Enregistrer"}).click();
   const observation=pane.locator("[data-observation-id]").filter({hasText:"Observation créée dans Base"});
   await expect(technical).toHaveAttribute("open", "");
+  const list = pane.getByRole("button",{name:"Liste",exact:true});
+  if (await list.isVisible()) await list.click();
   await observation.locator("summary").click();
   await expect(observation.getByRole("button",{name:"Ajouter une photographie"})).toBeVisible();
   await expect(observation.getByRole("button",{name:"Modifier l’observation"})).toHaveCount(0);
   await observation.getByRole("button",{name:"Ouvrir l’observation"}).click();
   await expect(pane.getByRole("button",{name:"Fiche PDF"})).toHaveCount(0);
-  await expect(pane.locator("[data-field=valid]")).toHaveCount(1);
+  await expect(pane.locator("[data-validation-field=valid]")).toContainText(/Validée|À vérifier|Non renseignée/);
   await pane.getByRole("button",{name:"Modifier",exact:true}).click();
-  await editor.locator('[name="desordre_id"]').focus();
+  await openRelationPicker(editor.locator('[name="desordre_id"]'));
   await expect(editor.locator('.entity-form__field:has([name="desordre_id"])').getByRole("searchbox")).toBeVisible();
   await editor.locator('[name="commentaire"]').fill("Évolution modifiée dans Base");
   await editor.getByRole("button",{name:"Enregistrer"}).click();
@@ -621,6 +638,7 @@ test("Fiches de Base, substitution depuis un site et un album d’observation",a
   await page.setViewportSize({width:960,height:620});
   await directFiche(page,"desordres",ficheId(810));
   await technical.locator("summary").click();
+  await pane.getByRole("button",{name:"Liste",exact:true}).click();
   const cards = pane.locator("[data-observation-id]");
   const recent = cards.filter({hasText:"Suivi récent"});
   await recent.locator("summary").click();
@@ -691,7 +709,8 @@ test("Fiches de Base, création contextuelle pour chaque famille observable",asy
     id: observationId, famille: "observations", libelle: designation,
     champs: {famille_cible: "structures_constitutives", id_cible: structure.id},
   });
-  await expect(pane.locator("h1")).toHaveText(`Observations — ${designation}`);
+  await expect(pane.locator(".read-kind")).toHaveText("Observation");
+  await expect(pane.locator("h1")).toHaveText(designation);
 });
 
 test.describe("Fenêtre étroite",()=>{

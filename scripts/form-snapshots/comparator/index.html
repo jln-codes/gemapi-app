@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GEMAPI · Revue des fiches de Montagny</title>
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="variants.css">
+  <script defer src="data.js"></script>
+  <script defer src="variants.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <strong>GEMAPI</strong><h1>Revue des maquettes</h1>
+    <label class="theme"><input type="checkbox" id="dark"> Thème sombre</label>
+  </header>
+  <main>
+    <div class="filters">
+      <label>Famille<select id="family"></select></label>
+      <label>Objet témoin<select id="object"></select></label>
+      <label>Mode<select id="mode"></select></label>
+      <label>Interface<select id="interface"></select></label>
+      <label>Comparaison<select id="layout"></select></label>
+    </div>
+    <div class="reference">
+      <span id="dimensions"></span>
+      <label id="size-choice"><input type="checkbox" id="native"> Taille de référence</label>
+      <a id="reference" target="_blank" rel="noopener" hidden>Capture de l’application ↗</a>
+      <button id="metadata" type="button">Fiche de revue</button>
+    </div>
+    <p id="observations" role="status"></p>
+    <div class="compare-scroll" tabindex="0" role="region" aria-label="Comparaison des variantes">
+      <div class="compare" id="comparison"></div>
+    </div>
+    <p class="intro">Montagny · Maquettes de consultation en lecture seule. Les commandes de l’application sont simulées.</p>
+    <dialog id="demo-dialog">
+      <h2 id="demo-title"></h2><div id="demo-content"></div>
+      <form method="dialog"><button class="primary">Fermer</button></form>
+    </dialog>
+  </main>
+</body>
+</html>

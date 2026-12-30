@@ -28,7 +28,7 @@
         localisation:"Localisation",id:"Identifiant",urgence_recente:"Urgence actuelle",capture_le:"Acquisition du dessin",mode_geometrique:"Mode géométrique",origine_mesures:"Provenance du dessin"};
       for (const [name,value] of Object.entries(values)) {
         const validation = validationLabel(name,key);
-        if ((key === "desordres" && name === "urgence_recente") || (!validation && value == null) || value === "" || ["id_cible", "famille_cible"].includes(name) ||
+        if ((key === "desordres" && name === "urgence_recente") || (name.endsWith("_id") && value == null) || ["id_cible", "famille_cible"].includes(name) ||
             (value === data.libelle && ["designation","nom","libelle","digue_nom"].includes(name)) ||
             (name === "dernier_niveau_urgence_id" && values.urgence_recente) ||
             (name === "derniere_observation_id" && def.observationParent) ||

@@ -123,15 +123,15 @@
         msg => view.setStatus(msg, true));
       view.setSubject({objectName: state?.libelle || state?.champs.designation});
       if (returnTo && !mobile) view.setSectionNotice("identification", "Rattachement · " + (contextLabel || EntityFormView.familyLabel(returnTo.key)));
-      if (id && !api.local && !presentation) view.extensions.append(api.compareLink(key, id));
+      if (id && !api.local && !PwaGeolocation.isStandalone()) view.navigation.append(api.compareLink(key, id));
       view.element.dataset.family = key;
       view.form.addEventListener("input", changed);
       view.form.addEventListener("change", changed);
-      gallery = PhotoCollection.create(api, view.extensions, key, state, held, changed, {mobile});
+      gallery = PhotoCollection.create(api, view.media, key, state, held, changed, {mobile});
       let locationNotice;
       if (state && !api.local) {
         for (const slot of Object.keys(files)) {
-          const detach = api.button(
+          const detach = EntityFormView.command(document,"destructive",
             "Détacher " + (slot === "original" ? "l’original" : slot.replace("_", " ")),
             async () => {
               if (editor.dirty || editor.pending) {
@@ -150,11 +150,11 @@
               }
             },
           );
-          view.extensions.append(detach);
+          view.destructive.append(detach);
         }
       }
       if (state && api.capabilities.get(key)?.suppression && (!api.local || key === "troncons_virtuels")) {
-          const remove = api.button("Supprimer la fiche", async () => {
+          const remove = EntityFormView.command(document,"destructive","Supprimer la fiche", async () => {
               if (editor.dirty || editor.pending || !confirm("Supprimer définitivement cette fiche ?"))
                 return;
               editor.pending = true;
@@ -183,8 +183,7 @@
                 editor.pending = false;
               }
             });
-          if (presentation) remove.classList.add("terrain-sheet__destructive");
-          view.extensions.append(remove);
+          view.destructive.append(remove);
       }
       const observationOwnAllowed = () => {
         if (key !== "observations") return true;
@@ -202,7 +201,6 @@
           request: api.send,
           types,
           key,
-          button: api.button,
           original: () => key==="prestations" && state?.mode_geometrique!=="PROPRE" ? null : state?.champs[geom.name] || null,
           available: () => live() && !editor.pending && !editor.uncertain && observationOwnAllowed(),
           canErase: () => live() && !editor.pending && !editor.uncertain,
@@ -211,7 +209,7 @@
       follow = BusinessEditing.firstObservation({api,view,key,held,creationId,changed,live,observationSpec,
         geometryFactory:(child,field,srid,enabled) => MapGeometryEditor.create({
           map,panel,view:{...child,setStatus:view.setStatus},field,srid,request:api.send,types:[...new Set(field.types.map(t=>t.replace("Multi","")))],
-          key:"observations",button:api.button,original:()=>null,
+          key:"observations",original:()=>null,
           available:()=>live() && enabled() && !editor.pending && !editor.uncertain,changed,
         })});
       editor.hold = () => {
@@ -332,12 +330,12 @@
           if (boundaryProof?.parentId !== target()) boundaryProof = undefined;
         });
       }
-      const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.extensions,held,fixed,
+      const business = BusinessEditing.bind({api,key,spec,state,controls:view.controls,host:view.composition,held,fixed,
         changed,report:msg=>view.setStatus(msg,true),geometry:view.geometry?.block});
       if (geometryEditor && state && ["desordres","observations","prestations"].includes(key) &&
           !state.champs[geom.name] && state.geometry_effective && !state.champs.desordre_id &&
           (geom.types.includes(state.geometry_effective.type) || key === "prestations" && state.geometry_effective.type === "GeometryCollection")) {
-        view.extensions.append(api.button("Copier la géométrie héritée", () => {
+        view.operations.append(EntityFormView.command(document,"secondary","Copier la géométrie héritée", () => {
           if (!confirm("Créer un dessin propre indépendant à partir de la localisation actuelle ?")) return;
           business.ownGeometry();
           geometryEditor.copy(state.geometry_effective,{famille:key,id:state.id,geometry:state.geometry_effective});
@@ -452,7 +450,7 @@
           editor.pending = false;
           view.sync({ pending: false, conflict: e.status === 409, uncertain:editor.uncertain,retryUncertain:frozen });
           if (frozen) {gallery?.busy(true); follow?.busy(true); if (editor.compositeResult) view.save.textContent = "Reprendre les photographies";}
-          if (editor.compositeResult) editor.repair = follow?.repair(view.extensions,e) || gallery?.repair(view.extensions,e);
+          if (editor.compositeResult) editor.repair = follow?.repair(view.recovery,e) || gallery?.repair(view.recovery,e);
           view.setStatus(
             editor.compositeResult ? "Les fiches sont enregistrées. Les originaux restent à transmettre. " + e.message
               : uncertain

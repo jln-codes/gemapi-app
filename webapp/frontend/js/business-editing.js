@@ -69,6 +69,14 @@
       [row.debut_m,row.fin_m].map(x => EntityFormView.readMeasure("debut_m",x)).join(" – ")+" · "+
       EntityFormView.readMeasure("longueur_m",row.longueur_m ?? row.fin_m-row.debut_m)));
   }
+  // Une fiche localisable (par exemple une photo) n'est pas forcément
+  // une couche de la charte. Représenter alors sa géométrie sans symbole métier.
+  function previewLayer(feature, key = feature.properties?.famille) {
+    if (key && CartographicStyle.charter.families.some(family => family.id === key))
+      return MapLayerControls.businessLayer(L,key,feature,{interactive:false,labels:false});
+    return L.geoJSON(feature,{interactive:false,pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000",interactive:false}),
+      style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})});
+  }
   function previewShape(host, shape, {basemap = false, isCurrent = () => true} = {}) {
     if (!shape) return;
     const canvas = node("div");
@@ -78,15 +86,10 @@
     host.append(canvas);
     const map = L.map(canvas,{attributionControl:basemap,zoomControl:false,dragging:false,
       scrollWheelZoom:false,keyboard:false,doubleClickZoom:false,maxZoom:18});
+    if (basemap) map.attributionControl.setPrefix("Leaflet");
     LeafletLayerOrder.install(map);
     const features = shape.type === "FeatureCollection" ? shape.features : [shape];
-    const layer = L.featureGroup(features.map(feature => {
-      const key = feature.properties?.famille;
-      if (key && CartographicStyle.charter.families.some(family => family.id === key))
-        return MapLayerControls.businessLayer(L,key,feature,{interactive:false,labels:false});
-      return L.geoJSON(feature,{pointToLayer:(_,p)=>L.circleMarker(p,{radius:5,color:"#ad4000"}),
-        style:f=>({color:/Polygon/.test(f.geometry.type)?"#478b77":"#173e88",weight:3})});
-    })).addTo(map);
+    const layer = L.featureGroup(features.map(feature => previewLayer(feature))).addTo(map);
     let disposed = false;
     const fit = () => {
       if (!disposed && canvas.isConnected && canvas.clientWidth && layer.getBounds().isValid())
@@ -99,7 +102,7 @@
       const unavailable = () => {
         if (!disposed && isCurrent()) canvas.setAttribute("aria-label","Aperçu de la géométrie — fond indisponible");
       };
-      window.Basemap?.loadStrict("/basemap/plan-ign.json").then(tile => {
+      window.BasemapSelector.previewSource(window).then(url=>window.Basemap.loadStrict(url)).then(tile => {
         if (!disposed && isCurrent()) L.tileLayer(tile.url,tile.options).on("tileerror",unavailable).addTo(map);
       }).catch(unavailable);
     }
@@ -689,16 +692,13 @@
     });
     host.prepend(button,message);
   }
-  async function relations(host,api,key,id,navigate,refresh,transfer,followup = host) {
-    const actions = section(host);
-    actions.classList.add("business-relations","business-actions");
-    actions.setAttribute("role","group");
-    actions.setAttribute("aria-label","Réorganiser le patrimoine");
-    if (transfer) actions.append(transfer);
+  async function relations({related, operations, followup = related, readGeometry, setStatus, isCurrent = () => true},api,key,id,navigate,refresh,transfer) {
+    const doc = related.ownerDocument;
+    const operation = (label, run) => EntityFormView.command(doc,"secondary",label,run);
+    const insert = button => operations.insertBefore(button,operations.querySelector("[data-report]"));
+    if (transfer) insert(transfer);
     if (api.local || ![...targets(api),"prestations","digues",segments].includes(key)) return;
-    const block = section(host);
-    block.classList.add("business-relations");
-    recovery(block,api,key);
+    recovery(operations,api,key);
     const done = (family,identifier) => {
       window.InterPageBus?.publish("edition-validee",{famille:key,id});
       window.InterPageBus?.publish("edition-validee",{famille:family,id:identifier});
@@ -707,33 +707,47 @@
     };
     try {
       const spec = await api.loadForm(key,id);
-      if (!block.isConnected || api.local) return;
+      if (!related.isConnected || !isCurrent() || api.local) return;
+      function associate(group, family, identifier, label, contributes) {
+        const role=contributes ? "Contributeur" : "Informatif";
+        const identity=family+":"+identifier;
+        const existing=related.closest(".read-context").querySelector('[data-identity="'+identity+'"]');
+        if (existing) {
+          existing.append(Object.assign(doc.createElement("small"), {textContent:role}));
+          return;
+        }
+        const row=EntityFormView.relationRow(doc,label,()=>navigate(family,identifier),role);
+        row.dataset.association=identity;
+        group.append(row);
+      }
       const state = spec.objet;
       if (state.revision.startsWith("local:")) return;
       if (api.capabilities.get(key)?.reclassement && contextFor(api)==="bureau")
-        actions.append(api.button("Reclasser",()=>reclassify(api,key,id,done)));
+        insert(operation("Reclasser",()=>reclassify(api,key,id,done)));
       if (key==="digues" || key===segments) {
         const axis = key==="digues"?id:state.champs.digue_id;
         const rights = api.capabilities.get(segments);
         if (rights?.creation || rights?.edition || rights?.suppression)
-          block.append(api.button("Découpage de la digue",()=>divide(api,axis,done)));
-        if (key===segments && state.longueur_m!=null) intervals(block,[{...state.champs,longueur_m:state.longueur_m}]);
+          insert(operation("Découpage de la digue",()=>divide(api,axis,done)));
+        if (key===segments && state.longueur_m!=null) intervals(readGeometry,[{...state.champs,longueur_m:state.longueur_m}]);
       }
       if (key==="prestations") {
         for (const disorders of [false,true]) {
           const rows = spec.objets.filter(r=>(r.famille==="desordres")===disorders);
           if (!rows.length) continue;
-          const links = section(disorders && followup !== host ? followup : block,disorders?"Désordres associés":"Composants associés");
-          for (const r of rows) links.append(api.button([r.designation,family(r.famille),r.parent,
-            r.contribue_emprise?"Contributeur":"Informatif"].filter(Boolean).join(" · "),()=>navigate(r.famille,r.objet)));
+          const target = disorders ? followup : related;
+          const links = EntityFormView.relationGroup(doc,disorders?"Désordres associés":"Composants associés");
+          for (const r of rows) associate(links,r.famille,r.objet,
+            [r.designation,family(r.famille),r.parent].filter(Boolean).join(" · "),r.contribue_emprise);
+          if (links.querySelector("button")) target.append(links);
         }
       } else if (spec.associations?.length) {
         followup.hidden = false;
-        const links = section(followup,"Prestations associées");
-        for (const r of spec.associations) links.append(api.button(r.designation+" · "+
-          (r.contribue_emprise?"Contributeur":"Informatif"),()=>navigate("prestations",r.prestation_id)));
+        const links = EntityFormView.relationGroup(doc,"Prestations associées");
+        for (const r of spec.associations) associate(links,"prestations",r.prestation_id,r.designation,r.contribue_emprise);
+        if (links.querySelector("button")) followup.append(links);
       }
-    } catch(e) { if (block.isConnected) block.textContent = e.message; }
+    } catch(e) { if (isCurrent() && related.isConnected) setStatus(e.message, true); }
   }
-  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,children,firstObservationSpec,firstObservation};
+  window.BusinessEditing = {bind,relations,planned,contextFor,previewShape,previewLayer,children,firstObservationSpec,firstObservation};
 })();

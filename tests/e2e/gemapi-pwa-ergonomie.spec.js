@@ -10,17 +10,16 @@ test.beforeEach(async ({context, baseURL}) => {
   await context.route('**/*', route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
 });
 async function settings(page) {
-  await page.locator('#toggle-header-more').tap();
   await page.locator('#open-interface-settings').tap();
   await expect(page.locator('#interface-settings')).toBeVisible();
 }
 async function closeSettings(page) {
   await page.locator('#interface-settings .app-modal-close').tap();
-  await expect(page.locator('#toggle-header-more')).toBeFocused();
+  await expect(page.locator('#open-interface-settings')).toBeFocused();
 }
 async function measure(page) {
   const metrics = await page.evaluate(() => {
-    const names = ['toggle-create-menu','toggle-tools-menu','toggle-ai','toggle-map-search','network-status','toggle-header-more'];
+    const names = ['toggle-create-menu','open-field-terrain','toggle-map-search','network-status','open-interface-settings','session-account'];
     const header = document.querySelector('.app-header').getBoundingClientRect();
     const commands = names.map(id => {
       const {x,y,width,height,right,bottom} = document.getElementById(id).getBoundingClientRect();
@@ -109,12 +108,10 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await enterSession(page,'gestion');
   await expect(page.locator('#toggle-create-menu')).toBeEnabled({timeout:30000});
   await expect(page.locator('#toggle-map-search')).toBeEnabled();
-  await expect(page.locator('#toggle-ai')).toHaveAccessibleName('Mistral AI');
-  await expect(page.locator('#toggle-ai')).toHaveText('IA',{useInnerText:true});
-  await expect(page.locator('#toggle-ai img')).toHaveCount(0);
+  await expect(page.locator('#toggle-ai')).toBeHidden();
   await expect(page.locator('#toggle-integrations')).toBeHidden();
-  await expect(page.locator('#open-interface-settings')).toBeHidden();
-  await expect(page.locator('#session-account')).toBeHidden();
+  await expect(page.locator('#open-interface-settings')).toBeVisible();
+  await expect(page.locator('#session-account')).toBeVisible();
   for (const theme of ['light','dark']) {
     await settings(page);
     await page.locator('#interface-theme').selectOption(theme);
@@ -122,30 +119,20 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
     for (const [width,height] of [[320,640],[360,800],[390,844],[412,915],[844,390],[768,1024]]) {
       await page.setViewportSize({width,height});
       const measurements = await measure(page);
-      await expect(page.locator('#toggle-ai')).toHaveText(width<=700?'IA':'Mistral AI',{useInnerText:true});
       console.log(theme,width,height,JSON.stringify(measurements));
       if (width===320 || width===390 || width===844) await page.screenshot({path:info.outputPath(`pwa-${theme}-${width}.png`)});
     }
   }
   await page.setViewportSize({width:390,height:844});
-  const tools=page.locator('#toggle-tools-menu'), more=page.locator('#toggle-header-more');
+  const tools=page.getByRole('button',{name:'Terrain',exact:true});
   await tools.tap();
-  await expect(page.locator('#tools-menu-list button:visible')).toHaveText(['Dossier terrain']);
-  await page.screenshot({path:info.outputPath('outils.png')});
-  await more.tap();
+  await expect(page.locator('#offline-consultation-modal')).toBeVisible();
   await expect(page.locator('#tools-menu-list')).toBeHidden();
-  await expect(page.locator('#header-more-list')).toBeVisible();
-  await expect(page.locator('#header-more-list button')).toHaveCount(2);
+  await expect(page.locator('#toggle-header-more')).toHaveCount(0);
+  await page.locator('#close-offline-consultation-modal').tap();
+  await expect(tools).toBeFocused();
   await expect(page.locator('#session-account')).toHaveAccessibleName(/Se déconnecter$/);
-  await page.screenshot({path:info.outputPath('menu-secondaire.png')});
-  await page.locator('#session-account').focus();
-  await page.keyboard.press('Escape');
-  await expect(more).toBeFocused();
-  await expect(page.locator('#header-more-list')).toBeHidden();
-  await more.press('Enter');
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#open-interface-settings')).toBeFocused();
-  await page.keyboard.press('Enter');
+  await page.locator('#open-interface-settings').press('Enter');
   const dialog=page.locator('#interface-settings');
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('#open-lidar-management')).toBeHidden();
@@ -156,19 +143,13 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await page.screenshot({path:info.outputPath('parametres-gps.png')});
   await dialog.getByRole('button',{name:'Enregistrer',exact:true}).tap();
   await expect(dialog).toBeHidden();
-  await expect(more).toBeFocused();
+  await expect(page.locator('#open-interface-settings')).toBeFocused();
   await settings(page);
   await expect(dialog.locator('#pwa-distance-meters')).toHaveValue('12');
   await expect(dialog.locator('#pwa-interval-seconds')).toHaveValue('8');
   await expect(dialog.locator('#pwa-show-waze-button')).not.toBeChecked();
   await closeSettings(page);
-  await page.locator('#toggle-ai').tap();
-  await expect(page.locator('#ai-panel')).toBeVisible();
-  await page.locator('#ai-message').fill('Nombre de digues ?');
-  await page.locator('#ai-send').tap();
-  await expect(page.locator('#ai-panel')).toContainText('Réponse fictive de qualification.');
-  expect(prompts).toBe(1);
-  await page.locator('#close-ai').tap();
+  expect(prompts).toBe(0);
   await findDisorder(page);
   const detail=page.locator('#map-read-detail');
   await expect(detail.getByRole('button',{name:/Fiche PDF|Catalogue des désordres|Éditer un rapport/})).toHaveCount(0);
@@ -180,7 +161,7 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await context.setOffline(true);
   await expect(page.locator('#network-status')).toHaveAttribute('data-network-status','offline');
   await expect(page.locator('#session-account')).toHaveAttribute('title','Se connecter');
-  await expect(page.locator('#toggle-ai')).toBeDisabled();
+  await expect(page.locator('#toggle-ai')).toBeHidden();
   await expect(page.locator('#field-state')).toContainText('Hors connexion');
   await searchNaturalEnvironments(page,false);
   await findDisorder(page);
@@ -197,44 +178,29 @@ test('Navigation terrain, dimensions, GPS, dossier et reconnexion',async ({page,
   await expect(detail).toContainText('Témoin PWA ergonomie',{timeout:30000});
   await detail.getByRole('button',{name:'Retour',exact:true}).tap();
   await tools.tap();
-  await page.getByRole('menuitem',{name:'Dossier terrain'}).tap();
   await expect(page.locator('[data-count=pending]')).toHaveText('1');
   await page.locator('#offline-operations').scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath('dossier-terrain-hors-ligne.png')});
   await context.setOffline(false);
   await expect(page.locator('#session-account')).toHaveAttribute('title','Se déconnecter',{timeout:30000});
   await expect(page.locator('[data-count=synced]')).toHaveText('1',{timeout:60000});
-  await expect(page.locator('#toggle-ai')).toBeEnabled();
+  await expect(page.locator('#toggle-ai')).toBeHidden();
   await page.screenshot({path:info.outputPath('dossier-terrain-synchronise.png')});
   await page.locator('#close-offline-consultation-modal').tap();
   await expect(tools).toBeFocused();
   await expect(detail).toBeHidden();
   await searchNaturalEnvironments(page,true);
   await findDisorder(page);
-  await page.unroute('**/api/ai/chat');
-  await page.route('**/api/ai/chat',route=>route.fulfill({status:503,json:{detail:'L’assistant IA n’est pas configuré sur le serveur.'}}));
-  await expect(page.locator('#toggle-ai')).toBeHidden();
   await detail.getByRole('button',{name:'Retour',exact:true}).tap();
-  await page.locator('#toggle-ai').tap();
-  await expect(detail).toBeHidden();
-  await expect(page.locator('#field-state')).toBeVisible();
-  await page.locator('#ai-message').fill('Nombre de digues ?');
-  await page.locator('#ai-send').tap();
-  await expect(page.locator('#toggle-ai')).toBeDisabled();
-  await expect(page.locator('#toggle-ai')).toHaveAttribute('title',/non configuré/);
-  await page.locator('#close-ai').tap();
-  await expect(detail).toBeHidden();
-  await findDisorder(page);
-  await detail.getByRole('button',{name:'Retour',exact:true}).tap();
-  await more.tap(); await page.locator('#session-account').tap();
+  await page.locator('#session-account').tap();
   await expectLoginOnly(page);
   await enterSession(page,'lecteur');
   await expect(page.locator('#toggle-map-search')).toBeEnabled({timeout:30000});
   await expect(page.locator('#toggle-create-menu')).toBeDisabled();
   await tools.tap();
-  await expect(page.locator('#tools-menu-list button:visible')).toHaveText(['Dossier terrain']);
-  await tools.tap();
-  await more.tap(); await page.locator('#session-account').tap();
+  await expect(page.locator('#offline-consultation-modal')).toBeVisible();
+  await page.locator('#close-offline-consultation-modal').tap();
+  await page.locator('#session-account').tap();
   await expectLoginOnly(page);
 });
 
@@ -337,9 +303,7 @@ for (const standalone of [true,false]) {
       expect(acquisitions).toBe(0);
       await page.locator('#close-map-legend').tap();
       await page.locator('#toggle-heritage').tap();
-      await page.locator('#toggle-ai').tap();
-      await expect(page.locator('#ai-panel')).toBeVisible();
-      await page.locator('#close-ai').tap();
+      await expect(page.locator('#toggle-ai')).toBeHidden();
       await expect(heritage).toBeVisible();
       await page.locator('#close-heritage').tap();
     }

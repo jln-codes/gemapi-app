@@ -67,6 +67,9 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 
 ## Conception et qualification
 
+- Tout chantier touchant une fiche de consultation, de création ou d’édition doit lire et respecter le [contrat de factorisation des fiches métier](webapp/README.md#contrat-de-factorisation-des-fiches-métier). Réutiliser et, si nécessaire, étendre les composants, emplacements et styles communs. Tout gabarit concurrent ou dérogation importante doit être justifié et soumis à arbitrage avant implémentation. Corriger les défauts de présentation à la source. Maintenir les contrôles structurels et Playwright, les compléter pour toute nouvelle capacité et corriger les régressions avant livraison.
+- Préserver les comparaisons Playwright des fiches métier et leurs références approuvées. Soumettre toute nouvelle référence ou modification de référence graphique à validation humaine avant adoption. Interdire la régénération automatique des références pour faire passer la CI. Conserver les preuves de différences du workflow en échec.
+
 - Avant de développer un outil technique, consulter le [catalogue des scripts](scripts/README.md). Réutiliser et adapter les scripts existants en priorité. Conserver les scripts réutilisables dans `scripts/` et actualiser le catalogue à chaque ajout, suppression ou modification significative.
 
 - Suivre l’ordre et les critères des chantiers autorisés dans [ROADMAP.md](ROADMAP.md), seule feuille de route du dépôt. Reprendre les mécanismes existants, adapter les dépendances techniques et différer les règles métier en attente de décision.
@@ -80,3 +83,119 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 - Les tests et constructions s’exécutent dans le dépôt principal et sur des ressources jetables identifiées. Aucun test sur base permanente. Avant le SQL final, utiliser uniquement des entrées techniques synthétiques bornées. Au jalon de qualification finale, reconstruire schéma et démo depuis le clone, tester API, UI sur navigateur, stockage et exploitation avec des rôles restreints ; pendant le lot, anticiper uniquement les vérifications nécessaires aux changements concernés. Distinguer tests simulés, tests intégrés et recette matérielle.
 - Codex peut, dans un lot autorisé, choisir l’ordre interne des modifications, raccorder les composants, adapter le packaging et les tests, diagnostiquer et corriger les régressions techniques. Limiter les changements au périmètre convenu, vérifier l’état Git final et fournir un bilan consolidé et succinct par lot ou jalon : changements, preuves utiles, essais réellement exécutés, anomalies restantes et décisions attendues. Signaler le périmètre non qualifié sans multiplier les explorations ; ne pas créer de nouveaux comptes rendus versionnés ni répéter les rapports existants.
 - Demander une décision pour une règle métier ou un choix d’architecture ouverts, la suppression d’une fonction non exclue, un changement du modèle ou du branding, un écart de licence, une action destructive, un accès à une base permanente ou une publication. Suspendre la partie concernée et avancer sur les travaux indépendants autorisés. Un accord sur cette feuille de route ne vaut pas autorisation de pousser, déployer, traiter des données réelles ou engager le chantier suivant.
+
+
+### Composition graphique et validation humaine
+
+Le [contrat de composition graphique](webapp/README.md#contrat-de-composition-graphique)
+fait autorité et complète obligatoirement la factorisation historique.
+Respecter la composition responsive commune et la variante B validée des consultations
+dans Base, Carte et la PWA. Utiliser uniquement les données et capacités réelles
+de Montagny pour les propositions. La direction retenue ne dispense pas de la
+validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
+n’autorise aucune refonte graphique implicite.
+
+- **Cohérence des sections de consultation (variante B).** Toute section métier
+  affichée garde son fond légèrement teinté, même si sa liste ou son suivi est
+  vide. Réduire les espacements verticaux de la section vide et conserver le
+  libellé d’absence et les créations contextuelles autorisées. Le remplissage
+  d’une section ne change pas son traitement graphique. Appliquer cette règle
+  à toutes les familles et interfaces, sans ajouter de section inapplicable ni
+  de cadre autour d’une commande isolée. Vérifier les états vides et renseignés
+  en clair et sombre dans le comparateur puis lors de l’implémentation.
+  Dans les listes de rattachements et de relations, distinguer les familles
+  par leurs intitulés et leurs espacements, sans séparateur horizontal entre
+  les objets d’une même famille.
+
+- **Mise en œuvre des maquettes validées.** Reprendre leurs règles HTML et CSS
+  dans les composants communs lorsqu’elles s’appliquent à l’interface réelle.
+  Justifier les adaptations et vérifier visuellement la fidélité et la compacité
+  aux largeurs utiles, en clair et sombre, en complément des tests. Mutualiser
+  les en-têtes de section, galeries, listes progressives et volets techniques
+  selon le [contrat de composition graphique](webapp/README.md#contrat-de-composition-graphique).
+
+- **Localisation des consultations.** Garder l’encart cartographique visible
+  dans Base et le réintroduire en haut de la PWA portrait et paysage, dont la
+  fiche plein écran masque la carte. Adapter sa hauteur sans recadrage coupé ni
+  commande Localiser redondante. Dans Carte Desktop, la carte principale reste
+  visible : ne pas ajouter d’encart. Présenter les coordonnées seules en B
+  dans un bloc teinté compact et replié par défaut ; les joindre à la carte
+  ou au repérage métier lorsque celui-ci existe. Ne créer ni section vide ni
+  titre redondant. Le comparateur privilégie l’aperçu IGN extrait de l’interface
+  ou celui de Base du même témoin et de la même lecture, avec provenance ; dans
+  l’application, garder le fond cartographique paramétré. Ne jamais présenter
+  un aperçu réutilisé comme une nouvelle capture.
+  Les coordonnées en consultation sont des positions de repérage, jamais
+  l’inventaire des sommets ou des composantes : Point = Position ; Ligne et
+  MultiLigne = Début/Fin (première et dernière extrémités dans l’ordre stocké,
+  sans supposer de sens hydraulique) ; Polygone et MultiPolygone = centroïde
+  global pondéré par les aires, trous déduits ; MultiPoint = centroïde global ;
+  collection mixte = centre de l’emprise globale. Calculer dans le SCR métier
+  lorsqu’il est disponible, à partir de la géométrie réelle effective, et
+  projeter en WGS84. Arrondir X/Y au mètre, Lat/Lon à cinq décimales, indiquer
+  chaque SCR une seule fois ; ne pas inventer de coordonnées. Appliquer aux
+  quatre interfaces, indépendamment de l’encart cartographique. La règle ne
+  concerne pas les sommets de saisie ni les données géométriques stockées.
+
+- **Identité de la fiche.** Le fil d’Ariane des ascendants et la désignation
+  sont sur des lignes distinctes dans toutes les interfaces, notamment PWA
+  paysage. Le titre reste lisible et ne partage pas la ligne du fil d’Ariane,
+  même si les deux textes sont courts. Les alertes peuvent accompagner le
+  titre, sans réduire les cibles tactiles ni tronquer les ascendants.
+
+- **Validation en consultation.** Dans les quatre interfaces, présenter
+  `valid` exclusivement dans Informations techniques, repliée par défaut.
+  Pour les cours d’eau, y présenter aussi `valide`, indicateur de sens
+  d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
+  inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
+
+- **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
+  partagent les mêmes contenus métier, relations, historiques et galeries,
+  y compris la dernière observation et les métadonnées des photographies.
+  Les mêmes opérations métier accessibles aux mêmes droits et au même état
+  de l’objet doivent être proposées, dont Associer sur une prestation
+  modifiable. Disposer les opérations dans l’ordre Transférer, Reclasser,
+  autres opérations métier, puis Éditer un rapport (ou PDF). Les rapports
+  restent réservés à Base et Carte Desktop. L’arbitrage prospectif réintègre
+  Reclasser sur PWA pour les familles et droits compatibles, comme Transférer :
+  commencer par les fiches connectées, avec les protections métier intactes.
+  Le comparateur identifie le reclassement terrain comme prospectif tant que
+  l’API l’interdit ; ne pas contourner le contexte terrain. La disponibilité
+  du transfert hors connexion ne signifie pas que le reclassement différé est
+  qualifié : le cadrer séparément avant toute mutation. Seuls le contexte
+  cartographique, la navigation, la collecte propre au terminal,
+  les droits, la disponibilité hors connexion et les opérations explicitement
+  réservées au bureau ou au terrain justifient un écart. Documenter ces écarts.
+  Vérifier la parité sur les mêmes témoins dans les tests du comparateur,
+  puis dans Playwright lors de l’implémentation, sans nouvelles références
+  PNG systématiques. La PWA paysage adapte cette composition aux colonnes.
+
+1. **Correction mineure** (marge, alignement, libellé, retour à une présentation approuvée). Corriger directement et cibler les contrôles ou captures utiles. Aucune nouvelle maquette obligatoire ni régénération exhaustive.
+2. **Évolution significative** (disposition, hiérarchie, commandes, sections). Générer une ou plusieurs propositions ciblées sur Montagny avec le comparateur. Obtenir la validation humaine explicite avant de modifier les composants applicatifs communs. Implémenter la proposition retenue, comparer les captures du catalogue aux témoins approuvés et adapter les contrôles de non-régression.
+3. **Refonte transversale majeure**. Soumettre au préalable des témoins représentatifs dans le comparateur. Après validation humaine, réaliser l’implémentation factorisée, produire le catalogue exhaustif des familles concernées, comparer les témoins approuvés, adapter Playwright et obtenir une validation graphique finale.
+
+Réutiliser les commandes ciblées et `--update`. Préserver le hors sélection
+et limiter les variantes aux choix à instruire. Conserver la CI habituelle.
+Une CI verte ne vaut pas validation graphique humaine. Limiter les références
+Playwright aux cas représentatifs approuvés et interdire leur régénération
+automatique pour masquer une régression.
+
+### Catalogue de recette graphique
+
+- Générateur [scripts/form-snapshots/catalogue.cjs](scripts/form-snapshots/catalogue.cjs), lanceur jetable [scripts/form-snapshots/montagny.py](scripts/form-snapshots/montagny.py), configuration [scripts/form-snapshots/catalogue.config.cjs](scripts/form-snapshots/catalogue.config.cjs) et [documentation d’utilisation dans scripts/README.md](scripts/README.md#catalogue-graphique-à-la-demande).
+- Réserver la génération exhaustive à la recette générale. Depuis la racine du dépôt, lancer `.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires`.
+- Lors d’un chantier ergonomique, régénérer uniquement les fiches affectées et préserver les captures hors sélection. Par exemple, lancer `.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires --update --family desordres --mode edition --interface pwa-paysage`. Le manifeste doit conserver la provenance Git de chaque capture.
+- Pour revoir un mode à partir de captures existantes, utiliser `scripts/form-snapshots/indexer.py` avec `--catalogue --catalogue-mode consultation` (ou `creation` / `edition`). Présenter l’intégrale en priorité, avec la vue écran comme référence secondaire ou comme repli lorsqu’aucune intégrale n’est disponible.
+- Maintenir une référence par configuration dans le catalogue courant. Remplacer la capture après validation des nouvelles images, de la couverture et des liens. Conserver la dernière intégrale valide, ou la vue écran si aucune intégrale n’est disponible. En cas d’échec, garder la référence précédente avec sa date et son SHA Git. Une mise à jour ciblée préserve les références hors sélection. Si un historique est nécessaire, utiliser un dossier d’audit distinct identifié par le chantier et la révision Git.
+- Le catalogue sert à la validation graphique humaine. Conserver intégralement ses PNG, planches, manifestes et archives dans `audits/`, hors Git. Les références de non-régression Playwright restent un jeu distinct de cas représentatifs approuvés et versionnés.
+
+
+Avant implémentation, figer les références approuvées avec leur identité et
+leur révision dans une campagne distincte. Ne jamais les réextraire depuis
+l’application modifiée. Le [catalogue](scripts/README.md#comparaison-des-consultations) associe uniquement les témoins correspondants.
+
+### Comparateur de maquettes prospectives
+
+- Lors d’un chantier ergonomique, réutiliser le [comparateur `scripts/form-snapshots/comparator.cjs`](scripts/form-snapshots/comparator.cjs), son [lanceur `scripts/form-snapshots/montagny.py`](scripts/form-snapshots/montagny.py) avec `--comparator` et sa [configuration `scripts/form-snapshots/comparator.config.cjs`](scripts/form-snapshots/comparator.config.cjs). Suivre les [commandes et contrôles dans `scripts/README.md`](scripts/README.md#comparateur-de-maquettes-prospectives).
+- Alimenter les variantes par extraction automatique et en lecture seule des véritables fiches fictives de Montagny. Utiliser les services, descripteurs et registres de l’application et ses permissions effectives dans chaque interface. Interdire les profils métier rédigés manuellement et la création de données, commandes ou relations fictives pour les maquettes. Partager une même source entre variantes et identifier les transformations demandées par l’arbitrage.
+- Régénérer uniquement les maquettes concernées. Préserver les sources, ressources et provenances hors sélection. Conserver les productions sous `audits/`. Le comparateur prospectif, le catalogue de l’interface existante et les références approuvées de non-régression Playwright répondent à trois usages distincts.

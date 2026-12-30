@@ -68,17 +68,301 @@ Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/fo
 | `form-snapshots/inventaire.cjs` | `--url`, `--output`, `--width`, `--height` et, pour cibler une famille, `--family prestations`. Lit les capacités du modèle PostgreSQL actif et examine les créations permises et l’édition d’un objet représentatif, archives comprises. Produit les PNG, `inventaire.json` et `index.html`. Renvoie un échec en cas d’anomalie de couverture ou de requête interdite. |
 | `form-snapshots/probe.cjs` | `node scripts/form-snapshots/probe.cjs --url http://127.0.0.1:8081`. Ouvre puis ferme une session de démonstration et affiche en JSON les capacités de création et d’édition du compte. Accepte aussi les dimensions de fenêtre. |
 | `form-snapshots/indexer.py` | `python3 scripts/form-snapshots/indexer.py audits/formulaires-revue`. Relit le manifeste et les PNG, vérifie leurs dimensions, régénère uniquement l’index HTML de la campagne. Requiert Pillow. |
-| `form-snapshots/session.cjs` | Module partagé. Analyse les options, crée la destination, ouvre Chromium avec le Service Worker bloqué. Restreint les requêtes à l’origine et aux méthodes de lecture, avec exception pour les POST de session. |
+| `form-snapshots/session.cjs` | Module partagé. Analyse les options, crée la destination, ouvre Chromium avec le Service Worker bloqué. Restreint les requêtes à l’origine et aux méthodes de lecture, avec exception pour les POST de session et le calcul des statistiques Base en lecture seule. |
 | `form-snapshots/coverage.cjs` | Module Playwright appelé par l’inventaire. Observe les zones imbriquées, y compris le texte multiligne et les listes visibles sur plusieurs lignes, puis les champs et sections, relève leur couverture et produit les vues successives et le PNG intégral à largeur native. Restaure les sections, styles, défilements et la fenêtre après chaque formulaire. |
 
 Les images et le manifeste reflètent les données visibles par le compte de démonstration. La capture n’enregistre aucun formulaire. Pour un mode indisponible ou une famille sans objet d’exemple, consulter la note correspondante dans l’index.
 
+
+### Catalogue graphique à la demande
+
+Depuis la racine du dépôt, utiliser le lanceur [montagny.py](form-snapshots/montagny.py)
+avec l’environnement Python de développement et les prérequis locaux des tests
+intégrés (PostgreSQL/PostGIS, dépendances de la webapp, Node et Chromium Playwright).
+Le lanceur prépare Montagny dans une base jetable, démarre la webapp sur un port
+de boucle locale et libère ces ressources à la fin. Il appelle le générateur
+[catalogue.cjs](form-snapshots/catalogue.cjs), configuré par
+[catalogue.config.cjs](form-snapshots/catalogue.config.cjs). Le navigateur ouvre
+les fiches sans enregistrer les formulaires. Installer la locale Linux
+`fr_FR.UTF-8` pour garantir les contrôles natifs en français.
+
+Pour les aperçus cartographiques, le navigateur éphémère privilégie
+PLANIGNV2 raster. La démonstration autonome lance seulement la webapp.
+Indiquer le service cartographique de recette déjà démarré sur la boucle
+locale, par exemple avec `--basemap-url http://127.0.0.1:8788`. En appel
+direct, le générateur utilise le service de la même origine si aucun
+`--basemap-url` n’est fourni. Ce choix se limite à la session de capture.
+
+Le catalogue attend un conteneur Leaflet dimensionné, les géométries visibles
+et les tuiles raster chargées et stabilisées avant l’aperçu et avant la vue
+intégrale. Un rendu indisponible est signalé dans l’index et le manifeste.
+En mise à jour, les PNG précédents de la déclinaison en échec sont conservés.
+Les réglages des références Playwright sont indépendants.
+
+
+Pour une recette générale, générer le catalogue complet, puis ouvrir son
+`index.html`. Les déclinaisons applicables apparaissent côte à côte et chaque
+famille conserve ses témoins communs. Les PNG s’ouvrent à leur taille originale.
+Chaque configuration du catalogue courant utilise une référence. La dernière
+capture intégrale valide est prioritaire. La vue écran sert de référence
+seulement en l’absence d’intégrale. Un ancien manifeste peut encore mentionner
+les deux vues jusqu’au remplacement de la configuration concernée.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires
+```
+
+Combiner les filtres `--family`, `--mode` et `--interface` pour une
+génération ciblée. Ajouter `--update` pour corriger les captures correspondantes
+dans une campagne existante en préservant les témoins et les PNG hors sélection.
+L’index général et les planches par mode déjà présentes sont régénérés
+ensemble. Les PNG précédents devenus obsolètes sont retirés après contrôle
+de la couverture conservée, des PNG et de leurs liens dans les index.
+En cas de capture en échec, conserver le dernier PNG valide et consigner
+l’échec. Une vue écran ne remplace jamais une intégrale existante. Les
+exports de revue autonomes et les historiques utiles restent dans un dossier
+d’audit distinct, identifié par chantier et révision Git.
+
+Le lanceur peut rouvrir Montagny sur un nouveau port de boucle locale. En cas
+d’utilisation directe de `catalogue.cjs --url` avec une démonstration locale
+fictive et le compte Patrimoine prérempli, l’origine doit rester identique.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires --update --family desordres --mode edition --interface pwa-paysage
+python3 scripts/form-snapshots/indexer.py audits/catalogue-formulaires --catalogue
+```
+
+Pour relire uniquement les consultations d’une campagne existante, réindexer les
+captures par mode. Cette commande produit `catalogue-consultation.html` à côté
+de l’index général, sans ouvrir de navigateur ni toucher aux PNG.
+
+```sh
+python3 scripts/form-snapshots/indexer.py audits/catalogue-formulaires --catalogue --catalogue-mode consultation
+```
+
+
+Modes : `creation`, `consultation`, `edition`. Interfaces : `base`, `carte`,
+`pwa-portrait` (390 × 844) et `pwa-paysage` (844 × 390). Les fenêtres
+Desktop utilisent 1440 × 1000 par défaut, réglables par `--width` et
+`--height`. Le catalogue ignore les configurations qui ne disposent pas
+du parcours demandé. Les objets témoins manquants et les erreurs de
+capture figurent dans `catalogue.json` et dans l’index. L’indexeur peut
+réassembler le HTML sans ouvrir Chromium. Le manifeste enregistre le SHA Git du
+dépôt, la date et la présence de modifications locales pour chaque génération.
+Une capture conservée garde sa propre provenance après une mise à jour ciblée.
+Pour rattacher la validation à une révision exacte, lancer depuis une copie
+propre contenant les sources de la webapp servie.
+Les anciens manifestes sans provenance individuelle gardent cette indication.
+Un verrou interdit deux mises à jour concurrentes du même catalogue. Après
+un arrêt forcé, vérifier que le processus est terminé avant de retirer
+`.catalogue.lock`.
+
+```sh
+node --test tests/catalogue-storage.test.cjs
+```
+
+
+Le catalogue et ses captures restent hors Git dans `audits/`. Il ne
+contient pas la section Navigation PWA. Les références Playwright sont
+un jeu distinct de cas représentatifs approuvés pour la non-régression.
+
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 911 installe une base neuve.
 
+
+## Comparaison des consultations
+
+Sur la démonstration jetable, `--mode consultation` conserve les UUID du
+comparateur pour ses témoins. Avec `GEMAPI_TEMOINS_SEULS=1`, la campagne
+se limite à ces familles. Conserver à part la référence approuvée issue de
+la révision avant travaux. Copier son seul dossier `variante-B/` (PNG intégraux
+et `index.json` des métadonnées du comparateur avec le nom de fichier `image`)
+dans la campagne finale. Réindexer sans nouvelle acquisition.
+
+```bash
+lot=audits/GEMAPI-UI-CONSULTATION-02B
+.venv/bin/python scripts/form-snapshots/montagny.py --mode consultation --output "$lot/catalogue"
+cp -r audits/GEMAPI-UI-CONSULTATION-02A-B-3817609-Linux/variante-B "$lot/catalogue/"
+.venv/bin/python scripts/form-snapshots/indexer.py "$lot/catalogue" --catalogue
+```
+
+Le rapprochement exige la même famille, le même UUID, le même mode et
+la même interface. L’index propose bascule, juxtaposition et taille originale.
+Distribuer uniquement l’index, le manifeste et les deux dossiers d’images.
+Pour une correction ciblée, ajouter `--update --family digues --interface base`
+à la génération. Ne jamais modifier les PNG approuvés.
+
+## Comparateur de maquettes prospectives
+
+Le [comparateur](form-snapshots/comparator.cjs) réutilise le
+[lanceur Montagny](form-snapshots/montagny.py), les sessions Chromium et
+les parcours du catalogue. Sa [configuration](form-snapshots/comparator.config.cjs)
+définit les dimensions et les UUID des témoins de revue 02A. La désignation et
+les champs viennent des services et des vues rendues par ce rôle de démonstration.
+Le DOM fournit les commandes et les dimensions des aperçus Leaflet. Le service
+de consultation fournit la fiche, ses relations et les lectures différées de
+suivi. Le navigateur bloque les mutations et les destinations externes.
+
+Depuis la racine, la commande suivante produit les consultations de tous les
+témoins configurés, dans les quatre interfaces. `--mode all` couvre les trois
+modes et signale les parcours indisponibles pour le rôle. Ajouter
+`--all-families` pour parcourir les familles disponibles du registre de
+l’application. Réserver ces générations larges à une revue générale.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --output audits/comparateur --references audits/catalogue-formulaires/catalogue.json
+```
+
+Combiner `--family`, `--mode` et `--interface` pour limiter les parcours.
+Une famille hors de la liste de revue utilise la sélection du catalogue.
+En consultation et en édition, `--witness UUID` choisit un objet précis de la
+famille. En création, le lanceur suit le parcours et le rattachement applicables
+découverts par le catalogue. `--update` conserve les cases hors sélection et
+la dernière source valide en cas d'échec. Le SHA et la date sont propres à
+chaque case. Ouvrir `index.html` ou extraire `comparateur.zip` dans un dossier
+quelconque pour le lire sans serveur.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --output audits/comparateur --update --family desordres --mode consultation --interface base --basemap-url http://127.0.0.1:8788
+```
+
+Comme pour le catalogue, `--basemap-url` peut indiquer un distributeur raster
+de recette sur la boucle locale. Les aperçus capturés sont repérés et
+dimensionnés par les conteneurs Leaflet rendus. Un aperçu indisponible est
+signalé. Pour conserver un accès à une image de référence existante, passer
+`--references audits/CAMPAGNE/catalogue.json`. Le comparateur reprend la
+référence intégrale ou écran correspondant au même mode, à la même interface
+et au même UUID. Cette commande laisse le catalogue et ses PNG en place.
+Omettre `--references` si le catalogue local n’existe pas. Pour la revue 02A,
+les huit témoins configurés comprennent la commune de Beauvallon, le Béal de
+Mons, le SE, l’aménagement, la digue, la vanne de régulation, le désordre et
+la prestation. Les désignations et les actions restent celles de l’extraction.
+
+Pour réviser seulement la composition dans un dossier de travail déjà extrait,
+reconditionner les ressources et le ZIP sans démarrer PostgreSQL ni Chromium.
+La provenance des fiches reste intacte. La révision globale identifie le rendu.
+
+```sh
+node scripts/form-snapshots/comparator.cjs --render-only --output audits/comparateur
+```
+
+Le dossier [comparator/](form-snapshots/comparator/) contient le rendu commun.
+Ajouter une variante dans `variants.js` et ses règles de présentation dans
+`variants.css`. Chaque variante reçoit la même fiche extraite dans `data.js`.
+Les transformations autorisées du lot 02A sont déclarées dans
+`consultationPolicy`. Documenter tout nouvel arbitrage métier avant de changer
+cette politique. Les opérations d'écriture, de rapport et de navigation vers
+l'application sont représentées dans l'archive. Les informations et médias
+embarqués peuvent être consultés localement.
+
+#### Revue de composition et préparation de la comparaison 02B
+
+La revue courante se trouve dans `audits/GEMAPI-UI-CONSULTATION-02A-B/`.
+La page d’accès **locale** distingue les propositions et le catalogue exhaustif
+de l’existant. Elle reste hors du ZIP autonome, qui embarque uniquement les
+références des témoins. Le dossier antérieur `GEMAPI-UI-CONSULTATION-02A-final`
+conserve la revue de départ.
+
+```sh
+revue=audits/GEMAPI-UI-CONSULTATION-02A-B
+xdg-open "$revue/acces.html"
+xdg-open "$revue/index.html"
+xdg-open audits/GEMAPI-UI-CONSOLIDATION-01/catalogue-montagny-exhaustif/index.html
+# Après une modification de présentation du comparateur
+node scripts/form-snapshots/comparator.cjs --render-only --output "$revue"
+GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
+```
+
+1. Choisir le témoin et l’interface. B est l’orientation approuvée. Base
+   s’adapte à la fenêtre et **Taille de référence** restitue 1440 × 1000.
+   Base et PWA paysage (844 × 390) affichent une proposition à la fois.
+   Carte (448 px) et PWA portrait (390 × 844) permettent la juxtaposition
+   explicite. Le changement de variante individuelle conserve les ouvertures
+   et la galerie courante. Le lien Application ouvre le PNG original.
+2. Examiner B et, au besoin, A et C dans les deux thèmes. Se référer au
+   [contrat de composition](../webapp/README.md#contrat-de-composition-graphique).
+   Choisir `--update --family ... --interface ...` uniquement lorsqu’une
+   extraction doit changer. Pour les cartes Base et PWA, le distributeur IGN de
+   recette est nécessaire au nouveau cadrage Leaflet avant capture.
+3. La fiche de revue trace les déplacements et retraits de commandes.
+   « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
+   le patrimoine ou le suivi concerné. Les actions terrain rapides restent
+   en pied. Ordonner Transférer, Reclasser puis les autres opérations et
+   les rapports réservés au Desktop. La commande Reclasser en PWA est une
+   proposition explicitement tracée dans la fiche de revue, issue de la
+   capacité de reclassement réellement extraite et de la fiche modifiable.
+   Elle ne correspond pas encore à une mutation terrain disponible.
+   Carte Desktop omet l’aperçu ; la PWA portrait et paysage le
+   présentent en haut. Carte et PWA omettent Localiser. Pour une ancienne
+   extraction sans PNG PWA, réutiliser uniquement l’aperçu Base de la même
+   fiche et des mêmes capacités. Ne pas recapturer pour un simple changement
+   de composition. La fiche de revue indique l’origine et le fichier de
+   l’aperçu ; les commandes extraites figurent dans `source.transformations`.
+   Les autres interfaces
+   peuvent compléter un libellé ou une date à partir du même objet, à fiche
+   et capacités identiques. Les positions de repérage (point, début/fin,
+   centroïde, centre d’emprise) sont dérivées de la géométrie effective brute
+   en utilisant les projections métier existantes et proj4 livré. Le manifeste
+   conserve ces valeurs dérivées séparément des extraits, y compris en
+   `--render-only`. Aucun niveau de précision n’est déduit d’une chaîne
+   arrondie ; les anciens inventaires de sommets ne sont pas restitués.
+   Le suivi compact utilise les historiques et albums lus indépendamment
+   de leur présence dans le DOM. Les anciens extraits peuvent être complétés
+   à partir du même témoin dans les autres interfaces si lecture, capacités
+   et relations concordent. Les albums de patrimoine gardent le périmètre
+   direct ou explicitement associé du service de suivi. Un extrait partiel
+   ne doit pas recevoir les médias du dossier complet. La fiche de revue
+   identifie les compléments et les commandes prospectives. Les tests
+   comparent les contenus et commandes communs de Carte et PWA sans PNG
+   supplémentaires.
+4. Choisir B seule et ouvrir **Fiche de revue**. Vérifier UUID, famille, mode,
+   interface, dimensions cibles et effectives, thème, volets, photographie
+   active et propriétaire, révisions et état Git du rendu et des extractions.
+   La hauteur cible libre de Carte vaut `null`. L’option `--references`
+   accepte aussi le rendu seul pour renseigner les provenances du manifeste
+   sur identité et empreinte PNG identiques. Laisser inconnue toute information
+   absente. Ne figer que les fiches B approuvées explicitement sur un rendu
+   propre, avec le ZIP inchangé et leur fiche de revue dans un audit distinct.
+5. En 02B seulement, rapprocher la proposition retenue et la capture réelle
+   du `catalogue.json` par famille, `witness.id` et case `mode:interface`.
+   Vérifier les dimensions de `viewport`, le thème et le même état de lecture
+   avant comparaison à largeur native par bascule ou juxtaposition. Limiter
+   cette présentation dans le catalogue aux témoins approuvés. Ne produire
+   aucune nouvelle référence Playwright à partir de ces maquettes.
+
+```sh
+node --test tests/comparator.test.cjs
+GEMAPI_COMPARATOR_CHECK=audits/comparateur node --test tests/comparator.test.cjs
+```
+
+Le contrôle Chromium est destiné à un échantillon comprenant au moins deux
+configurations, dont une fiche Base avec relations et photos. Il vérifie le
+contenu commun, l'identité des commandes, les dimensions cibles, les liens
+d'images, les empreintes des ressources et le fonctionnement autonome. Une
+passe ciblée répétée doit retrouver les mêmes données, capacités et commandes
+pour les mêmes témoins, hors métadonnées de génération.
+
+Le comparateur présente des **propositions**. Le [catalogue](#catalogue-graphique-à-la-demande)
+présente des captures de **l'application existante**. Ces deux productions de
+revue restent dans `audits/`. Les références graphiques Playwright constituent
+le jeu représentatif approuvé et versionné pour la **non-régression**.
 
 ## Qualification des rapports de prestations
 
 Le banc `python tests/model/qualify_prestation_reports.py audits/rapports-01-nouvelle-recette` reconstruit Montagny sous PostgreSQL/PostGIS jetable, produit les fiches et synthèses PDF et mesure une charge de 500 prestations supplémentaires sur sa copie locale. Il demande l’environnement Python de la webapp, PostgreSQL, PostGIS et un dossier de résultats neuf. [Contrats et recette manuelle](../docs/GEMAPI-RAPPORTS-PRESTATIONS.md)
+
+
+Pour assembler les PNG existants d’une revue Playwright, utiliser le mode
+`--playwright`. Les chemins du dossier de captures, du rapport et de l’archive
+sont relatifs à la campagne. La commande écrit `index.html`. Si `--archive`
+est indiqué, elle assemble aussi l’index, les PNG, leurs empreintes SHA-256
+et le rapport facultatif. Elle préserve les octets des captures et ne lance
+aucune qualification. Pour présenter côte à côte plusieurs interfaces, nommer
+les fichiers `base-sujet.png`, `carte-sujet.png` et `pwa-sujet.png`. Les
+résultats restent dans `audits/`.
+
+```bash
+python3 scripts/form-snapshots/indexer.py audits/MA-CAMPAGNE --playwright references-revue --title "Revue graphique des fiches" --archive revue-graphique.zip --report finalisation.md
+```
 
 ### Frontal externe
 

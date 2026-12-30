@@ -1,0 +1,431 @@
+const { existsSync } = require("node:fs");
+const path = require("node:path");
+const { test, expect } = require("@playwright/test");
+const { enterSession } = require("./fixtures/session-login");
+const { closeTestSession } = require("./fixtures/close-test-session");
+const { servePublicBasemaps } = require("./fixtures/public-basemaps");
+const { openRelationPicker } = require("./fixtures/relation-picker");
+
+const referenceDir = path.resolve(process.env.GEMAPI_UI_VISUAL_REFERENCE_DIR ||
+  path.join(__dirname, "visual-references", "forms"));
+const approved = existsSync(referenceDir);
+const mapRead = "#map-read-detail";
+const mapEdit = "#terrain-edition";
+const baseRead = "#data-entity-detail";
+const screenshotOptions = { animations: "disabled", caret: "hide", scale: "css" };
+
+test.use({ locale: "fr-FR", timezoneId: "Europe/Paris", deviceScaleFactor: 1,
+  geolocation: { longitude: 4.65, latitude: 45.63 }, permissions: ["geolocation"],
+  serviceWorkers: "block", reducedMotion: "reduce" });
+test.skip(!process.env.GEMAPI_TEST_PASSWORD, "PostgreSQL 911 jetable requis.");
+test.beforeAll(({}, info) => {
+  if (approved && info.config.updateSnapshots !== "none") {
+    throw new Error("Utiliser --update-snapshots=none pour préserver les références graphiques.");
+  }
+});
+test.afterEach(closeTestSession);
+
+async function setup({ page, context, baseURL }, terrain) {
+  if (terrain) await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window);
+    window.matchMedia = query => query === "(display-mode: standalone)"
+      ? { matches: true, addEventListener() {}, removeEventListener() {} } : match(query);
+  });
+  await servePublicBasemaps(page, context, baseURL);
+  await page.goto("/");
+  await enterSession(page, "gestion");
+  await expect(page.locator("#toggle-create-menu")).toBeEnabled({ timeout: 45000 });
+}
+
+async function objectId(page, family, withGeometry) {
+  return page.evaluate(async ({ family, withGeometry }) => {
+    const { items } = await GemapiEditing.send(`/api/consultation/recherche?famille=${family}&limite=60`);
+    for (const { id } of items.sort((a, b) => a.id.localeCompare(b.id))) {
+      if (withGeometry == null) return id;
+      const { objet } = await GemapiEditing.loadForm(family, id);
+      if (Boolean(objet.champs.geom) === withGeometry) return id;
+    }
+    throw new Error("Témoin introuvable pour " + family);
+  }, { family, withGeometry });
+}
+
+async function record(page, route, family, id) {
+  await page.goto(`/${route}?entity=${family}&id=${id}`);
+  const sheet = page.locator(route === "base" ? baseRead : mapRead);
+  await expect(sheet.getByRole("button", { name: "Modifier", exact: true })).toBeVisible({ timeout: 30000 });
+  return sheet;
+}
+
+async function layout(sheet) {
+  // Contrôle la géométrie des zones, y compris au-delà du bord visible du défilement.
+  const problems = await sheet.evaluate(root => {
+    const rect = element => element.getBoundingClientRect();
+    const visible = element => rect(element).width > 0 && rect(element).height > 0;
+    const containsX = (outer, inner) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+    const issues = [];
+    if (root.matches("#map-read-detail, #data-entity-detail")) {
+      const grid = root.querySelector(".read-columns");
+      if (!grid || !grid.querySelector(":scope > .read-main + .read-context")) issues.push("Composition de consultation absente");
+      const technical = grid?.querySelector(":scope > [data-section=technical]");
+      if (!technical || technical.open || technical !== grid.lastElementChild) issues.push("Informations techniques non terminales ou ouvertes");
+      for (const section of root.querySelectorAll(".read-block")) {
+        if (visible(section) && (!containsX(rect(root),rect(section)) || section.scrollWidth > section.clientWidth + 1))
+          issues.push("Section trop large · " + section.dataset.section);
+      }
+      const buttons = [...root.querySelectorAll("button")].filter(visible).map(b=>b.textContent.trim());
+      if (root.id === "map-read-detail" && buttons.includes("Localiser")) issues.push("Localisation redondante");
+      const ops = ["Transférer", "Reclasser", "Éditer un rapport"].filter(name=>buttons.includes(name));
+      if (ops.some((name,i)=>i && buttons.indexOf(name)<buttons.indexOf(ops[i-1]))) issues.push("Ordre des opérations");
+      const expand = root.querySelector(".terrain-sheet__overview > button");
+      if (expand && (rect(expand).height < 44 || rect(expand).width < 44 ||
+          getComputedStyle(expand.firstElementChild).backgroundColor === "rgba(0, 0, 0, 0)"))
+        issues.push("Commande illisible sur le fond cartographique");
+      const readHead = root.querySelector(".read-heading, .base-detail__identity, .entity-form__identity");
+      if (/À vérifier|Géométrie à vérifier/.test(readHead?.innerText || ""))
+        issues.push("Validation métier hors des informations techniques");
+      const chevron = (element, pseudo) => {
+        const style = getComputedStyle(element, pseudo);
+        return style.display !== "none" && style.content.includes("›");
+      };
+      for (const link of root.querySelectorAll(".terrain-sheet__path button + button")) {
+        if (chevron(link.previousElementSibling, "::after") && chevron(link, "::before"))
+          issues.push("Double séparateur du fil d’Ariane");
+      }
+      const path = root.querySelector(".read-heading nav");
+      if (path && visible(path) && rect(path).bottom > rect(root.querySelector(".read-heading h1")).top + 1)
+        issues.push("Désignation sur le fil d’Ariane");
+    }
+    const minimumHeight = root.matches('.terrain-sheet, [data-presentation="terrain"]') || root.querySelector(".terrain-sheet") ? 44 : 36;
+    const zones = [...root.querySelectorAll(".entity-form__command-bar, [data-geometry-toolbar], [data-action-zone=operations], [data-action-zone=submit]")].filter(visible);
+    for (const zone of zones) {
+      const bounds = rect(zone);
+      const buttons = [...zone.querySelectorAll("button,a.entity-form__button")].filter(visible);
+      for (const [i, button] of buttons.entries()) {
+        const a = rect(button);
+        if (a.height < minimumHeight - 1) issues.push(button.textContent + " est trop bas");
+        if (!containsX(bounds, a) || !containsX(rect(root), a)) issues.push(button.textContent + " hors de sa zone");
+        for (const other of buttons.slice(i + 1)) {
+          const b = rect(other);
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 1 && overlapY > 1) issues.push(button.textContent + " recouvre " + other.textContent);
+          if (overlapY > 1 && overlapX > -4) issues.push(button.textContent + " manque d’espace");
+          if (overlapY > 1 && Math.abs(a.top - b.top) > 2) issues.push(button.textContent + " est désaligné");
+        }
+      }
+    }
+    const bar = root.querySelector(".entity-form__command-bar");
+    const body = root.querySelector(".entity-form__body");
+    if (bar && body && visible(bar) && visible(body) && rect(bar).bottom > rect(body).top + 1) {
+      issues.push("La navigation recouvre le formulaire");
+    }
+    return issues;
+  });
+  expect(problems).toEqual([]);
+}
+
+test("Base · galerie commune, modes et en-tête de section", async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width:1440, height:1000 });
+  await setup({page,context,baseURL},false);
+  const {witnesses} = require("../../scripts/form-snapshots/comparator.config.cjs");
+  const sheet = await record(page,"base","desordres",witnesses.desordres);
+  const followup = sheet.locator("[data-section=suivi]");
+  const photos = followup.getByRole("button",{name:"Photographies",exact:true});
+  const list = followup.getByRole("button",{name:"Liste",exact:true});
+  const gallery = followup.locator(".base-followup__carousel");
+  await expect(photos).toHaveAttribute("aria-pressed","true");
+  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
+  await expect(gallery.locator("figure")).toBeVisible();
+  async function horizontal(figure) {
+    await expect(figure).toBeVisible();
+    const [photo, caption] = await Promise.all([
+      figure.locator(".base-followup__thumbnail").boundingBox(),figure.locator("figcaption").boundingBox(),
+    ]);
+    expect(photo.x + photo.width).toBeLessThan(caption.x);
+    expect(Math.abs(photo.y - caption.y)).toBeLessThan(2);
+  }
+  await horizontal(gallery.locator("figure"));
+  await gallery.getByRole("button",{name:/Ouvrir Réparation constatée/}).click();
+  const photoSection = sheet.locator("[data-section=photos]");
+  await horizontal(photoSection.locator("figure"));
+  const [title, add] = await Promise.all([
+    photoSection.getByRole("heading").boundingBox(),
+    photoSection.getByRole("button",{name:"Ajouter une photographie"}).boundingBox(),
+  ]);
+  expect(add.x).toBeGreaterThanOrEqual(title.x + title.width);
+  expect(title.y).toBeLessThan(add.y + add.height);
+  expect(add.y).toBeLessThan(title.y + title.height);
+  await sheet.getByRole("button",{name:"Retour",exact:true}).click();
+  await list.click();
+  await expect(list).toHaveAttribute("aria-pressed","true");
+  await expect(gallery).toBeHidden();
+  await expect(followup.locator(".base-followup__observation").first()).toBeVisible();
+  await photos.click();
+  await expect(gallery.locator("figure")).toBeVisible();
+  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
+});
+
+for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattachements progressifs et validation technique`, async ({page,context,baseURL}) => {
+  await page.setViewportSize(terrain ? {width:390,height:844} : {width:1440,height:1000});
+  await setup({page,context,baseURL},terrain);
+  const basin = await page.evaluate(async () => (await GemapiEditing.send(
+    "/api/consultation/recherche?famille=ah_stockage&q=Bassin%20RC%20Pr%C3%A9%20des%20Saules")).items[0].id);
+  const sheet = await record(page,"carte","ah_stockage",basin);
+  await expect(sheet).toHaveAttribute("aria-busy","false");
+  const longList = sheet.locator("[data-read-count]:has(> .read-list-remainder)").first();
+  await expect(longList).toBeVisible();
+  const folded = longList.locator(":scope > .read-list-remainder");
+  const all = await longList.locator("[data-identity]").count();
+  expect(all).toBeGreaterThan(5);
+  await expect(folded.locator("summary")).toHaveText(all === 6
+    ? "Voir 1 élément supplémentaire" : `Voir ${all - 5} éléments supplémentaires`);
+  const labels = await page.evaluate(() => {
+    const list = document.createElement("div");
+    return Array.from({length: 7}, () => {
+      EntityFormView.appendReadItem(list, document.createElement("div"));
+      return list.querySelector("summary")?.textContent ?? null;
+    });
+  });
+  expect(labels).toEqual([null, null, null, null, null,
+    "Voir 1 élément supplémentaire", "Voir 2 éléments supplémentaires"]);
+  await expect(longList.locator("[data-identity]:visible")).toHaveCount(5);
+  await folded.locator("summary").click();
+  await expect(longList.locator("[data-identity]:visible")).toHaveCount(all);
+  await folded.locator("summary").click();
+  const {witnesses} = require("../../scripts/form-snapshots/comparator.config.cjs");
+  await record(page,"carte","cours_eau",witnesses.cours_eau);
+  const technical = sheet.locator("[data-section=technical]");
+  for (const theme of ["light", "dark"]) {
+    await page.locator("html").evaluate((el,value)=>{el.dataset.theme=value},theme);
+    if (terrain && theme==="dark") await page.setViewportSize({width:844,height:390});
+    await layout(sheet);
+    if (terrain) {
+      const expand = sheet.getByRole("button",{name:"Agrandir la carte"});
+      await expand.click();
+      await expect(sheet.getByRole("button",{name:"Réduire la carte"})).toHaveAttribute("aria-expanded","true");
+      await sheet.getByRole("button",{name:"Réduire la carte"}).click();
+    }
+  }
+  await technical.locator("summary").click();
+  const computed = technical.locator("[data-validation-field=valide]");
+  await expect(computed).toContainText("Sens d’écoulement confirmé et tracé d’un seul tenant");
+  await expect(computed.locator("dd")).toHaveText(/^(Oui|Non)$/);
+});
+
+async function shot(target, info, name) {
+  name = name.replaceAll("_", "-");
+  const page = target.page();
+  if (!await page.locator("#qualification-visuelle").count()) {
+    await page.addStyleTag({ content: `
+      * { font-family: "DejaVu Sans", sans-serif !important; }
+      .leaflet-container, .terrain-sheet__map-note, [data-pwa-connection] { visibility: hidden !important; }
+    ` }).then(style => style.evaluate(el => { el.id = "qualification-visuelle"; }));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect(target).toBeVisible();
+  if (approved) {
+    await expect(target).toHaveScreenshot(name + ".png", { ...screenshotOptions, maxDiffPixels: 30 });
+  } else {
+    info.annotations.push({ type: "référence en attente", description: name });
+    await target.screenshot({ ...screenshotOptions, path: info.outputPath(name + ".png") });
+  }
+}
+
+test("PWA · barre compacte en portrait et paysage", async ({ page, context, baseURL }, info) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await setup({ page, context, baseURL }, true);
+  const header = page.locator(".app-header");
+  const terrain = header.getByRole("button", { name: "Terrain", exact: true });
+  const commands = ["toggle-create-menu", "open-field-terrain", "toggle-map-search", "network-status",
+    "open-interface-settings", "session-account"];
+  await expect(header.locator("#toggle-ai")).toBeHidden();
+  await expect(header.locator("#toggle-header-more")).toHaveCount(0);
+  await expect(header.locator("#network-status")).toHaveAttribute("data-network-status", "online");
+  for (const [width, height] of [[320, 680], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    const boxes = [];
+    for (const id of commands) {
+      const command = header.locator("#" + id);
+      await expect(command).toBeVisible();
+      boxes.push(await command.boundingBox());
+    }
+    expect(boxes[0].x).toBeLessThan(12);
+    const last = boxes.at(-1);
+    expect(width - last.x - last.width).toBeLessThan(8);
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(Math.abs(box.y - boxes[0].y)).toBeLessThan(2);
+      if (index) {
+        const previous = boxes[index - 1];
+        const gap = box.x - previous.x - previous.width;
+        expect(gap).toBeGreaterThanOrEqual(-1);
+        if (index !== 2) expect(gap).toBeLessThan(12);
+      }
+    }
+    await shot(header, info, `pwa-navigation-${width}`);
+  }
+  await terrain.click();
+  const dialog = page.locator("#offline-consultation-modal");
+  await expect(dialog).toBeVisible();
+  await expect(header.locator("#tools-menu-list")).toBeHidden();
+  await page.locator("#close-offline-consultation-modal").click();
+  await expect(terrain).toBeFocused();
+});
+
+for (const terrain of [false, true]) {
+  const platform = terrain ? "pwa" : "carte";
+  test(`${platform} · fiches et états de géométrie`, async ({ page, context, baseURL }, info) => {
+    test.setTimeout(300000);
+    await page.setViewportSize(terrain ? { width: 390, height: 844 } : { width: 1280, height: 900 });
+    await setup({ page, context, baseURL }, terrain);
+    for (const family of ["systemes", "ah"]) {
+      for (const shape of [true, false]) {
+        const id = await objectId(page, family, shape);
+        const sheet = await record(page, "carte", family, id);
+        await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
+        const editor = page.locator(mapEdit);
+        await expect(editor.locator("[data-role=draw]")).toHaveText(shape ? "Redessiner" : "Dessiner");
+        await layout(editor);
+        await shot(editor, info, `${platform}-${family}-${shape ? "emprise" : "sans-emprise"}`);
+      }
+    }
+    for (const family of ["digues", "desordres", "ouvrages_hydrauliques", "prestations"]) {
+      const sheet = await record(page, "carte", family, await objectId(page, family));
+      if (family !== "digues") {
+        await layout(sheet);
+        await shot(sheet, info, `${platform}-consultation-${family}`);
+        continue;
+      }
+      if (!terrain) await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
+      await layout(sheet);
+      await shot(sheet, info, `${platform}-digue-repliee`);
+      await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
+      await shot(sheet, info, `${platform}-digue-depliee`);
+      if (terrain) {
+        await page.setViewportSize({ width: 844, height: 390 });
+        await layout(sheet);
+        await shot(sheet, info, "pwa-digue-consultation-paysage");
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
+      await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
+      const editor = page.locator(mapEdit);
+      if (terrain) {
+        const geometry = editor.locator("[data-section=geometry]");
+        await expect(geometry.getByRole("button", { name: "Redessiner", exact: true })).toBeVisible();
+        await shot(geometry, info, "pwa-digue-dessin");
+      }
+      for (const mode of ["X/Y", "Lat/Lon"]) {
+        await editor.getByText(mode, { exact: true }).click();
+        await expect(editor.getByRole("button", { name: "Confirmer les coordonnées" })).toBeVisible();
+        await layout(editor);
+        await shot(editor.locator("[data-section=geometry]"), info, `${platform}-digue-${mode.replace("/", "-").toLowerCase()}`);
+      }
+      if (terrain) {
+        await page.setViewportSize({ width: 844, height: 390 });
+        await layout(editor);
+        await editor.getByText("Lat/Lon", { exact: true }).scrollIntoViewIfNeeded();
+        await shot(editor, info, "pwa-digue-edition-paysage");
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
+    }
+    await page.goto("/carte");
+    if (terrain) await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator("#toggle-create-menu").click();
+    const create = page.locator("[data-create-type=desordres]");
+    const group = create.locator("xpath=ancestor::details[1]/summary");
+    if (!await create.isVisible()) await group.click();
+    await create.click();
+    const editor = page.locator(mapEdit);
+    await editor.locator("[name=date_debut]").fill("2026-12-28");
+    await editor.locator("[name=famille_patrimoniale]").selectOption("digue_id");
+    const picker = await openRelationPicker(editor.locator("[name=digue_id]"));
+    await expect(picker.locator("option").nth(1)).toBeAttached();
+    if (terrain) {
+      await picker.getByLabel("Autour de ma position").check();
+      await expect(picker.getByLabel("Rayon (km)")).toBeVisible();
+      await expect(picker.locator("option").nth(1)).toHaveText(/m\b/);
+    }
+    await layout(editor);
+    await shot(picker, info, `${platform}-creation-rattachement`);
+    if (terrain) await shot(editor, info, "pwa-creation-paysage");
+  });
+}
+
+test("Base · commandes de la digue et édition étendue", async ({ page, context, baseURL }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await setup({ page, context, baseURL }, false);
+  const id = await objectId(page, "digues");
+  const sheet = await record(page, "base", "digues", id);
+  await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
+  await layout(sheet);
+  await shot(sheet.locator("[data-action-zone=operations]"), info, "base-digue-operations");
+  const contextual = sheet.locator("[data-section=create-children]");
+  await shot(contextual, info, "base-digue-repliee");
+  await contextual.locator("summary").click();
+  await shot(contextual, info, "base-digue-depliee");
+  await sheet.getByRole("button", { name: "Modifier", exact: true }).click();
+  const edit = page.locator("#base-edit");
+  await expect(edit.locator("[data-entity-form]")).toBeVisible();
+  await layout(edit);
+  await expect(edit.getByRole("link", { name: /Voir dans Base/ })).toHaveCount(0);
+  await expect(edit.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
+  await shot(edit, info, "base-digue-edition");
+  await record(page, "base", "digues", id);
+  await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Désordre", exact: true }).click();
+  await expect(edit.locator("[data-entity-form]")).toBeVisible();
+  await edit.locator("[name=date_debut]").fill("2026-12-28");
+  await layout(edit);
+  const footer = edit.locator("[data-action-zone=submit]");
+  await expect(footer.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
+  const type = edit.locator("[name=type_desordre_id]");
+  await expect(type).toBeHidden();
+  const picker = await openRelationPicker(type);
+  await expect(picker.getByRole("searchbox")).toBeVisible();
+  await expect(picker.getByRole("button", { name: "Suite des choix" })).toBeVisible();
+  await shot(picker, info, "base-type-desordre");
+  await picker.locator("summary").click();
+  await shot(edit, info, "base-digue-creation-contextuelle");
+});
+
+test("Carte et PWA · modales sous la barre", async ({ page, context, baseURL }, info) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await setup({ page, context, baseURL }, false);
+  async function check(dialog) {
+    await expect(dialog).toBeVisible();
+    const [bar, box] = await Promise.all([page.locator(".app-header").boundingBox(), dialog.boundingBox()]);
+    expect(box.y).toBeGreaterThanOrEqual(bar.y + bar.height + 4);
+    expect(box.y + box.height).toBeLessThanOrEqual(386);
+    const scroll = await dialog.evaluate(element => [element, ...element.querySelectorAll("*")].some(
+      node => getComputedStyle(node).overflowY === "auto" && node.scrollHeight > node.clientHeight));
+    expect(scroll).toBe(true);
+  }
+  const id = await objectId(page, "digues");
+  const sheet = await record(page, "carte", "digues", id);
+  const report = page.locator("#prestation-report");
+  await sheet.getByRole("button", { name: "Éditer un rapport", exact: true }).click();
+  await expect.poll(() => context.pages().length).toBe(1);
+  await expect(report.locator(`input[value="${id}"]`).first()).toBeChecked();
+  await expect(report.locator("[data-report-count]")).toContainText(/désordre|prestation/);
+  await check(report);
+  await shot(report, info, "carte-modale-rapport");
+  await report.getByRole("button", { name: "Fermer l’éditeur" }).click();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { value: true });
+    navigator.storage.estimate = async () => ({ quota: 4 * 1024 ** 3, usage: 0 });
+  });
+  await page.goto("/carte");
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  const terrain = page.locator(".offline-consultation-dialog");
+  await expect(terrain.locator("#field-selection input").first()).toBeAttached();
+  await expect(terrain.locator("#offline-status")).not.toContainText("Chargement");
+  await check(terrain);
+  await shot(terrain, info, "pwa-modale-terrain");
+  await page.locator("#close-offline-consultation-modal").click();
+  await page.locator("#open-interface-settings").click();
+  const settings = page.locator("#interface-settings");
+  await check(settings);
+  await shot(settings, info, "pwa-modale-parametres");
+});
