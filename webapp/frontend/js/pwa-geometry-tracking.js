@@ -169,6 +169,8 @@
     const startButton = section.querySelector("[data-gps=start]");
     if (formManaged) {
       container.insertBefore(startButton, section);
+      startButton.classList.replace("secondary","entity-form__button");
+      startButton.dataset.commandRole = "secondary";
       startButton.dataset.gpsOwner = ownerId;
     }
     const button = (name) => name === "start" ? startButton : section.querySelector(`[data-gps='${name}']`);

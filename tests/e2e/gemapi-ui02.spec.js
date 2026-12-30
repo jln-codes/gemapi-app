@@ -124,8 +124,8 @@ test("familles de création, outils de présentation et préparation hors ligne"
     await page.locator("#session-account").click();await expectLoginOnly(page);
   }
   await credentials(page,"lecteur");
-  await context.setOffline(true);await page.locator("#toggle-tools-menu").click();
-  await page.getByRole("menuitem",{name:"Préparer un dossier terrain…"}).click();
+  await context.setOffline(true);
+  await require("./fixtures/prepare-field").panel(page);
   await expect(page.locator("#field-limit")).toBeVisible();
   await expect(page.locator("#toggle-create-menu")).toBeDisabled();
 });

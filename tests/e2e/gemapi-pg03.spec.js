@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 const {test,expect} = require("@playwright/test");
 const {enterSession,expectLoginOnly} = require("./fixtures/session-login");
 const {closeTestSession} = require("./fixtures/close-test-session");
@@ -67,7 +68,7 @@ test("Composition mixte, filtre, pagination et perte de la réponse après COMMI
   await page.locator("#toggle-map-legend").click();
   await page.locator('[data-map-layer="prestations"]').check();
   await page.locator("#toggle-map-legend").click();
-  await action(page.locator("#map-read-detail"),"Localiser").click();
+  await expect(page.locator("#map-read-detail").getByRole("button",{name:/^Localiser/})).toHaveCount(0);
   await expect(page.locator(".leaflet-gemapi-selection-pane path")).toHaveCount(2,{timeout:20000});
   await shot(page,"fiche-mixte");
   await detail(page,"prestations",970);
@@ -187,7 +188,6 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   const terrainRecord = page.locator("#map-read-detail");
   await expect(terrainRecord).toContainText("Création terrain");
   await terrainRecord.getByRole("button",{name:"Retour",exact:true}).click();
-  await page.locator("#toggle-header-more").click();
   await page.locator("#session-account").click();
   await expect(page).toHaveURL(/\/$/,{timeout:20000});
   await expectLoginOnly(page);
@@ -210,10 +210,13 @@ test("Transfert d’un réseau et détection d’une révision périmée",async 
   await action(page,"Transférer").click();
   const dialog = page.locator(".heritage-transfer");
   const input = dialog.locator("[name=digue_id]");
-  await input.focus();
+  await openRelationPicker(input);
   await expect(input.locator("option").nth(2)).toBeAttached({timeout:10000});
   await input.selectOption({index:1});
-  if (await input.inputValue()===id(910)) await input.selectOption({index:2});
+  if (await input.inputValue()===id(910)) {
+    await openRelationPicker(input);
+    await input.selectOption({index:2});
+  }
   const target = await input.inputValue();
   await dialog.locator("[data-confirm]").click();
   await action(page.locator(".business-dialog"),"Confirmer").click();
@@ -251,6 +254,8 @@ test("Catégories de désordres et type Indéfini dans Base",async ({page})=>{
   const {items} = await (await loaded).json();
   expect(items.some(t=>t.id==="RefTypeDesordre:99")).toBeTruthy();
   expect(items.every(t=>t.categorie_id===group || t.id==="RefTypeDesordre:99")).toBeTruthy();
+  const picker = await openRelationPicker(type);
+  await expect(picker.getByRole("searchbox")).toBeVisible();
   await type.selectOption("RefTypeDesordre:99");
   await action(form,"Enregistrer").click();
   await expect(form).toHaveCount(0,{timeout:15000});
@@ -272,11 +277,11 @@ test("907 · observation localisée et retrait explicite",async ({page})=>{
   const family = form.locator("[name=famille_patrimoniale]");
   await family.selectOption("digue_id");
   const parent=form.locator("[name=digue_id]");
+  await openRelationPicker(parent);
   const search = form.locator(".entity-form__field:has([name=digue_id]) input[type=search]");
   await search.fill("Digue");
   await search.press("Enter");
   await expect(form.locator("[name=designation]")).toHaveValue("Observation 920");
-  await parent.focus();
   await expect(parent.locator("option").nth(1)).toBeAttached({timeout:20000});
   await parent.selectOption({index:1});
   await form.locator('input[type=radio][value=lonlat]').check();
@@ -336,9 +341,9 @@ test("PARCOURS-02 · création depuis Base, suivi et annulation",async ({page})=
   await login(page);
   await detail(page,"digues",910);
   const pane = page.locator("#data-entity-detail");
-  const group = pane.locator("details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+  const group = pane.locator("details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
   await group.locator("summary").click();
-  await group.getByRole("button",{name:"Créer · Désordres",exact:true}).click();
+  await pane.locator("[data-section=galerie-desordres]").getByRole("button",{name:"Désordre",exact:true}).click();
   const form = pane.locator(".entity-form[data-presentation=extended]");
   await expect(form.locator('[name=designation]')).toBeVisible();
   await expect(form.locator('[name=valid]')).toHaveValue("true");
@@ -351,7 +356,7 @@ test("PARCOURS-02 · création depuis Base, suivi et annulation",async ({page})=
   await expect(form).toHaveCount(0,{timeout:30000});
   expect(await page.evaluate(async ()=>(await GemapiEditing.send("/api/consultation/recherche?famille=desordres&q=Constat%20annul%C3%A9%20avant%20confirmation")).items)).toEqual([]);
   await group.evaluate(element=>element.open=true);
-  await group.getByRole("button",{name:"Créer · Désordres",exact:true}).click();
+  await pane.locator("[data-section=galerie-desordres]").getByRole("button",{name:"Désordre",exact:true}).click();
   await form.locator('[name=designation]').fill("Constat parcours Base");
   await form.getByLabel("Ajouter une première observation",{exact:true}).check();
   await form.locator('[name=first_designation]').fill("Constat initial Base");
@@ -413,18 +418,18 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   await page.locator("#open-interface-settings").click();
   await page.locator("#interface-theme").selectOption("dark");
   await page.locator("#interface-settings .app-modal-close").click();
-  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
   await baseGroup.locator("summary").click();
   const popup = context.waitForEvent("page");
-  await baseGroup.getByRole("button",{name:"Créer · Équipements de mesure sur Carte",exact:true}).click();
+  await baseGroup.getByRole("button",{name:"Équipement de mesure",exact:true}).click();
   page = await popup;
   await page.waitForURL(url=>url.pathname==="/carte");
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   const form=page.locator("#terrain-edition");
   async function createChild(name) {
-    const group=page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+    const group=page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
     await group.locator("summary").click();
-    await group.getByRole("button",{name,exact:true}).click();
+    await page.locator("#map-read-detail [data-section=desordres]").getByRole("button",{name,exact:true}).click();
     await expect(form.locator('[name=designation]')).toBeVisible({timeout:30000});
   }
   async function drawPoint() {
@@ -457,7 +462,7 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   expect(Object.values(item.enfants)[0].champs.geometry.type).toBe("Point");
   await expect(page.locator("#map-read-detail")).toContainText("Équipement parcours",{timeout:30000});
   await detail(page,"digues",910,"carte");
-  await createChild("Créer · Désordres");
+  await createChild("Désordre");
   await form.locator('[name=designation]').fill("Constat dessin propre");
   await drawPoint();
   await form.getByLabel("Ajouter une première observation",{exact:true}).check();
@@ -519,7 +524,7 @@ test("UI-01C · Galeries relationnelles et fiche compacte", async ({page}) => {
   await page.locator("#toggle-map-legend").click();
   await page.locator('[data-map-layer="desordres"]').check();
   await page.locator("#toggle-map-legend").click();
-  await action(readPanel,"Localiser").click();
+  await expect(readPanel.getByRole("button",{name:/^Localiser/})).toHaveCount(0);
   await ready(page.locator(".leaflet-gemapi-selection-pane path").first()).toBeVisible({timeout:25000});
   await shot(page,"carte-desordre");
   await action(readPanel,"Modifier").click();
@@ -571,11 +576,11 @@ async function boundaryFixture(page) {
     return first.digue;
   });
 }
-async function openBoundaryForm(page,axisId,{terrain=false}={}) {
+async function openBoundaryForm(page,axisId) {
   await page.goto('/carte?entity=digues&id='+axisId);
   const detail = page.locator('#map-read-detail');
-  await detail.getByText('Ajouter à cette fiche',{exact:true}).click();
-  await detail.getByRole('button',{name:terrain ? 'Tronçons' : 'Créer · Tronçons',exact:true}).click();
+  await detail.getByText('Ajouter au patrimoine',{exact:true}).click();
+  await detail.getByRole('button',{name:'Tronçons',exact:true}).click();
   const form = page.locator('#terrain-edition');
   await expect(form.locator('[name=debut_m]')).toBeVisible();
   return form;
@@ -671,7 +676,7 @@ test.describe('Bornage tactile du dossier terrain',()=>{
     await prepare(page,['digues'],0,axis.id);
     await context.setOffline(true);
     try {
-      const form = await openBoundaryForm(page,axis.id,{terrain:true});
+      const form = await openBoundaryForm(page,axis.id);
       await form.locator('[name=designation]').fill('Tronçon tactile');
       await form.getByRole('button',{name:'Choisir la borne sur la carte'}).tap();
       await expect(page.locator('#editor-panel')).toBeHidden();

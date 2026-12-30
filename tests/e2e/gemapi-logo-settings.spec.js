@@ -204,15 +204,17 @@ for (const viewport of [{width:390,height:844}, {width:844,height:390}]) {
       await page.addInitScript(() => Object.defineProperty(navigator,"standalone",{value:true}));
       await page.goto("/carte");
       await enterSession(page,"gestion");
-      for (const id of ["toggle-create-menu","toggle-tools-menu","toggle-ai"]) {
-        const command = page.locator("#"+id);
-        await command.tap();
-        await expect(command).toHaveAttribute("aria-expanded","true");
-        await command.tap();
-        await expect(command).toHaveAttribute("aria-expanded","false");
-      }
+      const create = page.locator("#toggle-create-menu");
+      await create.tap();
+      await expect(create).toHaveAttribute("aria-expanded","true");
+      await create.tap();
+      await expect(create).toHaveAttribute("aria-expanded","false");
+      const terrain = page.locator("#open-field-terrain");
+      await terrain.tap();
+      await expect(page.locator("#offline-consultation-modal")).toBeVisible();
+      await page.locator("#close-offline-consultation-modal").tap();
+      await expect(terrain).toBeFocused();
       const gear = page.locator("#open-interface-settings"), dialog = page.locator("#interface-settings");
-      await page.locator("#toggle-header-more").tap();
       await gear.tap();
       await expect(dialog.locator(".interface-preferences")).toBeHidden();
       await expect(dialog.locator("input:visible")).toHaveCount(6);
@@ -231,7 +233,6 @@ for (const viewport of [{width:390,height:844}, {width:844,height:390}]) {
       await expect(dialog.locator("#pwa-settings-message")).toContainText("hors limites");
       await numbers.first().fill("12.5");
       await save.tap(); await expect(dialog).toBeHidden();
-      await page.locator("#toggle-header-more").tap();
       await gear.tap(); await expect(numbers.first()).toHaveValue("12.5");
       await capture(page,"parametres-tactiles-"+viewport.width);
     });

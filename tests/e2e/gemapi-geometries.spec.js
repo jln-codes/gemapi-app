@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 // Port de editor-map-interaction, pwa-map-candidate et gps-geometry-consumers
 // de Digues ebd35689. Carte réelle, API et PostgreSQL jetables, GNSS synthétique.
 const { test, expect } = require("@playwright/test");
@@ -87,7 +88,7 @@ async function start(page, standalone, shape = null) {
     await form.locator('[name="date_debut"]').fill("2024-01-01");
     await form.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
     const select = form.locator("[name=ouvrage_particulier_id]");
-    await select.focus();
+    await openRelationPicker(select);
     await select.selectOption(parent);
   }
   const writes = [];

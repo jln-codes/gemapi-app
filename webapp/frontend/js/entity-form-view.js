@@ -25,8 +25,8 @@
   });
   const CONTEXTS = Object.freeze({ "photo-localisation": "Localisation du photographe" });
   const CONTEXT_FAMILIES = Object.freeze({ "photo-localisation": "photos" });
-  const MODES = Object.freeze({ map: "Carto", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
-    point: "Carto / coordonnées", pr: "PR", effacer: "Effacer la localisation" });
+  const MODES = Object.freeze({ map: "Retour au dessin", xy: "X/Y", lonlat: "Lat/Lon", vertices: "Sommets", bornage: "Bornage",
+    point: "Carte ou coordonnées", pr: "PR", effacer: "Effacer la localisation" });
   const KINDS = new Set(["text", "textarea", "date", "number", "checkbox", "select", "relation", "file", "output", "image", "button", "hidden", "datetime-local"]);
   const RELATION_RESOURCES = Object.freeze({
     cours_eau_id: "cours_eau", systeme_endiguement_id: "systemes", digue_id: "digues",
@@ -190,10 +190,230 @@
       const input = view.controls.get(field.name);
       input.value = api.initialFieldValue(family, field, record, today) ?? "";
       initial.set(field.name, input.value);
-      if (field.reference) api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
-        live, report, undefined, {...options, searchable: api.capabilities.has(field.reference), proximity: api.capabilities.has(field.reference), label: view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label});
+      if (field.reference) {
+        const patrimonial = api.capabilities.has(field.reference);
+        const integrated = patrimonial || (family === "desordres" && field.name === "type_desordre_id");
+        const label = view.fieldGroups.get(field.name)?.querySelector(".entity-form__label")?.textContent || field.label;
+        api.attachOptions(input, "/api/edition/" + family + "/options/" + field.name,
+          live, report, undefined, {...options, searchable:integrated, proximity:patrimonial, integrated,label});
+      }
     }
     return initial;
+  }
+  const commandLabels = {
+    primary: "Actions principales", navigation: "Navigation de la fiche",
+    operations: "Opérations métier", destructive: "Suppression et détachement",
+    submit: "Enregistrement", "contextual-create": "Ajouter à cette fiche",
+  };
+  function command(doc, role, label, action, id) {
+    const control = doc.createElement("button");
+    control.type = "button";
+    control.className = "entity-form__button";
+    control.dataset.commandRole = role;
+    control.textContent = label;
+    if (id) control.id = id;
+    if (action) control.addEventListener("click", action);
+    return control;
+  }
+  function disclosure(doc, label, ...children) {
+    const details = doc.createElement("details");
+    details.className = "entity-disclosure";
+    const summary = doc.createElement("summary");
+    summary.textContent = label;
+    details.append(summary, ...children);
+    return details;
+  }
+  function actionRegion(doc, role, element = doc.createElement("div")) {
+    if (!Object.hasOwn(commandLabels, role)) throw new TypeError("Zone de commandes inconnue.");
+    element.classList.add("entity-actions");
+    element.dataset.actionZone = role;
+    element.setAttribute("role", "group");
+    element.setAttribute("aria-label", commandLabels[role]);
+    if (role === "operations") {
+      const heading = doc.createElement("h3");
+      heading.className = "entity-actions__heading";
+      heading.textContent = commandLabels[role];
+      element.append(heading);
+    }
+    return element;
+  }
+  function contextualCreations(doc, actions) {
+    if (!actions.length) return null;
+    const list = actionRegion(doc, "contextual-create");
+    list.classList.add("entity-command-list");
+    for (const {label, run} of actions) list.append(command(doc, "list", label, run));
+    const group = disclosure(doc, commandLabels["contextual-create"], list);
+    group.dataset.section = "create-children";
+    return group;
+  }
+  function relationGroup(doc, title) {
+    const group = doc.createElement("section");
+    group.className = "entity-relation-group";
+    const heading = doc.createElement("h4");
+    heading.textContent = title;
+    group.append(heading);
+    return group;
+  }
+  function relationRow(doc, label, run, roles) {
+    const row = doc.createElement("div");
+    row.className = "entity-relation-row";
+    row.append(command(doc, "link", label, run));
+    if (roles) {
+      const qualification = doc.createElement("small");
+      qualification.textContent = roles;
+      row.append(qualification);
+    }
+    return row;
+  }
+  // Un lien d’association peut également être décrit par la lecture d’édition.
+  // Conserver sa qualification sans créer deux entrées pour la même identité.
+  function readRelation(block, group, item, run, readService) {
+    const doc=block.ownerDocument;
+    const identity=item.famille+":"+item.id;
+    const context=block.closest(".read-context");
+    const association=context?.querySelector('[data-association="'+identity+'"]');
+    const row=relationRow(doc,item.libelle,run);
+    row.dataset.identity=identity;
+    const roles=item.liens.filter(link=>link!=="Enfant direct");
+    if (item.famille==="prestations" && item.liens.includes("Enfant direct")) roles.unshift("Rattachement direct");
+    if (association) {
+      roles.push(association.querySelector("small").textContent);
+      const parent=association.parentElement;
+      association.remove();
+      if (!parent.querySelector("button")) parent.remove();
+    }
+    if (roles.length) {
+      const note=doc.createElement("small");
+      note.textContent=roles.join(" · ");
+      row.append(note);
+    }
+    appendReadItem(group, row);
+    const heading=group.querySelector("h4") || block.querySelector("h2");
+    let count=heading.querySelector(".read-count");
+    if (!count) {
+      count=doc.createElement("span");
+      count.className="read-count";
+      heading.append(count);
+    }
+    count.textContent=group.querySelectorAll("[data-identity]").length;
+    // La page de liens ne contient pas les dates. Ne charger les compléments
+    // que pour les lignes de prestation affichées, sous le même droit de lecture.
+    if (item.famille==="prestations" && readService) {
+      const observer=new IntersectionObserver(entries=>{
+        if (!entries.some(entry=>entry.isIntersecting)) return;
+        observer.disconnect();
+        readService(item.id).then(result=>{
+          if (!row.isConnected) return;
+          const values=result.champs;
+          const period=[values.date_debut,values.date_fin].filter(Boolean).map(date=>DisplayDate.format(date));
+          if (!period.length) return;
+          const line=doc.createElement("small");
+          line.textContent=period.join(" – ");
+          row.firstChild.append(line);
+        }).catch(()=>{}); // Le lien reste utilisable même en l’absence du détail local.
+      });
+      observer.observe(row);
+    }
+    return row;
+  }
+  function port(doc, name) {
+    const element = doc.createElement("div");
+    element.dataset.entityPort = name;
+    return element;
+  }
+  function terrainHeader(title, back, signal, modify) {
+    const doc = back.ownerDocument;
+    const node = (tag, css, text) => {
+      const element = doc.createElement(tag);
+      if (css) element.className = css;
+      if (text) element.textContent = text;
+      return element;
+    };
+    const header = node("header", "terrain-sheet__bar");
+    back.textContent = "←";
+    back.dataset.role = "close";
+    back.setAttribute("aria-label", "Retour");
+    const connection = node("span", "terrain-sheet__connection");
+    const network = document.querySelector("#network-status");
+    function updateConnection() {
+      const current = network?.querySelector("svg:not([hidden])");
+      if (current) connection.replaceChildren(current.cloneNode(true));
+      connection.setAttribute("role", "img");
+      connection.setAttribute("aria-label", network?.getAttribute("aria-label") || "État du serveur inconnu");
+    }
+    updateConnection();
+    if (network) {
+      const observer = new MutationObserver(updateConnection);
+      observer.observe(network, {attributes:true, subtree:true});
+      signal.addEventListener("abort", () => observer.disconnect(), {once:true});
+    }
+    header.append(back, node("h2", null, title), connection);
+    if (modify) header.append(modify);
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const resize = () => {
+        const panel = header.closest(".editor-panel");
+        if (!panel) return;
+        panel.style.setProperty("--terrain-viewport-top", `${viewport.offsetTop}px`);
+        panel.style.setProperty("--terrain-viewport-height", `${viewport.height}px`);
+      };
+      for (const event of ["resize","scroll"]) viewport.addEventListener(event,resize,{signal});
+      requestAnimationFrame(resize);
+    }
+    return header;
+  }
+  function terrainReader(doc, id, title, back, signal, modify) {
+    const sheet = doc.createElement("article");
+    sheet.className = "terrain-sheet";
+    sheet.id = id;
+    sheet.dataset.entityView = "";
+    sheet.dataset.presentation = "terrain";
+    sheet.dataset.mode = "read";
+    const scroll = doc.createElement("div");
+    scroll.className = "terrain-sheet__scroll";
+    const footer = actionRegion(doc,"primary",doc.createElement("footer"));
+    footer.classList.add("terrain-sheet__footer");
+    const header = terrainHeader(title,command(doc,"secondary","Retour",back),signal,
+      modify ? command(doc,"primary","Modifier",modify) : null);
+    sheet.append(header,scroll);
+    return {sheet,scroll,footer};
+  }
+  function mountTerrainEditor(view, title, signal) {
+    const {element, close, general, navigation, actions, messages} = view;
+    element.dataset.presentation = "terrain";
+    element.classList.add("terrain-sheet","terrain-sheet--edit");
+    const old = element.querySelector(".entity-form__header");
+    const header = terrainHeader(title,close,signal);
+    header.querySelector("h2").id = old.querySelector("h2").id;
+    old.remove();
+    element.prepend(header);
+    const scroll = element.ownerDocument.createElement("div");
+    scroll.className = "terrain-sheet__scroll";
+    scroll.append(navigation, messages, general);
+    element.insertBefore(scroll,actions);
+    actions.classList.add("terrain-sheet__footer");
+  }
+  function mountTerrainRead(view, title, signal, back) {
+    const {element, context} = view;
+    const doc = element.ownerDocument;
+    const action = command(doc,"secondary","Retour",back);
+    const modify = context.querySelector('[data-command-role="primary"]');
+    const header = terrainHeader(title,action,signal,modify);
+    header.querySelector("h2").id = element.getAttribute("aria-labelledby");
+    element.querySelector(".entity-form__header").remove();
+    element.classList.add("terrain-sheet");
+    element.dataset.presentation = "terrain";
+    const scroll = doc.createElement("div");
+    scroll.className = "terrain-sheet__scroll terrain-sheet__content";
+    scroll.append(...element.children);
+    element.append(header,scroll);
+    if (context.childElementCount) {
+      const footer = doc.createElement("footer");
+      footer.className = "terrain-sheet__footer";
+      footer.append(context);
+      element.append(footer);
+    }
+    return action;
   }
   function create({ root = globalThis, document = root.document, descriptor, id, titleId = `${id}-title`,
     contextActions = [], submitAction = true, presentation = "compact",
@@ -210,12 +430,12 @@
       return result;
     };
     const button = (role, text, handler) => {
-      const result = node("button", "button", text);
-      result.type = "button"; result.dataset.role = role;
-      if (handler) result.addEventListener("click", handler);
+      const result = command(document, role === "save" ? "primary" : "secondary", text, handler);
+      result.dataset.role = role;
       return result;
     };
     const element = node("div"); element.className = "entity-form"; element.id = id; element.dataset.presentation = presentation;
+    element.dataset.entityView = "";
     const header = node("header", "header");
     const identity = node("div", "identity");
     const title = node("h2", "title"); title.id = titleId;
@@ -239,8 +459,16 @@
       tabs.append(tab);
     }
     const messages = node("div", "messages");
-    const context = node("nav", "context-actions");
-    context.setAttribute("aria-label", "Actions contextuelles");
+    const context = actionRegion(document, "primary", node("nav", "context-actions"));
+    const navigation = actionRegion(document, "navigation");
+    const operations = actionRegion(document, "operations");
+    const destructive = actionRegion(document, "destructive");
+    const readGeometry = port(document, "geometry");
+    const related = port(document, "relations");
+    const creations = port(document, "contextual-create");
+    const media = port(document,"media");
+    const composition = port(document,"composition");
+    const recovery = port(document,"recovery");
     function setContextActions(controls) { context.replaceChildren(...controls); }
     setContextActions(contextActions);
     const status = node("p", "message"); status.dataset.role = "status";
@@ -248,11 +476,13 @@
     const error = node("p", "message"); error.classList.add("error"); error.setAttribute("role", "alert");
     messages.append(status, error);
     const form = node("form", "form"); form.id = `${id}-form`;
+    form.dataset.entityForm = "";
     const fieldset = node("fieldset", "fields");
     const controls = new Map(); const sections = new Map(); const groups = new Map();
     function section(key) {
       const folded = key === "technical" && descriptor.fields.technical?.every(field => field.kind === "output");
       const block = node(folded ? "details" : "section", "section"); block.dataset.section = key;
+      if (folded) block.classList.add("entity-disclosure");
       const heading = node(folded ? "summary" : "h2", "section-title", LABELS[key]); heading.id = `${id}-${key}-title`;
       block.setAttribute("aria-labelledby", heading.id); block.append(heading);
       sections.set(key, block); return block;
@@ -287,10 +517,10 @@
         && [...controls.get(field.name).selectedOptions].some(option => option.value === String(item.id)));
     }
     function fieldNode(field) {
-        const label = node(field.kind === "relation" ? "div" : "label", "field");
+        const label = node(["relation","select"].includes(field.kind) ? "div" : "label", "field");
         if (field.kind === "checkbox") label.classList.add("entity-form__field--checkbox");
         if (field.kind === "relation") label.classList.add("entity-form__relations");
-        const labelText = node("span", "label", field.label);
+        const labelText = node(field.kind === "select" ? "label" : "span", "label", field.label);
         labelText.id = `${id}-${field.name}-label`;
         const input = node(["select", "relation"].includes(field.kind) ? "select"
           : field.kind === "textarea" ? "textarea" : field.kind === "output" ? "output"
@@ -320,6 +550,7 @@
           form.addEventListener("reset", () => queueMicrotask(() => updateMetreStepBase(input)));
         }
         input.name = field.name; input.id = field.id || `${id}-${field.name}`;
+        if (field.kind === "select") labelText.htmlFor = input.id;
         input.setAttribute("aria-labelledby", labelText.id);
         if (field.kind === "checkbox") input.checked = field.value !== false;
         if (field.required) input.required = true;
@@ -504,7 +735,7 @@
         component.append(panel);
         let bornage = null;
         if (spec.metricAxis && spec.reperageParent === "digue_id") {
-          const reference = fieldNode({ name: "bornage_reference", kind: "select", label: "Digue de référence du bornage" });
+          const reference = fieldNode({ name: "bornage_reference", kind: "select", label: "Digue de référence" });
           reference.hidden = true;
           const panel = node("div", "geometry-commands");
           panel.hidden = true;
@@ -518,7 +749,7 @@
           const cancel = button("cancel-bornage", "Annuler la saisie");
           const preview = button("preview-bornage", "Prévisualiser le bornage");
           actions.append(preview);
-          const notice = node("p", "help", "Distance le long du tracé de la digue, depuis son premier ou son dernier sommet.");
+          const notice = node("p", "help", "Distance le long de la digue depuis son début ou sa fin.");
           actions.append(confirm, cancel);
           panel.append(notice, actions);
           component.append(reference, panel);
@@ -544,17 +775,19 @@
       const canvas = node("div", "geometry-canvas");
       const commands = node("div", "geometry-commands");
       commands.classList.add("entity-form__geometry-toolbar");
+      commands.dataset.geometryToolbar = "";
       const methods = node("div", "geometry-methods");
       const pointOnly = spec.controls === "point";
       const draw = button(pointOnly ? "place-point" : "draw", "Dessiner");
       draw.classList.add("geometry-method-button");
       methods.append(draw);
-      const operationActions = node("div", "geometry-actions");
+      const adjustments = node("div", "geometry-actions"); adjustments.dataset.geometryActions = "adjustments";
+      const operationActions = node("div", "geometry-actions"); operationActions.dataset.geometryActions = "interaction";
       const confirm = button(pointOnly ? "confirm-geometry" : "confirm", "Terminer");
       const cancel = button("cancel-drawing", "Annuler le dessin");
       confirm.hidden = cancel.hidden = true;
       operationActions.append(cancel, confirm);
-      commands.append(methods, operationActions);
+      commands.append(methods, adjustments, operationActions);
       canvas.append(commands);
       const operations = new Map();
       for (const name of spec.operations || []) {
@@ -611,7 +844,7 @@
       }
       setTypes(spec.types);
       setRequirement(spec.required);
-      geometry = { block, entry, component, canvas, methods, operationActions, modeSelector, operations, coordinateEntry,
+      geometry = { block, entry, component, canvas, methods, adjustments, operationActions, modeSelector, operations, coordinateEntry,
         modeChoices, setModeAvailability, hasMode: mode => availableModes.has(mode),
         details, cancel, diagnostics, status: geometryStatus, draw, confirm, commands, type, requirement,
         resolveGeometryError(value, ownerState) {
@@ -644,6 +877,7 @@
       fieldset.append(block);
     }
     const actions = section("actions"); actions.classList.add("entity-form__actions");
+    actionRegion(document,"submit",actions);
     const cancel = button("cancel", "Fermer", onCancel);
     const save = button("save", "Enregistrer"); save.type = "submit";
     const extraActions = new Map();
@@ -659,8 +893,10 @@
     // The footer submits only this form; business children keep their own forms.
     function setFormId(value) { form.id = value; save.setAttribute("form", value); }
     setFormId(form.id);
-    const extensions = node("div", "extensions");
-    general.append(extensions);
+    const extensions = port(document,"components"); extensions.className = "entity-form__extensions";
+    if (presentation === "extended") fieldset.append(composition);
+    general.append(readGeometry, operations, creations, related, ...(presentation === "extended" ? [] : [composition]),
+      media, recovery, extensions, destructive);
     form.addEventListener("keydown", event => {
       if (event.key === "Enter" && event.target.matches('input[type="search"]')) event.preventDefault();
     });
@@ -679,7 +915,9 @@
       extensions.append(block); children.set(name, content);
     }
     if (observationsTab) element.append(tabs);
-    element.append(context, messages, general);
+    const headerActions = node("div", "command-bar");
+    headerActions.append(context, navigation);
+    element.append(headerActions, messages, general);
     if (observations) element.append(observations);
     element.append(actions);
     let state = { mode: "read", objectId: null, pending: false, loading: false };
@@ -691,7 +929,9 @@
       const changed = selected !== name;
       if(changed && notify && !canSelectTab(name))return false;
       selected = name;
-      general.hidden = name !== "general"; actions.hidden = name !== "general"; if (observations) observations.hidden = name !== "observations";
+      general.hidden = name !== "general";
+      actions.hidden = name !== "general" || (!submitAction && !extraActions.size);
+      if (observations) observations.hidden = name !== "observations";
       for (const [tab, active] of [[generalTab, name === "general"], [observationsTab, name === "observations"]]) {
         if (!tab) continue;
         tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
@@ -808,12 +1048,153 @@
       form.addEventListener("reset", () => queueMicrotask(refreshRelations));
     }
     sync(); show("general");
-    return { element, form, fieldset, controls, groups, fieldGroups, children, extraActions, general, tabs, context, extensions, actions, sections, geometry, show, sync, setSubject, setStatus, setSectionNotice, setFieldNotice, setContextActions, setFormId,
-      status, error, save, cancel, close, observations, observationList, createObservation,
+    return { element, form, fieldset, controls, groups, fieldGroups, children, extraActions, general, tabs, context, navigation,
+      operations, destructive, readGeometry, related, creations, composition, media, recovery, extensions, actions,
+      sections, geometry, show, sync, setSubject, setStatus, setSectionNotice, setFieldNotice, setContextActions, setFormId,
+      messages, status, error, save, cancel, close, observations, observationList, createObservation,
       generalTab, observationsTab, representsRelation };
+  }
+  // La lecture réutilise les valeurs formatées des descripteurs des hôtes.
+  // Aucun élément de cette grille n’est un champ de mutation.
+  const structural = {type_ecoulement:"Type d’écoulement",classement:"Classement",
+    niveau_protection:"Niveau de protection",population_protegee:"Population protégée"};
+  const readLabels = {...structural,insee:"Code INSEE",categorie:"Catégorie",unite:"Unité",
+    cours_eau:"Cours d’eau",type_geometrie:"Type de géométrie",quantite:"Quantité déclarée",
+    valid:"Validation de la fiche",valide:"Sens d’écoulement confirmé et tracé d’un seul tenant",
+    date_debut:"Date de début",date_fin:"Date de fin"};
+  function readArea(m2) {
+    if (m2>0 && m2<.5) return "< 1 m²";
+    const [scale,unit] = m2<10000 ? [1,"m²"] : m2<1000000 ? [10000,"ha"] : [1000000,"km²"];
+    const digits = scale===1 ? 0 : 2;
+    return (m2/scale).toLocaleString("fr-FR",{minimumFractionDigits:digits,maximumFractionDigits:digits})+" "+unit;
+  }
+  function readSection(doc, key, title, collapsed = false) {
+    const block = collapsed ? disclosure(doc,title) : doc.createElement("section");
+    block.classList.add("read-block");
+    block.dataset.section = key;
+    if (!collapsed) {
+      const heading = doc.createElement("h2");
+      heading.textContent = title;
+      const header = doc.createElement("header");
+      header.className = "read-section-header";
+      header.append(heading);
+      block.append(header);
+    }
+    return block;
+  }
+  const readListLimit = 5;
+  function appendReadItem(list, item) {
+    let remaining = list.querySelector(":scope > .read-list-remainder");
+    const count = Number(list.dataset.readCount || 0) + 1;
+    list.dataset.readCount = String(count);
+    if (count <= readListLimit) {
+      list.append(item);
+      return;
+    }
+    if (!remaining) {
+      remaining = disclosure(list.ownerDocument,"");
+      remaining.classList.add("read-list-remainder");
+      list.append(remaining);
+    }
+    const more = count - readListLimit;
+    remaining.firstElementChild.textContent = more === 1
+      ? "Voir 1 élément supplémentaire"
+      : `Voir ${more} éléments supplémentaires`;
+    remaining.append(item);
+  }
+  function reading(doc,detail,fields) {
+    const make = (tag,text) => {
+      const el=doc.createElement(tag);
+      if (text!=null) el.textContent=text;
+      return el;
+    };
+    const values=detail.champs, family=detail.famille;
+    const blocks=new Map();
+    function section(key,title) {
+      if (!blocks.has(key)) blocks.set(key,readSection(doc,key,title,key==="technical"));
+      return blocks.get(key);
+    }
+    const alerts=[];
+    if (values.statut) alerts.push(values.statut);
+    if (family==="desordres") alerts.push(values.date_fin ? "Archivé" : "Actif");
+    if (detail.historique_partiel) alerts.push("Historique partiel");
+    else if (values.urgence_recente) alerts.push("Urgence · "+values.urgence_recente);
+    const visible=make("dl"), missing=make("dl"), technical=make("dl");
+    const formatted=new Map(fields.map(field=>[field.name,field.text]));
+    for (const {name,label,text,technical:internal} of fields) {
+      const validation=["valid","valide"].includes(name);
+      if (name==="valide" && family!=="cours_eau") continue;
+      const origin=["localisation","geometry"].includes(name);
+      const raw=values[name];
+      if (["statut","urgence_recente"].includes(name) ||
+          (["surface_ha","surface_km2"].includes(name) && Number.isFinite(values.surface_m2)) ||
+          (name==="unite" && values.quantite!=null) || (name==="date_fin" && values.date_debut && raw)) continue;
+      let title=readLabels[name] || label, value=text;
+      if (origin && ["aucune","référence"].includes(detail.origine) && !["systemes","ah"].includes(family)) continue;
+      if (origin && (detail.origine!=="propre" || ["systemes","ah"].includes(family)) && text) {
+        const note=make("p",text);
+        note.dataset.field=name;
+        section("geometry","Localisation").append(note);
+        continue;
+      }
+      const absent=!origin && Object.hasOwn(values,name) && (raw==null || raw==="");
+      if (name==="valide") value=raw==null ? "Non renseigné" : raw ? "Oui" : "Non";
+      else if (validation) value=raw==null ? "Non renseignée" : raw ? "Validée" : "À vérifier";
+      else if (absent) value="Non renseigné";
+      else if (name==="date_debut" && values.date_fin && raw) {
+        title="Période";
+        value=text+" – "+formatted.get("date_fin");
+      } else if (name==="quantite") value=[readNumber(raw),values.unite].filter(Boolean).join(" ");
+      else if (name==="longueur_m" || name==="surface_m2") {
+        title=(name==="longueur_m" ? "Longueur" : "Superficie")+(family==="prestations" ? " historique" : "");
+        if (name==="surface_m2" && Number.isFinite(raw)) value=readArea(raw);
+      }
+      const target=internal || origin || validation ? technical : absent && !structural[name] ? missing : visible;
+      const row=make("div"), output=make("dd",value);
+      output.dataset.field=name;
+      if (validation) row.dataset.validationField=name;
+      if (longText(name) || title==="Période" || name==="type_desordre" || String(value).length>54) row.className="read-wide";
+      row.append(make("dt",title),output);
+      if (validation || structural[name]) target.prepend(row);
+      else target.append(row);
+    }
+    if (visible.childElementCount) section("characteristics","Caractéristiques").append(visible);
+    if (missing.childElementCount) section("characteristics","Caractéristiques")
+      .append(disclosure(doc,"Champs non renseignés · "+missing.childElementCount,missing));
+    if (technical.childElementCount) section("technical","Informations techniques").append(technical);
+    return {blocks,section,alerts};
+  }
+  function readLayout(grid,primary,context,technical) {
+    grid.classList.add("read-columns");
+    primary.classList.add("read-main");
+    context.classList.add("read-context");
+    grid.replaceChildren(primary,context);
+    if (technical) grid.append(technical);
+  }
+  const followupTitles = {desordres:"Désordres",observations:"Observations directes",prestations:"Prestations",photos:"Photographies"};
+  function consultationActions(doc,actions,slot) {
+    const patrimony=[];
+    for (const item of actions) {
+      if (!followupTitles[item.family]) { patrimony.push(item); continue; }
+      const block=slot(item.family,followupTitles[item.family]);
+      const add=command(doc,"secondary","+ "+item.label,item.run);
+      add.classList.add("read-add");
+      add.setAttribute("aria-label",item.label);
+      block.firstElementChild.append(add);
+    }
+    if (!patrimony.length) return;
+    const parent=slot("enfants","Patrimoine rattaché");
+    const group=patrimony.length===1 ? command(doc,"secondary","+ "+patrimony[0].label,patrimony[0].run)
+      : contextualCreations(doc,patrimony);
+    if (patrimony.length>1) group.querySelector("summary").textContent="Ajouter au patrimoine";
+    group.dataset.section="create-children";
+    parent.firstElementChild.after(group);
+    return group;
   }
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { create, validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
+  return { readRelation, reading, readLayout, readSection, appendReadItem, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
+    terrainReader, mountTerrainEditor, mountTerrainRead,
+    validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

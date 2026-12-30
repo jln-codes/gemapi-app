@@ -60,7 +60,8 @@
         select.add(new Option("Choisir un objet", ""));
         choices.replaceChildren(select);
         const live = () => alive() && select.isConnected;
-        api.attachOptions(select, path(field), live, message => { status.textContent = message; });
+        api.attachOptions(select,path(field),live,message=>{status.textContent=message;},undefined,
+          {integrated:true,label:"Nouveau parent"});
         function preview() {
           const same = field === current && select.value === previous;
           confirm.disabled = !select.value || same;

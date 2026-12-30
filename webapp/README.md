@@ -43,19 +43,233 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
 
 [Guide de consultation](frontend/consultation.md) · [Contrat des mutations](../docs/GEMAPI-MUTATIONS.md)
 
-Les éditeurs de Base, Carte et PWA utilisent `EntityFormView` pour la
-composition des champs, leur initialisation et leurs sélecteurs. Les hôtes
-gardent leur responsabilité sur les sessions, les brouillons, les permissions
-et les mutations. Base utilise le mode étendu et Carte/PWA le panneau compact.
+### Contrat de factorisation des fiches métier
+
+`EntityFormView` possède le formulaire, ses sections, ses messages, les
+composants élémentaires et les zones de commandes. `BaseDetailView` reprend
+ces composants pour la consultation étendue. `PwaFollowup` alimente la
+présentation terrain du compositeur avec les chronologies, aperçus et
+galeries. Les trois présentations autorisées sont le panneau compact de Carte,
+la présentation étendue de Base et la présentation tactile de la PWA.
+
+Les contrôleurs fournissent les valeurs, capacités, callbacks et validations.
+Ils restent responsables des permissions, brouillons et mutations. Les
+descripteurs déclarent les champs et leurs besoins. Les emplacements
+`data-action-zone` distinguent actions principales, navigation, créations
+contextuelles, opérations métier, suppression et enregistrement. Les ports
+de données `data-entity-port` accueillent notamment les relations, médias,
+coordonnées en lecture, composition des prestations et reprise d’écriture.
+Une extension fonctionnelle utilise son port dédié. Les opérations
+Transférer, Reclasser et Rapports rejoignent l’espace métier de la fiche.
+
+Un seul formulaire principal porte `data-entity-form`. Lorsqu’il est
+applicable, le bloc géométrique porte ses commandes dans un seul
+`data-geometry-toolbar`. L’effacement du dessin reste dans ce bloc, la
+suppression de l’objet dans la zone destructive. Les coordonnées affichées
+utilisent une décimale en X/Y et six en longitude et latitude. La saisie
+conserve les valeurs sources des axes laissés à leur valeur d’affichage. `RelationSelector` réunit
+recherche, pagination et, en PWA, proximité GPS dans le choix du rattachement.
+Le contrôle conserve la valeur sélectionnée jusqu’à un choix explicite.
+
+Les styles communs résident dans `entity-forms.css`. Les variantes peuvent
+adapter la disposition, les colonnes, les cibles tactiles et le défilement.
+Les chronologies, aperçus, galeries et outils de suivi GPS gardent leur
+présentation propre. La hiérarchie des boutons suit `data-command-role`.
 Les identifiants techniques restent consultables dans la rubrique dédiée.
+
+Toute nouvelle capacité passe par les composants et emplacements existants
+ou leur extension documentée. Le contrat est vérifié par
+`test_map_ui_contract.py` et les comparatifs Playwright
+`gemapi-ui-consolidation.spec.js`, complétés par les parcours métier et hors
+connexion. Les captures de qualification restent sous `audits/`. Une
+dérogation majeure exige un arbitrage préalable.
+
+Le contrôle graphique `gemapi-ui-visual.spec.js` vérifie les dimensions,
+alignements et chevauchements sur Montagny en Chromium, puis compare
+les captures aux références approuvées dans `tests/e2e/visual-references/forms/`.
+La suite fixe la langue, le fuseau, le facteur d’échelle, les dimensions
+des fenêtres et la police DejaVu Sans. Les fonds sont simulés et les
+aperçus cartographiques dynamiques masqués en conservant leurs dimensions.
+
+Pour préparer une revue sur la base jetable, lancer
+`GEMAPI_BROWSER_RESULTS=ui-revue python tests/model/qualify_base_browser.py gemapi-ui-visual.spec.js --update-snapshots=none`.
+Sans jeu approuvé, la suite exécute les assertions de disposition et produit
+les candidates dans le répertoire de résultats. Pour vérifier des candidates
+avant revue, indiquer leur dossier avec `GEMAPI_UI_VISUAL_REFERENCE_DIR` lors
+d’une exécution locale. Après validation humaine, inscrire chaque PNG approuvé
+par chemin et empreinte dans le contrôle de contenu publiable. Un jeu présent
+doit être complet. La CI protège le jeu approuvé avec `--update-snapshots=none`
+et conserve les images attendues, obtenues et de différence lors d’un échec.
+
+### Contrat de composition graphique
+
+Le compositeur commun garantit aussi la qualité de lecture de l’ensemble de
+la fiche. Vérifier la composition avec des fiches simples et chargées à
+largeur réelle, dans les deux thèmes. Conserver la hiérarchie typographique
+et le vert GEMAPI. Aligner les bords, les libellés, les valeurs et les actions
+de même rôle. Utiliser un rythme d’espacement régulier et un seul niveau de
+séparation visuelle par groupe. Réserver les teintes aux regroupements utiles.
+
+La variante **B**, avec des fonds légèrement teintés pour les vraies sections,
+est la référence approuvée des consultations. Les hôtes de Base et de Carte
+fournissent les champs à `EntityFormView.reading`, les commandes à
+`consultationActions` et leurs sections à `readLayout`. La largeur utile
+du corps défilant détermine la composition dans `entity-forms.css`.
+Carte et PWA partagent `PwaFollowup.readEntity`. `EntityGeometryDraft.summarizeCoordinates`
+sert exclusivement à la lecture. La validation du rendu de chaque
+témoin reste distincte. Séparer données et capacités, règles de présentation,
+composition des sections et adaptation responsive. Utiliser les descripteurs
+et des qualifications déclaratives partagées. Aucun branchement graphique sur
+un UUID, une désignation ou le nombre de valeurs absentes. En B, toute section
+métier affichée conserve le même fond teinté lorsque son contenu est vide.
+Réduire sa hauteur avec un espacement vertical compact, garder l’indication
+d’absence et les créations contextuelles autorisées. Ce principe vaut pour
+toutes les familles et interfaces. Ne pas ajouter de section inapplicable.
+Une commande isolée reste sobre et sans cadre de section. Réserver les
+couleurs fortes aux actions principales et aux états significatifs.
+
+**Lecture et navigation.** Afficher une fois la famille précise, les ascendants
+connus puis la désignation. Le fil d’Ariane et le titre occupent toujours
+des lignes distinctes, même en PWA paysage. Les statuts métier, l’archivage
+et l’urgence peuvent accompagner le titre. Placer la validation métier
+(`valid`) exclusivement dans Informations techniques, repliée par défaut.
+Afficher Validée, À vérifier ou Non renseignée selon la valeur. Le champ
+`valide` appartient aux cours d’eau et signifie que `direction IS TRUE`
+et que `ST_NumGeometries(geom)=1`. Le restituer sous « Sens d’écoulement
+confirmé et tracé d’un seul tenant », avec Oui ou Non. Omettre les champs
+inapplicables.
+Préserver les capacités de l’objet et de l’hôte,
+y compris en cas d’archivage. Placer navigation, modification et accès aux Vues
+près de l’identité. Dans Base, Retour remonte la pile interne ou ferme la fiche
+si elle est vide. Fermer vide la pile et rend le focus à l’origine. Conserver les
+deux commandes. Dans Carte et la PWA, le retour retrouve la carte sans ajouter
+une commande Localiser redondante. Maintenir le réseau à droite du bandeau terrain.
+
+**Deux zones stables.** La zone principale montre les caractéristiques, le
+repérage, l’encart cartographique lorsqu’il est pertinent, la synthèse disponible
+et les opérations métier.
+L’autre rassemble le suivi et le contexte. Dans Base et en paysage, viser
+environ 45/55 selon le contenu. Élargir la première zone si la seconde est
+pauvre, rapprocher carte et caractéristiques sur une fiche simple. Autoriser la
+pleine largeur. L’ouverture d’un volet ne réaffecte aucune section. Empiler en
+panneau Carte et portrait. En PWA, préserver les cibles de 44 px, le libellé
+Modifier et un défilement unique entre les barres. Terminer par les informations
+techniques, séparées et repliées.
+
+**Valeurs et espace.** Reprendre les espacements compacts et les en-têtes
+flexibles de B dans les sections communes. Le titre et ses commandes tiennent
+sur une ligne à largeur suffisante et se replient ensemble dans les panneaux
+étroits. Montrer les caractéristiques structurantes même absentes.
+Garder les compléments renseignés et rendre les autres accessibles discrètement.
+Omettre l’inapplicable. Distinguer absence, Indéfini du référentiel, zéro et non.
+Rapprocher quantité et unité, début et fin. Réserver la ligne aux textes longs.
+Employer les conventions françaises. Utiliser les valeurs brutes pour afficher
+les longueurs et repères en mètres et les superficies en m² sous 1 ha, en ha
+jusqu’à 100 ha exclus puis en km². Préserver les petites valeurs positives et
+distinguer les mesures historiques. Valoriser début, fin et écart au tracé.
+Mentionner l’origine pertinente (emprise déclarée, héritage, objets associés).
+Éviter une rubrique spatiale vide. Replier les coordonnées de repérage :
+Position pour un point ; Début et Fin seulement pour une ligne ou multiligne,
+dans l’ordre fourni sans supposer un sens hydraulique ; centroïde global
+pour les surfaces (aires pondérées, trous déduits) et multipoints ; centre
+de l’emprise globale pour une collection mixte. Une fiche ne liste jamais
+les sommets ni les positions par composante. Le centroïde peut se situer
+hors de la surface ; il ne désigne pas nécessairement un point accessible.
+Calculer d’après la géométrie effective de la fiche en SCR métier disponible.
+Grouper X/Y au mètre en projection métrique et latitude/longitude à cinq
+décimales en WGS 84. En l’absence de SCR métier pris en charge, n’afficher
+que la lecture WGS 84. Identifier chaque référentiel une seule fois.
+Ces conventions prospectives ne concernent ni la saisie ni les données stockées.
+Garder dans Base une carte visible, cadrée sur l’objet entier, avec marge et
+attributions, proche de 16:9 à 2:1. La réintroduire en haut des consultations
+plein écran PWA, en portrait et paysage, avec le repérage métier au-dessus
+de l’encart et les coordonnées repliées au-dessous. Afficher une icône
+d’agrandissement sur fond contrasté avec une cible de 44 px. Dans Carte Desktop,
+la carte principale reste visible : pas d’encart. Les coordonnées seules
+sont alors dans un bloc compact teinté en B ; si une carte ou un repérage
+métier existe, les coordonnées y restent intégrées. Les coordonnées sont
+repliées par défaut, sans double titre, sans section vide. Le comparateur
+utilise l’aperçu IGN de la lecture réelle, y compris celui de Base pour le
+même témoin si la capture PWA n’est pas disponible, avec provenance.
+L’application respecte le fond choisi par l’utilisateur. Le retrait du
+pictogramme du préfixe Leaflet préserve ses crédits.
+
+**Relations et suivi.** Grouper les enfants directs par famille, distinguer
+les références et associations. En B, utiliser titres et espacements pour
+distinguer les familles de rattachements, sans trait entre les objets d’une
+même famille. Dédupliquer dans chaque périmètre par famille
+et UUID en gardant les provenances. Dater les homonymes quand la donnée existe.
+Une création patrimoniale possible donne un bouton direct, plusieurs un groupe.
+Placer la collecte dans la catégorie concernée ou en action rapide terrain,
+sans doublon. Rassembler désordres, observations directes et prestations avec
+leurs historiques et médias respectifs. Conserver les objets sans photo dans
+les listes. Rendre la dernière observation et les photos disponibles immédiatement
+visibles. Dans Base, proposer la galerie des observations en premier lorsqu’elle
+contient des photos. Les modes Liste et Photographies affichent une seule vue
+à la fois. La liste donne accès aux observations et à leurs propres albums.
+Sans galerie disponible, la liste seule suffit. Les albums autonomes et les
+carrousels intégrés utilisent la même grille, photo à gauche et métadonnées à
+droite dès que le conteneur atteint 340 px. La création d’une photo dans une
+fiche observation ou prestation se trouve dans l’en-tête de la section.
+Chaque image
+conserve propriétaire, date, légende et accès d’origine. Les photos relèvent des
+observations ou des prestations. Une observation de désordre reste dans ce suivi.
+Distinguer liste vide, absence de photo, image indisponible et lecture partielle.
+Ne jamais afficher de carrousel vide.
+
+Pour les listes de suivi et les rattachements, montrer initialement cinq
+objets par liste. Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
+supplémentaires » ne compte que les lignes déjà reçues et repliées.
+Il ne préjuge pas du total métier. Si le service fournit une autre page, sa commande de pagination
+reste accessible. Les effectifs relationnels portent sur les objets chargés,
+et ceux des synthèses sur le périmètre de leur propre service.
+
+**Parité des consultations compactes.** Carte Desktop et PWA portrait
+partagent les mêmes contenus, champs optionnels, historiques, albums et
+actions métier sous les mêmes droits. L’encart cartographique dépend de la
+visibilité de la carte principale et ne constitue pas un écart fonctionnel. Le paysage adapte cette composition
+sans modifier son périmètre. La dernière observation, sa date et ses
+photographies ainsi que l’accès à l’historique sont communs. Les prestations
+ont un raccourci Associer si la modification est autorisée. Ordonner les
+opérations métier : Transférer, Reclasser, les autres opérations métier, puis
+Éditer un rapport (ou PDF). Les rapports et l’accès à Base restent au bureau.
+Le reclassement doit également être accessible sur PWA, lorsque la famille,
+les droits et l’état de l’objet le permettent. Cette commande est prospective
+sur PWA connectée : le serveur interdit actuellement son exécution en
+contexte terrain. Qualifier cette ouverture sans changer le contexte de
+saisie, les contrôles de révision, de prévisualisation et de reçu. Le
+reclassement différé hors connexion reste à cadrer distinctement de Transférer.
+La collecte peut être placée en pied sur le terrain. Respecter les restrictions hors connexion et
+signaler les données partielles. Les auteurs techniques inconnus peuvent
+être omis des deux consultations compactes. Aucun ajout de droit ou de
+mutation par le comparateur.
+
+**Périmètres.** La synthèse de Base utilise les identités de la filiation de
+gestion, descendants inclus (`heritage.descendant_ctes`, `base_statistics.statistics`).
+Les relations reprennent les liens déclarés par le service de consultation.
+Les galeries patrimoniales de `base_routes` suivent les observations directes,
+les observations des désordres directs ou les prestations directes et explicitement
+associées. Elles ne s’étendent pas à tous les descendants. Ne déduire aucun lien
+par différence de compteurs. Préserver les accès aux Vues et aux Statistiques.
+Sans synthèse fournie à Carte ou au terrain, garder les listes disponibles et
+qualifier toute couverture partielle, sans transposer les totaux de Base.
+
+Avant une évolution significative, appliquer les [niveaux de revue](../AGENTS.md#composition-graphique-et-validation-humaine).
+Comparer des propositions alimentées par la même consultation réelle de
+Montagny, avec les droits de chaque interface. Rendre explicite chaque
+déplacement ou retrait de commande. Après arbitrage, confronter les témoins
+retenus aux captures réelles du catalogue selon la [procédure de revue](../scripts/README.md#comparateur-de-maquettes-prospectives).
+Les tests Playwright protègent ensuite les invariants et le jeu limité de
+références expressément approuvées.
+
 Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
-emploient le fond local PLAN.IGN lorsque le service répond.
+lisent la préférence de Carte dans le catalogue des fonds disponibles et utilisent PLAN.IGN par défaut.
 
 ### Navigation et commandes Web
 
-Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte, Éditer un rapport, Préparer un dossier terrain et Diagnostic selon les habilitations. Import, carte et terrain s'ouvrent dans Carte, rapports dans Base. Le canal interpages et les fenêtres nommées réutilisent l'onglet existant et conservent le contexte de la fiche consultée. Les formulaires en cours bloquent les changements de fiche reçus. La PWA conserve Dossier terrain et les commandes de collecte.
+Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte et Éditer un rapport. Diagnostic est disponible selon les habilitations. Import et impression s’ouvrent dans Carte. La modale commune de rapport s’ouvre dans l’interface courante et présélectionne le patrimoine consulté. Le canal interpages et les fenêtres nommées réutilisent l’onglet existant pour les commandes nécessitant l’autre interface. Les formulaires en cours bloquent les changements de fiche reçus. La PWA ouvre le dossier depuis Terrain et conserve les commandes de collecte.
 
 Le constructeur d'adresse `EntityNavigation.automaticUrl` utilise le mode `position` dans Carte (latitude, longitude et zoom) et `minimal` dans Base. Le mode alternatif `object` reste disponible techniquement ; les liens explicites contenant un objet, une création, un rapport ou une commande restent interprétés par le même mécanisme. Les valeurs d'URL et la réutilisation des onglets sont des comportements par défaut sans préférence visible dans les paramètres.
 

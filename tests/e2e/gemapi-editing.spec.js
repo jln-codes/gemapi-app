@@ -1,3 +1,4 @@
+const {openRelationPicker} = require("./fixtures/relation-picker");
 const { test, expect } = require("@playwright/test");
 const { closeTestSession } = require("./fixtures/close-test-session");
 test.skip(!process.env.GEMAPI_TEST_PASSWORD, "Cluster d'écriture jetable requis.");
@@ -104,7 +105,7 @@ test("GPS simulé sur écran étroit et dessin surfacique dans le formulaire Car
   await form.locator('[name="date_debut"]').fill("2024-01-01");
   await form.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
   const parent = form.locator("[name=ouvrage_particulier_id]");
-  await parent.focus();
+  await openRelationPicker(parent);
   await expect(parent.locator("option").nth(1)).toBeAttached({timeout:20000});
   await parent.selectOption({ index: 1 });
   await form.getByRole("button", { name: "Utiliser ma position" }).click();
@@ -160,8 +161,7 @@ test("Le formulaire rattache et restitue l’original d’une observation", asyn
   await form.locator("[name=famille_patrimoniale]").selectOption("observation_id");
   const options = page.waitForResponse(response =>
     new URL(response.url()).pathname === "/api/edition/photos/options/observation_id" && response.ok(), { timeout:30000 });
-  await parent.click();
-  await page.keyboard.press("Escape");
+  await openRelationPicker(parent);
   expect((await options).status()).toBe(200);
   await expect.poll(() => parent.locator("option").count(), {timeout:15000}).toBeGreaterThan(1);
   await parent.selectOption({ index: 1 });
@@ -259,7 +259,7 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   expect(await family.evaluate(el => el.validity.valueMissing)).toBe(true);
   await family.selectOption("digue_id");
   const first = form.locator("[name=digue_id]");
-  await first.focus();
+  await openRelationPicker(first);
   await expect(first.locator("option").nth(1)).toBeAttached();
   await first.selectOption({index:1});
   await form.locator('input[type=radio][value=lonlat]').check();
@@ -277,7 +277,7 @@ test("Familles patrimoniales, validation et changement atomique du parent depuis
   await expect(base.locator("[name=digue_id]")).toHaveValue(created.champs.digue_id);
   await base.getByLabel("Famille patrimoniale").selectOption("ouvrage_particulier_id");
   const second = base.locator("[name=ouvrage_particulier_id]");
-  await second.focus();
+  await openRelationPicker(second);
   await expect(second.locator("option").nth(1)).toBeAttached();
   await second.selectOption({index:1});
   const id = await second.inputValue();

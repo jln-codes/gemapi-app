@@ -302,10 +302,10 @@ test("PARCOURS-02 · constat complet hors connexion depuis une digue", async ({p
   await expect(page.locator("#map-read-detail")).toBeVisible({timeout:30000});
   await context.setOffline(true);
   await expect(page.locator("#field-state")).toContainText("Hors connexion");
-  const group = page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter à cette fiche",{exact:true})});
+  const group = page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
   await expect(group.locator("summary")).toBeVisible({timeout:30000});
   await group.locator("summary").click();
-  await group.getByRole("button",{name:"Désordre",exact:true}).click();
+  await page.locator("#map-read-detail [data-section=desordres]").getByRole("button",{name:"Désordre",exact:true}).click();
   const form = page.locator("#terrain-edition");
   await expect(form.locator('[name=designation]')).toBeVisible();
   await expect(form.getByRole("combobox",{name:"Saisie",exact:true})).toHaveCount(0);

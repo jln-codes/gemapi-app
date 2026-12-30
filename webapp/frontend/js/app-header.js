@@ -81,7 +81,8 @@
         <div id="create-menu-list" class="create-menu-list" role="menu" hidden>
         </div>
       </div>
-      ${toolsCommands()}`;
+      ${toolsCommands()}
+      <button id="open-field-terrain" class="menu-button" type="button" hidden aria-controls="offline-consultation-modal" aria-haspopup="dialog">Terrain</button>`;
   }
 
   function toolsCommands(disabled = false) {
@@ -95,8 +96,6 @@
           <button type="button" role="menuitem" data-tool-action="print-map" data-capability="desktop-map-tools">Éditer une carte…</button>
           <button type="button" role="menuitem" data-tool-action="prestation-report" data-capability="desktop-map-tools"
             aria-haspopup="dialog">Éditer un rapport…</button>
-          <button type="button" role="menuitem" data-tool-action="offline-consultation"
-            aria-haspopup="dialog">Préparer un dossier terrain…</button>
           <button type="button" role="menuitem" data-tool-action="diagnostic" aria-haspopup="dialog" hidden>Diagnostic</button>
           ${disabled && QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
         </div>
@@ -196,7 +195,7 @@
                   <img src="/branding/integrations/qgis_symbole.svg" alt="" width="24" height="24">QGIS</button>
                 <button disabled id="toggle-ai" type="button" role="menuitem" tabindex="-1"
                   aria-controls="ai-panel" aria-expanded="false">
-                  <img src="/branding/integrations/mistral_symbole.svg" alt="" width="24" height="24"><span class="ai-label">Mistral AI</span><span class="ai-label-compact">IA</span></button>
+                  <img src="/branding/integrations/mistral_symbole.svg" alt="" width="24" height="24"><span>Mistral AI</span></button>
                 <button type="button" role="menuitem" tabindex="-1" data-integration="Kraaft" aria-haspopup="dialog">
                   <img src="/branding/integrations/kraaft_symbole.svg" alt="" width="24" height="24">Kraaft</button>
               </div>
@@ -234,11 +233,6 @@
             <path d="M12 4l0 8" />
           </svg></span><span class="header-command-label" aria-hidden="true">Vérification de la session</span>
         </button>
-        ${interfaceType === "map" ? `<div class="header-more" hidden>
-          <button id="toggle-header-more" class="header-action" type="button" aria-label="Plus de commandes"
-            title="Plus de commandes" aria-controls="header-more-list" aria-expanded="false"><span aria-hidden="true">⋯</span></button>
-          <div id="header-more-list" class="tools-menu-list" role="group" aria-label="Paramètres et compte" hidden></div>
-        </div>` : ""}
       </div>
       ${settings(interfaceType)}
       <dialog id="integration-dialog" class="app-modal-dialog integration-dialog" aria-labelledby="integration-title">
@@ -308,38 +302,9 @@
     const fieldTools = [...header.querySelectorAll('[data-capability="field-map-tools"]')];
     const dialog = header.querySelector("#interface-settings");
     const openSettings = header.querySelector("#open-interface-settings");
-    const accountButton = header.querySelector("#session-account");
-    const more = header.querySelector(".header-more");
-    const moreButton = header.querySelector("#toggle-header-more");
-    const moreList = header.querySelector("#header-more-list");
     const actions = header.querySelector(".header-actions");
-    function setMoreOpen(open, restoreFocus = false) {
-      if (!moreList) return;
-      moreList.hidden = !open;
-      moreButton.setAttribute("aria-expanded", String(open));
-      positionMenus();
-      if (restoreFocus && !more.hidden) moreButton.focus();
-    }
-    if (more) {
-      moreButton.addEventListener("click", () => setMoreOpen(moreList.hidden));
-      more.addEventListener("keydown", event => {
-        if (event.key === "Escape" && !moreList.hidden) {
-          event.preventDefault();
-          event.stopPropagation();
-          setMoreOpen(false, true);
-        }
-      });
-      more.addEventListener("focusout", event => {
-        if (event.relatedTarget && !more.contains(event.relatedTarget)) setMoreOpen(false);
-      });
-      documentTarget.addEventListener("click", event => {
-        if (!more.contains(event.target) && !moreList.hidden) setMoreOpen(false);
-      });
-      accountButton.addEventListener("click", () => {
-        if (!moreList.hidden) setMoreOpen(false, true);
-      });
-      windowTarget.addEventListener("gemapi:session", () => setMoreOpen(false));
-    }
+    const toolsMenu = header.querySelector(".tools-menu");
+    const terrainButton = header.querySelector("#open-field-terrain");
     function restoreDialogFocus(closedDialog, trigger) {
       // Le focus natif est normalement déjà restauré. Ne pas reprendre le
       // focus si une autre commande a été utilisée avant l'événement close.
@@ -351,14 +316,13 @@
     }
     openSettings.addEventListener("click", () => {
       if (!dialog.open) {
-        if (moreList?.contains(openSettings)) setMoreOpen(false, true);
-        else openSettings.focus();
+        openSettings.focus();
         dialog.showModal();
       }
     });
     dialog.addEventListener("keydown", event => { if (event.key === "Escape") event.stopPropagation(); });
     dialog.querySelector(".app-modal-close").addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => restoreDialogFocus(dialog, moreList?.contains(openSettings) ? moreButton : openSettings));
+    dialog.addEventListener("close", () => restoreDialogFocus(dialog, openSettings));
     // <details> dispatches toggle asynchronously. Publish the real header edge
     // independently of opening a menu. The same measured edge anchors the
     // notification overlay without putting messages in the navigation flow.
@@ -477,19 +441,11 @@
         standalone,
       });
       header.dataset.runtime = standalone ? "standalone" : "web";
-      if (more && standalone && !moreList.contains(openSettings)) {
-        more.hidden = false;
-        moreList.append(openSettings, accountButton);
-      } else if (more && !standalone && moreList.contains(openSettings)) {
-        const restore = more.contains(documentTarget.activeElement);
-        setMoreOpen(false);
-        actions.insertBefore(openSettings, networkButton);
-        actions.insertBefore(accountButton, more);
-        more.hidden = true;
-        if (restore) openSettings.focus();
-      }
       if (interfaceType === "map") {
-        header.querySelector('[data-tool-action="offline-consultation"]').textContent = standalone ? "Dossier terrain" : "Préparer un dossier terrain…";
+        toolsMenu.hidden = standalone;
+        terrainButton.hidden = !standalone;
+        const [first, second] = standalone ? [networkButton, openSettings] : [openSettings, networkButton];
+        if (first.nextElementSibling !== second) actions.insertBefore(first, second);
         dialog.querySelector("#settings-title").textContent = standalone ? "Paramètres terrain" : "Paramètres de Carte";
       }
       // Le bouton de l'assistant reste le même élément et conserve ses écouteurs.
@@ -508,6 +464,7 @@
         aiButton.tabIndex = -1;
         aiButton.prepend(aiIcon);
       }
+      integrationGroup.hidden = standalone;
       integrationButton.hidden = standalone;
       aiButton.setAttribute("aria-label", "Mistral AI");
       showNetworkIcon();
@@ -547,7 +504,6 @@
     function positionMenus() {
       for (const pair of dropdowns)
         positionMenu({...pair, header, windowTarget, documentTarget});
-      if (moreList) positionMenu({button:moreButton, menu:moreList, header, windowTarget, documentTarget});
     }
     viewport.addEventListener("scroll", positionMenus, { passive: true });
     documentTarget.addEventListener("DOMContentLoaded", applyCapabilities, {once:true});

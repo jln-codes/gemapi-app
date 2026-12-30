@@ -330,7 +330,7 @@ test.describe('GEMAPI-TERRAIN-01',()=>{
     });
     await page.goto('/carte?entity=systemes&id='+root.id);
     await expect(page.locator('#map-read-detail')).toBeVisible({timeout:45000});
-    await page.locator('#map-read-detail').getByRole('button',{name:'Localiser',exact:true}).click();
+    await expect(page.locator('#map-read-detail').getByRole('button',{name:/^Localiser/})).toHaveCount(0);
     // La fermeture de la fiche annule les requêtes de localisation en cours.
     // Attendre un cadrage effectif, pas seulement la présence du SE dans la vue nationale.
     await expect.poll(()=>page.evaluate(bbox=>{

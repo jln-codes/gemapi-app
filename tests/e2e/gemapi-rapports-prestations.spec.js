@@ -248,7 +248,7 @@ test("segments incompatibles, révision périmée, annulation et changement de c
   }
 });
 
-test("Carte ouvre le constructeur de Base sur le patrimoine consulté", async ({page,context,baseURL}, info) => {
+test("Carte ouvre le constructeur sur le patrimoine consulté dans le même onglet", async ({page,context,baseURL}, info) => {
   await context.route("**/*",route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
   try {
     await login(page);
@@ -263,13 +263,15 @@ test("Carte ouvre le constructeur de Base sur le patrimoine consulté", async ({
     await system.click();
     await expect(carte.locator("#map-read-detail")).toBeVisible();
     await carte.locator("#map-read-detail").getByRole("button",{name:"Éditer un rapport"}).click();
-    const dialog = page.getByRole("dialog",{name:"Éditer un rapport"});
+    const dialog = carte.getByRole("dialog",{name:"Éditer un rapport"});
     await expect(dialog).toBeVisible();
+    await expect(carte).toHaveURL(/\/carte(?:[?#]|$)/);
+    await expect(page.getByRole("dialog",{name:"Éditer un rapport"})).toBeHidden();
     await expect(dialog.locator("[data-report-family]")).toHaveValue("desordres");
     await expect(criterion(dialog,"systemes").locator('input[type="checkbox"][value="'+id+'"]')).toBeChecked();
     expect(context.pages().length).toBe(2);
     if (process.env.GEMAPI_REPORT_CAPTURES)
-      await page.screenshot({path:info.outputPath("rapport-contextuel.png")});
+      await carte.screenshot({path:info.outputPath("rapport-contextuel.png")});
     await dialog.locator("[data-report-family]").selectOption("prestations");
     await expect(criterion(dialog,"systemes").locator('input[type="checkbox"][value="'+id+'"]')).toBeChecked();
     await carte.close();
