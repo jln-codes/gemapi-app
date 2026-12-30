@@ -392,7 +392,7 @@ responsives. Le composant reçoit l’identité de l’objet et les propriétés
 extraites, puis compose date, désignation et états selon la largeur
 disponible. Les en-têtes restent dans le compositeur des fiches. Présenter
 directement l’observation unique et ses photos. Ouvrir les historiques
-multiples en liste avec accès à la galerie. Utiliser `photoFiliation` pour
+multiples en liste avec accès à la galerie V4. Utiliser `photoGallery` et `photoFiliation` pour
 afficher les liens métier et la date d’observation indépendamment des
 métadonnées de prise de vue. [Source DOM](../webapp/frontend/js/entity-graphics.js) ·
 [CSS commun](../webapp/frontend/css/entity-graphics.css) ·
@@ -422,22 +422,33 @@ Pour une seule fiche, limiter la commande à `--situation historique-long`
 et éventuellement `--interface pwa-portrait`. Ajouter `--update` sur un dossier
 candidat existant. Pour le style seul, réutiliser ses données avec
 `node scripts/form-snapshots/comparator.cjs --render-only --output "$revue"`.
-Garder le ZIP validé à part. Le contrôle `GEMAPI_FOLLOWUP_CHECK` attend les
-sept témoins sur les quatre interfaces.
+Garder les références validées figées dans un dossier distinct avant modification.
+Pour la revue V4, ajouter à la commande des sept situations ci-dessus les options suivantes.
 
-Le long historique couvre les observations sans désignation, avec et sans
-photo. Les témoins de suivi mixte et de listes longues couvrent les désordres
-actifs, archivés et sans observation ainsi que les prestations avec et sans
-photo. Le dernier témoin vérifie la présentation d’une prestation dont la
-désignation est absente.
+```sh
+  --followup-states \
+  --situation observation-sans-designation-avec-photo \
+  --followup-witness observations:5d0eebc5-25f2-500d-ab1d-e29985b0c480
+```
 
-Pour actualiser une seule fiche, ajouter `--update --interface` et passer
-uniquement sa `--situation`. Le `--render-only` documenté plus haut conserve
-le profil et les extractions. Le lien Application ouvre une capture du
-même objet et de la même interface. L’option `--references` accepte une
-capture existante de même UUID et, à défaut, la première extraction de la
-case prend une vue écran de l’application. Garder les références B
-approuvées et les campagnes antérieures dans leurs dossiers propres.
+Le dernier UUID est celui de l’observation directe à plusieurs photos liée au
+témoin de suivi mixte. L’option répétable `--followup-witness famille:UUID`
+complète la matrice pour examiner une fiche liée. `--followup-states` ajoute
+les captures applicatives pertinentes au même ZIP pour chaque fiche sélectionnée.
+La fiche initiale, l’observation dépliée, la galerie et le changement de photo
+restent accessibles depuis la barre du comparateur. Les identifiants des
+photos et propriétaires ainsi que les fichiers manquants figurent dans
+`states` de chaque cellule de `data.js`. Sans cette option, `--references`
+permet de reprendre une capture du catalogue de même UUID et interface.
+Le rendu seul conserve les captures. Pour les actualiser après une modification
+applicative, relancer la sélection concernée avec `--update --followup-states`.
+
+`GEMAPI_FOLLOWUP_CHECK` attend les sept situations initiales dans les quatre
+interfaces et contrôle aussi les fiches supplémentaires de cette revue.
+`GEMAPI_GRAPHICS_CHECK=1 node --test tests/comparator.test.cjs` suffit pour
+vérifier dans Chromium qu’une modification isolée de la légende commune
+se propage au rendu avec les styles des hôtes et à l’archive extraite.
+Les tests ne réécrivent aucune référence.
 
 ## Qualification des rapports de prestations
 

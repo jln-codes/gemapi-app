@@ -39,12 +39,14 @@ test("Montagny, synthèse directe, historique canonique et saisie antidatée", a
   const recent=sheet.locator(".terrain-sheet__visit").first();
   await expect(recent.locator("summary")).toContainText("Suivi récent");
   await recent.locator("summary").click();
-  await expect(recent.locator(".terrain-sheet__photo img").first()).toBeVisible();
+  const preview=recent.locator(".graphic-preview img");
+  await expect(preview).toBeVisible({timeout:30000});
+  await preview.evaluate(image=>image.decode());
   await capture(info,page,"desordre-clair");
-  await sheet.getByRole("button",{name:"Vue récente A"}).click();
+  await recent.getByRole("button",{name:"Voir la photographie"}).click();
   await expect(page.locator("#lightbox-image")).toBeVisible();
   await page.locator("#close-lightbox").click();
-  await sheet.getByRole("button",{name:"Fiche photographique",exact:true}).first().click();
+  await sheet.getByRole("button",{name:"Ouvrir la fiche photographique — Vue récente A",exact:true}).first().click();
   await expect(sheet.locator("h1")).toHaveText("Vue récente A");
   await expect(sheet.locator(".terrain-sheet__map .leaflet-pane svg path[d]").first()).toBeVisible();
   await sheet.locator("[data-role=close]").click();
@@ -95,7 +97,7 @@ test("Montagny en consultation et Carte de bureau", async ({page,browser,baseURL
   test.skip(process.env.GEMAPI_TEST_EMPTY === "1","Scénario Montagny.");
   await page.setViewportSize({width:430,height:768});
   await connect(page,detail(empty),"lecteur");
-  await expect(page.locator(".terrain-sheet__last")).toContainText("Sans observation",{timeout:30000});
+  await expect(page.locator(".terrain-sheet__last")).toContainText("Aucune observation.",{timeout:30000});
   await expect(page.locator(".terrain-sheet").getByRole("button",{name:/Ajouter une observation|Modifier/})).toHaveCount(0);
   await page.setViewportSize({width:844,height:390});
   await expect(page.getByRole("button",{name:"Retour"})).toBeVisible();

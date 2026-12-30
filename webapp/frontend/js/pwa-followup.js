@@ -144,71 +144,66 @@
       footer.append(add);
       return false;
     }),slot);
+    const records={};
     if (data.photos?.length) album(slot("photos"),data.photos);
     else if (Array.isArray(data.photos) && !offline && !data.historique_partiel && actions.some(item=>item.family==="photos"))
-      slot("photos").append(node("small","read-empty","Aucune photographie."));
+      slot("photos").append(EntityGraphics.emptyFollowup("photos"));
     if (key==="photos") album(slot("photos"),[data]);
     if (footer?.childElementCount) sheet.append(footer);
 
-    function album(parent,images,observationId) {
+    function album(parent,images,observationId,total=images.length,loadPage) {
       if (!images.length) return;
-      const frame=node("div","read-album"), strip=node("div","terrain-sheet__photos");
-      const current=node("figure","read-photo");
-      const buttons=images.map((item,index)=>photo(item,signal,index===0));
-
-      const {nav,previous,next,update}=EntityGraphics.photoNavigation();
-      let observer;
-      signal.addEventListener("abort",()=>observer?.disconnect(),{once:true});
-      function show(index) {
-        observer?.disconnect();
-        update(index,images.length);
-        previous.onclick=()=>show(index-1);
-        next.onclick=()=>show(index+1);
-        const item=images[index], meta=item.champs || item;
-        frame.dataset.activePhoto=item.id;
-        // La miniature peut rester dans un volet fermé pendant la navigation.
-        buttons[index].loadPreview();
-        const full=command(item.libelle || "Voir la photographie",()=>buttons[index].click());
-        full.classList.add("read-preview");
-        full.setAttribute("aria-label","Voir la photographie");
-        full.classList.add("entity-photo-preview");
-        function sync() {
-          const image=buttons[index].querySelector("img");
-          if (image) full.replaceChildren(image.cloneNode(true));
-          else full.textContent=buttons[index].textContent;
-        }
-        sync();
-        observer=new MutationObserver(sync);
-        observer.observe(buttons[index],{childList:true,subtree:true});
-
-        const caption=EntityGraphics.photoCaption(node("figcaption"),{
-          label:item.libelle,date:meta.date_photo,commentaire:meta.commentaire,owner:EntityGraphics.photoOwner(item)
-        },{observationId});
-        current.replaceChildren(full,caption);
-        if (!meta.date_photo && item.date_fin_prestation)
-          caption.append(node("small",null,"Fin de prestation · "+DisplayDate.format(item.date_fin_prestation)));
-        if (key!=="photos") caption.append(command("Fiche photographique",()=>open("photos",item.id),"link"));
-        if (item.desordre_id && key!=="desordres") caption.append(command(item.desordre || "Désordre",()=>open("desordres",item.desordre_id),"link"));
-        if (item.observation_id && item.observation_id!==observationId && key!=="observations")
-          caption.append(command(item.observation || "Observation",()=>open("observations",item.observation_id),"link"));
-        if (item.prestation_id && key!=="prestations") caption.append(command(item.prestation || "Prestation",()=>open("prestations",item.prestation_id),"link"));
-        buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(index===i)));
-      }
-      for (const [i,b] of buttons.entries()) {
-        strip.append(b);
-        b.addEventListener("click",event=>{
-          if (b.getAttribute("aria-pressed")==="true") return;
-          event.stopImmediatePropagation();
-          show(i);
-        },true);
-      }
-      if (buttons.length===1) strip.hidden=true;
-      frame.append(current);
-      if (buttons.length>4) {
-        frame.append(nav,disclosure("Miniatures",strip));
-      } else frame.append(strip);
+      const frame=node("div","read-album");
       parent.append(frame);
-      show(0);
+      const context=[key+":"+data.id];
+      if (observationId) context.push("observations:"+observationId);
+      const toPhoto=item=>{
+        const meta=item.champs || item;
+        return {id:item.id,item,label:Object.hasOwn(meta,"designation") ? meta.designation : item.libelle,
+          date:meta.date_photo,owner:EntityGraphics.photoOwner(item)};
+      };
+      const items=images.map(toPhoto);
+      let loading=false;
+      const gallery=EntityGraphics.photoGallery(frame,{
+        context,records,open,photoSheet:key==="photos",
+        async select(index) {
+          if (loading) return;
+          if (index>=items.length) {
+            loading=true;
+            gallery.next.disabled=true;
+            gallery.previous.disabled=true;
+            try {
+              const page=await loadPage(items.length);
+              if (signal.aborted) return;
+              if (!page.items.length) throw Error("Page vide");
+              items.push(...page.items.map(toPhoto));
+              total=page.total;
+              frame.querySelector(".read-error")?.remove();
+            } catch {
+              if (signal.aborted) return;
+              if (!frame.querySelector(".read-error")) {
+                const error=node("small","read-error","Photographies suivantes indisponibles. Réessayez.");
+                error.setAttribute("role","status");
+                frame.append(error);
+              }
+              gallery.previous.disabled=index<=1;
+              gallery.next.disabled=false;
+              return;
+            } finally { loading=false; }
+          }
+          gallery.update(items,index,0,total);
+        },
+        preview:({item,label},small)=>{
+          const button=photo(item,signal,!small);
+          button.className=small ? "terrain-sheet__photo" : "read-preview entity-photo-preview";
+          button.setAttribute("aria-label",small ? "Sélectionner · "+(label || "Photographie") : "Voir la photographie");
+          if (item.media===false || item.reference_fichier===false) EntityGraphics.unavailable(button,small);
+          return button;
+        }
+      });
+      gallery.update(items,0,0,total);
+      if (parent.dataset.section==="photos" && key!=="photos")
+        EntityGraphics.followupCount(parent.firstElementChild,total);
     }
     function observation(item,single) {
       const identifier=item.id;
@@ -216,7 +211,7 @@
       const entry=EntityGraphics.observation(identifier,line,single);
       entry.classList.add("terrain-sheet__visit");
       const link=button("Fiche de l’observation",()=>open("observations",identifier),"terrain-sheet__visit-link");
-      entry.append(link);
+      EntityGraphics.observationLink(entry,link);
       EntityFormView.appendReadItem(observations,entry);
       async function load() {
         if (!single && !entry.open) return;
@@ -242,6 +237,7 @@
     const groups=new Map(), seen=new Set();
     function related(item) {
       const family=item.famille, roles=item.liens;
+      if (item.suivi) records[family+":"+item.id]=EntityFormView.followupRecord(item.suivi);
       if (roles.length===1 && roles.includes("Parent direct") && breadcrumb.childElementCount) return;
       if (family==="observations" && (roles.includes("Enfant direct") || roles.includes("Rattachement direct"))) {
         visits.push(item);
@@ -277,7 +273,7 @@
         for (const family of ["desordres","prestations"]) {
           const block=facts.blocks.get(family);
           if (block && !block.querySelector(".read-links"))
-            block.append(node("small","read-empty","Aucun lien direct"));
+            block.append(EntityGraphics.emptyFollowup(family));
         }
       }
       if (visits.length || disorder || actions.some(item=>item.family==="observations")) {
@@ -285,10 +281,7 @@
         const single=visits.length===1 && page.suite==null;
         for (const item of visits.slice(previous)) observation(item,single);
         if (visits.length) {
-          const heading=direct().querySelector("h2");
-          const counter=heading.querySelector(".read-count") || node("span","read-count");
-          counter.textContent=String(visits.length);
-          heading.append(counter);
+          EntityGraphics.followupCount(direct().firstElementChild,visits.length);
         }
       }
       if (page.suite!=null) {
@@ -299,20 +292,21 @@
         });
         context.append(more);
       } else if (!visits.length && !observations.childElementCount) {
-        observations.append(node("p","terrain-sheet__quiet",data.historique_partiel?"Aucune observation disponible dans ce dossier.":"Sans observation"));
+        observations.append(data.historique_partiel || offline ? node("p","terrain-sheet__quiet","Aucune observation disponible dans ce dossier.") : EntityGraphics.emptyFollowup("observations"));
       }
     }
     async function pictures(family) {
       const target=facts.blocks.get(family);
       const list=family==="observations"?observations:target.querySelector(".read-links");
       const container=node("div","followup-gallery");
-      const add=images=>{
+      const add=(images,total=images.length)=>{
         if (!images.length) return;
+        album(container,images,undefined,total,fetchPage);
         if (!container.parentElement) {
+          container.dataset.photoCount=String(total);
           target.append(container);
           if (list?.childElementCount) EntityGraphics.followupModes(target.firstElementChild,list,container);
         }
-        album(container,images);
       };
       if (offline || data.historique_partiel) {
         // Les dossiers terrain ne garantissent que les observations effectivement embarquées.
@@ -325,19 +319,10 @@
       async function fetchPage(offset) {
         const category=disorder && family==="observations" ? "" : "&galerie="+family;
         const result=await read("/api/base/suivi/"+key+"/"+data.id+"?photographies=true"+category+"&offset="+offset,signal);
-        if (signal.aborted || !result.items.length) return;
-        add(result.items.map(row=>({...row,libelle:row.designation,media:undefined})));
-        const next=offset+result.items.length;
-        if (next<result.total) {
-          const more=command("Photographies suivantes",async()=>{
-            more.disabled=true;
-            try { await fetchPage(next); more.remove(); }
-            catch { more.disabled=false; more.textContent="Réessayer le chargement"; }
-          });
-          container.append(more);
-        }
+        return {items:result.items.map(row=>({...row,libelle:row.designation})),total:result.total};
       }
-      await fetchPage(0);
+      const page=await fetchPage(0);
+      if (!signal.aborted) add(page.items,page.total);
     }
     async function start() {
       if (offline || data.historique_partiel) context.prepend(node("small",null,"Suivi limité au dossier terrain."));

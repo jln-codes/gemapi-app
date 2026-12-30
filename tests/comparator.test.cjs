@@ -42,7 +42,7 @@ test("archive autonome : chemins des ressources conservés à l’extraction",t=
 });
 
 
-test("socle commun : une seule source servie, mise en cache et embarquée dans le ZIP",t=>{
+test("socle commun : une seule source servie, mise en cache et embarquée dans le ZIP",async t=>{
   const repo=path.resolve(__dirname,"..");
   const frontend=path.join(repo,"webapp/frontend");
   const read=file=>fs.readFileSync(file,"utf8");
@@ -55,11 +55,11 @@ test("socle commun : une seule source servie, mise en cache et embarquée dans l
     assert.ok(!fs.existsSync(path.join(template,name)));
   }
   for (const [file,components] of [
-    ["js/base-followup.js",["followupEntry","photoCaption","photoNavigation","followupModes"]],
-    ["js/pwa-followup.js",["followupEntry","photoCaption","photoNavigation","followupModes"]],
+    ["js/base-followup.js",["followupEntry","photoGallery","followupModes"]],
+    ["js/pwa-followup.js",["followupEntry","photoGallery","followupModes"]],
     ["js/base-detail-view.js",["heading"]],
     [path.join(template,"followup.js"),["followupEntry","photoFiliation","followupModes"]],
-    [path.join(template,"review.js"),["heading","photoCaption","photoNavigation"]]
+    [path.join(template,"review.js"),["heading","photoGallery"]]
   ]) {
     const source=read(path.resolve(frontend,file));
     for (const component of components)
@@ -78,7 +78,10 @@ test("socle commun : une seule source servie, mise en cache et embarquée dans l
     fs.cpSync(path.join(frontend,file),path.join(app,file));
   const css=path.join(app,"css/entity-graphics.css");
   const before=read(css);
-  fs.writeFileSync(css,before.replace(/(\.graphic-heading \{[^}]*gap:)4px/,"$1 5px"));
+  fs.writeFileSync(css,before.replace(/(\.graphic-caption \{[^}]*gap:)2px/,"$1 7px"));
+  const js=path.join(app,"js/entity-graphics.js");
+  fs.writeFileSync(js,read(js).replace('"graphic-caption"','"graphic-caption propagation-test"'));
+  assert.match(read(js),/propagation-test/);
   assert.notEqual(read(css),before);
   const output=path.join(copy,"revue");
   fs.cpSync(template,output,{recursive:true});
@@ -89,6 +92,56 @@ test("socle commun : une seule source servie, mise en cache et embarquée dans l
   for (const ext of ["css","js"]) {
     const name="entity-graphics."+ext;
     assert.equal(read(path.join(extracted,name)),read(path.join(app,ext,name)));
+  }
+  // La cascade complète de chaque hôte doit conserver la modification témoin.
+  if (!process.env.CI && !process.env.GEMAPI_FOLLOWUP_CHECK && !process.env.GEMAPI_GRAPHICS_CHECK) return;
+  const browser=await require("playwright").chromium.launch();
+  t.after(()=>browser.close());
+  for (const host of ["base","carte","pwa","revue"]) {
+    const page=await browser.newPage();
+    const archived=host==="revue";
+    const styles=archived ? ["review.css","entity-graphics.css","variants.css"] :
+      ["app.css","entity-forms.css",...(host==="base"?[]:["pwa-followup.css"]),"entity-graphics.css"];
+    for (const name of styles) await page.addStyleTag({path:archived ? path.join(extracted,name)
+      : name==="entity-graphics.css" ? css : path.join(frontend,"css",name)});
+    await page.addScriptTag({path:archived ? path.join(extracted,"entity-graphics.js") : js});
+    const results=await page.evaluate(host=>{
+      document.body.className=host==="revue"?"followup-review b2":"";
+      const sheet=document.createElement("section");
+      if (host!=="revue") {
+        sheet.dataset.mode="read";
+        sheet.dataset.entityView=host;
+      }
+      if (host==="pwa") sheet.classList.add("terrain-sheet");
+      const album=document.createElement("div");
+      sheet.append(album);
+      document.body.append(sheet);
+      const photos=[{id:"1",label:"Essai",date:"2026-03-01",owner:{family:"observations",id:"a",date:"2026-02-01"}},
+        {id:"2",label:null,commentaire:"Hors légende"}];
+      const gallery=EntityGraphics.photoGallery(album,{
+        preview:(photo,small)=>{
+          const button=document.createElement("button");
+          if (photo.id==="2") EntityGraphics.unavailable(button,small);
+          return button;
+        },
+        open(){},select:index=>gallery.update(photos,index)
+      });
+      gallery.update(photos,0);
+      const rows=[285,365,414,445,520,570,738].map(width=>{
+        album.style.width=width+"px";
+        const box=selector=>album.querySelector(selector).getBoundingClientRect();
+        const figure=box("figure"), controls=box(".graphic-controls");
+        const caption=getComputedStyle(album.querySelector(".graphic-caption.propagation-test"));
+        return [caption.rowGap,caption.textAlign,album.scrollWidth<=album.clientWidth+1,
+          width>=570 ? controls.left>figure.right : controls.top>figure.bottom];
+      });
+      gallery.next.click();
+      return {rows,missing:album.querySelector(".graphic-preview").disabled,
+        legend:album.querySelector("figcaption").textContent,thumb:album.querySelector("[aria-pressed=true]").dataset.photoId};
+    },host);
+    assert.deepEqual(results,{rows:Array(7).fill(["7px","center",true,true]),missing:true,
+      legend:"Fiche photographique ↗",thumb:"2"},host);
+    await page.close();
   }
 });
 
@@ -355,7 +408,7 @@ async function checkConsultation(page,frame,cell) {
       assert.equal(await album.getAttribute("data-active-photo"),photo.id,title);
       if (photo.owner) assert.equal(await album.getAttribute("data-owner"),photo.owner.id,title);
       if (photo.src) assert.equal(await album.locator(".base-followup__slide img").getAttribute("src"),photo.src);
-      if (photo.label) assert.equal(await album.locator("figcaption strong").textContent(),photo.label);
+      if (photo.label) assert.equal(await album.locator("figcaption button").textContent(),photo.label+" ↗");
     }
     if (photos.length>1) await album.locator('[aria-label="Photo précédente"]').evaluate(button=>button.click());
   }
@@ -388,24 +441,16 @@ async function compactSignature(page,frame,cell) {
     for (const host of hosts) {
       const photos=[];
       const capture=async()=>{
-        const image=host.querySelector(".compact-picture img");
+        const image=host.querySelector(".graphic-preview img");
         if (image) {await image.decode();}
         photos.push({id:host.dataset.activePhoto,owner:host.dataset.owner,
-          caption:host.querySelector(".compact-caption").textContent,available:!!image?.naturalWidth});
+          caption:host.querySelector(".graphic-caption").textContent,available:!!image?.naturalWidth});
       };
-      const tabs=[...host.querySelectorAll("[data-photo-id]")];
-      if (tabs.length) {
-        for (const tab of tabs) {tab.click();await capture();}
-        tabs[0].click();
-      } else {
-        const next=host.querySelector('[aria-label="Photo suivante"]');
-        await capture();
-        if (next) {
-          while (!next.disabled) {next.click();await capture();}
-          const prev=host.querySelector('[aria-label="Photo précédente"]');
-          while (!prev.disabled) prev.click();
-        }
-      }
+      const next=host.querySelector('[aria-label="Photo suivante"]');
+      await capture();
+      while (next && !next.disabled) {next.click();await capture();}
+      const prev=host.querySelector('[aria-label="Photo précédente"]');
+      while (prev && !prev.disabled) prev.click();
       groups.push({section:host.closest("[data-section]").dataset.section,photos});
     }
     return groups;
@@ -458,8 +503,17 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
   const matrix=require("../demo/data/temoins_montagny.json");
   const situations=["observation-unique-sans-photo","observation-unique-avec-album","historique-long",
     "suivi-mixte","listes-longues","prestation-multi-rattachements","prestation-sans-designation"];
+  const unnamed=matrix.find(row=>row.situations.includes("observation-sans-designation-avec-photo"));
+  if (cells.some(cell=>cell.id===unnamed.id)) situations.push("observation-sans-designation-avec-photo");
   const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
-  assert.equal(cells.length,situations.length*Object.keys(dimensions).length);
+  const witnessIds=new Set(situations.map(situation=>matrix.find(row=>row.situations.includes(situation)).id));
+  for (const extra of cells.filter(cell=>!witnessIds.has(cell.id))) {
+    assert.equal(extra.family,"observations");
+    assert(cells.some(parent=>parent.interface===extra.interface &&
+      parent.source.readings.history?.some(row=>row.id===extra.id && row.photos.length>1)));
+  }
+  for (const id of new Set(cells.map(cell=>cell.id)))
+    assert.deepEqual(cells.filter(cell=>cell.id===id).map(cell=>cell.interface).sort(),Object.keys(dimensions).sort());
   const stored=new Map();
   for (const situation of situations) {
     const witness=matrix.find(row=>row.situations.includes(situation));
@@ -511,6 +565,16 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
       await page.selectOption("#object",cell.id);
       await page.selectOption("#interface",cell.interface);
       assert.equal(await page.getAttribute("#reference","href"),cell.reference,title);
+      if (cell.states) {
+        assert.equal(cell.states[0].file,cell.reference,title);
+        assert.deepEqual(await page.locator("#state-links a").evaluateAll(links=>links.map(a=>a.getAttribute("href"))),
+          cell.states.slice(1).map(state=>state.file),title);
+        for (const {file} of cell.states) {
+          const content=fs.readFileSync(path.join(root,file));
+          assert.equal(file,"assets/"+createHash("sha256").update(content).digest("hex")+".png",title);
+          assert.deepEqual(manifest.references[file].generation,cell.generation,title);
+        }
+      }
       await page.locator("#reference").evaluate(async link=>{
         const image=new Image();
         image.src=link.href;
@@ -562,13 +626,17 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
         const top=el=>el?.getBoundingClientRect().top;
         const rows=(getComputedStyle(fields).gridTemplateAreas.match(/"/g)?.length || 0)/2;
         return {name:Boolean(name),date:Boolean(date),status:Boolean(status),rows,
-          wide:line.clientWidth>375,first:top(date),middle:top(name),last:top(status)};
+          width:line.clientWidth,wide:line.clientWidth>500,first:top(date),middle:top(name),last:top(status)};
       }))) {
         if (result.date && !result.name) {
-          assert.equal(result.rows,1,title+" / aucun emplacement pour la désignation absente");
+          assert.equal(result.rows,result.width<=305 && result.status ? 0 : 1,title+" / aucun emplacement pour la désignation absente");
           seen.unnamed=true;
         }
         if (result.date && result.name && result.status) {
+          if (result.width<=305) {
+            assert(result.first<result.middle && result.middle<result.last,title+" / colonne étroite");
+            continue;
+          }
           assert(Math.abs(result.first-result.last)<=5,title+" / date et statut alignés");
           if (result.wide) {
             assert.equal(result.rows,1,title);
@@ -615,8 +683,8 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
       for (const mode of await modes.all()) {
         assert.equal(await mode.getByRole("button",{name:"Liste",exact:true}).getAttribute("aria-pressed"),"true");
         assert(await mode.locator("..").locator("..").locator(".followup-list").isVisible());
-        await mode.getByRole("button",{name:"Photographies",exact:true}).click();
-        assert.equal(await mode.getByRole("button",{name:"Photographies",exact:true}).getAttribute("aria-pressed"),"true");
+        await mode.getByRole("button",{name:/^Photographies · [1-9]\d*$/}).click();
+        assert.equal(await mode.getByRole("button",{name:/^Photographies · [1-9]\d*$/}).getAttribute("aria-pressed"),"true");
         assert.equal(await page.locator("#demo-dialog[open]").count(),0,title);
       }
       assert.equal(await frame.locator(".frame > header .base-followup__modes").count(),0,title);
@@ -638,6 +706,17 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
         const image=picture.locator("img");
         if (source?.src) assert.equal(await image.getAttribute("src"),source.src,title+" / photographie active");
         if (await image.count()) assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0;}),title);
+      }
+      for (const media of await frame.locator(".graphic-gallery:visible").all()) {
+        const measured=await media.evaluate(el=>{
+          const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+          const figure=rect("figure"),caption=rect("figcaption"),photo=rect(".graphic-preview");
+          const controls=rect(".graphic-controls");
+          return {center:getComputedStyle(el.querySelector("figcaption")).textAlign,
+            fits:el.scrollWidth<=el.clientWidth+1,below:caption.top>=photo.bottom,
+            aligned:!controls.width || (el.clientWidth>=570 ? controls.left>figure.right : controls.top>figure.bottom)};
+        });
+        assert.deepEqual(measured,{center:"center",fits:true,below:true,aligned:true},title);
       }
       const nested=frame.locator('[data-photo-relation^="observations:"]:visible').first();
       if (await nested.count()) {

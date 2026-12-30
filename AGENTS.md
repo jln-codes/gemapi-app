@@ -164,7 +164,7 @@ n’autorise aucune refonte graphique implicite.
   d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
   inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
 
-- **Composition de référence des panneaux de suivi B2, R1 et R2.** B2 est validée pour les
+- **Consultation · listes B2 et galeries V4, avec R1 et R2.** B2 est validée pour les
   entrées de Désordres, Observations directes et Prestations dans les quatre
   interfaces. Réutiliser le même composant, sa structure HTML et ses styles
   responsives dans l’application et les maquettes, même hors profil de suivi. Les familles fournissent leurs
@@ -183,9 +183,19 @@ n’autorise aucune refonte graphique implicite.
   conservent la désignation comme titre, le fil d’Ariane séparé sans
   soulignement permanent, les commandes alignées, les chevrons centrés et les
   états sous le titre. Les règles B2 concernent exclusivement les entrées de
-  suivi. Pour une évolution significative, utiliser la
-  [campagne ciblée du comparateur](scripts/README.md#revue-des-panneaux-de-suivi-b1b2)
-  avant de modifier les composants applicatifs concernés.
+  suivi. Appliquer le [contrat des composants communs](webapp/README.md#socle-graphique-partagé)
+  à toutes les familles. Faire évoluer les sources uniques `entity-graphics.js`
+  et `entity-graphics.css` de l’application et du comparateur. Éviter les
+  duplications HTML/CSS, justifier toute exception et réutiliser les primitives
+  pertinentes lors des futurs travaux de création et d’édition.
+- **Qualification du suivi.** À chaque évolution de champ, famille, relation
+  ou règle photographique, contrôler les effets sur les trois panneaux. Pour
+  toute évolution structurante, obtenir la validation humaine préalable dans le
+  [comparateur](scripts/README.md#revue-des-panneaux-de-suivi-b1b2) et figer
+  la référence avant intervention. Vérifier les états interactifs affectés
+  sur les témoins Montagny pertinents, y compris dépliage, changement de mode,
+  sélection, filiation et média indisponible. Une correction mineure se
+  contrôle de façon ciblée, sans génération exhaustive systématique.
 
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,

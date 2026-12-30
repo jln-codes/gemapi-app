@@ -58,5 +58,5 @@ function followupModes(top,list,album,controls) {
 
 function photoFiliation(photo,cell,observationId) {
   return EntityGraphics.photoFiliation(photo.owner,{records:cell?.source.followup,
-    disorderIdFallback:cell?.family==="desordres" ? cell.id : null, observationId});
+    context:[cell.family+":"+cell.id,"observations:"+observationId]});
 }

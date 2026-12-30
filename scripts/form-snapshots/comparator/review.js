@@ -125,97 +125,47 @@ function fromSource(value,cell,prefix) {
   return el;
 }
 
+function reviewGallery(host,photos,cell,observationId) {
+  const context=cell ? [cell.family+":"+cell.id] : [];
+  if (observationId) context.push("observations:"+observationId);
+  const gallery=EntityGraphics.photoGallery(host,{
+    context, records:cell?.source.followup,
+    select:index=>gallery.update(photos,index),
+    open:(family,id)=>{
+      if (family==="photos") return showPhoto(photos.find(photo=>photo.id===id),cell);
+      const record=cell?.source.followup?.[family+":"+id];
+      const row=host.querySelector('[data-photo-relation="'+family+':'+id+'"]');
+      show(followups[family][0],record ? EntityGraphics.followupEntry(family+":"+id,record) : node("p",row.textContent));
+    },
+    preview:(photo,small)=>{
+      const button=node("button",null,small ? "base-followup__miniature" : "base-followup__thumbnail");
+      button.type="button";
+      button.setAttribute("aria-label",(small ? "Sélectionner · " : "Ouvrir en grand · ")+(photo.label || "Photographie"));
+      if (!photo.src) EntityGraphics.unavailable(button,small);
+      else {
+        const image=node("img");
+        image.src=photo.src; image.alt="";
+        button.append(image);
+        button.onclick=()=>showPhoto(photo,cell);
+      }
+      return button;
+    }
+  });
+  gallery.update(photos,0);
+  return host;
+}
+
 function galleries(source,cell) {
   for (const host of source.querySelectorAll("[data-gallery-for], [data-section=suivi] .base-followup__carousel")) {
-    const photos=cell.source.galleries[host.dataset.galleryFor || "direct"];
+    const key=host.dataset.galleryFor || "direct";
+    const photos=cell.source.galleries[key];
     if (!photos?.length) continue;
-    const figure=host.querySelector(".base-followup__slide");
-    if (!figure) continue;
-    const picture=figure.querySelector("button");
-    const previous=host.querySelector('[aria-label="Photo précédente"]');
-    const next=host.querySelector('[aria-label="Photo suivante"]');
-    const counter=host.querySelector(".base-followup__navigation span");
-    const thumbnails=[...host.querySelectorAll('[aria-label^="Sélectionner ·"]')];
-    const caption=figure.querySelector("figcaption");
-
-    const originalButtons=caption.querySelector(".base-followup__actions");
-
-    const commandRoles=["photo","owner","disorder"].filter(role=>{
-      if (role==="photo") return true;
-      const owner=photos[0].owner;
-      if (role==="disorder") return owner?.disorderId && cell.family!=="desordres";
-      if (owner?.family==="observations") return owner.id!==host.dataset.galleryFor && cell.family!=="observations";
-      return owner?.family==="prestations" && cell.family!=="prestations";
-    });
-
-    if (originalButtons) caption.append(originalButtons);
-    let index=0;
-    function select(position) {
-      index=position;
-      const photo=photos[index];
-      host.dataset.activePhoto=photo.id;
-      host.dataset.owner=photo.owner?.id || "";
-      const title=photo.label || "Photographie";
-      EntityGraphics.photoCaption(caption,photo,{records:cell.source.followup,observationId:host.dataset.galleryFor});
-      if (originalButtons) caption.append(originalButtons);
-      for (const [i,action] of [...(originalButtons?.querySelectorAll("button") || [])].entries()) {
-        const owner=action.getAttribute("aria-label")!=="Ouvrir la fiche photographique";
-        const role=followupReview ? commandRoles[i] : owner ? "owner" : "photo";
-        const target=role==="disorder" ? (photo.owner?.disorderId &&
-          {id:photo.owner.disorderId,label:photo.owner.disorder}) : role==="owner" ? photo.owner : photo;
-        action.hidden=!target;
-        if (!target) continue;
-        action.dataset.target=target.id;
-        if (owner) action.textContent=(target.label || "Fiche d’origine")+" ↗";
-        action.setAttribute("aria-label",owner ? "Ouvrir "+action.textContent : "Ouvrir la fiche photographique");
-        if (followupReview && role==="owner" && !target.label && target.family==="observations")
-          action.textContent="Fiche de l’observation";
-        action.onclick=()=>show(followupReview ? action.getAttribute("aria-label") : action.textContent,
-          node("p",target.label || title));
-      }
-      if (counter) counter.textContent=(index+1)+" / "+photos.length;
-      if (previous) previous.disabled=index===0;
-      if (next) next.disabled=index===photos.length-1;
-      // Le service livre les miniatures des autres images dans l'ordre de la galerie.
-      thumbnails.forEach((thumbnail,i)=>{
-        const target=i<index ? i : i+1;
-        const other=photos[target];
-        if (!other) return;
-        const image=node("img");
-        image.alt=other.label || "Photographie";
-        if (other.src) image.src=other.src;
-        thumbnail.setAttribute("aria-label","Sélectionner · "+image.alt);
-        thumbnail.onclick=()=>select(target);
-        thumbnail.replaceChildren(other.src ? image : node("span","Indisponible"));
-      });
-      if (!picture) return;
-      picture.disabled=!photo.src;
-      picture.setAttribute("aria-label","Ouvrir en grand · "+title);
-      const image=node("img",null,"photo"); image.alt=title;
-      if (photo.src) image.src=photo.src;
-      picture.replaceChildren(photo.src ? image : node("span","Original indisponible"));
+    for (const command of all(host,"[data-source-command]")) {
+      omit(command,"Navigation reprise par la galerie commune");
+      source.append(command);
     }
-    if (picture) picture.onclick=()=>showPhoto(photos[index],followupReview ? cell : null);
-    if (previous) previous.onclick=()=>select(index-1);
-    if (next) next.onclick=()=>select(index+1);
-    select(0);
-  }
-  for (const modes of source.querySelectorAll(".base-followup__modes")) {
-    const tabs=[...modes.querySelectorAll("button[aria-pressed]")];
-    const carousel=modes.parentElement.querySelector(".base-followup__carousel");
-    const timeline=modes.parentElement.querySelector(".base-followup__timeline");
-    if (!carousel) continue;
-    const readings=timeline || carousel.nextElementSibling;
-    if (!readings) continue;
-    const latest=readings.querySelector(".base-followup__observation");
-    if (latest) latest.open=true;
-    carousel.hidden=!tabs.some(tab=>tab.textContent.trim()==="Carrousel" && tab.getAttribute("aria-pressed")==="true");
-    readings.hidden=!carousel.hidden;
-    tabs.forEach(tab=>tab.onclick=()=>{
-      tabs.forEach(button=>button.setAttribute("aria-pressed",String(button===tab)));
-      carousel.hidden=tab!==tabs.at(-1);
-      readings.hidden=!carousel.hidden;
-    });
+    host.replaceChildren();
+    reviewGallery(host,photos,cell,key);
   }
 }
 
@@ -536,97 +486,23 @@ function compactReadings(cell) {
   }
   const photos=Array.isArray(own.detail.photos) ? own.detail.photos.map(photo=>{
     const preview=media.find(item=>item.id===photo.id && item.src);
-    return {id:photo.id,label:photo.libelle,date:photo.champs?.date_photo,commentaire:photo.champs?.commentaire,
+    return {id:photo.id,label:photo.champs?.designation,date:photo.champs?.date_photo,commentaire:photo.champs?.commentaire,
       src:preview?.src || null,owner:{family:cell.family,id:cell.id,label:own.detail.libelle}};
   }) : [];
   return {history,complete:history.length===direct.length && !own.detail.historique_partiel,
     albums:{photos,desordres:fromAlbum("desordres"),prestations:fromAlbum("prestations")}};
 }
 
-function compactGallery(photos,{owner=false,origin,cell,observationId}={}) {
+function compactGallery(photos,{cell,observationId}={}) {
   if (!photos.length) return null;
-  const host=node("div",null,"compact-gallery");
-  const links=all(origin || host,".read-photo button:not(.read-preview)");
-  const picture=origin?.querySelector(".read-preview") || node("button");
-  picture.type="button";
-  picture.className="compact-picture";
-  const caption=node("div",null,"compact-caption");
-  const roles=photo=>[
-    cell?.family!=="photos" && ["photo",photo],
-    photo.owner?.disorderId && cell?.family!=="desordres" &&
-      ["disorder",{id:photo.owner.disorderId,label:photo.owner.disorder}],
-    photo.owner && photo.owner.id!==observationId &&
-      cell?.family!==photo.owner.family && ["owner",photo.owner],
-  ].filter(Boolean);
-  const linkRoles=roles(photos[0]).map(([role])=>role);
-  const originalThumbnails=all(origin || host,".terrain-sheet__photos button");
-  const {nav,previous,next,update}=EntityGraphics.photoNavigation();
-  nav.classList.add("compact-nav");
-  const strip=node("div",null,"compact-thumbnails");
-  const thumbnails=photos.length>1 && (photos.length<=4 || originalThumbnails.length) ? photos.map((photo,i)=>{
-    const button=originalThumbnails[i] || node("button");
-    button.type="button";
-    button.dataset.photoId=photo.id;
-    button.setAttribute("aria-label","Sélectionner · "+(photo.label || "Photographie"));
-    const image=node("img");
-    image.alt=photo.label || "Photographie";
-    if (photo.src) image.src=photo.src;
-    button.replaceChildren(photo.src ? image : node("span","Indisponible"));
-    button.onclick=()=>select(i);
-    strip.append(button);
-    return button;
-  }) : [];
-  let index=0;
-  function select(i) {
-    index=i;
-    const photo=photos[i], label=photo.label || "Photographie";
-    host.dataset.activePhoto=photo.id;
-    host.dataset.owner=photo.owner?.id || "";
-    const image=node("img");
-    image.alt=label;
-    if (photo.src) image.src=photo.src;
-    picture.replaceChildren(photo.src ? image : node("span","Aperçu indisponible"));
-    picture.setAttribute("aria-label","Ouvrir en grand · "+label);
-    picture.disabled=!photo.src;
-    EntityGraphics.photoCaption(caption,photo,{records:cell.source.followup,observationId});
-    for (const [j,link] of links.entries()) {
-      const role=linkRoles[j];
-      const target=roles(photo).find(([kind])=>kind===role)?.[1];
-      link.hidden=!target;
-      if (target) {
-        const label=role==="photo" ? "Fiche photographique" : target.label ||
-          (role==="disorder" ? "Désordre" : followups[target.family]?.[0] || "Fiche d’origine");
-        link.textContent=label;
-        link.dataset.target=target.id;
-        link.onclick=()=>show(label,node("p","Commande de l’application représentée pour la revue."));
-      }
-      caption.append(link);
-    }
-    update(index,photos.length);
-    thumbnails.forEach((button,j)=>button.setAttribute("aria-pressed",String(i===j)));
-  }
-  picture.onclick=()=>showPhoto(photos[index],cell);
-  previous.onclick=()=>select(index-1);
-  next.onclick=()=>select(index+1);
-  host.append(picture,caption);
-  if (thumbnails.length && photos.length<=4) host.append(strip);
-  else if (photos.length>1) {
-    host.append(nav);
-    if (thumbnails.length) {
-      const miniatures=node("details");
-      miniatures.append(node("summary","Miniatures"),strip);
-      host.append(miniatures);
-    }
-  }
-  select(0);
-  return host;
+  return reviewGallery(node("div",null,"compact-gallery"),photos,cell,observationId);
 }
 
 function compactObservation(panel,top,model,last,history,cell) {
   if (!model.history.length || !model.complete) return false;
   if (followupReview) {
     const visit=last?.querySelector(".terrain-sheet__visit-link");
-    const photos=last?.querySelector(".read-album");
+
     const list=node("div",null,"followup-list compact-observation");
     const single=model.history.length===1;
     for (const [index,row] of model.history.entries()) {
@@ -635,11 +511,11 @@ function compactObservation(panel,top,model,last,history,cell) {
         (index===0 ? visit : null);
       if (visitLink) {
         visitLink.textContent="Fiche de l’observation";
-        entry.append(visitLink);
+        EntityGraphics.observationLink(entry,visitLink);
       }
       if (row.commentaire) entry.append(node("p",row.commentaire));
       if (row.suite) entry.append(node("p","Suite à apporter · "+row.suite));
-      const album=compactGallery(row.photos,{origin:index===0 ? photos : null,cell,observationId:row.id});
+      const album=compactGallery(row.photos,{cell,observationId:row.id});
       if (album) entry.append(album);
       list.append(entry);
     }
@@ -650,7 +526,7 @@ function compactObservation(panel,top,model,last,history,cell) {
     }
     if (history) omit(history,single ? "Observation présentée directement" : "Historique présenté dans la fiche");
     if (last) omit(last,"Observations présentées dans la liste commune");
-    top.firstChild.append(node("span",String(model.history.length),"count"));
+    EntityGraphics.followupCount(top,model.history.length);
     panel.append(list);
     const album=!single && compactGallery(model.history.flatMap(row=>row.photos),{cell});
     if (album) {
@@ -686,7 +562,7 @@ function compactObservation(panel,top,model,last,history,cell) {
   action.dataset.proposalCommand="history";
   action.onclick=()=>showHistory("Historique des observations",model.history);
   current.append(action);
-  top.firstChild.append(node("span",String(model.history.length),"count"));
+  EntityGraphics.followupCount(top,model.history.length);
   panel.append(current);
   return true;
 }
@@ -721,6 +597,7 @@ function followupSections(source,cell,context) {
     if (sections.enfants) sections.enfants.firstElementChild.after(create);
     else context.append(create);
   }
+  for (const gallery of all(source,".read-album")) omit(gallery,"Commandes reprises par la galerie commune");
   const last=source.querySelector(".terrain-sheet__last");
   const history=followupReview ? all(source,"[data-section=observations] button[data-source-command]").find(button=>
     cell.source.readouts[button.dataset.sourceCommand]==="history") : source.querySelector(".terrain-sheet__row");
@@ -729,9 +606,10 @@ function followupSections(source,cell,context) {
   const photos=source.querySelector(".terrain-sheet__content > .terrain-sheet__photos");
   const blocks={desordres:"galerie-desordres",prestations:"galerie-prestations",observations:"suivi",photos:"photos-prestation"};
   for (const [key,[,title]] of Object.entries(followups)) {
-    const original=source.querySelector('[data-section="'+blocks[key]+'"]');
-    const compactOriginal=followupReview ? source.querySelector('[data-section="'+key+'"] > .read-album') : null;
-    const emptyPhotos=followupReview && key==="photos" && source.querySelector("[data-section=photos] .read-empty");
+    const original=source.querySelector('[data-section="'+blocks[key]+'"]') ||
+      (key==="photos" && cell.interface==="base" && source.querySelector("[data-section=photos]"));
+
+    const emptyPhotos=followupReview && key==="photos" && source.querySelector(":is([data-section=photos],[data-section=photos-prestation]) .read-empty");
     const historyHere=key==="observations" && (last || history || current);
     const album=compact?.albums[key];
     if (!original && !sections[key] && !creations[key] && !historyHere &&
@@ -774,17 +652,8 @@ function followupSections(source,cell,context) {
     } else if (key==="photos" && photos) panel.append(photos);
     const rows=all(panel,".entity-relation-row");
     if (rows.length) {
-      const indirect=rows.every(el=>all(el,":scope > small").some(note=>textOf(note)==="Rattachement indirect"));
-      top.firstChild.append(node("span",String(rows.length),"count"));
-      if (rows.every(el=>el.dataset.link==="Enfant direct") && key==="prestations") {
-        top.after(node("p","Rattachement direct","scope"));
-        if (followupReview) for (const row of rows)
-          for (const label of all(row,":scope > small")) if (textOf(label)==="Rattachement direct") label.remove();
-      }
-      if (indirect) {
-        top.after(node("p","Rattachements indirects","scope"));
-        for (const row of rows) for (const label of all(row,"small")) if (textOf(label)==="Rattachement indirect") label.remove();
-      }
+      EntityGraphics.followupCount(top,rows.length);
+      EntityGraphics.followupScope(top,panel);
     }
     let galleryView=null, galleryTabs=source.querySelector('[data-section="'+key+'"] .base-followup__modes');
     if (original) {
@@ -798,8 +667,7 @@ function followupSections(source,cell,context) {
       if (modes && !available) omit(modes,"Pas de galerie à parcourir");
       if (carousel && !available) {
         carousel.remove();
-        if (rows.length || list?.querySelector("details")) panel.append(node("small","Aucune photographie dans cette galerie.","scope"));
-        else if (!list && !top.querySelector("button")) continue;
+        if (!list && !top.querySelector("button")) continue;
       }
       if (modes && available && followupReview) galleryTabs=modes;
       else if (modes && available) {
@@ -812,7 +680,7 @@ function followupSections(source,cell,context) {
         if (followupReview) {
           followupTimeline(timeline,cell,single);
           if (!top.querySelector(".count"))
-            top.firstChild.append(node("span",String(all(timeline,"[data-observation-id]").length),"count"));
+            EntityGraphics.followupCount(top,all(timeline,"[data-observation-id]").length);
           for (const entry of all(panel,".entity-relation-row[data-identity]")) {
             const id=entry.dataset.identity.split(":")[1];
             if (timeline.querySelector('[data-observation-id="'+id+'"]')) {
@@ -849,24 +717,34 @@ function followupSections(source,cell,context) {
       }
     }
     if (album?.length && !(key==="photos" && photos && !album.some(photo=>photo.src))) {
-      galleryView=compactGallery(album,{owner:key!=="photos",origin:compactOriginal,cell});
+      galleryView=compactGallery(album,{cell});
       panel.append(galleryView);
+    }
+    if (key==="photos") {
+      const count=panel.querySelector("[data-photo-count]")?.dataset.photoCount;
+      if (count) EntityGraphics.followupCount(top,count);
     }
     if (followupReview && key!=="photos" && galleryView) {
       const list=node("div",null,"followup-list");
       for (const body of all(panel,":scope > .entity-relation-group, :scope > div:has(> .base-followup__timeline)"))
         if (body.querySelector("button,details")) list.append(body);
-      if (list.childElementCount) panel.append(list);
+      if (list.childElementCount) galleryView.before(list);
       followupModes(top,list,galleryView,galleryTabs);
     }
     if (followupReview && key!=="photos") sortFollowupRows(panel,cell);
+    if (key==="observations" && timeline && cell.source.readings.history) {
+      for (const row of cell.source.readings.history) {
+        const body=panel.querySelector('[data-observation-id="'+row.id+'"] .base-followup__observation-body');
+        if (body && row.photos.length && !body.querySelector(".graphic-gallery"))
+          body.append(compactGallery(row.photos,{cell,observationId:row.id}));
+      }
+    }
     if (key==="observations" && compact && !compact.complete &&
         cell.source.relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
       panel.append(node("small","Historique complet non disponible dans cet extrait.","scope"));
-    if (panel.childElementCount===1 && creations[key] && key!=="photos") {
+    if (panel.childElementCount===1 && top.querySelector("button")) {
       const known=cell.source.relations.some(item=>item.famille===key);
-      top.firstChild.append(node("small",known || cell.source.detail.historique_partiel ?
-        "Liste incomplète" : key==="observations" && compact ? "Aucune observation" : "Aucun lien direct","scope"));
+      panel.append(known || cell.source.detail.historique_partiel ? node("small","Liste incomplète","scope") : EntityGraphics.emptyFollowup(key));
     }
     if (panel.childElementCount===1 && !panel.querySelector("button")) continue;
     if (key==="observations" && !rows.length && !timeline?.querySelector("details") &&
@@ -894,52 +772,6 @@ function followupSections(source,cell,context) {
     target.insertBefore(associate,target.firstElementChild.nextSibling);
   }
   for (const key of ["enfants","relations"]) if (sections[key]) context.append(sections[key]);
-}
-
-function prepareTerrainPhotos(source,cell) {
-  const {detail,readings}=cell.source;
-  for (const tray of all(source,".terrain-sheet__photos")) {
-    const visit=tray.closest(".terrain-sheet__visit");
-    const history=readings.history?.[0];
-    const pictures=visit ? history?.photos : detail.photos;
-    const owner=visit ? history?.label : detail.libelle;
-    const buttons=all(tray,"button");
-    if (!pictures || pictures.length!==buttons.length) continue;
-    const large=node("figure",null,"terrain-photo");
-    const view=node("img");
-    const caption=node("figcaption");
-    large.append(view,caption);
-    function select(i) {
-      const photo=pictures[i];
-      const image=buttons[i].querySelector("img[src]");
-      const src=photo.src || image?.getAttribute("src");
-      const data={...photo,src,label:photo.label ?? photo.libelle,date:photo.date ?? photo.champs?.date_photo,
-        commentaire:photo.commentaire ?? photo.champs?.commentaire};
-      large.dataset.activePhoto=photo.id;
-      const peer=otherSource(cell,"base");
-      const original=Object.values(peer?.galleries || {}).flat().find(item=>item.id===photo.id);
-      large.dataset.owner=original?.owner?.id || (visit ? history?.id ?? "" : cell.id);
-      view.hidden=!src;
-      if (src) view.src=src;
-      view.alt=data.label || "Photographie";
-      caption.textContent=[view.alt,date(data.date),!src && "Original indisponible"].filter(Boolean).join(" · ");
-      large.title=owner || "";
-      buttons.forEach((button,j)=>button.setAttribute("aria-pressed",String(i===j)));
-      view.onclick=()=>showPhoto(data);
-    }
-    if (buttons.length>1) {
-      tray.before(large);
-      buttons.forEach((button,i)=>{
-        button.onclick=()=>button.getAttribute("aria-pressed")==="true" ? view.click() : select(i);
-      });
-    } else if (buttons.length) {
-      buttons[0].append(large);
-      buttons[0].onclick=()=>view.onclick();
-      view.style.pointerEvents="none";
-      buttons[0].classList.add("solo");
-    }
-    if (buttons.length) select(0);
-  }
 }
 
 // Ordre métier partagé, indépendant de l’arrivée asynchrone des commandes.
@@ -1012,7 +844,7 @@ function decorate(source,cell) {
     else fields.prepend(...rows);
   }
   const heading=identity(source,cell);
-  prepareTerrainPhotos(source,cell);
+
   const primary=node("div",null,"main-zone");
   const context=node("div",null,"context-zone");
   const columns=node("div");
@@ -1102,6 +934,7 @@ function showMetadata(cell) {
     width:view.width, height:view.height ?? null, theme:document.documentElement.dataset.theme || "light",
     revision:reviewData.generation.revision, dirty:reviewData.generation.dirty,
     reference:reviewData.references?.[cell.reference] ?? null,
+    states:cell.states,
     extractionDirty:cell.generation.dirty, extraction:cell.generation.revision, extractedAt:cell.generation.date,
     complements:["base","carte","pwa-portrait","pwa-paysage"].filter(host=>host!==cell.interface && otherSource(cell,host))
       .map(host=>({host,...cells[[cell.family,cell.id,cell.mode,host].join(":")].generation})),
@@ -1154,12 +987,17 @@ function refresh() {
   if(choices.some(([id])=>id===selected))layout.value=selected;
   else layout.value=choices.find(([id])=>id==="b")?.[0] ?? choices[0][0];
   if (followupProfile && !choices.some(([id])=>id===selected)) layout.value="b2";
+  get("state-links").replaceChildren(...(cell?.states || []).slice(1).map(state=>{
+    const link=node("a",state.label+" ↗");
+    link.target="_blank"; link.rel="noopener"; link.href=state.file;
+    return link;
+  }));
   const ref=get("reference");
   ref.hidden=!cell?.reference;
   if(cell?.reference) {
     ref.href=cell.reference;
     const file=reviewData.references?.[cell.reference]?.file;
-    ref.textContent=file?.endsWith("-integrale.png") ? "Application · capture intégrale ↗" : "Application · capture existante ↗";
+    ref.textContent=cell.states ? "Application · consultation initiale ↗" : file?.endsWith("-integrale.png") ? "Application · capture intégrale ↗" : "Application · capture existante ↗";
   }
   else ref.removeAttribute("href");
   get("dimensions").textContent="";

@@ -118,6 +118,77 @@ with ZipFile("comparateur.tmp.zip") as archive:
   } finally { fs.rmSync(temporary,{force:true}); }
 }
 
+// Uniquement à la demande. Les variantes sont rendues après l'extraction,
+// les PNG proviennent ici des vrais panneaux de la session Montagny.
+async function followupStates(page,panel,source,asset) {
+  const {capturePanel}=require("./coverage.cjs");
+  const states=[];
+  async function capture(label) {
+    await settle(page,panel,{deferredMedia:true});
+    const media=panel.locator(".graphic-gallery:visible :is(.graphic-preview,.graphic-thumb):visible");
+    for (const button of await media.all()) {
+      await button.scrollIntoViewIfNeeded();
+      await button.evaluate(async el=>{
+        const deadline=performance.now()+12000;
+        while (!el.querySelector("img") && !el.classList.contains("photo-missing")) {
+          if (performance.now()>deadline) throw Error("Aperçu non résolu");
+          await new Promise(resolve=>setTimeout(resolve,80));
+        }
+        await el.querySelector("img")?.decode();
+      });
+    }
+    await panel.evaluate(root=>{
+      for (const scroll of root.querySelectorAll(".base-detail__scroll,.terrain-sheet__scroll,.entity-form__body"))
+        scroll.scrollTop=0;
+      for (const el of root.querySelectorAll(".graphic-gallery,.followup-line,.graphic-section-title")) {
+        if (el.checkVisibility() && el.scrollWidth>el.clientWidth+1)
+          throw Error("Débordement du panneau "+el.className);
+      }
+    });
+    const images=await capturePanel(page,panel);
+    const photos=await panel.locator(".graphic-gallery:visible").evaluateAll(nodes=>nodes.map(el=>({
+      id:el.dataset.activePhoto,owner:el.dataset.owner,unavailable:!!el.querySelector(".graphic-preview.photo-missing")
+    })));
+    states.push({label,photos,file:asset(images.full || images.preview,"png")});
+  }
+  await panel.locator("details[open]").evaluateAll(nodes=>nodes.forEach(el=>{el.open=false;}));
+  await capture("Consultation initiale");
+  const visit=source.readings.history?.find(row=>row.photos.length);
+  if (visit) {
+    const row=panel.locator('[data-observation-id="'+visit.id+'"] > summary');
+    if (await row.count()) {
+      await row.evaluate(el=>{
+        const more=el.closest(".read-list-remainder");
+        if (more) more.open=true;
+        el.click();
+      });
+      await row.locator("..").locator(".graphic-preview").waitFor();
+      await capture("Observation dépliée");
+      await row.evaluate(el=>el.click());
+    }
+  }
+  const modes=panel.locator(".base-followup__modes:visible");
+  for (const group of await modes.all()) await group.locator("button").last().click();
+  if (await modes.count()) await capture("Photographies");
+  let changed=false;
+  for (const album of await panel.locator(".graphic-gallery:visible").all()) {
+    const next=album.locator('[aria-label="Photo suivante"]:visible');
+    if (!await next.count()) continue;
+    const owner=await album.getAttribute("data-owner");
+    const id=await album.getAttribute("data-active-photo");
+    const entries=[...Object.values(source.galleries),...Object.values(source.readings.compactAlbums || {}),
+      (source.readings.history || []).flatMap(row=>row.photos)].find(photos=>photos[0]?.id===id);
+    const index=entries?.findIndex(row=>row.owner?.id!==owner || !row.src);
+    for (let i=0;i<Math.max(1,index || 1);i++) {
+      if (await next.isDisabled()) break;
+      await next.click();
+      changed=true;
+    }
+  }
+  if (changed) await capture("Changement de photographie");
+  return states;
+}
+
 async function generate(opts, manifest, storage) {
   const catalogue = references(opts.references);
   const chosen = Object.keys(config.interfaces).filter(name=>!opts.interface || name===opts.interface);
@@ -158,7 +229,7 @@ async function generate(opts, manifest, storage) {
           }
           attempted = true;
           let reference = lookupReference(catalogue,context,storage.asset) ?? manifest.cells[key]?.reference ?? null;
-          if (!reference && manifest.profile==="followup") {
+          if (!opts["followup-states"] && !reference && manifest.profile==="followup") {
             await settle(page,panel,{deferredMedia:true});
             const screenshot = await page.screenshot({animations:"disabled"});
             reference = storage.asset(screenshot,"png");
@@ -166,7 +237,13 @@ async function generate(opts, manifest, storage) {
             manifest.references[reference] = {width:viewport.width,height:viewport.height,
               generation:manifest.generation};
           }
-          const source = storage.materialize(await extract(page,panel,{...context,profile:manifest.profile},storage.asset));
+          const source = storage.materialize(await extract(page,panel,{...context,profile:manifest.profile,nativeMap:opts["followup-states"]},storage.asset));
+          if (opts["followup-states"]) {
+            entry.states=await followupStates(page,panel,source,storage.asset);
+            reference=entry.states[0].file;
+            manifest.references ??= {};
+            for (const state of entry.states) manifest.references[state.file]={viewport,generation:manifest.generation};
+          }
           delete manifest.issues[key];
           manifest.cells[key] = {...entry,source,reference,generation:manifest.generation};
           console.log(row.key,mode,interfaceName,source.actions.length+" commandes");
@@ -183,7 +260,7 @@ async function generate(opts, manifest, storage) {
 
 async function main() {
   const args = options(true,{...selectionOptions,references:{type:"string"},"all-families":{type:"boolean"},
-    "render-only":{type:"boolean"},"followup-witness":{type:"string",multiple:true}});
+    "render-only":{type:"boolean"},"followup-states":{type:"boolean"},"followup-witness":{type:"string",multiple:true}});
   const renderOnly = args["render-only"];
   if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args.parent || args["all-families"]))
     throw Error("Le rendu seul reprend toutes les fiches du dossier --output.");

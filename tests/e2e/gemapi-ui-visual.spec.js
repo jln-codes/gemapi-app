@@ -140,8 +140,10 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
     const [photo, caption] = await Promise.all([
       figure.locator(".base-followup__thumbnail").boundingBox(),figure.locator("figcaption").boundingBox(),
     ]);
-    expect(photo.x + photo.width).toBeLessThan(caption.x);
-    expect(Math.abs(photo.y - caption.y)).toBeLessThan(2);
+    const controls=await figure.locator("..").locator(".graphic-controls").boundingBox();
+    expect(photo.x + photo.width).toBeLessThan(controls.x);
+    expect(caption.y).toBeGreaterThanOrEqual(photo.y + photo.height);
+    expect(Math.abs(photo.x - caption.x)).toBeLessThan(2);
   }
   await horizontal(gallery.locator("figure"));
   await direct.getByRole("button",{name:"Ouvrir l’observation"}).click();
@@ -439,7 +441,7 @@ for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["port
     const rows=section.locator("[data-observation-id]:visible");
     await expect(rows).toHaveCount(5);
     const list=section.getByRole("button",{name:"Liste",exact:true});
-    const photos=section.getByRole("button",{name:"Photographies",exact:true});
+    const photos=section.getByRole("button",{name:/^Photographies · [1-9]\d*$/});
     await expect(list).toHaveAttribute("aria-pressed","true");
     await section.locator(".read-list-remainder > summary").click();
     await expect(rows).toHaveCount(witness.attendus.directs.observations);
@@ -456,14 +458,31 @@ for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["port
       expect(measured.some(item=>item.name==null)).toBe(true);
       for (const item of measured) {
         expect(item.overflow).toBeLessThanOrEqual(1);
-        expect(Math.abs(item.date-item.states)).toBeLessThan(6);
+        if (item.width>305) expect(Math.abs(item.date-item.states)).toBeLessThan(6);
+        else expect(item.states).toBeGreaterThan(item.date);
         if (item.name==null) expect(item.fallback).toBe(false);
-        else expect(item.name-item.date>7).toBe(item.width<=375);
+        else expect(item.name-item.date>7).toBe(item.width<=500);
       }
     }
     await photos.click();
     await expect(rows).toHaveCount(0);
-    await expect(section.locator(".photo-filiation:visible")).toContainText(/Observation.*\d{2}\/\d{2}\/\d{4}/);
+    const album=section.locator(".graphic-gallery:visible");
+    await expect(photos).toHaveText("Photographies · 3");
+    await expect(album.locator(".photo-filiation")).toContainText("10/02/2026");
+    await expect(album.locator(".photo-filiation strong")).toHaveCount(0);
+    await expect(album.locator(".graphic-caption")).not.toContainText("Prise de vue");
+    await expect(album.locator(".graphic-caption")).toHaveCSS("text-align","center");
+    await expect(album.locator(".graphic-thumb")).toHaveCount(3);
+    const wide=await album.evaluate(el=>el.clientWidth>=570);
+    const figure=await album.locator("figure").boundingBox(), nav=await album.locator(".graphic-controls").boundingBox();
+    if (wide) expect(nav.x).toBeGreaterThan(figure.x+figure.width);
+    else expect(nav.y).toBeGreaterThan(figure.y+figure.height);
+    await album.locator(".graphic-thumb").last().click();
+    await expect(page.locator("#photo-lightbox")).toBeHidden();
+    await expect(album.locator(".graphic-thumb").last()).toHaveAttribute("aria-pressed","true");
+    await expect(album.locator(".photo-filiation button")).toHaveText("10/01/2026 ↗");
+    await expect(album.locator("[aria-live]")).toHaveText("3 / 3");
+    await layout(sheet);
     await list.click();
     await expect(rows).toHaveCount(7);
     const unnamed=rows.filter({has:page.locator(".followup-fallback")}).first();

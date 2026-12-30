@@ -123,10 +123,10 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
       src = await imageData("/api/photos/"+row.id+"/content?variant=preview");
       if (!src) notes.push("Aperçu photographique indisponible : "+row.id);
     }
-    return {id:row.id, label:row.libelle ?? row.designation ?? null, src,
+    return {id:row.id, label:(row.champs || row).designation ?? null, src,
       owner:row.observation_id ? {family:"observations",id:row.observation_id,label:row.observation,disorder:row.desordre,
         ...(mode==="consultation" ? {disorderId:row.desordre_id,date:row.date_observation} : {})}
-        : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation} : null,
+        : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation,date:row.date_fin_prestation} : null,
       date:row.champs?.date_photo ?? row.date_photo ?? null,
       commentaire:row.champs?.commentaire ?? row.commentaire ?? null};
   }
@@ -141,7 +141,10 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
     if (el.nodeType===3) return el.textContent || null;
     if (el.nodeType!==1 || ignoredTags.has(el.localName) || el.matches("input[type=hidden],input[type=password]")) return null;
     const alternate = el.matches(".base-followup__carousel") && el.querySelector(".base-followup__slide:not([hidden])");
-    if (!alternate && (el.hidden || getComputedStyle(el).display==="none")) return null;
+    if (!alternate && !el.matches(".entity-relation-row > small") && (el.hidden || getComputedStyle(el).display==="none")) return null;
+    // Les albums sont reconstruits depuis leurs enregistrements complets.
+    // Ne pas importer les commandes transitoires de la première diapositive.
+    if (el.matches(".graphic-media")) return null;
     if (el.matches(mapContainers)) {
       const map = el.matches(mapSelector) ? el : el.querySelector(mapSelector);
       const image = maps[localMaps.indexOf(map)];
@@ -272,7 +275,7 @@ async function revealPhotos(page,panel) {
     const handle = await button.elementHandle();
     try {
       await page.waitForFunction(element=>element.querySelector("img")?.complete ||
-        element.textContent.includes("Original indisponible"),handle,{timeout:2500});
+        element.classList.contains("photo-missing"),handle,{timeout:2500});
     } catch (error) {
       if (error.name!=="TimeoutError") throw error;
     } finally { await handle.dispose(); }
@@ -291,7 +294,7 @@ async function extract(page, panel, context, asset) {
   }
   const warnings = [];
   const captureMap = context.interfaceName!=="carte" || context.mode!=="consultation";
-  const maps = captureMap ? await extractMaps(page,panel,asset,warnings,context.mode==="consultation") : {};
+  const maps = captureMap ? await extractMaps(page,panel,asset,warnings,context.mode==="consultation" && !context.nativeMap) : {};
   const result = await panel.evaluate(readPanel,{...context,maps,mapSelector,mapContainers});
   return {...result,notes:[...warnings,...result.notes]};
 }

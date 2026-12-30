@@ -204,21 +204,34 @@ Placer la collecte dans la catégorie concernée ou en action rapide terrain,
 sans doublon. Rassembler désordres, observations directes et prestations avec
 leurs historiques et médias respectifs. Conserver les objets sans photo dans
 les listes. B2 place la date ou période en premier et indique les états en
-toutes lettres. La désignation réelle, si elle existe, reste sur la même ligne
-au-dessus de 375 px utiles dans l’entrée et passe dessous en largeur réduite.
-Trier par date décroissante et conserver l’ordre canonique des observations.
-Afficher directement une observation unique avec son album. Ouvrir un
-historique multiple en liste et donner accès à chaque observation. Les modes Liste et Photographies affichent une seule vue
-à la fois. La liste donne accès aux observations et à leurs propres albums.
-Sans galerie disponible, la liste seule suffit. Les albums autonomes et les
-carrousels intégrés utilisent la même grille, photo à gauche et métadonnées à
-droite dès que le conteneur atteint 340 px. La création d’une photo dans une
-fiche observation ou prestation se trouve dans l’en-tête de la section.
-Chaque image
-conserve propriétaire, date, légende et accès d’origine. Les photos relèvent des
-observations ou des prestations. Une observation de désordre reste dans ce suivi.
-Distinguer liste vide, absence de photo, image indisponible et lecture partielle.
-Ne jamais afficher de carrousel vide.
+toutes lettres. La largeur intérieure de l’entrée pilote la grille. Au-delà
+de 500 px, la désignation réelle partage la ligne avec la période et les
+états. Si elle existe, elle passe dessous à largeur intermédiaire. Jusqu’à
+305 px, autoriser une colonne avec retours naturels. Regrouper les indications
+de rattachement identiques au niveau du panneau et les rétablir par ligne si
+une page supplémentaire introduit une différence. Conserver l’ordre canonique
+des observations et la chronologie décroissante.
+
+Un panneau vide conserve son état et ses commandes autorisées. Afficher
+l’objet unique directement avec son éventuel album. Ouvrir les historiques
+multiples en liste avec accès à chaque observation. Proposer le choix exclusif
+Liste / Photographies si plusieurs objets et des médias coexistent. Le titre
+compte les objets et le sélecteur les fiches photographiques, y compris
+lorsqu’un fichier manque. Ne jamais afficher de carrousel vide.
+
+**Galeries V4.** Afficher la filiation utile au-dessus de la photographie,
+puis sa désignation cliquable (à défaut « Fiche photographique »), sa date,
+les miniatures et la navigation. Centrer la légende et réserver le commentaire
+à la fiche détaillée. Un clic sur l’image principale ouvre l’original.
+À partir de 570 px utiles, garder l’image et sa légende à gauche, le contexte,
+les miniatures et la navigation à droite. Centrer une image isolée sans
+contexte. Une fiche sans fichier conserve son accès et sa position dans la série.
+
+Une observation ou prestation identifiée par la fiche ou l’entrée adjacente
+ne se répète pas dans la galerie. Ailleurs, sa désignation ou à défaut sa
+date donne accès à la fiche. Pour les photos d’un désordre du patrimoine,
+indiquer séparément désordre et observation propriétaire. Ne pas les agréger
+aux observations directes. Distinguer une lecture partielle d’un résultat vide.
 
 Pour les listes de suivi et les rattachements, montrer initialement cinq
 objets par liste. Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
@@ -283,8 +296,8 @@ tout changement du socle.
 | Responsabilité | Source commune | Consommateurs |
 | --- | --- | --- |
 | Titre, chemin, états et titres de sections | `heading`, `badges`, `readStates`, `sectionHeader` et grilles teintées | `entity-form-view.js`, `base-detail-view.js`, `pwa-followup.js`, `comparator/review.js` selon les données disponibles |
-| Suivi de consultation | `followupEntry`, `observation`, `followupModes`, `date`, `urgency` | `entity-form-view.js`, `base-followup.js`, `pwa-followup.js`, adaptateur `comparator/followup.js` et rendu `review.js` |
-| Photos | `photoNavigation`, `photoCaption`, `photoFiliation` et grille des diapositives | `base-followup.js`, `pwa-followup.js`, `comparator/review.js` |
+| Suivi de consultation | `followupEntry`, `observation`, `observationLink`, `followupCount`, `followupScope`, `emptyFollowup`, `followupModes`, `date`, `urgency` | `entity-form-view.js`, `base-followup.js`, `pwa-followup.js`, adaptateur `comparator/followup.js` et rendu `review.js` |
+| Photos | `photoGallery`, `photoOwner`, `photoFiliation`, `unavailable` et grille V4 | `base-followup.js`, `pwa-followup.js`, `comparator/review.js` |
 
 Les primitives de titre, section, grille et typographie ne dépendent pas du
 mode de formulaire. Réutiliser ce socle en création et édition lors de leur

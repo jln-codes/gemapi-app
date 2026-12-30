@@ -294,14 +294,16 @@
     }
     appendReadItem(group, row);
     const heading=group.querySelector("h4") || block.querySelector("h2");
-    let count=heading.querySelector(".read-count");
-    if (!count) {
-      count=doc.createElement("span");
-      count.className="read-count";
-      heading.append(count);
-    }
-    count.textContent=group.querySelectorAll("[data-identity]").length;
+    graphics.followupCount(heading,group.querySelectorAll("[data-identity]").length);
     if (item.suivi) {
+      if (group.classList.contains("read-links")) {
+        const top=block.firstElementChild;
+        graphics.followupScope(top,group);
+        block.querySelector(".read-empty")?.remove();
+        const album=block.querySelector("[data-photo-count]");
+        if (album && !top.querySelector(".base-followup__modes"))
+          graphics.followupModes(top,group,album.closest(".followup-gallery") || album);
+      }
       row.firstChild.classList.add("followup-link");
       row.firstChild.replaceChildren(graphics.followupEntry(identity,followupRecord(item.suivi)));
     }

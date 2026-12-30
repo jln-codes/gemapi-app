@@ -36,6 +36,8 @@ def main():
     parser.add_argument("--witness", help="UUID du témoin pour --family")
     parser.add_argument("--situation", action="append", help="Situation recensée dans la matrice des témoins Montagny")
     parser.add_argument("--followup", action="store_true", help="Comparer les panneaux de suivi B1 et B2")
+    parser.add_argument("--followup-witness", action="append", help="Fiche liée supplémentaire famille:UUID")
+    parser.add_argument("--followup-states", action="store_true", help="Capturer aussi les états interactifs du suivi")
     parser.add_argument("--references", help="Manifeste catalogue.json figurant sous audits/")
     parser.add_argument("--basemap-url", help="Origine HTTP du service cartographique local de recette")
     parser.add_argument("--family", help="Identifiant de la famille")
@@ -82,6 +84,14 @@ def main():
     for name in ("family", "mode", "interface", "basemap_url", "witness", "references"):
         if (value := getattr(args, name)) is not None:
             options.extend(("--" + name.replace("_", "-"), value))
+    if args.followup_witness:
+        if not args.followup:
+            parser.error("--followup-witness exige --followup")
+        witnesses.extend(args.followup_witness)
+    if args.followup_states:
+        if not args.followup:
+            parser.error("--followup-states exige --followup")
+        options.append("--followup-states")
     if args.update:
         options.append("--update")
     if args.all_families:

@@ -386,18 +386,6 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
 .read-columns .read-block:has(.read-add):not(:has(.entity-relation-row,.terrain-sheet__visit,.base-followup__observation,img)) { padding-block:9px }
 .read-columns .read-block .terrain-sheet__last { border:0; padding:0 }
 .read-columns .terrain-sheet__visit-link { font-weight:650; color:var(--read-green); border:0; padding:0; background:none; text-align:left }
-.read-columns :is(.read-album,.read-photo) { display:grid; gap:6px; margin:6px 0 }
-.read-columns .read-preview { width:100%; border:0; padding:0; background:none }
-.read-columns .read-preview img { display:block; width:100%; max-height:250px; object-fit:contain; border-radius:6px }
-.read-columns .terrain-sheet__photos { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(65px,100%),1fr)); gap:6px }
-.read-columns .terrain-sheet__photos button { min-width:0; border-radius:5px; background:none; padding:3px }
-.read-columns .terrain-sheet__photos button[aria-pressed=true] { outline:2px solid var(--read-green) }
-.read-columns .terrain-sheet__photos img { width:100%; height:58px; object-fit:cover; display:block }
-.read-columns .terrain-sheet__photos button:has([data-unavailable])::before {
-  content:"Indisponible"; font-size:11px; overflow-wrap:anywhere; align-self:center;
-}
-.read-columns .terrain-sheet__photos span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-.read-columns .read-count { display:inline-block; padding:2px 6px; margin-left:6px; border-radius:5px; background:var(--app-green-pale); color:var(--read-green); font-size:13px }
 .read-columns .read-block .entity-relation-row button small { display:block; font-weight:400; max-width:none }
 [data-mode=read] .read-columns .base-detail__children { padding-inline-start:0; border-inline-start:0 }
 .read-context > .entity-relation-group, .read-context > [data-entity-port=relations] > .entity-relation-group {
@@ -406,14 +394,6 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
 .read-context .read-empty { color:var(--read-muted) }
 .read-context .read-links button, .read-context .read-photo .entity-form__button { color:var(--read-green) }
 .read-context .entity-relation-row { gap:.45rem; justify-content:space-between }
-.read-columns :is(.base-followup__album,.base-followup__carousel) { container:photo / inline-size }
-.read-columns .base-followup__slide .base-followup__thumbnail { block-size:auto; padding:0; border:0; background:transparent }
-.read-columns .base-followup__slide .base-followup__thumbnail img { max-height:285px; border-radius:6px }
-.read-columns .base-followup__slide figcaption { align-content:start; padding:0; gap:4px }
-.read-columns .base-followup__navigation { margin-block:4px 0 }
-.read-columns .base-followup__strip { grid-template-columns:repeat(3,minmax(0,4rem)); margin-block:4px 0 }
-.read-section-header .base-followup__modes[hidden] { display:none }
-.read-section-header .base-followup__modes > button { min-height:30px }
 .read-columns .base-followup__observation { border:0 }
 .read-columns .base-followup__observation-body { padding:0 4px 6px }
 .read-columns .base-followup__observation-meta .base-detail__properties > div { padding:0; border:0 }
@@ -426,8 +406,6 @@ details.entity-form__section[data-section="technical"]:not([open]) > :not(summar
 .read-heading h1 { font-size:21px }
 .consultation .terrain-sheet__bar [data-role=close] { display:grid; place-items:center; padding:0; font-size:22px }
 [data-mode=read] :is(.base-detail__header,.entity-form__header,.base-detail__actions,.entity-actions[data-action-zone=navigation]) { align-items:center }
-.read-columns .base-followup__modes button { border-radius:6px; border:1px solid var(--read-line); color:var(--read-green); background:transparent }
-.read-columns .base-followup__modes button[aria-pressed=true] { border-color:currentColor; color:var(--read-green); background:var(--app-green-pale) }
 .read-columns .followup-link .followup-line { color:var(--read-green); font-size:14px }
 .read-columns .entity-relation-row:has(.followup-link) { flex-wrap:wrap; gap:0 5px }
 .read-columns .entity-relation-row:has(.followup-link) small { max-width:100% }

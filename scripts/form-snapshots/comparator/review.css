@@ -80,6 +80,7 @@ main { max-width:1552px; margin:auto; padding:16px 20px }
 .filters select { width:100%; min-height:40px; font-size:14px; color:var(--ink) }
 @media(max-width:980px) { .filters { grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)) } }
 .reference,.intro { color:var(--quiet); font-size:13px }
+#state-links:not(:empty) { display:flex; flex-wrap:wrap; gap:6px 14px }
 .reference { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin:9px 0 }
 .reference button { border:none; background:none; padding:3px; margin-left:auto; font-size:13px }
 #dimensions { font-variant-numeric:tabular-nums }
@@ -239,17 +240,7 @@ main { max-width:1552px; margin:auto; padding:16px 20px }
 .base-followup__modes { margin-bottom:10px }
 .base-followup__modes [aria-pressed=true] { border-color:var(--green); background:var(--accent); color:var(--green) }
 .base-followup__modes .base-followup__command { margin-left:auto }
-.base-followup__slide { display:grid; grid-template-columns: minmax(150px, .92fr) minmax(155px, 1fr); gap:14px; align-items:center; margin:12px 0 }
-.base-followup__slide figcaption { display:grid; gap:6px }
-.base-followup__slide figcaption :is(time,span),.base-followup__status,.terrain-sheet__quiet { font-size:13px; color:var(--quiet) }
-.base-followup__slide figcaption button { font-size:13px; min-height:31px; padding:4px 7px; text-align:left }
 .snapshot img,dialog img { max-width:100%; object-fit:contain; height:auto }
-.base-followup__thumbnail,.base-followup__miniature { background:transparent; padding:0; border:0 }
-.base-followup__thumbnail img { width:100%; max-height:196px; display:block; border-radius:6px }
-.base-followup__strip,.base-followup__navigation { display:flex; align-items:center; gap:8px; margin:5px 0 }
-.base-followup__navigation { justify-content:center; font-variant-numeric:tabular-nums }
-.base-followup__strip { justify-content:center; flex-wrap:wrap }
-.base-followup__miniature img { width:75px; height:52px; border-radius:5px; object-fit:cover }
 .base-followup__observation { border-top:1px solid var(--line); margin-top:8px }
 .base-followup__observation-meta { display:grid; gap:8px }
 .base-followup__observation-meta dl:empty { display:none }
@@ -314,9 +305,6 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 .consultation .entity-relation-row button small { display:block; color:var(--quiet); font-weight:450 }
 .consultation .entity-relation-group h4 { margin:0 }
 .consultation .base-followup__observation-body { margin-top:8px }
-.consultation .base-followup__thumbnail img { max-height:285px }
-.consultation .base-followup__slide { grid-template-columns:1.4fr 1fr; margin-bottom:4px }
-.consultation .base-followup__miniature[aria-pressed=true] { outline:2px solid var(--focus) }
 .consultation .terrain-sheet__photo:only-child img { height:auto; max-height:240px; object-fit:contain }
 .pairs { display:grid; grid-template-columns:auto 1fr 1fr; gap:8px; font-variant-numeric:tabular-nums; font-size:13px }
 .pairs.geographic-only { grid-template-columns:auto 1fr }
@@ -337,7 +325,6 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
   .mobile .heading .states { margin-top:0 }
 }
 @container frame (max-width:709px) {
-  .consultation .base-followup__slide { grid-template-columns:1fr }
   .consultation .entity-command-list { grid-template-columns:1fr }
 }
 .consultation .heritage-metrics { grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)); margin:10px 0 }
@@ -345,10 +332,6 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 .consultation .heritage-metrics .count { margin-left:0; flex:none }
 .consultation .entity-relation-row button small { max-width:none; text-align:left }
 .consultation .scope { font-weight:400; margin:2px 0 6px }
-.consultation .base-followup__slide figcaption .base-followup__actions { margin-top:5px }
-.consultation .base-followup__slide figcaption :empty { display:none }
-.consultation .base-followup__slide figcaption { align-content:start }
-.consultation .base-followup__slide figcaption button { text-wrap:pretty }
 .consultation .terrain-photo { margin-top:6px; cursor:pointer }
 .consultation .terrain-photo img { display:block; border-radius:6px; max-height:250px; width:100%; object-fit:contain; height:auto }
 .terrain-photo figcaption { margin-top:5px; font-size:13px; font-weight:600 }
@@ -362,12 +345,10 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 /* Suivi commun des consultations compactes, y compris en paysage. */
 .compact-observation { display:grid; gap:7px; margin-top:8px }
 .compact-observation > small,.compact-caption small { color:var(--quiet); font-size:13px }
-.compact-gallery { display:grid; gap:7px; margin:9px 0 }
-.frame button.compact-picture { width:100%; padding:0; border:0; background:transparent }
-.compact-picture img { width:100%; max-height:250px; object-fit:contain; display:block; border-radius:6px }
-.compact-caption { display:grid; gap:3px; overflow-wrap:anywhere }
 .compact-nav { display:flex; align-items:center; justify-content:center; gap:9px; font-variant-numeric:tabular-nums }
 .compact-thumbnails { display:grid; grid-template-columns:repeat(auto-fit,minmax(65px,1fr)); gap:6px }
 .frame .compact-thumbnails button { padding:3px; background:transparent; min-width:0 }
 .compact-thumbnails button[aria-pressed=true] { border-color:var(--focus); outline:1px solid var(--focus) }
 .compact-thumbnails img { width:100%; height:58px; object-fit:cover; display:block; border-radius:4px }
+
+#state-links:not(:empty) { display:flex; flex-wrap:wrap; gap:5px 12px }

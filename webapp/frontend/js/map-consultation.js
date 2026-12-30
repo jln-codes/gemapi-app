@@ -765,9 +765,9 @@
       }
     }
     syncLegend();
-    const previewUrls = new Set();
+    const previewUrls = new Map();
     function clearPhotoPreviews() {
-      for (const url of previewUrls) URL.revokeObjectURL(url);
+      for (const pending of previewUrls.values()) pending.then(url=>URL.revokeObjectURL(url),()=>{});
       previewUrls.clear();
     }
     function closePhoto() {
@@ -804,8 +804,12 @@
       // Une observation dépliée peut réutiliser une photographie de la galerie globale.
       const existing = gallery.findIndex(photo=>photo.id===item.id);
       const index = existing>=0 ? existing : gallery.push({...item,media:typeof item.media==="string"?item.media:undefined})-1;
-      const preview = button(item.libelle || "Voir la photographie", () => void showPhoto(index));
-      preview.dataset.photoIndex = index;
+      const preview = document.createElement("button");
+      preview.type="button";
+      if (eager) {
+        preview.onclick=()=>void showPhoto(index);
+        preview.dataset.photoIndex=index;
+      }
       preview.className = "terrain-sheet__photo";
       const caption = document.createElement("span");
       caption.textContent = item.libelle || "Photographie";
@@ -814,20 +818,24 @@
       const load = () => {
         if (requested || signal.aborted) return;
         requested=true;
-        void read("/api/photos/"+item.id+"/content?variant=preview",signal,{binary:true}).then(blob => {
+        // Une seule lecture pour la diapositive, la miniature et l'album déplié.
+        if (!previewUrls.has(item.id)) {
+          const pending=read("/api/photos/"+item.id+"/content?variant=preview",signal,{binary:true})
+            .then(blob=>URL.createObjectURL(blob));
+          previewUrls.set(item.id,pending);
+          pending.catch(()=>{ if (previewUrls.get(item.id)===pending) previewUrls.delete(item.id); });
+        }
+        void previewUrls.get(item.id).then(url => {
           if (signal.aborted || !preview.isConnected) return;
-          const url = URL.createObjectURL(blob);
-          previewUrls.add(url);
           const image = document.createElement("img");
           image.src = url; image.alt = "";
-          preview.prepend(image);
+          preview.replaceChildren(image);
         }).catch(() => {
           if (signal.aborted) return;
-          caption.dataset.unavailable = "true";
-          caption.textContent += " · Aperçu indisponible";
+          EntityGraphics.unavailable(preview,preview.classList.contains("graphic-thumb"));
         });
       };
-      preview.loadPreview=load;
+      if (item.media===false || item.reference_fichier===false) return preview;
       if (eager) load();
       else PwaFollowup.whenVisible(preview,signal,load);
       return preview;

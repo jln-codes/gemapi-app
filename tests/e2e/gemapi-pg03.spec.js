@@ -487,13 +487,13 @@ test("UI-01C · Galeries relationnelles et fiche compacte", async ({page}) => {
   const observations = pane.locator("[data-section=suivi]");
   const services = pane.locator("[data-section=galerie-prestations]");
   for (const album of [disorder,observations,services]) {
-    if (album!==observations) await album.getByRole("button",{name:"Photographies",exact:true}).click();
+    if (album!==observations) await ready(album.locator(".base-followup__modes")).toHaveCount(0);
     else await expect(album.locator(".compact-observation")).toBeVisible();
     await ready(album.locator(".base-followup__navigation [aria-live]")).toHaveText("1 / 2",{timeout:20000});
     await album.locator(".base-followup__thumbnail").scrollIntoViewIfNeeded();
     await ready(album.locator(".base-followup__thumbnail img")).toBeVisible();
-    await album.locator(".base-followup__miniature").scrollIntoViewIfNeeded();
-    await ready(album.locator(".base-followup__miniature img")).toBeVisible({timeout:20000});
+    await album.locator(".base-followup__miniature[aria-pressed=true]").scrollIntoViewIfNeeded();
+    await ready(album.locator(".base-followup__miniature[aria-pressed=true] img")).toBeVisible({timeout:20000});
   }
   await pane.locator(".base-detail__scroll").evaluate(el=>el.scrollTop=0);
   await shot(page,"base-reseau-galeries");
@@ -516,7 +516,7 @@ test("UI-01C · Galeries relationnelles et fiche compacte", async ({page}) => {
   await detail(page,"observations",982);
   await ready(pane.locator("[data-section=photos] .base-followup__navigation [aria-live]")).toHaveText("1 / 2");
   await detail(page,"desordres",981);
-  await pane.locator("[data-section=suivi]").getByRole("button",{name:"Photographies",exact:true}).click();
+  await pane.locator("[data-section=suivi]").getByRole("button",{name:/^Photographies · [1-9]\d*$/}).click();
   await ready(pane.locator(".base-followup__thumbnail img")).toBeVisible({timeout:30000});
   await shot(page,"base-desordre");
   await detail(page,"desordres",981,"carte");
