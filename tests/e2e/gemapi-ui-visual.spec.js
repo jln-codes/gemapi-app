@@ -297,7 +297,7 @@ for (const terrain of [false, true]) {
       if (!terrain) await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
       await layout(sheet);
       await shot(sheet, info, `${platform}-digue-repliee`);
-      await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
+      await sheet.getByText("+ Rattachement", { exact: true }).click();
       await shot(sheet, info, `${platform}-digue-depliee`);
       if (terrain) {
         await page.setViewportSize({ width: 844, height: 390 });
@@ -359,6 +359,13 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   await sheet.locator(".graphic-more").click();
   await shot(sheet.locator("[data-action-zone=operations]"), info, "base-digue-operations");
   const contextual = sheet.locator("[data-section=create-children]");
+  const trigger = contextual.locator("summary");
+  await expect(trigger).toHaveText("+ Rattachement");
+  const [disclosure, compact] = await Promise.all([contextual.boundingBox(), trigger.boundingBox()]);
+  expect(compact.width).toBeLessThan(disclosure.width);
+  expect(Math.abs(compact.x + compact.width - disclosure.x - disclosure.width)).toBeLessThan(2);
+  const group = sheet.locator("[data-section=enfants] .entity-relation-group:has(.entity-relation-row)").first();
+  await expect(group.locator(".entity-relation-row").first()).toHaveCSS("margin-inline-start", "12px");
   await shot(contextual, info, "base-digue-repliee");
   await contextual.locator("summary").click();
   await shot(contextual, info, "base-digue-depliee");
@@ -370,7 +377,7 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   await expect(edit.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
   await shot(edit, info, "base-digue-edition");
   await record(page, "base", "digues", id);
-  await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
+  await sheet.getByText("+ Rattachement", { exact: true }).click();
   await sheet.getByRole("button", { name: "Désordre", exact: true }).click();
   await expect(edit.locator("[data-entity-form]")).toBeVisible();
   await edit.locator("[name=date_debut]").fill("2026-12-28");

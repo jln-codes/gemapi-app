@@ -195,11 +195,13 @@ L’application respecte le fond choisi par l’utilisateur. Le retrait du
 pictogramme du préfixe Leaflet préserve ses crédits.
 
 **Relations et suivi.** Grouper les enfants directs par famille, distinguer
-les références et associations. En B, utiliser titres et espacements pour
-distinguer les familles de rattachements, sans trait entre les objets d’une
-même famille. Dédupliquer dans chaque périmètre par famille
+les références et associations. En B, décaler les objets d’environ 12 px
+sous le titre de leur famille et espacer davantage les familles que les objets.
+Dédupliquer dans chaque périmètre par famille
 et UUID en gardant les provenances. Dater les homonymes quand la donnée existe.
-Une création patrimoniale possible donne un bouton direct, plusieurs un groupe.
+Une création patrimoniale possible donne un bouton direct. Plusieurs créations
+s’ouvrent avec le bouton compact « + Rattachement », aligné à droite.
+Les bascules Liste et Photographies précèdent le bouton d’ajout de la section.
 Placer la collecte dans la catégorie concernée ou en action rapide terrain,
 sans doublon. Rassembler désordres, observations directes et prestations avec
 leurs historiques et médias respectifs. Conserver les objets sans photo dans
@@ -391,10 +393,13 @@ conserve le SCR de stockage des objets spatiaux et les captures mixtes. Pour une
 Carte et Base emploient le même contrôleur `HeritagePanel.createController` dans
 `frontend/js/heritage-panel.js` et les mêmes styles de `frontend/css/app.css`.
 Les bandeaux de la proposition B regroupent les systèmes d’endiguement, les
-aménagements hydrauliques, les cours d’eau suivis et les milieux naturels.
+aménagements hydrauliques, les cours d’eau suivis et les milieux naturels,
+avec la même teinte verte dans un thème donné.
 Leur nombre de racines ne varie pas avec les cases. Le décompte global
-porte sur les objets sélectionnables, descendants compris. Les cours d’eau
-suivis gardent leur accès en consultation sans case de sélection.
+porte sur les objets sélectionnables, descendants et cours d’eau suivis compris.
+Une case de cours d’eau filtre les prestations dont ce cours est le principal
+et leurs fiches photographiques. Les références descriptives des digues et des AH
+ne déterminent pas leur sélection.
 
 Les systèmes sont ouverts au premier affichage. L’arbre conserve localement
 l’ouverture des familles et des objets lors d’une actualisation. Naviguer vers
@@ -411,11 +416,11 @@ clair et sombre, notamment sur une branche partielle et un nom multiligne.
 
 ### Statistiques de Base et effet de la sélection
 
-Le contrôleur Patrimoine partage les cases entre Carte et Base. L’arbre transmet les identités exclues, descendants compris. Le serveur applique la filiation principale, indépendamment des associations secondaires, des couches visibles, des filtres des Vues et des outils PDF. Les repères territoriaux et les cours d’eau indépendants restent disponibles. La consultation par le nom conserve les cases. Une synthèse de fiche lit sa branche complète. Seule la commande « Statistiques de ce patrimoine » ajoute une cible locale aux cases partagées.
+Le contrôleur Patrimoine partage les cases entre Carte et Base. L’arbre transmet les identités exclues, descendants compris. Le serveur applique la filiation principale, indépendamment des associations secondaires, des couches visibles, des filtres des Vues et des outils PDF. Les repères territoriaux, le référentiel hydrographique général et son linéaire restent indépendants. La consultation par le nom conserve les cases. Une synthèse de fiche lit sa branche complète. Seule la commande « Statistiques de ce patrimoine » ajoute une cible locale aux cases partagées.
 
 « Tout inclure » conserve la cible, « Retirer la cible » conserve les cases et « Réinitialiser » restaure le territoire entier. Une modification distante, une actualisation de la hiérarchie ou un changement de session invalide l’annulation concernée. Les lectures différées et les compteurs sont protégés par la génération du résultat. Un compteur ouvre une Vue portant une copie des critères, y compris les exclusions et l’archivage, conservée pour la pagination et les exports CSV ou GeoPackage. Retirer le périmètre, changer de famille ou de session libère la Vue sans modifier les cases.
 
-Au pied de l’arbre, uniquement dans Statistiques, « Effet de la sélection » compare le résultat retenu au territoire accessible. « Effet sur la cible » remplace cette référence par la cible complète. Une réponse sans exclusion sert aux deux colonnes. La référence est réutilisable dans la même session pour la même cible jusqu’à invalidation métier. Les sept écarts et le bandeau utilisent les différences brutes avant affichage. Un tiret signifie aucun écart, « S. O. » une famille sans objet, « Indisponible » une valeur manquante. Les effectifs retenus restent consultables si la référence échoue.
+Au pied de l’arbre, uniquement dans Statistiques, « Effet de la sélection » compare le résultat retenu au territoire accessible. « Effet sur la cible » remplace cette référence par la cible complète. Le tableau est replié à l’ouverture initiale et garde son état lors des recalculs. Une réponse sans exclusion sert aux deux colonnes. La référence est réutilisable dans la même session pour la même cible jusqu’à invalidation métier. Les sept écarts et le bandeau, visible lorsqu’une exclusion est appliquée, utilisent les différences brutes avant affichage. Un tiret signifie aucun écart, « S. O. » une famille sans objet, « Indisponible » une valeur manquante. Les effectifs retenus restent consultables si la référence échoue.
 
 La variante B adapte l’inventaire et le suivi à leur largeur utile. Les anneaux affichent la dernière urgence, archives comprises, et le statut des prestations. Activer un secteur ou sa légende fixe la part, Échap libère le total. La barre des observations répartit les localisations, indépendamment du rattachement. Les colonnes annuelles suivent les années de début fournies. Les catégories ont une échelle propre et les deux classements par type partagent leur maximum gradué. Les graphiques reprennent les effectifs par identité des répartitions de l’API ; leurs libellés et valeurs restent visibles. Les compteurs non nuls ouvrent les Vues contextualisées lorsque la famille y est admissible. Les longueurs et surfaces en m et m² sont arrondies à l’unité, en km, ha et km² à une décimale au plus ; les très petites grandeurs utilisent une unité adaptée et les quantités déclarées conservent leur précision et leur unité. Clair et sombre utilisent les variables de thème de Base. Les quatre urgences du référentiel 911 et l’absence d’observation utilisent la palette commune de Carte. Une donnée incohérente est signalée à part.
 

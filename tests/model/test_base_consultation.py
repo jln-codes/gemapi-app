@@ -156,7 +156,11 @@ class BaseConsultationTest(DisorderReportClient, DisposableDemo, unittest.TestCa
                         ancestor_ids = {r["id"] for r in ancestor["items"]}
                         if category == "prestations":
                             direct = {r["id"] for r in rows if r["prestation_id"] == str(direct_service)}
-                            self.assertFalse(direct & ancestor_ids)
+                            # 03D conserve les photos des prestations portées par un descendant réel.
+                            self.assertEqual(len(direct), 1)
+                            self.assertTrue(ids <= ancestor_ids)
+                            inherited, = [r for r in ancestor["items"] if r["id"] in direct]
+                            self.assertEqual(inherited["contexte"]["principal"]["id"], str(component))
                         else:
                             self.assertFalse(ids & ancestor_ids)
                     local = client.get(f"/api/base/suivi/desordres/{disorder}?photographies=true").json()

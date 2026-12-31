@@ -109,12 +109,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     base.on("request", r => { if (r.url().endsWith("/api/base/statistiques")) refresh.push(r.postDataJSON()); });
     for (const resource of resources) {
       let row = rowFor(page,resource);
-      if (resource === "cours_eau") {
-        await expect(row.getByRole("checkbox")).toHaveCount(0);
-        await expect(rowFor(base,resource).getByRole("checkbox")).toHaveCount(0);
-        await expect(row.locator(".tree-zoom")).toBeEnabled();
-        continue;
-      }
+      if (resource === "cours_eau") await expect(row.locator(".tree-zoom")).toBeEnabled();
       const id = await row.locator(".tree-name").getAttribute("data-object-id");
       const local = row.getByRole("checkbox");
       await local.uncheck();
@@ -190,7 +185,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
 });
 
 test("Patrimoine commun · sélection, consultation et cadrage indépendants",async({page,context,baseURL},info)=>{
-  test.setTimeout(150000);
+  test.setTimeout(240000);
   await servePublicBasemaps(page,context,baseURL);
   await page.setViewportSize({width:1280,height:940});
   await page.goto("/");
@@ -281,8 +276,17 @@ test("Patrimoine commun · sélection, consultation et cadrage indépendants",as
   await expect(zoom).toBeEnabled();
   for (const p of [page,base]) {
     await p.evaluate(()=>document.documentElement.dataset.theme="dark");
+    const colors = async () => groups(p).evaluateAll(nodes => nodes.map(node => {
+      const style = getComputedStyle(node);
+      return [style.backgroundColor, style.color].join("/");
+    }));
+    const dark = await colors();
+    expect(new Set(dark).size).toBe(1);
     await snap(p,p===page?"carte-sombre":"statistiques-sombre");
     await p.evaluate(()=>document.documentElement.dataset.theme="light");
+    const light = await colors();
+    expect(new Set(light).size).toBe(1);
+    expect(light[0]).not.toBe(dark[0]);
   }
   await digue(base).locator(".tree-name").click();
   await expect(base.locator("#data-entity-detail h1")).toHaveText("Digue des Prés");
@@ -304,7 +308,7 @@ test("Patrimoine commun · sélection, consultation et cadrage indépendants",as
     await groups(p).nth(1).click();
     await groups(p).nth(2).click();
     const river=rowFor(p,"cours_eau");
-    await expect(river.locator("input")).toHaveCount(0);
+    await expect(river.locator("input")).toBeChecked();
     await expect(river.locator(".tree-zoom")).toHaveCount(p===page ? 1 : 0);
     await panel(p).evaluate(el=>el.style.setProperty("--heritage-panel-width","320px"));
     await snap(p,p===page?"carte-320":"base-320");
@@ -313,6 +317,31 @@ test("Patrimoine commun · sélection, consultation et cadrage indépendants",as
     await panel(p).evaluate(el=>el.style.removeProperty("--heritage-panel-width"));
   }
   expect(reads.length).toBe(prior);
+
+  const all = base.locator("#statistics-all");
+  const excluded = base.waitForResponse(response => response.url().endsWith("/api/base/statistiques") &&
+    response.request().postDataJSON().heritage_exclusions.cours_eau?.length);
+  await all.click();
+  await expect(all).toHaveText("Tout inclure");
+  await expect(rowFor(page,"cours_eau").getByRole("checkbox")).not.toBeChecked();
+  const response = await excluded;
+  expect(response.status()).toBe(200);
+  const empty = await response.json();
+  await expect(base.locator("#statistics-exclusions")).toContainText("référentiel hydrographique général", {timeout:30000});
+  expect(empty.effectifs).toMatchObject({desordres:0,observations:0,prestations:0,photos:0});
+  require("node:fs").writeFileSync(info.outputPath("tout-exclu.json"),JSON.stringify(empty,null,2));
+  const readsBeforeRestore = reads.length;
+  const initial = await reads[0].json();
+  await all.click();
+  await expect(rowFor(page,"cours_eau").getByRole("checkbox")).toBeChecked();
+  await expect(base.locator(".statistics-notice")).toBeHidden();
+  await ready();
+  for (const key of ["desordres","observations","prestations","photos"]) {
+    const restored = base.locator(`#statistics-effect tr[data-indicator="${key}"] td:nth-child(3)`);
+    await expect(restored).toHaveText(String(initial.effectifs[key]));
+  }
+  // Tout inclure réutilise la réponse de référence de la même session.
+  expect(reads.length).toBe(readsBeforeRestore);
 });
 
 test("Contrôleur isolé · homonymes, dépliage de navigation et renouvellement des enfants",async({page})=>{

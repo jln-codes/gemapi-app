@@ -139,11 +139,19 @@ test("socle commun : une seule source servie, mise en cache et embarquée dans l
             width>=570 ? controls.left>figure.right : controls.top>figure.bottom];
         });
         gallery.next.click();
+        const heading = EntityGraphics.sectionHeader("Observations");
+        const add = document.createElement("button");
+        add.className = "read-add";
+        heading.append(add);
+        const list = document.createElement("div");
+        for (const id of ["a", "b"]) list.appendChild(document.createElement("p")).dataset.identity = "observations:" + id;
+        const modes = EntityGraphics.followupModes(heading, list, album);
+        const beforeAdd = modes.nextElementSibling === add;
         return {rows,missing:album.querySelector(".graphic-preview").disabled,
-          legend:album.querySelector("figcaption").textContent,thumb:album.querySelector("[aria-pressed=true]").dataset.photoId};
+          legend:album.querySelector("figcaption").textContent,thumb:album.querySelector("[aria-pressed=true]").dataset.photoId,beforeAdd};
       },host);
       assert.deepEqual(results,{rows:Array(7).fill([change==="css"?"7px":"2px","center",true,true]),missing:true,
-        legend:change==="dom"?"Photographie de contrôle ↗":"Fiche photographique ↗",thumb:"2"},host);
+        legend:change==="dom"?"Photographie de contrôle ↗":"Fiche photographique ↗",thumb:"2",beforeAdd:true},host);
       // S14, scénario synthétique. Chaque lien doit changer de destination avec son image.
       await page.evaluate(()=>{
         const album=document.createElement("section"),list=document.createElement("div");

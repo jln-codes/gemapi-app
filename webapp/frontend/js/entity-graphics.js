@@ -454,6 +454,13 @@ function followupScope(top,group) {
   if (shared) top.after(node("small",notes[0].textContent,"followup-scope"));
 }
 
+function patrimonyDisclosure(group) {
+  const summary = group.querySelector("summary");
+  summary.textContent = "+ Rattachement";
+  summary.classList.add("read-add");
+  return group;
+}
+
 function followupModes(top,list,album,controls,showPhotos=false) {
   const count=Number(album.dataset.photoCount || album.querySelector("[data-photo-count]")?.dataset.photoCount);
   const entries=list.querySelectorAll("[data-identity],[data-observation-id]");
@@ -490,11 +497,11 @@ function followupModes(top,list,album,controls,showPhotos=false) {
   });
   tabs.setAttribute("role","group");
   tabs.setAttribute("aria-label","Présentation du suivi");
-  top.append(tabs);
+  top.insertBefore(tabs, top.querySelector(":scope > .read-add"));
   select(showPhotos);
   return tabs;
 }
 
 return {focusAssociations,readMenu,bindReadMenu,readTitle,jobContext,jobProgress,statusLabel,appendReadItem,date,urgency,heading,badges,readStates,observation,observationLink,sectionHeader,followupEntry,
-  photoFiliation,photoOwner,photoGallery,unavailable,emptyFollowup,followupCount,followupScope,followupModes};
+  photoFiliation,photoOwner,photoGallery,unavailable,emptyFollowup,followupCount,followupScope,followupModes,patrimonyDisclosure};
 });

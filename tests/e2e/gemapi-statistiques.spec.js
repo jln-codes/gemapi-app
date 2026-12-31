@@ -463,6 +463,9 @@ test("Effet de la sélection, branche, cible, retour de fiche et exports figés"
     const box=digue.getByRole("checkbox");
     await expect(box).toBeVisible();
     const global=reads[0];
+    await expect(effect.locator("table")).toBeHidden();
+    await expect(page.locator(".statistics-notice")).toBeHidden();
+    await effect.locator("summary").click();
     await check("territoire",global,global);
     await effect.locator("summary").click();
     await expect(effect.locator("table")).toBeHidden();
@@ -470,13 +473,17 @@ test("Effet de la sélection, branche, cible, retour de fiche et exports figés"
     await expect(effect.locator("table")).toBeVisible();
     expect(reads.length).toBe(1);
     const dig=await changed(()=>box.uncheck());
+    await expect(effect.locator("table")).toBeVisible();
     await expect(system.getByRole("checkbox")).toHaveJSProperty("indeterminate",true);
     expect(dig.request().postDataJSON().heritage_exclusions.digues).toEqual([await digue.locator(".tree-name").getAttribute("data-object-id")]);
     const partial=await check("digue",global,dig);
     await system.getByRole("checkbox").click();
     await expect(box).toBeChecked();
     await visibleCount(page,"desordres",(await global.json()).effectifs.desordres);
+    await effect.locator("summary").click();
     const se=await changed(()=>system.getByRole("checkbox").uncheck());
+    await expect(effect.locator("table")).toBeHidden();
+    await effect.locator("summary").click();
     expect(se.request().postDataJSON().heritage_exclusions.digues.length).toBeGreaterThan(1);
     await check("systeme",global,se);
     await page.locator("#statistics-undo").click();
@@ -517,7 +524,7 @@ test("Effet de la sélection, branche, cible, retour de fiche et exports figés"
     await expect(box).not.toBeChecked();
     await changed(()=>page.locator("#statistics-all").click());
     await visibleCount(page,"systemes",0);
-    await expect(page.locator("#statistics-exclusions")).toContainText("cours d’eau");
+    await expect(page.locator("#statistics-exclusions")).toContainText("référentiel hydrographique général");
     await page.locator("#statistics-reset").click();
     await visibleCount(page,"desordres",(await global.json()).effectifs.desordres);
   } finally { await closeTestSession({context,baseURL}); }

@@ -54,7 +54,7 @@
       if (!families.has(family)) return null;
       const ids = normalizeIdArray(values);
       if (!ids || ids.length > 5000) return null;
-      if (ids.length && family !== "cours_eau") excluded[family] = ids;
+      if (ids.length) excluded[family] = ids;
     }
     return {excluded};
   }
@@ -218,31 +218,28 @@
       const actions = document.createElement("div");
       actions.className = "tree-row-actions";
       const key = resource + ":" + item.id;
-      if (resource !== "cours_eau") objectKeys.add(key);
-      const keys = [...new Set([...(resource === "cours_eau" ? [] : [key]), ...children.flatMap(child => branchKeys.get(child))])];
+      objectKeys.add(key);
+      const keys = [...new Set([key, ...children.flatMap(child => branchKeys.get(child))])];
       branchKeys.set(node, keys);
-      let visibility;
-      if (resource !== "cours_eau") {
-        visibility = document.createElement("input");
-        visibility.type = "checkbox";
-        visibility.className = "tree-visibility";
-        visibility.title = `Inclure dans le périmètre · ${label(item)}`;
-        visibility.setAttribute("aria-label", visibility.title);
-        visibility.addEventListener("click", (event) => {
-          event.stopPropagation();
-          const previous=getSelection();
-          for (const key of keys) {
-            if (visibility.checked) excluded.delete(key);
-            else excluded.add(key);
-          }
-          updateControls();
-          onScopeChange(getSelection(), {origin:"user",previous});
-        });
-        const tick=document.createElement("label");
-        tick.className="tree-tick";
-        tick.append(visibility);
-        actions.append(tick);
-      }
+      const visibility = document.createElement("input");
+      visibility.type = "checkbox";
+      visibility.className = "tree-visibility";
+      visibility.title = `Inclure dans le périmètre · ${label(item)}`;
+      visibility.setAttribute("aria-label", visibility.title);
+      visibility.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const previous = getSelection();
+        for (const key of keys) {
+          if (visibility.checked) excluded.delete(key);
+          else excluded.add(key);
+        }
+        updateControls();
+        onScopeChange(getSelection(), {origin:"user",previous});
+      });
+      const tick = document.createElement("label");
+      tick.className = "tree-tick";
+      tick.append(visibility);
+      actions.append(tick);
       let zoom;
       if (showZoom) {
         zoom = document.createElement("button");
@@ -368,7 +365,7 @@
         if (!data[key]) continue;
         const group=branch(key,title,data[key]);
         if (key === "cours_eau") group.previousElementSibling.querySelector("button").title =
-          "Cours d’eau portant un rattachement métier. Hydrographie indépendante de la sélection patrimoniale.";
+          "Les cases filtrent le suivi rattaché. Le référentiel hydrographique général reste entier.";
         for (const row of data[key]) {
           const nodes = elementNodes(row, 2);
           group.append(createNode(kind,row,null,nodes,1,{showKindIcon:true,resource:key}));

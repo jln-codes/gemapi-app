@@ -59,12 +59,35 @@
 }
 
 .read-columns .entity-actions:not(:has(button ~ button)) > h3 { display:none }
-.read-columns [data-section=create-children] > summary {
-  background:#176551; color:white; padding:10px 14px; border-radius:7px; font-size:14px;
+.read-add:is(button,summary) {
+  box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center;
+  min-height:32px; max-width:100%; margin:0; padding:6px 9px;
+  border:1px solid var(--read-line,var(--line)); border-radius:5px;
+  background:var(--app-green-pale,var(--accent)); color:var(--read-green,var(--green));
+  font-family:inherit; font-size:13px; font-weight:650; line-height:1.2;
+  text-align:center; overflow-wrap:anywhere; cursor:pointer;
+}
+[data-section=create-children] > summary.read-add,
+.read-add[data-section=create-children] {
+  display:flex; width:fit-content; margin-inline-start:auto;
+}
+[data-section=create-children][open] > summary.read-add { margin-bottom:6px; }
+:is(.mobile,.terrain-sheet) .read-add:is(button,summary) { min-height:44px; }
+@media (pointer:coarse) {
+  .read-add:is(button,summary) { min-height:44px; }
 }
 .read-columns .entity-relation-group { padding:0; border:0; margin:6px 0 0 }
 .read-columns .entity-relation-group h4 { color:var(--read-muted); font-size:13px }
 .read-columns .entity-relation-row { border:0; padding:0; min-width:0 }
+:is(.read-columns,.snapshot) :is([data-section=enfants],[data-section=relations],[data-entity-port=relations]) .entity-relation-group {
+  margin-block:0;
+}
+:is(.read-columns,.snapshot) :is([data-section=enfants],[data-section=relations],[data-entity-port=relations]) .entity-relation-group + .entity-relation-group {
+  margin-block-start:10px;
+}
+:is(.read-columns,.snapshot) :is([data-section=enfants],[data-section=relations],[data-entity-port=relations]) .entity-relation-group .entity-relation-row {
+  margin-inline-start:12px;
+}
 .read-columns .entity-relation-row [data-command-role=link] { min-height:0; padding:4px 0 }
 .consultation.terrain-sheet .entity-relation-row [data-command-role=link] { min-height:44px }
 .read-list-remainder { margin:2px 0 0 }

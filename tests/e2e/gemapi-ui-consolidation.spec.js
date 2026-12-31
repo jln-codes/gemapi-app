@@ -111,7 +111,7 @@ test('Comparatif du même patrimoine et des commandes géométriques sur Carte e
   expect(witnesses.some(row=>!row[2])).toBe(true);
   for (const [family,id,withShape] of witnesses) {
     const sheet = await record(page,family,id);
-    const creation = sheet.getByText('Ajouter au patrimoine',{exact:true});
+    const creation = sheet.getByText('+ Rattachement',{exact:true});
     if (await creation.count()) {
       await creation.click();
       await expect(zone(sheet,'contextual-create')).not.toContainText('Créer ·');
@@ -161,7 +161,7 @@ test('Opérations, relations et choix explicite du rattachement dans les fiches'
     await sheet.locator(".graphic-more").click();
     await expect(actions.getByRole('button',{name:'Découpage de la digue'})).toBeVisible({timeout:30000});
     await expect(sheet.locator('[data-spatial-read]').getByRole('button',{name:/Découpage|Reclasser|rapport/})).toHaveCount(0);
-    await sheet.getByText('Ajouter au patrimoine',{exact:true}).click();
+    await sheet.getByText('+ Rattachement',{exact:true}).click();
     await expect(sheet.locator('[data-section$=desordres]').getByRole('button',{name:'Désordre',exact:true})).toBeVisible();
     await capture(info,page,route+'-digue-actions');
     await sheet.locator('[data-section$=desordres]').getByRole('button',{name:'Désordre',exact:true}).click();

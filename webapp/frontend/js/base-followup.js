@@ -173,7 +173,7 @@
       }
       function command(label, shortLabel, action) {
         const control = view.button(shortLabel, action);
-        control.classList.add("base-followup__command");
+        control.classList.add("base-followup__command","read-add");
         control.title = label;
         control.setAttribute("aria-label", label);
         return control;

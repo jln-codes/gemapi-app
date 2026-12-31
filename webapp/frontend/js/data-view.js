@@ -7,6 +7,7 @@
   const statisticsGrid = $("#family-statistics"), statisticsGlobal = $("#statistics-global");
   const statisticsPerimeter = $("#statistics-perimeter"), statisticsStatus = $("#statistics-status");
   const statisticsExclusions = $("#statistics-exclusions");
+  const statisticsNotice = $(".statistics-notice");
   const statsButton = $("#show-statistics"), viewsButton = $("#toggle-views");
   const toolsButton = $("#toggle-tools-menu"), toolsMenu = $("#tools-menu-list");
   const qgisDownload = $('[data-tool-action=qgis-download]');
@@ -333,11 +334,7 @@
   });
   const effect=$("#statistics-effect"), all=$("#statistics-all"), include=$("#statistics-include");
   const undo=$("#statistics-undo"), clear=$("#statistics-reset");
-  const wide=matchMedia("(min-width:1030px)");
-  let reference, timer, previousScope, choice, focusMetric;
-  effect.open=wide.matches;
-  effect.querySelector("summary").onclick=()=>{ choice=true; };
-  wide.onchange=()=>{ if (!choice) effect.open=wide.matches; };
+  let reference, timer, previousScope, focusMetric;
 
   function snapshot(selection=heritage.getSelection()) {
     return {selection,target:statisticsScope,label:statisticsScopeLabel};
@@ -381,6 +378,7 @@
     all.textContent=included ? "Tout exclure" : "Tout inclure";
     all.disabled=!total;
     include.hidden=!filtered || (!included && navigation.getState().heritage);
+    statisticsNotice.hidden=!filtered;
     clear.disabled=!filtered && !target;
     undo.disabled=!previousScope;
     effect.querySelector("summary").textContent=target ? "Effet sur la cible" : "Effet de la sélection";
@@ -404,15 +402,13 @@
     DataStatistics.effectTable(effect.querySelector("div"),rows,!!statisticsScope,!!full);
     const {names,targetExcluded,remaining,total,included}=heritage.describeScope(statisticsScope);
     const notices=[];
-    if (!filtered) notices.push(statisticsScope ? "Branche complète incluse. Retirer la cible conserve les cases."
-      : "Décochez un objet du panneau Patrimoine pour voir les écarts.");
-    else {
+    if (filtered) {
       if (targetExcluded) notices.push(remaining ? "Cible exclue, des descendants restent inclus."
         : "Branche cible entièrement exclue. Réincluez-la dans Patrimoine ou retirez la cible.");
       notices.push("Hors sélection · "+(names.slice(0,3).join(", ") || "voir Patrimoine")+
         (names.length>3 ? " et "+(names.length-3)+" autres dans Patrimoine" : "")+".");
       if (total && !included && !statisticsScope)
-        notices.push("Les repères territoriaux et le suivi des cours d’eau indépendants restent inclus.");
+        notices.push("Les repères territoriaux et le référentiel hydrographique général restent visibles.");
       const follow=rows.slice(3);
       if (!full || follow.some(r=>r.delta==null)) notices.push("Comparaison indisponible.");
       else notices.push(follow.filter(r=>r.delta).map(r=>r.change+" "+r.label.toLocaleLowerCase("fr").replace(/s(?= photo|$)/,s=>Math.abs(r.delta)===1?"":s)).join(" · ") || "Effectifs de suivi inchangés");
@@ -473,7 +469,7 @@
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=remoteSelection=null;
     previousScope=null; setStatisticsScope(null,"",false); focusMetric=null;
-    choice=false; effect.open=wide.matches;
+    effect.open=false;
     statisticsStatus.textContent = ""; statisticsExclusions.textContent = "";
     statisticsGrid.setAttribute("aria-busy","false");
     if (qgisDownload) {

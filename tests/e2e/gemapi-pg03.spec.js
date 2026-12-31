@@ -345,7 +345,7 @@ test("PARCOURS-02 · création depuis Base, suivi et annulation",async ({page})=
   await login(page);
   await detail(page,"digues",910);
   const pane = page.locator("#data-entity-detail");
-  const group = pane.locator("details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
+  const group = pane.locator("details").filter({has:page.getByText("+ Rattachement",{exact:true})});
   await group.locator("summary").click();
   await pane.locator("[data-section=galerie-desordres]").getByRole("button",{name:"Désordre",exact:true}).click();
   const form = pane.locator(".entity-form[data-presentation=extended]");
@@ -422,7 +422,7 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   await page.locator("#open-interface-settings").click();
   await page.locator("#interface-theme").selectOption("dark");
   await page.locator("#interface-settings .app-modal-close").click();
-  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
+  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("+ Rattachement",{exact:true})});
   await baseGroup.locator("summary").click();
   const popup = context.waitForEvent("page");
   await baseGroup.getByRole("button",{name:"Équipement de mesure",exact:true}).click();
@@ -431,7 +431,7 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   const form=page.locator("#terrain-edition");
   async function createChild(name) {
-    const group=page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
+    const group=page.locator("#map-read-detail details").filter({has:page.getByText("+ Rattachement",{exact:true})});
     await group.locator("summary").click();
     await page.locator("#map-read-detail [data-section=desordres]").getByRole("button",{name,exact:true}).click();
     await expect(form.locator('[name=designation]')).toBeVisible({timeout:30000});
@@ -586,7 +586,7 @@ async function boundaryFixture(page) {
 async function openBoundaryForm(page,axisId) {
   await page.goto('/carte?entity=digues&id='+axisId);
   const detail = page.locator('#map-read-detail');
-  await detail.getByText('Ajouter au patrimoine',{exact:true}).click();
+  await detail.getByText('+ Rattachement',{exact:true}).click();
   await detail.getByRole('button',{name:'Tronçons',exact:true}).click();
   const form = page.locator('#terrain-edition');
   await expect(form.locator('[name=debut_m]')).toBeVisible();

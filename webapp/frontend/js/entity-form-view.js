@@ -1163,8 +1163,8 @@
     if (!patrimony.length) return;
     const parent=slot("enfants","Patrimoine rattaché");
     const group=patrimony.length===1 ? command(doc,"secondary","+ "+patrimony[0].label,patrimony[0].run)
-      : contextualCreations(doc,patrimony);
-    if (patrimony.length>1) group.querySelector("summary").textContent="Ajouter au patrimoine";
+      : graphics.patrimonyDisclosure(contextualCreations(doc,patrimony));
+    if (patrimony.length===1) group.classList.add("read-add");
     group.dataset.section="create-children";
     parent.firstElementChild.after(group);
     return group;

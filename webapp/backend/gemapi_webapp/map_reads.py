@@ -244,7 +244,9 @@ class HeritageScope(BaseModel):
     def predicate(self, db, family, args, alias="t"):
         """Même filtre avant comptage, pagination et export. Les identités viennent des FK, jamais de la géométrie."""
         excluded = self.heritage_exclusions
-        if not excluded or family == "communes":
+        # Le référentiel hydrographique et ses compteurs restent entiers.
+        # Les cours d'eau exclus sont pris en compte pour leurs descendants métier.
+        if not excluded or family in ("communes", "cours_eau"):
             return "TRUE"
 
         def matches(key, expression):

@@ -582,6 +582,7 @@ function followupSections(source,cell,context) {
     const key=Object.keys(followups).find(key=>followups[key][0]===label);
     if (!key) continue;
     button.textContent="+ "+label;
+    button.classList.add("read-add");
     creations[key]=button;
     button.remove();
   }
@@ -589,10 +590,12 @@ function followupSections(source,cell,context) {
   const remaining=create && all(create,"button");
   if (remaining?.length===1) {
     remaining[0].textContent="+ "+textOf(remaining[0]);
+    remaining[0].classList.add("read-add");
+    remaining[0].dataset.section="create-children";
     if (sections.enfants) sections.enfants.firstElementChild.after(remaining[0]);
     else context.append(remaining[0]);
   } else if (remaining?.length) {
-    create.querySelector("summary").textContent="Ajouter au patrimoine";
+    EntityGraphics.patrimonyDisclosure(create);
     create.open=false;
     if (sections.enfants) sections.enfants.firstElementChild.after(create);
     else context.append(create);

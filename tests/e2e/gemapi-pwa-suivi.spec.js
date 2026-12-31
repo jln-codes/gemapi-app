@@ -249,7 +249,7 @@ test("recherche de terrain à proximité et choix du rattachement sans préséle
   const sheet = page.locator("#map-read-detail");
   await expect(sheet.getByRole("heading",{level:1})).toBeVisible({timeout:30000});
   await capture(info,page,"digue-360");
-  await sheet.getByText("Ajouter au patrimoine",{exact:true}).click();
+  await sheet.getByText("+ Rattachement",{exact:true}).click();
   const contextual = sheet.locator('[data-action-zone="contextual-create"]');
   await expect(contextual.getByRole("button").first()).toBeVisible();
   await expect(sheet.locator("[data-section=observations]").getByRole("button",{name:"Observation",exact:true})).toBeVisible();
