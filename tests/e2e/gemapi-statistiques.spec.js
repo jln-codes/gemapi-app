@@ -34,6 +34,8 @@ async function chooseScope(page, family, {index=0, expandSystem=false}={}) {
     const toggle=names("systemes").first().locator("..").locator(".tree-toggle");
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
   }
+  const group=page.locator(`[data-group="${family}"][aria-expanded=false]`);
+  if (await group.count()) await group.click();
   const target = names(family).filter({visible:true}).nth(index);
   await expect(target).toBeVisible();
   const id = await target.getAttribute("data-object-id");

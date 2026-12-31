@@ -386,6 +386,29 @@ Les POST `/api/data/export-csv` et `/api/data/export-gpkg` appliquent les
 mêmes critères et regroupements, dans la limite de 10 000 lignes. La consultation indique `export_format` selon toutes les lignes filtrées avant pagination. L’interface propose GeoPackage pour une liste détaillée dont chaque ligne dispose d’une géométrie valide et non vide ; les synthèses et les résultats contenant une ligne dépourvue de géométrie exploitable proposent CSV. Les deux endpoints conservent leur contrat. Le GeoPackage
 conserve le SCR de stockage des objets spatiaux et les captures mixtes. Pour une observation, seule la géométrie propre est exportée comme dessin. Toutes les lignes de la Vue, y compris les observations sans dessin propre, restent dans `vue_resultats`. `origine_localisation` indique le dessin propre ou le rattachement au patrimoine ou au désordre. Les groupes de synthèse sont exportés sous forme de table attributaire.
 
+### Panneau Patrimoine partagé
+
+Carte et Base emploient le même contrôleur `HeritagePanel.createController` dans
+`frontend/js/heritage-panel.js` et les mêmes styles de `frontend/css/app.css`.
+Les bandeaux de la proposition B regroupent les systèmes d’endiguement, les
+aménagements hydrauliques, les cours d’eau suivis et les milieux naturels.
+Leur nombre de racines ne varie pas avec les cases. Le décompte global
+porte sur les objets sélectionnables, descendants compris. Les cours d’eau
+suivis gardent leur accès en consultation sans case de sélection.
+
+Les systèmes sont ouverts au premier affichage. L’arbre conserve localement
+l’ouverture des familles et des objets lors d’une actualisation. Naviguer vers
+un descendant révèle sa famille et ses ascendants. Ces dépliages ne modifient
+ni les cases ni le périmètre. La ligne reflète les mêmes identités que sa case
+native, y compris dans une branche partielle. Le nom souligné repère la fiche
+consultée et reste accessible après exclusion.
+
+Carte fournit le cadrage par `canZoom` et `onZoom`. Base passe `showZoom: false`
+et libère cette colonne. Seul le contexte Statistiques de Base ajoute sous
+l’arbre le tableau repliable décrit ci-dessous. La légende de Carte reste
+indépendante. Vérifier les changements du panneau dans les deux hôtes, en
+clair et sombre, notamment sur une branche partielle et un nom multiligne.
+
 ### Statistiques de Base et effet de la sélection
 
 Le contrôleur Patrimoine partage les cases entre Carte et Base. L’arbre transmet les identités exclues, descendants compris. Le serveur applique la filiation principale, indépendamment des associations secondaires, des couches visibles, des filtres des Vues et des outils PDF. Les repères territoriaux et les cours d’eau indépendants restent disponibles. La consultation par le nom conserve les cases. Une synthèse de fiche lit sa branche complète. Seule la commande « Statistiques de ce patrimoine » ajoute une cible locale aux cases partagées.

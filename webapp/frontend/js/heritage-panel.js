@@ -92,6 +92,7 @@
       throw new Error("Structure DOM du module Patrimoine incomplète.");
     }
 
+    tree.dataset.zoom=String(showZoom);
     let data = { systemes: [] };
     let selected = null;
     let selectedButton = null;
@@ -125,11 +126,12 @@
       selectionSummary.textContent = `${scope}Périmètre · ${count} objets inclus sur ${objectKeys.size}.`;
     }
     function updateControls() {
-      for (const {input, zoomButton, item, keys} of controls) {
+      for (const {input, zoomButton, item, keys, row} of controls) {
         if (input) {
           const active = keys.reduce((n, key) => n + Number(!excluded.has(key)), 0);
           input.checked = active === keys.length;
           input.indeterminate = active > 0 && active < keys.length;
+          row.dataset.state = input.indeterminate ? "mixed" : input.checked ? "on" : "off";
           input.setAttribute("aria-checked", input.indeterminate ? "mixed" : String(input.checked));
         }
         if (zoomButton) zoomButton.disabled = item.localisable === false || !canZoom();
@@ -184,7 +186,7 @@
       toggle.type = "button";
       toggle.className = "tree-toggle";
       toggle.setAttribute("aria-label", `Déplier ${label(item)}`);
-      toggle.textContent = "▸";
+
       const name = document.createElement("button");
       name.type = "button";
       name.className = "tree-name";
@@ -236,7 +238,10 @@
           updateControls();
           onScopeChange(getSelection(), {origin:"user",previous});
         });
-        actions.append(visibility);
+        const tick=document.createElement("label");
+        tick.className="tree-tick";
+        tick.append(visibility);
+        actions.append(tick);
       }
       let zoom;
       if (showZoom) {
@@ -253,7 +258,7 @@
         });
         actions.append(zoom);
       }
-      controls.push({ input: visibility, zoomButton: zoom, item, keys });
+      controls.push({ input: visibility, zoomButton: zoom, item, keys, row });
       row.append(toggle, name);
       row.append(actions);
       node.append(row);
@@ -272,13 +277,16 @@
       toggle.addEventListener("click", () => {
         const expanded = toggle.getAttribute("aria-expanded") === "true";
         toggle.setAttribute("aria-expanded", String(!expanded));
-        toggle.textContent = expanded ? "▸" : "▾";
+
         toggle.setAttribute("aria-label", `${expanded ? "Déplier" : "Replier"} ${label(item)}`);
         childContainer.hidden = expanded;
       });
       return node;
     }
     function render(nextData, lookupRevision = revision) {
+      // Seul le DOM courant conserve les ouvertures de présentation.
+      const groups=new Map([...tree.querySelectorAll(".group-toggle")].map(button=>
+        [button.dataset.group, button.getAttribute("aria-expanded")==="true"]));
       const expanded = new Set([...tree.querySelectorAll('.tree-toggle[aria-expanded="true"]')]
         .map(toggle => toggle.closest(".tree-node").dataset.pathKey));
       data = nextData;
@@ -287,18 +295,53 @@
       const previousKeys = objectKeys;
       controls = []; objectKeys = new Set();
       tree.replaceChildren();
-      const branch = (title) => {
-        const section = document.createElement("section");
-        section.className = "heritage-branch"; section.setAttribute("role", "group");
-        section.setAttribute("aria-label", title);
-        const heading = document.createElement("h3"); heading.textContent = title;
-        section.append(heading); tree.append(section); return section;
+      const branch = (family,title,roots) => {
+        const section=document.createElement("section");
+        section.className="heritage-branch";
+        section.dataset.family=family;
+        section.setAttribute("role","group");
+        section.setAttribute("aria-label",title);
+        const heading=document.createElement("h3");
+        const button=document.createElement("button");
+        button.className="group-toggle";
+        button.type="button";
+        button.dataset.group=family;
+        const caption=document.createElement("span");
+        caption.textContent=title;
+        button.append(caption);
+        if (Array.isArray(roots)) {
+          const count=document.createElement("span");
+          count.className="group-count";
+          count.textContent=String(roots.length);
+          count.title="Objets de premier niveau";
+          button.append(count);
+        }
+        const items=document.createElement("div");
+        items.className="heritage-items";
+        items.id="heritage-items-"+family;
+        button.setAttribute("aria-controls",items.id);
+        function display(open) {
+          button.setAttribute("aria-expanded",String(open));
+          items.hidden=!open;
+        }
+        display(groups.get(family) ?? family==="systemes");
+        button.onclick=()=>display(items.hidden);
+        if (roots?.length===0) {
+          const empty=document.createElement("p");
+          empty.className="field-help";
+          empty.textContent="Aucun objet disponible.";
+          items.append(empty);
+        }
+        heading.append(button);
+        section.append(heading,items);
+        tree.append(section);
+        return items;
       };
       const elementNodes = (parent, level) => [
         ["vegetation", "Végétation"], ["parties_physiques", "Partie physique"], ["structures_constitutives", "Structure constitutive"], ["cheminements", "Cheminement"], ...equipment,
       ].flatMap(([resource, label]) => (parent[resource] || []).map(item =>
         createNode(label, item, parent, [], level, {showKindIcon: true, resource})));
-      const systemsBranch = branch("Systèmes d'endiguement");
+      const systemsBranch = branch("systemes","Systèmes d'endiguement",data.systemes);
       data.systemes.forEach((systeme) => {
         const digues = systeme.digues.map((digue) => {
           const virtuals = [...(digue.troncons_virtuels || [])].sort((a,b)=>a.debut_m-b.debut_m).map(row =>
@@ -307,7 +350,7 @@
         });
         systemsBranch.append(createNode("Système d'endiguement", systeme, null, digues, 1));
       });
-      const ahBranch = branch("Aménagements hydrauliques");
+      const ahBranch = branch("ah","Aménagements hydrauliques",data.amenagements_hydrauliques);
       for (const ah of data.amenagements_hydrauliques || []) {
         const children = [
           ...(ah.zones_stockage || []).map(zone => createNode("Zone de stockage AH", zone, ah, elementNodes(zone, 3), 2,
@@ -323,8 +366,8 @@
         ["milieux_naturels","Milieux naturels","Milieu naturel"]
       ]) {
         if (!data[key]) continue;
-        const group=branch(title);
-        if (key === "cours_eau") group.querySelector("h3").title =
+        const group=branch(key,title,data[key]);
+        if (key === "cours_eau") group.previousElementSibling.querySelector("button").title =
           "Cours d’eau portant un rattachement métier. Hydrographie indépendante de la sélection patrimoniale.";
         for (const row of data[key]) {
           const nodes = elementNodes(row, 2);
@@ -344,7 +387,7 @@
         selectedButton?.classList.add("selected"); selectedButton?.setAttribute("aria-current", "true");
       }
       loading.textContent = data.systemes.length
-        ? `${data.systemes.length} système(s) chargé(s).`
+        ? ""
         : "Aucun système d’endiguement disponible.";
       // Un nouvel enfant hérite du retrait de sa branche lors d'une actualisation.
       let scopeChanged = false;
@@ -504,6 +547,8 @@
         selectedButton?.removeAttribute("aria-current");
         selected = next; selectedButton = button;
         button.classList.add("selected"); button.setAttribute("aria-current","true");
+        const group=button.closest(".heritage-items");
+        if (group?.hidden) group.previousElementSibling.querySelector("button").click();
         for (let parent=button.closest(".tree-node-children"); parent; parent=parent.parentElement.closest(".tree-node-children")) {
           if (parent.hidden) parent.parentElement.querySelector(":scope > .tree-row > .tree-toggle")?.click();
         }

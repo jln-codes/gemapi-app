@@ -28,6 +28,8 @@ test("Fiches structurantes et périmètre des compteurs", async ({page},info) =>
   const metrics = page.locator(".heritage-metrics");
   for (const key of ["systemes","digues","milieux_naturels","ah"]) {
     if (key === "digues") await familyRow(page,"systemes").locator("..").locator(".tree-toggle").click();
+    const group=page.locator(`[data-group="${key}"][aria-expanded=false]`);
+    if (await group.count()) await group.click();
     const row = familyRow(page,key);
     const id = await row.getAttribute("data-object-id");
     const result = page.waitForResponse(r=>r.url().endsWith("/api/base/statistiques") &&
