@@ -19,9 +19,16 @@ DATA_SQL = tuple(f"demo/sql/{name}.sql" for name in (
 ))
 PUBLIC_FILES = {"docker/compose.demo-public.yaml", "docker/caddy/Caddyfile.public"}
 PROXY_FILES = {"scripts/proxy.py", "docker/compose.proxy.yaml", "docker/caddy/Caddyfile.proxy"}
+MONTAGNY_PHOTOS = "demo/data/photos_montagny.json"
+MONTAGNY_COMPLEMENT = "demo/data/montagny-02.json"
+DEMO_IMPORTER = "demo/data/import_demo.py"
+DATA_FILES = {"demo/data/reconstruction-901.json", MONTAGNY_PHOTOS, MONTAGNY_COMPLEMENT}
+# Le kit format 2 publié avant Montagny 02 a un inventaire distinct. Seul
+# l'importeur historique identifié permet l'absence du complément.
+LEGACY_IMPORTER_SHA256 = "42ff3738a133c7f589f0a0a154804f9d86744da47f67939942465d05849f7414"
 FILES = frozenset((
     ".env.example", "LICENSE", "NOTICE", "compose.yaml", "demo/data/SOURCES.md",
-    "demo/data/import_demo.py", "docs/GEMAPI-DISTRIBUTION.md", "model/install.py",
+    DEMO_IMPORTER, "docs/GEMAPI-DISTRIBUTION.md", "model/install.py",
     "docker/caddy/Caddyfile", "docker/compose.demo-ca.yaml", "docker/compose.demo-gateway.yaml", "docker/compose.demo-tls-existing.yaml",
     "docker/compose.demo-socket.yaml", "docker/compose.demo-qgis.yaml", "docker/compose.ghcr.yaml",
     "gemapi/__init__.py", "gemapi/crs.py", "gemapi/compatibility.py",
@@ -30,7 +37,7 @@ FILES = frozenset((
     "scripts/demo_images.py", "scripts/demo_distribution.py", "scripts/demo_update.py",
     "webapp/backend/gemapi_webapp/basemaps.toml",
     "webapp/backend/gemapi_webapp/cartographic_caches.json",
-    "demo/data/reconstruction-901.json", "demo/data/photos_montagny.json", *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES,
+    *DATA_FILES, *MODEL_SQL, *DATA_SQL, *PUBLIC_FILES,
 ))
 PHOTO = re.compile(r"demo/photos/[A-Za-z0-9_-]+\.jpg")
 
@@ -53,7 +60,12 @@ def validate_manifest(manifest, registry):
     ):
         raise ValueError("Références d’images du kit incompatibles.")
     files = manifest["files"]
-    if not FILES <= files.keys() or sum(bool(PHOTO.fullmatch(p)) for p in files) != PHOTO_COUNT:
+    required = FILES
+    if files.get(DEMO_IMPORTER) == LEGACY_IMPORTER_SHA256:
+        if MONTAGNY_COMPLEMENT in files:
+            raise ValueError("Le complément Montagny ne correspond pas à l’importeur historique.")
+        required = FILES - {MONTAGNY_COMPLEMENT}
+    if not required <= files.keys() or sum(bool(PHOTO.fullmatch(p)) for p in files) != PHOTO_COUNT:
         raise ValueError("Inventaire du kit incomplet.")
     if PROXY_FILES.intersection(files) and not PROXY_FILES.issubset(files):
         raise ValueError("Support du proxy externe incomplet.")
@@ -81,7 +93,10 @@ def load(root, registry, *, verify_files=True):
     return manifest
 
 
-def data_fingerprint(manifest):
+def model_files(manifest):
+    return {name: manifest["files"][name] for name in (*MODEL_SQL, "model/install.py")}
+
+
+def media_fixture(manifest):
     return {name: digest for name, digest in manifest["files"].items()
-            if name in (*MODEL_SQL, *DATA_SQL, "model/install.py", "demo/data/import_demo.py")
-            or name in {"demo/data/reconstruction-901.json", "demo/data/photos_montagny.json"} or PHOTO.fullmatch(name)}
+            if name == MONTAGNY_PHOTOS or PHOTO.fullmatch(name)}

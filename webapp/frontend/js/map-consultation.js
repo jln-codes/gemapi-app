@@ -765,9 +765,9 @@
       }
     }
     syncLegend();
-    const previewUrls = new Set();
+    const previewUrls = new Map();
     function clearPhotoPreviews() {
-      for (const url of previewUrls) URL.revokeObjectURL(url);
+      for (const pending of previewUrls.values()) pending.then(url=>URL.revokeObjectURL(url),()=>{});
       previewUrls.clear();
     }
     function closePhoto() {
@@ -801,27 +801,41 @@
     $("#previous-photo").onclick = () => void showPhoto(photoIndex-1);
     $("#next-photo").onclick = () => void showPhoto(photoIndex+1);
     function followupPhoto(item, signal, eager) {
-      const index = gallery.push({...item,media:typeof item.media==="string"?item.media:undefined})-1;
-      const preview = button(item.libelle || "Voir la photographie", () => void showPhoto(index));
-      preview.dataset.photoIndex = index;
+      // Une observation dépliée peut réutiliser une photographie de la galerie globale.
+      const existing = gallery.findIndex(photo=>photo.id===item.id);
+      const index = existing>=0 ? existing : gallery.push({...item,media:typeof item.media==="string"?item.media:undefined})-1;
+      const preview = document.createElement("button");
+      preview.type="button";
+      if (eager) {
+        preview.onclick=()=>void showPhoto(index);
+        preview.dataset.photoIndex=index;
+      }
       preview.className = "terrain-sheet__photo";
       const caption = document.createElement("span");
       caption.textContent = item.libelle || "Photographie";
       preview.replaceChildren(caption);
+      let requested=false;
       const load = () => {
-        void read("/api/photos/"+item.id+"/content?variant=preview",signal,{binary:true}).then(blob => {
+        if (requested || signal.aborted) return;
+        requested=true;
+        // Une seule lecture pour la diapositive, la miniature et l'album déplié.
+        if (!previewUrls.has(item.id)) {
+          const pending=read("/api/photos/"+item.id+"/content?variant=preview",signal,{binary:true})
+            .then(blob=>URL.createObjectURL(blob));
+          previewUrls.set(item.id,pending);
+          pending.catch(()=>{ if (previewUrls.get(item.id)===pending) previewUrls.delete(item.id); });
+        }
+        void previewUrls.get(item.id).then(url => {
           if (signal.aborted || !preview.isConnected) return;
-          const url = URL.createObjectURL(blob);
-          previewUrls.add(url);
           const image = document.createElement("img");
           image.src = url; image.alt = "";
-          preview.prepend(image);
+          preview.replaceChildren(image);
         }).catch(() => {
           if (signal.aborted) return;
-          caption.dataset.unavailable = "true";
-          caption.textContent += " · Aperçu indisponible";
+          EntityGraphics.unavailable(preview,preview.classList.contains("graphic-thumb"));
         });
       };
+      if (item.media===false || item.reference_fichier===false) return preview;
       if (eager) load();
       else PwaFollowup.whenVisible(preview,signal,load);
       return preview;
@@ -865,13 +879,13 @@
       await formEditor.open(family,null,null,{fixed:{[child.field]:data.id},
         parent:{key:data.famille,id:data.id},contextLabel:data.libelle});
     }
-    async function inspect(key,id,{focusDetail = false, announce = true, reveal = false, history = false, back} = {}) {
+    async function inspect(key,id,{focusDetail = false, announce = true, reveal = false, back} = {}) {
       if (!catalogue.has(key)) return false;
       const updating = active?.famille === key && active.id === id && !formEditor.isOpen();
-      if (updating && !announce) ({history,back} = followupNavigation || {});
+      if (updating && !announce) ({back} = followupNavigation || {});
       const changed = selectedObject?.resource !== key || selectedObject.item.id !== id;
       if (!updating && !closeDetail()) return false;
-      followupNavigation = {history,back};
+      followupNavigation = {back};
       const goBack = () => {
         if (back) return back();
         closeDetail();
@@ -905,7 +919,7 @@
       }
       const view = EntityFormView.create({descriptor:{family:key,fields},id:"map-read-detail",submitAction:false,
         onClose:back ? goBack : closeDetail,onCancel:back ? goBack : closeDetail});
-      view.sync({mode:"read",objectId:id}); view.setSubject({objectName:data.libelle});
+      view.sync({mode:"read",objectId:id}); view.setSubject({objectName:EntityGraphics.readTitle(key,data.champs,data.libelle)});
       for (const [name,control] of view.controls) {
         const value = EntityFormView.readMode(name,values[name]);
         control.textContent = EntityFormView.readMeasure(name,value) ?? (typeof value === "boolean" ? (value ? "Oui" : "Non")
@@ -924,24 +938,25 @@
           if (active?.famille === key && active.id === id && !formEditor.isOpen()) perform(inspect(key,id));
         }));
       const terrain=AppHeader.isStandalone(window);
-      const open=(family,identifier,chronology=false)=>perform(inspect(family,identifier,{
-        history:chronology,focusDetail:true,
-        back:()=>perform(inspect(key,id,{history,back,focusDetail:true})),
+      const open=(family,identifier)=>perform(inspect(family,identifier,{
+        focusDetail:true,
+        back:()=>perform(inspect(key,id,{back,focusDetail:true})),
       }));
       const canModify=editing.canEdit(key,data.champs);
-      const sheet=PwaFollowup.readEntity({data,view,signal,read,map,history,open,onBack:goBack,terrain,
+      const sheet=PwaFollowup.readEntity({data,view,signal,read,map,open,onBack:goBack,terrain,
         fields:Object.entries(fields).flatMap(([section,items])=>items.map(({name,label})=>({
           name,label,technical:section==="technical",text:view.controls.get(name).textContent,
         }))),
         offline:field.local || !navigator.onLine,
         familyLabel:family=>EntityFormView.familyLabel(family) || catalogue.get(family)?.titre,
         groupLabel:family=>catalogue.get(family)?.titre || EntityFormView.familyLabel(family),
-        readService:identifier=>read(catalogue.get("prestations").fiche+encodeURIComponent(identifier),signal),
         readObservation:(identifier,abort)=>read(catalogue.get("observations").fiche+encodeURIComponent(identifier),abort),
         createBasemap:()=>getBasemap()?.previewLayer(field.local || !navigator.onLine),
         onModify:canModify ? ()=>perform(formEditor.open(key,id)) : null,
         onAssociate:canModify && key==="prestations"
-          ? ()=>perform(formEditor.open(key,id,null,{associates:true})) : null,
+          ? ()=>perform(formEditor.open(key,id,null,{associates:true}).then(()=>{
+            if (!terrain) EntityGraphics.focusAssociations(host);
+          })) : null,
         actions:BusinessEditing.children(editing,key).map(({family})=>({
           family,label:EntityFormView.familyLabel(family),run:()=>perform(openRelated(family)),
         })),
@@ -954,24 +969,36 @@
       map.invalidateSize();
       paintSelection();
       if (announce && changed) publishSelection();
-      if (!history) perform(BusinessEditing.relations(view,editing,key,id,open,target=>{
+      if (canModify && editing.capabilities.get(key)?.suppression && (!editing.local || key==="troncons_virtuels")) {
+        const remove=command("destructive","Supprimer…",()=>perform(formEditor.open(key,id).then(()=>{
+          const control=[...host.querySelectorAll('[data-action-zone=destructive] button')]
+            .find(button=>button.textContent==="Supprimer la fiche");
+          if (control) {
+            control.scrollIntoView({block:"center"});
+            control.focus({preventScroll:true});
+          }
+        })));
+        remove.title="Accéder à la suppression dans la fiche modifiable";
+        view.operations.append(remove);
+      }
+      perform(BusinessEditing.relations(view,editing,key,id,open,target=>{
         perform(heritage.invalidate());
         for (const family of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(family);
       },transfer));
-      if (!history && !terrain) {
+      if (!terrain) {
         const reportTarget = DisorderReports.reportContext(key,id);
         if (reportTarget && webNavigation()) {
           const open = command("secondary","Éditer un rapport", () => openReport(key,id,open));
           open.dataset.report="";
-          view.operations.append(open);
+          view.operations.insertBefore(open,view.operations.querySelector("button"));
         }
         if (reportTarget?.family === "desordres" && webNavigation() && !AppHeaderController.capabilities().canAccessData) {
           const direct = key === "desordres";
-          const report = command("secondary",direct ? "Fiche PDF" : "Catalogue des désordres…",
+          const report = command("secondary",direct ? "Exporter la fiche PDF" : "Catalogue des désordres…",
             () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));
-          view.operations.append(report);
+          view.operations.insertBefore(report,view.operations.querySelector("[data-command-role=destructive]"));
         }
-        if (webNavigation()) view.navigation.append(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})));
+        if (webNavigation()) view.navigation.insertBefore(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})),view.navigation.querySelector(".graphic-more"));
       }
       sheet.element.setAttribute("aria-busy","true");
       try { await sheet.start(); }

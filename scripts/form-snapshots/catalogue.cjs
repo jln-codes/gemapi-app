@@ -16,6 +16,8 @@ const secondaryGroups = ["Éléments patrimoniaux", "Ouvrages et équipements"];
 const firstRecord = async (read, family) =>
   (await read(`/api/consultation/recherche?archives=true&limite=1&famille=${family}`)).items[0] ?? null;
 
+const selectionOptions = {witness:{type:"string"}, parent:{type:"string"}};
+
 function viewportFor(interfaceName, viewport) {
   return browserConfig.viewports[interfaceName] || viewport;
 }
@@ -88,8 +90,9 @@ async function discover(page, config, manifest) {
     row.group = secondaryGroups.includes(group) ? "Patrimoines secondaires" : group || "Territoire";
     row.edition = Boolean(caps[key]?.edition);
     row.creationCarte = Object.hasOwn(menu,key);
-    if (config.witnesses?.[key]) {
-      const id = config.witnesses[key];
+    const explicit = config.witness && key === config.family;
+    if (explicit || config.witnesses?.[key]) {
+      const id = explicit ? config.witness : config.witnesses[key];
       const detail = await read(catalog.find(f => f.famille === key).fiche + encodeURIComponent(id));
       row.witness = {id,libelle:detail.libelle};
     }
@@ -99,7 +102,14 @@ async function discover(page, config, manifest) {
       row.witness = row.sample ? { id:row.sample.id, libelle:row.sample.libelle } : await firstRecord(read,key);
       delete row.sample;
     }
-    if ((!config.mode || config.mode === "creation") && !row.parent &&
+    if (config.parent && key === config.family) {
+      const [family,id] = config.parent.split(":");
+      const endpoint = catalog.find(entry => entry.famille === family)?.fiche;
+      if (!endpoint || !caps[key]?.creation || !Object.values(caps[key].rattachements || {}).includes(family))
+        throw Error("Ce témoin n’est pas un parent admissible pour " + key);
+      const detail = await read(endpoint + encodeURIComponent(id));
+      row.parent = {family,id,libelle:detail.libelle};
+    } else if ((!config.mode || config.mode === "creation") && !row.parent &&
         baseChildren.includes(key) && caps[key]?.creation) {
       const parents = [...new Set(Object.values(caps[key].rattachements || {}))];
       const preferred = key === "observations" ? "desordres" : key === "photos" ? "observations" : "digues";
@@ -229,7 +239,7 @@ async function generate(config, manifest, storage) {
 }
 
 async function main() {
-  const config = options(true);
+  const config = options(true,selectionOptions);
   if (config.mode === "consultation" && process.env.GEMAPI_CATALOGUE_MONTAGNY === "1") {
     config.witnesses = require("./comparator.config.cjs").witnesses;
     if (process.env.GEMAPI_TEMOINS_SEULS === "1") config.families = Object.keys(config.witnesses);
@@ -267,6 +277,6 @@ async function main() {
   }
 }
 
-module.exports = {modes, interfaces, viewportFor, settle, provenance, discover, openCell, applicable};
+module.exports = {modes, interfaces, viewportFor, settle, provenance, discover, openCell, applicable, selectionOptions};
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

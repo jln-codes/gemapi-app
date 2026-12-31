@@ -74,7 +74,7 @@ async function layout(sheet) {
       }
       const buttons = [...root.querySelectorAll("button")].filter(visible).map(b=>b.textContent.trim());
       if (root.id === "map-read-detail" && buttons.includes("Localiser")) issues.push("Localisation redondante");
-      const ops = ["Transférer", "Reclasser", "Éditer un rapport"].filter(name=>buttons.includes(name));
+      const ops = ["Éditer un rapport", "Transférer", "Reclasser"].filter(name=>buttons.includes(name));
       if (ops.some((name,i)=>i && buttons.indexOf(name)<buttons.indexOf(ops[i-1]))) issues.push("Ordre des opérations");
       const expand = root.querySelector(".terrain-sheet__overview > button");
       if (expand && (rect(expand).height < 44 || rect(expand).width < 44 ||
@@ -130,22 +130,23 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
   const {witnesses} = require("../../scripts/form-snapshots/comparator.config.cjs");
   const sheet = await record(page,"base","desordres",witnesses.desordres);
   const followup = sheet.locator("[data-section=suivi]");
-  const photos = followup.getByRole("button",{name:"Photographies",exact:true});
-  const list = followup.getByRole("button",{name:"Liste",exact:true});
-  const gallery = followup.locator(".base-followup__carousel");
-  await expect(photos).toHaveAttribute("aria-pressed","true");
-  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
-  await expect(gallery.locator("figure")).toBeVisible();
+  const direct = followup.locator(".compact-observation");
+  await expect(direct).toBeVisible();
+  await expect(followup.getByRole("group",{name:"Présentation du suivi"})).toHaveCount(0);
+  await expect(direct.locator(".followup-date")).toBeVisible();
+  const gallery = direct.locator(".base-followup__album");
   async function horizontal(figure) {
     await expect(figure).toBeVisible();
     const [photo, caption] = await Promise.all([
       figure.locator(".base-followup__thumbnail").boundingBox(),figure.locator("figcaption").boundingBox(),
     ]);
-    expect(photo.x + photo.width).toBeLessThan(caption.x);
-    expect(Math.abs(photo.y - caption.y)).toBeLessThan(2);
+    const controls=await figure.locator("..").locator(".graphic-controls").boundingBox();
+    expect(photo.x + photo.width).toBeLessThan(controls.x);
+    expect(caption.y).toBeGreaterThanOrEqual(photo.y + photo.height);
+    expect(Math.abs(photo.x - caption.x)).toBeLessThan(2);
   }
   await horizontal(gallery.locator("figure"));
-  await gallery.getByRole("button",{name:/Ouvrir Réparation constatée/}).click();
+  await direct.getByRole("button",{name:"Ouvrir l’observation"}).click();
   const photoSection = sheet.locator("[data-section=photos]");
   await horizontal(photoSection.locator("figure"));
   const [title, add] = await Promise.all([
@@ -155,14 +156,9 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
   expect(add.x).toBeGreaterThanOrEqual(title.x + title.width);
   expect(title.y).toBeLessThan(add.y + add.height);
   expect(add.y).toBeLessThan(title.y + title.height);
-  await sheet.getByRole("button",{name:"Retour",exact:true}).click();
-  await list.click();
-  await expect(list).toHaveAttribute("aria-pressed","true");
-  await expect(gallery).toBeHidden();
-  await expect(followup.locator(".base-followup__observation").first()).toBeVisible();
-  await photos.click();
-  await expect(gallery.locator("figure")).toBeVisible();
-  await expect(followup.locator(".base-followup__timeline")).toBeHidden();
+  await sheet.getByRole("button",{name:"← Retour",exact:true}).click();
+  await expect(direct).toBeVisible();
+  await horizontal(gallery.locator("figure"));
 });
 
 for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattachements progressifs et validation technique`, async ({page,context,baseURL}) => {
@@ -171,7 +167,7 @@ for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattac
   const basin = await page.evaluate(async () => (await GemapiEditing.send(
     "/api/consultation/recherche?famille=ah_stockage&q=Bassin%20RC%20Pr%C3%A9%20des%20Saules")).items[0].id);
   const sheet = await record(page,"carte","ah_stockage",basin);
-  await expect(sheet).toHaveAttribute("aria-busy","false");
+  await expect(sheet).toHaveAttribute("aria-busy","false",{timeout:30000});
   const longList = sheet.locator("[data-read-count]:has(> .read-list-remainder)").first();
   await expect(longList).toBeVisible();
   const folded = longList.locator(":scope > .read-list-remainder");
@@ -301,7 +297,7 @@ for (const terrain of [false, true]) {
       if (!terrain) await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
       await layout(sheet);
       await shot(sheet, info, `${platform}-digue-repliee`);
-      await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
+      await sheet.getByText("+ Rattachement", { exact: true }).click();
       await shot(sheet, info, `${platform}-digue-depliee`);
       if (terrain) {
         await page.setViewportSize({ width: 844, height: 390 });
@@ -360,8 +356,16 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   const sheet = await record(page, "base", "digues", id);
   await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
   await layout(sheet);
+  await sheet.locator(".graphic-more").click();
   await shot(sheet.locator("[data-action-zone=operations]"), info, "base-digue-operations");
   const contextual = sheet.locator("[data-section=create-children]");
+  const trigger = contextual.locator("summary");
+  await expect(trigger).toHaveText("+ Rattachement");
+  const [disclosure, compact] = await Promise.all([contextual.boundingBox(), trigger.boundingBox()]);
+  expect(compact.width).toBeLessThan(disclosure.width);
+  expect(Math.abs(compact.x + compact.width - disclosure.x - disclosure.width)).toBeLessThan(2);
+  const group = sheet.locator("[data-section=enfants] .entity-relation-group:has(.entity-relation-row)").first();
+  await expect(group.locator(".entity-relation-row").first()).toHaveCSS("margin-inline-start", "12px");
   await shot(contextual, info, "base-digue-repliee");
   await contextual.locator("summary").click();
   await shot(contextual, info, "base-digue-depliee");
@@ -373,7 +377,7 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   await expect(edit.getByRole("button", { name: "Enregistrer", exact: true })).toBeInViewport({ ratio: 1 });
   await shot(edit, info, "base-digue-edition");
   await record(page, "base", "digues", id);
-  await sheet.getByText("Ajouter au patrimoine", { exact: true }).click();
+  await sheet.getByText("+ Rattachement", { exact: true }).click();
   await sheet.getByRole("button", { name: "Désordre", exact: true }).click();
   await expect(edit.locator("[data-entity-form]")).toBeVisible();
   await edit.locator("[name=date_debut]").fill("2026-12-28");
@@ -405,6 +409,7 @@ test("Carte et PWA · modales sous la barre", async ({ page, context, baseURL },
   const id = await objectId(page, "digues");
   const sheet = await record(page, "carte", "digues", id);
   const report = page.locator("#prestation-report");
+  await sheet.locator(".graphic-more").click();
   await sheet.getByRole("button", { name: "Éditer un rapport", exact: true }).click();
   await expect.poll(() => context.pages().length).toBe(1);
   await expect(report.locator(`input[value="${id}"]`).first()).toBeChecked();
@@ -429,3 +434,68 @@ test("Carte et PWA · modales sous la barre", async ({ page, context, baseURL },
   await check(settings);
   await shot(settings, info, "pwa-modale-parametres");
 });
+
+
+const matrix=require("../../demo/data/temoins_montagny.json");
+for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["portrait",390,844],["paysage",844,390]]) {
+  test("B2 · chronologie, album et filiation · "+host,async({page,context,baseURL})=>{
+    await page.setViewportSize({width,height});
+    await setup({page,context,baseURL},["portrait","paysage"].includes(host));
+    const witness=matrix.find(row=>row.situations.includes("historique-long"));
+    const sheet=await record(page,host==="base"?"base":"carte",witness.famille,witness.id);
+    const heading=sheet.locator(".graphic-heading");
+    await expect(heading.locator(".graphic-title")).toHaveText(witness.designation);
+    await expect(heading.locator(".followup-date")).toHaveCount(0);
+    const section=sheet.locator("[data-section=suivi],[data-section=observations]").first();
+    const rows=section.locator("[data-observation-id]:visible");
+    await expect(rows).toHaveCount(5);
+    const list=section.getByRole("button",{name:"Liste",exact:true});
+    const photos=section.getByRole("button",{name:/^Photographies · [1-9]\d*$/});
+    await expect(list).toHaveAttribute("aria-pressed","true");
+    await section.locator(".read-list-remainder > summary").click();
+    await expect(rows).toHaveCount(witness.attendus.directs.observations);
+    for (const theme of ["light","dark"]) {
+      await page.locator("html").evaluate((root,value)=>root.dataset.theme=value,theme);
+      await layout(sheet);
+      const measured=await rows.evaluateAll(items=>items.map(item=>{
+        const line=item.querySelector(".followup-line");
+        const top=key=>line.querySelector(key)?.getBoundingClientRect().top;
+        return {width:line.clientWidth,overflow:line.scrollWidth-line.clientWidth,date:top(".followup-date"),
+          name:top(".followup-name"),states:top(".followup-states"),
+          fallback:line.querySelector(".followup-fallback")?.checkVisibility()};
+      }));
+      expect(measured.some(item=>item.name==null)).toBe(true);
+      for (const item of measured) {
+        expect(item.overflow).toBeLessThanOrEqual(1);
+        if (item.width>305) expect(Math.abs(item.date-item.states)).toBeLessThan(6);
+        else expect(item.states).toBeGreaterThan(item.date);
+        if (item.name==null) expect(item.fallback).toBe(false);
+        else expect(item.name-item.date>7).toBe(item.width<=500);
+      }
+    }
+    await photos.click();
+    await expect(rows).toHaveCount(0);
+    const album=section.locator(".graphic-gallery:visible");
+    await expect(photos).toHaveText("Photographies · 3");
+    await expect(album.locator(".photo-filiation")).toContainText("10/02/2026");
+    await expect(album.locator(".photo-filiation strong")).toHaveCount(0);
+    await expect(album.locator(".graphic-caption")).not.toContainText("Prise de vue");
+    await expect(album.locator(".graphic-caption")).toHaveCSS("text-align","center");
+    await expect(album.locator(".graphic-thumb")).toHaveCount(3);
+    const wide=await album.evaluate(el=>el.clientWidth>=570);
+    const figure=await album.locator("figure").boundingBox(), nav=await album.locator(".graphic-controls").boundingBox();
+    if (wide) expect(nav.x).toBeGreaterThan(figure.x+figure.width);
+    else expect(nav.y).toBeGreaterThan(figure.y+figure.height);
+    await album.locator(".graphic-thumb").last().click();
+    await expect(page.locator("#photo-lightbox")).toBeHidden();
+    await expect(album.locator(".graphic-thumb").last()).toHaveAttribute("aria-pressed","true");
+    await expect(album.locator(".photo-filiation button")).toHaveText("10/01/2026 ↗");
+    await expect(album.locator("[aria-live]")).toHaveText("3 / 3");
+    await layout(sheet);
+    await list.click();
+    await expect(rows).toHaveCount(7);
+    const unnamed=rows.filter({has:page.locator(".followup-fallback")}).first();
+    await unnamed.locator("summary").click();
+    await expect(unnamed.getByRole("button",{name:/Ouvrir l’observation|Fiche de l’observation/})).toBeVisible();
+  });
+}

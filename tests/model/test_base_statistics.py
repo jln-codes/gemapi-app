@@ -17,7 +17,7 @@ from psycopg.rows import dict_row
 
 from gemapi_webapp.base_statistics import CONTEXT_FAMILIES, StatisticsRequest, statistics
 from gemapi_webapp.database import quote_identifier
-from gemapi_webapp.map_reads import MapReader
+from gemapi_webapp.map_reads import ACTIVITY_FAMILIES, MapReader
 from test_map_consultation import DisposableDemo, ROOT, SCHEMA
 
 
@@ -120,6 +120,72 @@ class BaseStatisticsTest(DisposableDemo, unittest.TestCase):
             payload["patrimoine"]["id"] = str(uuid4())
             self.assertEqual(reader.post("/api/base/statistiques", json=payload).status_code, 404)
             self.assertEqual(reader.post("/api/base/statistiques", json={}, headers={"Origin": "https://autre.test"}).status_code, 403)
+
+    def test_exclusion_cours_eau_suivis_et_suivi_direct(self):
+        hydro, prestations, photos = self.admin.execute("""
+            SELECT p.cours_eau_id, count(DISTINCT p.id), count(f.id)
+            FROM prestations p LEFT JOIN photos f ON f.prestation_id=p.id
+            WHERE p.cours_eau_id IS NOT NULL GROUP BY p.cours_eau_id
+            ORDER BY count(f.id) DESC, p.cours_eau_id LIMIT 1
+        """).fetchone()
+        self.assertGreater(prestations, 0)
+        self.assertGreater(photos, 0)
+        with self.login("lecture") as reader:
+            initial = self.stats(reader, {})
+            tree = reader.get("/api/systemes-endiguement").json()
+            followed = [row["id"] for row in tree["cours_eau"]]
+            self.assertIn(str(hydro), followed)
+            self.assertLess(len(followed), initial["effectifs"]["cours_eau"])
+
+            descriptive = self.admin.execute("""
+                SELECT cours_eau_id FROM digues WHERE cours_eau_id IS NOT NULL
+                UNION SELECT cours_eau_id FROM ah WHERE cours_eau_id IS NOT NULL
+            """).fetchall()
+            # Inclure dans l'exclusion un cours lié à une digue ou à un AH en plus du témoin de suivi.
+            self.assertTrue(descriptive)
+            cases = (({"cours_eau": [str(hydro)]}, prestations, photos),
+                     ({"cours_eau": [str(row[0]) for row in descriptive]}, None, None))
+            for excluded, job_loss, photo_loss in cases:
+                body = {"heritage_exclusions": excluded}
+                stats = self.stats(reader, body)
+                self.assertEqual(stats["territoire"], initial["territoire"])
+                self.assertEqual(stats["mesures"]["cours_eau_km"], initial["mesures"]["cours_eau_km"])
+                for family in set(initial["effectifs"]) - {"prestations", "photos"}:
+                    self.assertEqual(stats["effectifs"][family], initial["effectifs"][family], family)
+                if job_loss is not None:
+                    for family, loss in (("prestations", job_loss), ("photos", photo_loss)):
+                        total = initial["effectifs"][family] - loss
+                        self.assertEqual(stats["effectifs"][family], total)
+                        view = {"root": family, "fields": [{"table": family, "field": "designation"}]}
+                        self.assertEqual(reader.post("/api/data/view-query", json=view).json()["total"],
+                                         initial["effectifs"][family])
+                        query = {**view, **body}
+                        self.assertEqual(reader.post("/api/data/view-query", json=query).json()["total"], total)
+                        export = reader.post("/api/data/export-csv", json=query)
+                        self.assertEqual(export.status_code, 200, export.text)
+                        self.assertEqual(len(list(csv.reader(io.StringIO(export.text), delimiter=";"))) - 1, total)
+                    path = "/api/consultation/couches/cours_eau?limite=2000"
+                    ordinary = reader.get(path)
+                    scoped = reader.post(path, json=body)
+                    self.assertEqual(scoped.status_code, 200, scoped.text)
+                    self.assertEqual(scoped.json()["features"], ordinary.json()["features"])
+
+            families = set(initial["effectifs"]) - ACTIVITY_FAMILIES - {
+                "communes", "cours_eau", "desordres_actifs", "desordres_archives"}
+            excluded = {family: [str(row[0]) for row in self.admin.execute(
+                sql.SQL("SELECT id FROM {}").format(sql.Identifier(family)))] for family in families}
+            residual = self.stats(reader, {"heritage_exclusions": excluded})
+            direct_jobs, direct_photos = self.admin.execute("""
+                SELECT count(DISTINCT p.id), count(f.id)
+                FROM prestations p LEFT JOIN photos f ON f.prestation_id=p.id
+                WHERE p.cours_eau_id IS NOT NULL
+            """).fetchone()
+            self.assertEqual((residual["effectifs"]["prestations"], residual["effectifs"]["photos"]),
+                             (direct_jobs, direct_photos))
+            selected = self.stats(reader, {"heritage_exclusions": {**excluded, "cours_eau": followed}})
+            self.assertEqual({key: selected["effectifs"][key] for key in ACTIVITY_FAMILIES},
+                             dict.fromkeys(ACTIVITY_FAMILIES, 0))
+            self.assertEqual(self.stats(reader, {}), initial)
 
     @unittest.skipUnless(os.getenv("GEMAPI_STATISTICS_BENCHMARK"), "Mesure de charge facultative")
     def test_mesures_postgresql_et_http(self):

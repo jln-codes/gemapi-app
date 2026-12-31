@@ -34,8 +34,8 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
   `photographies=true` donne l’album agrégé des observations du parent.
   Pour un patrimoine, `galerie=desordres|observations|prestations` sélectionne
   les photos du suivi direct, les photos d’observations directes ou celles des
-  prestations directement rattachées ou associées. Aucune remontée récursive
-  depuis les enfants. Chaque page contient au plus 20 photos distinctes,
+  prestations portées par le sujet ou ses descendants et de celles explicitement associées
+  au sujet. Chaque page contient au plus 20 photos distinctes,
   classées par date de prise de vue (à défaut date d’observation ou fin de
   prestation), puis UUID croissant. Les métadonnées identifient le propriétaire
   et le désordre éventuel. Les aperçus et originaux sont lus sous les droits de
@@ -59,8 +59,8 @@ descripteurs déclarent les champs et leurs besoins. Les emplacements
 contextuelles, opérations métier, suppression et enregistrement. Les ports
 de données `data-entity-port` accueillent notamment les relations, médias,
 coordonnées en lecture, composition des prestations et reprise d’écriture.
-Une extension fonctionnelle utilise son port dédié. Les opérations
-Transférer, Reclasser et Rapports rejoignent l’espace métier de la fiche.
+Une extension fonctionnelle utilise son port dédié.
+Le menu ⋮ regroupe les rapports et les opérations disponibles.
 
 Un seul formulaire principal porte `data-entity-form`. Lorsqu’il est
 applicable, le bloc géométrique porte ses commandes dans un seul
@@ -195,30 +195,50 @@ L’application respecte le fond choisi par l’utilisateur. Le retrait du
 pictogramme du préfixe Leaflet préserve ses crédits.
 
 **Relations et suivi.** Grouper les enfants directs par famille, distinguer
-les références et associations. En B, utiliser titres et espacements pour
-distinguer les familles de rattachements, sans trait entre les objets d’une
-même famille. Dédupliquer dans chaque périmètre par famille
+les références et associations. En B, décaler les objets d’environ 12 px
+sous le titre de leur famille et espacer davantage les familles que les objets.
+Dédupliquer dans chaque périmètre par famille
 et UUID en gardant les provenances. Dater les homonymes quand la donnée existe.
-Une création patrimoniale possible donne un bouton direct, plusieurs un groupe.
+Une création patrimoniale possible donne un bouton direct. Plusieurs créations
+s’ouvrent avec le bouton compact « + Rattachement », aligné à droite.
+Les bascules Liste et Photographies précèdent le bouton d’ajout de la section.
 Placer la collecte dans la catégorie concernée ou en action rapide terrain,
 sans doublon. Rassembler désordres, observations directes et prestations avec
 leurs historiques et médias respectifs. Conserver les objets sans photo dans
-les listes. Rendre la dernière observation et les photos disponibles immédiatement
-visibles. Dans Base, proposer la galerie des observations en premier lorsqu’elle
-contient des photos. Les modes Liste et Photographies affichent une seule vue
-à la fois. La liste donne accès aux observations et à leurs propres albums.
-Sans galerie disponible, la liste seule suffit. Les albums autonomes et les
-carrousels intégrés utilisent la même grille, photo à gauche et métadonnées à
-droite dès que le conteneur atteint 340 px. La création d’une photo dans une
-fiche observation ou prestation se trouve dans l’en-tête de la section.
-Chaque image
-conserve propriétaire, date, légende et accès d’origine. Les photos relèvent des
-observations ou des prestations. Une observation de désordre reste dans ce suivi.
-Distinguer liste vide, absence de photo, image indisponible et lecture partielle.
-Ne jamais afficher de carrousel vide.
+les listes. B2 place la date ou période en premier et indique les états en
+toutes lettres. La largeur intérieure de l’entrée pilote la grille. Au-delà
+de 500 px, la désignation réelle partage la ligne avec la période et les
+états. Si elle existe, elle passe dessous à largeur intermédiaire. Jusqu’à
+305 px, autoriser une colonne avec retours naturels. Regrouper les indications
+de rattachement identiques au niveau du panneau et les rétablir par ligne si
+une page supplémentaire introduit une différence. Conserver l’ordre canonique
+des observations et la chronologie décroissante.
+
+Un panneau vide conserve son état et ses commandes autorisées. Afficher
+l’objet unique directement avec son éventuel album. Ouvrir les historiques
+multiples en liste avec accès à chaque observation. Proposer le choix exclusif
+Liste / Photographies si plusieurs objets et des médias coexistent. Le titre
+compte les objets et le sélecteur les fiches photographiques, y compris
+lorsqu’un fichier manque. Ne jamais afficher de carrousel vide.
+
+**Galeries V4.** Afficher la filiation utile au-dessus de la photographie,
+puis sa désignation cliquable ou « Photographie du … » si seule la date
+est connue, à défaut « Fiche photographique ». Ne pas répéter la date. Afficher
+les miniatures et la navigation. Centrer la légende et réserver le commentaire
+à la fiche détaillée. Un clic sur l’image principale ouvre l’original.
+À partir de 570 px utiles, garder l’image et sa légende à gauche, le contexte,
+les miniatures et la navigation à droite. Centrer une image isolée sans
+contexte. Une fiche sans fichier conserve son accès et sa position dans la série.
+
+Une observation ou prestation identifiée par la fiche ou l’entrée adjacente
+ne se répète pas dans la galerie. Ailleurs, sa désignation ou à défaut sa
+date donne accès à la fiche. Pour les photos d’un désordre du patrimoine,
+indiquer séparément désordre et observation propriétaire. Ne pas les agréger
+aux observations directes. Distinguer une lecture partielle d’un résultat vide.
 
 Pour les listes de suivi et les rattachements, montrer initialement cinq
-objets par liste. Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
+objets par liste, sauf pour les prestations (trois puis cinq de plus,
+avec retour au premier groupe). Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
 supplémentaires » ne compte que les lignes déjà reçues et repliées.
 Il ne préjuge pas du total métier. Si le service fournit une autre page, sa commande de pagination
 reste accessible. Les effectifs relationnels portent sur les objets chargés,
@@ -230,9 +250,9 @@ actions métier sous les mêmes droits. L’encart cartographique dépend de la
 visibilité de la carte principale et ne constitue pas un écart fonctionnel. Le paysage adapte cette composition
 sans modifier son périmètre. La dernière observation, sa date et ses
 photographies ainsi que l’accès à l’historique sont communs. Les prestations
-ont un raccourci Associer si la modification est autorisée. Ordonner les
-opérations métier : Transférer, Reclasser, les autres opérations métier, puis
-Éditer un rapport (ou PDF). Les rapports et l’accès à Base restent au bureau.
+ont un raccourci Gérer les associations si la modification est autorisée.
+Dans ⋮, afficher dans cet ordre la disposition éventuelle, Ouvrir dans Vues,
+Éditer un rapport, les opérations autorisées et la suppression séparée. Les rapports et l’accès à Base restent au bureau.
 Le reclassement doit également être accessible sur PWA, lorsque la famille,
 les droits et l’état de l’objet le permettent. Cette commande est prospective
 sur PWA connectée : le serveur interdit actuellement son exécution en
@@ -266,6 +286,59 @@ Le thème clair est initial. Le thème sombre, accessible dans les paramètres,
 agit sur les composants d’interface. Les fonds et les symboles cartographiques
 conservent leurs styles et le choix de l’utilisateur. Les aperçus de Base
 lisent la préférence de Carte dans le catalogue des fonds disponibles et utilisent PLAN.IGN par défaut.
+
+### Socle graphique partagé
+
+[entity-graphics.js](frontend/js/entity-graphics.js) construit le DOM et
+[entity-graphics.css](frontend/css/entity-graphics.css) en définit la présentation
+et les seuils de conteneur. Base et Carte chargent ces sources directement
+dans `data.html` et `map.html`. Le service worker les conserve pour la PWA.
+Le [générateur](../scripts/form-snapshots/comparator.cjs) les embarque telles
+quelles dans chaque nouvelle archive. Figer les références approuvées avant
+tout changement du socle.
+
+| Responsabilité | Source commune | Consommateurs |
+| --- | --- | --- |
+| Titre, chemin, états et titres de sections | `heading`, `badges`, `readStates`, `sectionHeader` et grilles teintées | `entity-form-view.js`, `base-detail-view.js`, `pwa-followup.js`, `comparator/review.js` selon les données disponibles |
+| Suivi de consultation | `followupEntry`, `observation`, `observationLink`, `followupCount`, `followupScope`, `emptyFollowup`, `followupModes`, `date`, `urgency` | `entity-form-view.js`, `base-followup.js`, `pwa-followup.js`, adaptateur `comparator/followup.js` et rendu `review.js` |
+| Photos | `photoGallery`, `photoOwner`, `photoFiliation`, `unavailable` et grille V4 | `base-followup.js`, `pwa-followup.js`, `comparator/review.js` |
+
+Les primitives de titre, section, grille et typographie ne dépendent pas du
+mode de formulaire. Réutiliser ce socle en création et édition lors de leur
+ouverture au comparateur. Conserver séparément les comportements propres au
+mode et les adaptateurs. Les hôtes fournissent leurs commandes et leurs droits.
+Base conserve sa pagination serveur et ses miniatures, Carte et PWA leur
+visionneuse et la lecture du dossier local. La projection de lecture
+`chronologie=true` groupe les valeurs de suivi dans la requête de relations.
+Le dossier local les projette depuis les fiches embarquées, sans nouveau stockage.
+Le comparateur conserve son cadre de simulation, les actions extraites et les
+variantes expérimentales isolées. Ces différences de contexte justifient
+des enveloppes distinctes autour du même contenu graphique.
+
+### Consultations 03D
+
+Le comparateur actuel reprend le DOM autorisé de chaque hôte et rattache
+les interactions de lecture du socle. Les destinations sont simulées dans
+la revue. Conserver en fin de fiche le volet technique conditionnel commun
+avec ses valeurs réelles, validation de fiche et contrôle du cours d’eau
+distincts. Contrôler libellés, identités et valeurs à chaque extraction.
+`readTitle` privilégie la désignation, puis le nom singulier et les dates
+connues en toutes lettres. Les lignes B2 conservent leurs dates courtes.
+
+`readMenu` et `bindReadMenu` partagent le menu natif, son positionnement
+et la préférence de disposition PWA. Sections (C2) place les observations
+à droite puis le reste du suivi sur la largeur. Colonnes (B) les replace
+à gauche sans recréer le contenu. La pile Base est interne. Retour restaure
+la fiche précédente et la fermeture ramène à Vues ou Statistiques.
+
+`jobProgress` et `jobContext` utilisent le même périmètre que la galerie
+des prestations. Retenir une fois par UUID les principaux sur le sujet ou
+ses descendants et les associations explicites au sujet uniquement. Trier
+par début décroissant puis identité avant pagination. Ne jamais déduire
+une filiation d’un recouvrement, d’une association à un descendant ou d’un
+compteur statistique. Le dossier local reste limité aux fiches préparées.
+Ce regroupement de lecture ne touche ni au propriétaire ni au classement
+des photographies, qui demeure déterminé par le patrimoine principal.
 
 ### Navigation et commandes Web
 
@@ -315,6 +388,40 @@ Les POST `/api/data/export-csv` et `/api/data/export-gpkg` appliquent les
 mêmes critères et regroupements, dans la limite de 10 000 lignes. La consultation indique `export_format` selon toutes les lignes filtrées avant pagination. L’interface propose GeoPackage pour une liste détaillée dont chaque ligne dispose d’une géométrie valide et non vide ; les synthèses et les résultats contenant une ligne dépourvue de géométrie exploitable proposent CSV. Les deux endpoints conservent leur contrat. Le GeoPackage
 conserve le SCR de stockage des objets spatiaux et les captures mixtes. Pour une observation, seule la géométrie propre est exportée comme dessin. Toutes les lignes de la Vue, y compris les observations sans dessin propre, restent dans `vue_resultats`. `origine_localisation` indique le dessin propre ou le rattachement au patrimoine ou au désordre. Les groupes de synthèse sont exportés sous forme de table attributaire.
 
-Les statistiques utilisent la même filiation principale. Les répartitions des prestations par année de début, type et statut, des désordres par catégorie, type et urgence actuelle, et des observations par localisation concernent ce périmètre. Les quantités déclarées sont données séparément par unité, avec les valeurs absentes ou non finies signalées. La restitution statistique présente des cartes d’effectifs et de mesures, des anneaux pour les statuts, l’urgence et la localisation des observations, ainsi que des barres horizontales pour les types, catégories et années. Les graphiques reprennent les effectifs par identité des répartitions de l’API ; leurs libellés et valeurs restent visibles. Les compteurs non nuls ouvrent les Vues contextualisées lorsque la famille y est admissible. Les longueurs et surfaces en m et m² sont arrondies à l’unité, en km, ha et km² à une décimale au plus ; les très petites grandeurs utilisent une unité adaptée et les quantités déclarées conservent leur précision et leur unité. Clair et sombre utilisent les variables de thème de Base. Les quatre urgences du référentiel 911 et l’absence d’observation utilisent la palette commune de Carte. Une donnée incohérente est signalée à part.
+### Panneau Patrimoine partagé
+
+Carte et Base emploient le même contrôleur `HeritagePanel.createController` dans
+`frontend/js/heritage-panel.js` et les mêmes styles de `frontend/css/app.css`.
+Les bandeaux de la proposition B regroupent les systèmes d’endiguement, les
+aménagements hydrauliques, les cours d’eau suivis et les milieux naturels,
+avec la même teinte verte dans un thème donné.
+Leur nombre de racines ne varie pas avec les cases. Le décompte global
+porte sur les objets sélectionnables, descendants et cours d’eau suivis compris.
+Une case de cours d’eau filtre les prestations dont ce cours est le principal
+et leurs fiches photographiques. Les références descriptives des digues et des AH
+ne déterminent pas leur sélection.
+
+Les systèmes sont ouverts au premier affichage. L’arbre conserve localement
+l’ouverture des familles et des objets lors d’une actualisation. Naviguer vers
+un descendant révèle sa famille et ses ascendants. Ces dépliages ne modifient
+ni les cases ni le périmètre. La ligne reflète les mêmes identités que sa case
+native, y compris dans une branche partielle. Le nom souligné repère la fiche
+consultée et reste accessible après exclusion.
+
+Carte fournit le cadrage par `canZoom` et `onZoom`. Base passe `showZoom: false`
+et libère cette colonne. Seul le contexte Statistiques de Base ajoute sous
+l’arbre le tableau repliable décrit ci-dessous. La légende de Carte reste
+indépendante. Vérifier les changements du panneau dans les deux hôtes, en
+clair et sombre, notamment sur une branche partielle et un nom multiligne.
+
+### Statistiques de Base et effet de la sélection
+
+Le contrôleur Patrimoine partage les cases entre Carte et Base. L’arbre transmet les identités exclues, descendants compris. Le serveur applique la filiation principale, indépendamment des associations secondaires, des couches visibles, des filtres des Vues et des outils PDF. Les repères territoriaux, le référentiel hydrographique général et son linéaire restent indépendants. La consultation par le nom conserve les cases. Une synthèse de fiche lit sa branche complète. Seule la commande « Statistiques de ce patrimoine » ajoute une cible locale aux cases partagées.
+
+« Tout inclure » conserve la cible, « Retirer la cible » conserve les cases et « Réinitialiser » restaure le territoire entier. Une modification distante, une actualisation de la hiérarchie ou un changement de session invalide l’annulation concernée. Les lectures différées et les compteurs sont protégés par la génération du résultat. Un compteur ouvre une Vue portant une copie des critères, y compris les exclusions et l’archivage, conservée pour la pagination et les exports CSV ou GeoPackage. Retirer le périmètre, changer de famille ou de session libère la Vue sans modifier les cases.
+
+Au pied de l’arbre, uniquement dans Statistiques, « Effet de la sélection » compare le résultat retenu au territoire accessible. « Effet sur la cible » remplace cette référence par la cible complète. Le tableau est replié à l’ouverture initiale et garde son état lors des recalculs. Une réponse sans exclusion sert aux deux colonnes. La référence est réutilisable dans la même session pour la même cible jusqu’à invalidation métier. Les sept écarts et le bandeau, visible lorsqu’une exclusion est appliquée, utilisent les différences brutes avant affichage. Un tiret signifie aucun écart, « S. O. » une famille sans objet, « Indisponible » une valeur manquante. Les effectifs retenus restent consultables si la référence échoue.
+
+La variante B adapte l’inventaire et le suivi à leur largeur utile. Les anneaux affichent la dernière urgence, archives comprises, et le statut des prestations. Activer un secteur ou sa légende fixe la part, Échap libère le total. La barre des observations répartit les localisations, indépendamment du rattachement. Les colonnes annuelles suivent les années de début fournies. Les catégories ont une échelle propre et les deux classements par type partagent leur maximum gradué. Les graphiques reprennent les effectifs par identité des répartitions de l’API ; leurs libellés et valeurs restent visibles. Les compteurs non nuls ouvrent les Vues contextualisées lorsque la famille y est admissible. Les longueurs et surfaces en m et m² sont arrondies à l’unité, en km, ha et km² à une décimale au plus ; les très petites grandeurs utilisent une unité adaptée et les quantités déclarées conservent leur précision et leur unité. Clair et sombre utilisent les variables de thème de Base. Les quatre urgences du référentiel 911 et l’absence d’observation utilisent la palette commune de Carte. Une donnée incohérente est signalée à part.
 
 Les emprises déclarées des SE et AH sont des contours MultiPolygon facultatifs. La consultation et les cartes patrimoniales incluent les composantes, y compris celles situées hors de l’emprise déclarée. Les critères territoriaux existants fondés sur les composantes sont préservés ; une racine sans composantes localisables utilise son emprise propre si elle existe. Les surfaces AH demeurent celles des zones de stockage. Le LiDAR emploie exclusivement les emprises déclarées.

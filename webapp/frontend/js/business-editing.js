@@ -695,7 +695,7 @@
   async function relations({related, operations, followup = related, readGeometry, setStatus, isCurrent = () => true},api,key,id,navigate,refresh,transfer) {
     const doc = related.ownerDocument;
     const operation = (label, run) => EntityFormView.command(doc,"secondary",label,run);
-    const insert = button => operations.insertBefore(button,operations.querySelector("[data-report]"));
+    const insert = button => operations.insertBefore(button,operations.querySelector("[data-command-role=destructive]"));
     if (transfer) insert(transfer);
     if (api.local || ![...targets(api),"prestations","digues",segments].includes(key)) return;
     recovery(operations,api,key);

@@ -49,7 +49,7 @@ async function extractMaps(page, panel, asset, warnings, consultation) {
 }
 
 // Exécuté dans le navigateur, sous la session de démonstration.
-async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapContainers}) {
+async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelector,mapContainers}) {
   const base = interfaceName==="base";
   const send = url => GemapiEditing.send(url);
   const localMaps = [...root.querySelectorAll(mapSelector)];
@@ -75,12 +75,27 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
     return items;
   }
   const relations = detail ? await rows("/api/consultation/"+key+"/"+id+"/relations?chronologie=true") : [];
-
-  if (base && mode==="consultation") {
-    for (const row of relations.filter(item=>item.famille==="prestations")) {
-      const record = await send(catalog.find(entry=>entry.famille===row.famille).fiche+row.id);
-      row.start = record.champs.date_debut;
-      row.end = record.champs.date_fin;
+  const following = new Set(["desordres","observations","prestations"]);
+  const followup = {};
+  function remember(family,record) {
+    const fields = record.champs;
+    if (!Object.hasOwn(fields,"designation")) throw Error("Désignation brute indisponible : "+record.id);
+    followup[family+":"+record.id] = {
+      designation:fields.designation,contexte:fields.contexte,
+      from:fields.date_observation ?? fields.date_debut ?? null,
+      to:fields.date_fin ?? null,
+      urgency:fields.urgence ?? fields.urgence_recente ?? null,
+      status:fields.statut ?? null,
+      archived:family==="desordres" && Boolean(fields.date_fin),
+    };
+  }
+  if (mode==="consultation" && detail) {
+    if (following.has(key)) remember(key,detail);
+    for (const {famille,id,suivi} of relations.filter(row=>following.has(row.famille) &&
+      !row.liens.includes("Parent direct"))) {
+      if (followup[famille+":"+id]) continue;
+      const record = suivi ? {id,champs:suivi} : await send(catalog.find(entry=>entry.famille===famille).fiche+id);
+      remember(famille,record);
     }
   }
 
@@ -108,9 +123,8 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
       src = await imageData("/api/photos/"+row.id+"/content?variant=preview");
       if (!src) notes.push("Aperçu photographique indisponible : "+row.id);
     }
-    return {id:row.id, label:row.libelle ?? row.designation ?? null, src,
-      owner:row.observation_id ? {family:"observations",id:row.observation_id,label:row.observation,disorder:row.desordre}
-        : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation} : null,
+    return {id:row.id, label:(row.champs || row).designation ?? null, src,
+      owner:EntityGraphics.photoOwner(row) || null,
       date:row.champs?.date_photo ?? row.date_photo ?? null,
       commentaire:row.champs?.commentaire ?? row.commentaire ?? null};
   }
@@ -120,11 +134,19 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   const attributes = ["class","id","for","name","aria-label","aria-pressed","aria-expanded","role","title","data-section",
     "data-command-role","data-action-zone","data-entity-port","data-gallery-for","data-spatial-read","datetime","type","placeholder",
     "required","disabled","readonly","multiple","min","max","step","rows","colspan","rowspan","data-photo-index","data-entity-form"];
+  if (mode==="consultation") attributes.push("data-identity","data-association","data-observation-id","data-field",
+    "data-validation-field","data-layout","data-followup","data-destination","data-role","data-presentation",
+    "data-photo-count","data-mode","data-entity-view","data-active-photo","data-owner","data-limit");
   function visit(el) {
     if (el.nodeType===3) return el.textContent || null;
     if (el.nodeType!==1 || ignoredTags.has(el.localName) || el.matches("input[type=hidden],input[type=password]")) return null;
-    const alternate = el.matches(".base-followup__carousel") && el.querySelector(".base-followup__slide:not([hidden])");
-    if (!alternate && (el.hidden || getComputedStyle(el).display==="none")) return null;
+    if (el.matches(".job-progress")) return null;
+    const alternate = el.matches(".graphic-more,.graphic-menu,.graphic-layout,.read-links > [data-identity],.followup-gallery") ||
+      el.matches(".base-followup__carousel") && el.querySelector(".base-followup__slide:not([hidden])");
+    if (!alternate && !el.matches(".entity-relation-row > small") && (el.hidden || getComputedStyle(el).display==="none")) return null;
+    // Les albums sont reconstruits depuis leurs enregistrements complets.
+    // Ne pas importer les commandes transitoires de la première diapositive.
+    if (el.matches(".graphic-media")) return null;
     if (el.matches(mapContainers)) {
       const map = el.matches(mapSelector) ? el : el.querySelector(mapSelector);
       const image = maps[localMaps.indexOf(map)];
@@ -147,7 +169,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
       if (el.selected) attr.selected = "";
     }
     if (el.disabled) attr.disabled = "";
-    if (alternate && el.hidden) attr.hidden = "";
+    if (alternate && el.hidden && !el.matches("[data-identity]")) attr.hidden = "";
     if (["button","a"].includes(tag)) {
       const label = (el.getAttribute("aria-label")||el.textContent).replace(/\s+/g," ").trim();
       const zone = el.closest("[data-action-zone]")?.dataset.actionZone ?? null;
@@ -177,7 +199,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
   // Le contenu de suivi ne dépend plus de la présence d’un bouton dans le DOM.
   const compact = mode==="consultation" && !base && detail;
   const methods = new Set(Object.values(readouts));
-  if (compact && relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
+  if (mode==="consultation" && relations.some(row=>row.famille==="observations" && row.liens.includes("Enfant direct")))
     methods.add("history");
   for (const method of methods) {
     if (method==="balance") {
@@ -196,7 +218,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
         const {date_observation,urgence,commentaire,suite_apporter} = observation.champs;
         const photos = [];
         for (const media of observation.photos || [])
-          photos.push({...await photo(media),owner:{family:"observations",id:row.id,label:observation.libelle}});
+          photos.push({...await photo(media),owner:{family:"observations",id:row.id,label:observation.champs.designation,date:date_observation}});
         readings.history.push({id:row.id,label:observation.libelle,date:date_observation,urgence,commentaire,suite:suite_apporter,photos});
       }
     }
@@ -217,7 +239,7 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
         albums.photos.push({...await photo(media),owner:{family:key,id,label:detail.libelle}});
     }
     const patrimony = HeritagePanel.isPatrimony(key) && key!=="troncons_virtuels";
-    if (patrimony && !detail.historique_partiel) for (const group of ["desordres","prestations"]) {
+    if ((patrimony || key==="desordres") && !detail.historique_partiel) for (const group of (key==="desordres"?["prestations"]:["desordres","prestations"])) {
       try {
         const entries=await rows("/api/base/suivi/"+key+"/"+id+"?photographies=true&galerie="+group);
         const album=[];
@@ -242,7 +264,9 @@ async function readPanel(root, {key,id,mode,interfaceName,maps,mapSelector,mapCo
     }
   }
   return {tree,actions,readings,readouts,galleries,notes,transformations,
-    witness:detail ? {id:detail.id,label:detail.libelle} : null,
+    composition:mode==="consultation" ? "03D" : undefined,
+    ...(mode==="consultation" ? {followup} : {}),
+    witness:detail ? {id:detail.id,label:EntityGraphics.readTitle(key,detail.champs,detail.libelle)} : null,
     detail, relations, capabilities:GemapiEditing.capabilities.get(key),
     children:BusinessEditing.children(GemapiEditing,key).map(row=>row.family)};
 }
@@ -254,7 +278,7 @@ async function revealPhotos(page,panel) {
     const handle = await button.elementHandle();
     try {
       await page.waitForFunction(element=>element.querySelector("img")?.complete ||
-        element.textContent.includes("Original indisponible"),handle,{timeout:2500});
+        element.classList.contains("photo-missing"),handle,{timeout:2500});
     } catch (error) {
       if (error.name!=="TimeoutError") throw error;
     } finally { await handle.dispose(); }
@@ -264,12 +288,20 @@ async function revealPhotos(page,panel) {
 async function extract(page, panel, context, asset) {
   await settle(page,panel,{deferredMedia:true});
   if (context.mode==="consultation") {
+    if (context.interfaceName==="base") {
+      for (const list of await panel.locator(".base-followup__modes").getByRole("button",{name:"Liste",exact:true}).all())
+        if (await list.isVisible()) await list.click();
+    }
     await paginate(page,panel);
+    // Inclure également les lignes masquées par la progression locale.
+    await panel.locator(".read-links[data-limit]").evaluateAll(groups=>groups.forEach(group=>{
+      for (const row of group.querySelectorAll("[data-identity]")) row.hidden=false;
+    }));
     await revealPhotos(page,panel);
   }
   const warnings = [];
   const captureMap = context.interfaceName!=="carte" || context.mode!=="consultation";
-  const maps = captureMap ? await extractMaps(page,panel,asset,warnings,context.mode==="consultation") : {};
+  const maps = captureMap ? await extractMaps(page,panel,asset,warnings,context.mode==="consultation" && !context.nativeMap) : {};
   const result = await panel.evaluate(readPanel,{...context,maps,mapSelector,mapContainers});
   return {...result,notes:[...warnings,...result.notes]};
 }

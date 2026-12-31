@@ -90,6 +90,7 @@ test("Reclassement individuel, refus d’urgence et choix explicite sur écran �
   await login(page);
   for (const n of [912,911]) {
     await detail(page,"desordres",n,"carte");
+    await page.locator(".graphic-more:visible").click();
     await action(page.locator("#map-read-detail"),"Reclasser").click({timeout:20000});
     const dialog = page.locator(".business-dialog");
     const family = dialog.getByLabel("Famille cible");
@@ -129,6 +130,7 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await login(page);
   await detail(page,"digues",910);
   for (const start of [0,5]) {
+    await page.locator(".graphic-more:visible").click();
     await action(page,"Découpage de la digue").first().click({timeout:15000});
     const dialog = page.locator(".business-dialog").first();
     await expect(dialog.locator('[name=date_debut],[name=date_fin],input[type=date]')).toHaveCount(0);
@@ -144,6 +146,7 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
     await expect(dialog).toHaveCount(0);
     await detail(page,"digues",910);
   }
+  await page.locator(".graphic-more:visible").click();
   await expect(action(page,"Découpage de la digue").first()).toBeVisible({timeout:20000});
   expect((await read(page,"digues",910)).decoupage.troncons[0].fin_m).toBe(5);
   await action(page,"Découpage de la digue").first().click();
@@ -207,6 +210,7 @@ test("Transfert d’un réseau et détection d’une révision périmée",async 
   expect(network.champs.designation).toBeTruthy();
   expect(network.champs.valid).toBe(true);
   await page.goto("/base?entity=reseaux_equipements&id="+network.id);
+  await page.locator(".graphic-more:visible").click();
   await action(page,"Transférer").click();
   const dialog = page.locator(".heritage-transfer");
   const input = dialog.locator("[name=digue_id]");
@@ -341,7 +345,7 @@ test("PARCOURS-02 · création depuis Base, suivi et annulation",async ({page})=
   await login(page);
   await detail(page,"digues",910);
   const pane = page.locator("#data-entity-detail");
-  const group = pane.locator("details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
+  const group = pane.locator("details").filter({has:page.getByText("+ Rattachement",{exact:true})});
   await group.locator("summary").click();
   await pane.locator("[data-section=galerie-desordres]").getByRole("button",{name:"Désordre",exact:true}).click();
   const form = pane.locator(".entity-form[data-presentation=extended]");
@@ -418,7 +422,7 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   await page.locator("#open-interface-settings").click();
   await page.locator("#interface-theme").selectOption("dark");
   await page.locator("#interface-settings .app-modal-close").click();
-  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
+  const baseGroup=page.locator("#data-entity-detail details").filter({has:page.getByText("+ Rattachement",{exact:true})});
   await baseGroup.locator("summary").click();
   const popup = context.waitForEvent("page");
   await baseGroup.getByRole("button",{name:"Équipement de mesure",exact:true}).click();
@@ -427,7 +431,7 @@ test("PARCOURS-02 · composant et désordre propre depuis Carte",async ({page,co
   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
   const form=page.locator("#terrain-edition");
   async function createChild(name) {
-    const group=page.locator("#map-read-detail details").filter({has:page.getByText("Ajouter au patrimoine",{exact:true})});
+    const group=page.locator("#map-read-detail details").filter({has:page.getByText("+ Rattachement",{exact:true})});
     await group.locator("summary").click();
     await page.locator("#map-read-detail [data-section=desordres]").getByRole("button",{name,exact:true}).click();
     await expect(form.locator('[name=designation]')).toBeVisible({timeout:30000});
@@ -487,11 +491,13 @@ test("UI-01C · Galeries relationnelles et fiche compacte", async ({page}) => {
   const observations = pane.locator("[data-section=suivi]");
   const services = pane.locator("[data-section=galerie-prestations]");
   for (const album of [disorder,observations,services]) {
+    if (album!==observations) await ready(album.locator(".base-followup__modes")).toHaveCount(0);
+    else await expect(album.locator(".compact-observation")).toBeVisible();
     await ready(album.locator(".base-followup__navigation [aria-live]")).toHaveText("1 / 2",{timeout:20000});
     await album.locator(".base-followup__thumbnail").scrollIntoViewIfNeeded();
     await ready(album.locator(".base-followup__thumbnail img")).toBeVisible();
-    await album.locator(".base-followup__miniature").scrollIntoViewIfNeeded();
-    await ready(album.locator(".base-followup__miniature img")).toBeVisible({timeout:20000});
+    await album.locator(".base-followup__miniature[aria-pressed=true]").scrollIntoViewIfNeeded();
+    await ready(album.locator(".base-followup__miniature[aria-pressed=true] img")).toBeVisible({timeout:20000});
   }
   await pane.locator(".base-detail__scroll").evaluate(el=>el.scrollTop=0);
   await shot(page,"base-reseau-galeries");
@@ -514,6 +520,7 @@ test("UI-01C · Galeries relationnelles et fiche compacte", async ({page}) => {
   await detail(page,"observations",982);
   await ready(pane.locator("[data-section=photos] .base-followup__navigation [aria-live]")).toHaveText("1 / 2");
   await detail(page,"desordres",981);
+  await pane.locator("[data-section=suivi]").getByRole("button",{name:/^Photographies · [1-9]\d*$/}).click();
   await ready(pane.locator(".base-followup__thumbnail img")).toBeVisible({timeout:30000});
   await shot(page,"base-desordre");
   await detail(page,"desordres",981,"carte");
@@ -579,7 +586,7 @@ async function boundaryFixture(page) {
 async function openBoundaryForm(page,axisId) {
   await page.goto('/carte?entity=digues&id='+axisId);
   const detail = page.locator('#map-read-detail');
-  await detail.getByText('Ajouter au patrimoine',{exact:true}).click();
+  await detail.getByText('+ Rattachement',{exact:true}).click();
   await detail.getByRole('button',{name:'Tronçons',exact:true}).click();
   const form = page.locator('#terrain-edition');
   await expect(form.locator('[name=debut_m]')).toBeVisible();

@@ -682,9 +682,13 @@ def main():
     mode.add_argument("--rollback-local", dest="mode", action="store_const", const="rollback", help="Désactiver le login public et restaurer le HBA")
     mode.add_argument("--start-local", dest="mode", action="store_const", const="start", help="Démarrer les services déjà installés")
     mode.add_argument("--private-cluster", dest="mode", action="store_const", const="private", help="Préférer une instance native privée TLS sur le poste")
+    cli.add_argument("--kit-source", type=Path, metavar="KIT",
+                     help="Avec --update-kit, appliquer un autre kit intact, notamment pour un retour arrière")
     cli.add_argument("--cluster", help="Cluster Ubuntu VERSION/NOM si plusieurs candidats")
     cli.add_argument("--approve-local", action="store_true", help="Autorisation explicite de l’administrateur local")
     args = cli.parse_args()
+    if args.kit_source and not args.update_kit:
+        cli.error("--kit-source nécessite --update-kit.")
     try:
         target = args.update_kit.resolve(strict=True) if args.update_kit else ROOT
         private = target / ".gemapi-demo"
@@ -696,7 +700,8 @@ def main():
         with (private / "lock").open("a") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             if args.update_kit:
-                demo_update.update(ROOT, target, private)
+                source = args.kit_source.resolve(strict=True) if args.kit_source else ROOT
+                demo_update.update(source, target, private)
             else:
                 dispatch(args)
     except subprocess.CalledProcessError as exc:

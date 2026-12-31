@@ -45,6 +45,7 @@ Les mutations s’exécutent sous le login PostgreSQL individuel, avec contrôle
 
 - Le dépôt maintient une seule définition SQL du modèle PostgreSQL/PostGIS de gemapi-app, utilisée par la webapp et sa démonstration. Le plugin QGIS PostgreSQL et le générateur QGZ sont des composants complémentaires qui se raccordent à ce modèle.
 - Avant toute évolution du modèle métier ou des permissions PostgreSQL, analyser les impacts sur le SQL, le diagramme Mermaid, la documentation du modèle, les données de démonstration et les parcours web et PWA. Adapter et qualifier les éléments concernés avant de valider l’évolution web. Documenter les incompatibilités identifiées dans le plugin ou le QGZ et les traiter dans le périmètre de la distribution du kit QGIS.
+- Toute modification des relations, filiations, rattachements, cardinalités, contraintes d’admissibilité ou règles d’identification patrimoniale, ainsi que tout ajout ou suppression de table, impose une vérification documentée de son incidence sur l’arborescence photographique. En l’absence d’incidence, une justification succincte dans le bilan suffit. En cas d’incidence, actualiser la convention et les mécanismes concernés, examiner la compatibilité des références historiques et de la synchronisation hors connexion, puis effectuer des tests ciblés. Toute nouvelle convention de classement nécessite un arbitrage humain explicite. Une évolution du modèle n’autorise jamais implicitement une régularisation des données professionnelles.
 - Chaque instance utilise une seule destination PostgreSQL/PostGIS et un seul schéma applicatif configurés au déploiement. La démonstration permanente sur gemapi.dev et chaque production utilisent le même code avec des configurations indépendantes.
 - L’accueil est un écran de connexion simple. Seule la configuration du déploiement de démonstration permet de préremplir les identifiants PostgreSQL du seul compte public dédié à la démonstration. Les identifiants PostgreSQL du backend et les comptes de production sont exclus du préremplissage. Aucun sélecteur de base ou d’environnement, catalogue, routage dynamique ni administration multibase. PostgreSQL authentifie les utilisateurs avec leurs identifiants individuels. Ces identifiants sont aussi utilisables via le client QGIS PostgreSQL lorsque l’accès direct est autorisé. Le navigateur transmet uniquement le login et le mot de passe. Le serveur fixe la destination SQL.
 - La cible est un schéma dédié dans une base éventuellement partagée. Hôte, port, base, schéma et authentification se règlent indépendamment. Le DBA choisit l’emplacement de PostGIS et les groupes de cluster. L’installation explicite conserve le DDL v0.9.11 comme référence unique.
@@ -95,6 +96,21 @@ de Montagny pour les propositions. La direction retenue ne dispense pas de la
 validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
 n’autorise aucune refonte graphique implicite.
 
+- **Mutualisation graphique permanente, tous chantiers.** Privilégier une
+  source HTML/JS et CSS commune à l’application et au comparateur. Réutiliser
+  les composants avant d’en créer. Interdire toute duplication manuelle sans
+  justification technique documentée. Réserver les expérimentations au
+  comparateur puis intégrer les évolutions validées au socle commun. La copie
+  automatique des ressources dans les archives autonomes est autorisée.
+  Garder les primitives indépendantes du mode et les réutiliser pour les
+  futures maquettes de création et d’édition. Isoler les adaptateurs de données,
+  droits, navigation et actions. Voir le [socle partagé](webapp/README.md#socle-graphique-partagé).
+  Pour une évolution significative, valider graphiquement puis figer la
+  référence avant intervention. Comparer ensuite les mêmes témoins Montagny
+  avec cette référence indépendante. Vérifier les imports, les consommateurs,
+  l’archive et les exceptions résiduelles. Une correction mineure se contrôle
+  sur les seuls composants et témoins concernés.
+
 - **Cohérence des sections de consultation (variante B).** Toute section métier
   affichée garde son fond légèrement teinté, même si sa liste ou son suivi est
   vide. Réduire les espacements verticaux de la section vide et conserver le
@@ -140,8 +156,8 @@ n’autorise aucune refonte graphique implicite.
 - **Identité de la fiche.** Le fil d’Ariane des ascendants et la désignation
   sont sur des lignes distinctes dans toutes les interfaces, notamment PWA
   paysage. Le titre reste lisible et ne partage pas la ligne du fil d’Ariane,
-  même si les deux textes sont courts. Les alertes peuvent accompagner le
-  titre, sans réduire les cibles tactiles ni tronquer les ascendants.
+  même si les deux textes sont courts. Les états métier se placent sous le
+  titre. Préserver les cibles tactiles et la lisibilité des ascendants.
 
 - **Validation en consultation.** Dans les quatre interfaces, présenter
   `valid` exclusivement dans Informations techniques, repliée par défaut.
@@ -149,13 +165,53 @@ n’autorise aucune refonte graphique implicite.
   d’écoulement confirmé et de tracé d’un seul tenant. Omettre les champs
   inapplicables. L’en-tête conserve les statuts métier, l’archivage et l’urgence.
 
+- **Consultation · listes B2 et galeries V4, avec R1 et R2.** B2 est validée pour les
+  entrées de Désordres, Observations directes et Prestations dans les quatre
+  interfaces. Réutiliser le même composant, sa structure HTML et ses styles
+  responsives dans l’application et les maquettes, même hors profil de suivi. Les familles fournissent leurs
+  données, dates ou périodes, états, urgences et photographies. Travailler sans
+  gabarit propre à une famille ou à un témoin. Afficher date, désignation et
+  état sur une ligne si la largeur le permet. Sur deux lignes, conserver la
+  date et l’état en haut, puis la désignation si elle est renseignée. Autoriser
+  les retours naturels et garder les libellés complets d’urgence. Utiliser la
+  désignation enregistrée. Trier du plus récent au plus ancien, sous réserve
+  d’un ordre métier justifié, en conservant l’ordre canonique des observations.
+  Présenter une observation unique directement avec ses photos. Privilégier la
+  liste quand plusieurs observations existent et conserver l’accès aux albums.
+  Garder les observations d’un désordre sous ce désordre. Dans les galeries,
+  distinguer les métadonnées de prise de vue de la filiation, avec la
+  désignation et la date d’observation disponibles. Les en-têtes principaux
+  conservent la désignation comme titre, le fil d’Ariane séparé sans
+  soulignement permanent, les commandes alignées, les chevrons centrés et les
+  états sous le titre. Les règles B2 concernent exclusivement les entrées de
+  suivi. Appliquer le [contrat des composants communs](webapp/README.md#socle-graphique-partagé)
+  à toutes les familles. Faire évoluer les sources uniques `entity-graphics.js`
+  et `entity-graphics.css` de l’application et du comparateur. Éviter les
+  duplications HTML/CSS, justifier toute exception et réutiliser les primitives
+  pertinentes lors des futurs travaux de création et d’édition.
+- **Consultation 03D.** Appliquer le [socle partagé](webapp/README.md#socle-graphique-partagé)
+  aux fiches et à chaque nouvelle extraction, y compris hors profil suivi.
+  Contrôler les clés et valeurs techniques autorisées avant/après et entre
+  hôtes et revue. Tester séparément la propagation d’une modification DOM
+  et CSS dans une copie isolée puis le ZIP extrait, styles calculés compris.
+  Vérifier la référence indépendante et conserver les preuves hors Git.
+- **Qualification du suivi.** À chaque évolution de champ, famille, relation
+  ou règle photographique, contrôler les effets sur les trois panneaux. Pour
+  toute évolution structurante, obtenir la validation humaine préalable dans le
+  [comparateur](scripts/README.md#revue-des-panneaux-de-suivi-b1b2) et figer
+  la référence avant intervention. Vérifier les états interactifs affectés
+  sur les témoins Montagny pertinents, y compris dépliage, changement de mode,
+  sélection, filiation et média indisponible. Une correction mineure se
+  contrôle de façon ciblée, sans génération exhaustive systématique.
+
 - **Parité fonctionnelle Carte Desktop / PWA.** Les consultations compactes
   partagent les mêmes contenus métier, relations, historiques et galeries,
   y compris la dernière observation et les métadonnées des photographies.
   Les mêmes opérations métier accessibles aux mêmes droits et au même état
   de l’objet doivent être proposées, dont Associer sur une prestation
-  modifiable. Disposer les opérations dans l’ordre Transférer, Reclasser,
-  autres opérations métier, puis Éditer un rapport (ou PDF). Les rapports
+  modifiable. Dans le menu ⋮ commun, placer la disposition si applicable,
+  Ouvrir dans Vues, Éditer un rapport, les opérations autorisées puis
+  Supprimer… séparé. Les rapports
   restent réservés à Base et Carte Desktop. L’arbitrage prospectif réintègre
   Reclasser sur PWA pour les familles et droits compatibles, comme Transférer :
   commencer par les fiches connectées, avec les protections métier intactes.
@@ -187,6 +243,7 @@ automatique pour masquer une régression.
 - Lors d’un chantier ergonomique, régénérer uniquement les fiches affectées et préserver les captures hors sélection. Par exemple, lancer `.venv/bin/python scripts/form-snapshots/montagny.py --output audits/catalogue-formulaires --update --family desordres --mode edition --interface pwa-paysage`. Le manifeste doit conserver la provenance Git de chaque capture.
 - Pour revoir un mode à partir de captures existantes, utiliser `scripts/form-snapshots/indexer.py` avec `--catalogue --catalogue-mode consultation` (ou `creation` / `edition`). Présenter l’intégrale en priorité, avec la vue écran comme référence secondaire ou comme repli lorsqu’aucune intégrale n’est disponible.
 - Maintenir une référence par configuration dans le catalogue courant. Remplacer la capture après validation des nouvelles images, de la couverture et des liens. Conserver la dernière intégrale valide, ou la vue écran si aucune intégrale n’est disponible. En cas d’échec, garder la référence précédente avec sa date et son SHA Git. Une mise à jour ciblée préserve les références hors sélection. Si un historique est nécessaire, utiliser un dossier d’audit distinct identifié par le chantier et la révision Git.
+- Pour un cas métier connu, choisir le témoin dans la [matrice commune de Montagny](demo/data/temoins_montagny.json) et utiliser le [filtre `--situation`](scripts/README.md#témoins-montagny-par-situation) du lanceur partagé. Vérifier ses effectifs sur la reconstruction avant de produire les captures.
 - Le catalogue sert à la validation graphique humaine. Conserver intégralement ses PNG, planches, manifestes et archives dans `audits/`, hors Git. Les références de non-régression Playwright restent un jeu distinct de cas représentatifs approuvés et versionnés.
 
 

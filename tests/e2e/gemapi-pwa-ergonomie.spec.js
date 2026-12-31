@@ -214,7 +214,8 @@ test('Carte Web étroite et ordinateur conservent leurs commandes', async ({page
   await expect(page.locator('#toggle-header-more')).toBeHidden();
   await page.locator('#toggle-tools-menu').tap();
   await findDisorder(page);
-  await expect(page.locator('#map-read-detail').getByRole('button',{name:'Fiche PDF'})).toBeVisible();
+  await page.locator(".graphic-more:visible").click();
+  await expect(page.locator('#map-read-detail').getByRole('button',{name:'Éditer un rapport'})).toBeVisible();
   await page.locator('#map-read-detail [data-role=close]').tap();
   await page.setViewportSize({width:1280,height:800});
   await page.screenshot({path:info.outputPath('carte-web.png')});

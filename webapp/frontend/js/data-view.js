@@ -7,6 +7,7 @@
   const statisticsGrid = $("#family-statistics"), statisticsGlobal = $("#statistics-global");
   const statisticsPerimeter = $("#statistics-perimeter"), statisticsStatus = $("#statistics-status");
   const statisticsExclusions = $("#statistics-exclusions");
+  const statisticsNotice = $(".statistics-notice");
   const statsButton = $("#show-statistics"), viewsButton = $("#toggle-views");
   const toolsButton = $("#toggle-tools-menu"), toolsMenu = $("#tools-menu-list");
   const qgisDownload = $('[data-tool-action=qgis-download]');
@@ -62,10 +63,15 @@
         family => definitions[family].label, navigate));
     view.path.querySelector("[aria-current]")?.remove();
     if (HeritagePanel.isPatrimony(key)) {
-      view.navigation.append(view.button("Ouvrir dans Vues", () =>
+      view.operations.append(view.button("Ouvrir dans Vues", () =>
         showCounter(key,"tous",{famille:key,id},{
           valid:() => isCurrent() && !detail.getState().editing, label:item.title, error:view.error,
         }), "view-object"));
+    }
+    if (key==="prestations" && GemapiEditing.canEdit(key,item.values)) {
+      view.operations.append(view.button("Gérer les associations",async()=>{
+        if (await detail.startEditing()) EntityGraphics.focusAssociations(view.editorHost);
+      }));
     }
     let transfer;
     if (HeritageTransfer.available(GemapiEditing,key)) {
@@ -126,7 +132,7 @@
           relationGroups.set(groupKey,group);
         }
         const entry = EntityFormView.readRelation(block,relationGroups.get(groupKey),row,
-          () => navigate(row.famille,row.id),identifier=>json(definitions.prestations.fiche+identifier));
+          () => navigate(row.famille,row.id),navigate);
         entry.classList.add("base-relation");
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
@@ -141,7 +147,7 @@
         const button = view.button("Afficher la suite",async () => {
           button.disabled = true;
           try {
-            const next = await json(`/api/consultation/${key}/${id}/relations?offset=${page.suite}`);
+            const next = await json(`/api/consultation/${key}/${id}/relations?chronologie=true&offset=${page.suite}`);
             if (isCurrent()) { button.remove(); append(next); }
           } catch (e) {
             if (isCurrent()) {
@@ -154,6 +160,10 @@
       }
     }
     append(item.links);
+    if (item.followupState?.limit) {
+      const jobs=view.children.querySelector(".read-links[data-limit]");
+      if (jobs) EntityGraphics.jobProgress(jobs,Number(item.followupState.limit));
+    }
     if (key === "digues") {
       const load = view.button("Calculer le bilan", async () => {
         load.disabled = true;
@@ -180,14 +190,14 @@
       view.operations.append(load);
     }
     if (DisorderReports.reportContext(key, id, item.title)) {
-      const button = view.button(key === "desordres" ? "Fiche PDF" : "Éditer un rapport", () => {
+      const button = view.button("Éditer un rapport", () => {
         if (isCurrent() && !detail.getState().creatingChild) {
           const {family,target} = DisorderReports.reportContext(key,id,item.title);
           prestationReports.open(family,target,button);
         }
       });
       button.dataset.report="";
-      view.operations.append(button);
+      view.operations.insertBefore(button,view.operations.querySelector("button:not(#view-object)"));
     }
   }
   let reopenNavigator = false;
@@ -203,6 +213,7 @@
     if (restorePanel) navigation.open("heritage");
     statistics.hidden = mode !== "statistics"; detailPanel.hidden = mode !== "detail";
     builder.setOpen(mode === "views");
+    effect.hidden=all.hidden=mode!=="statistics";
     if (mode === "statistics" && statisticsDirty) void refreshStatistics();
     viewsButton.setAttribute("aria-expanded",String(mode === "views"));
     statsButton.setAttribute("aria-expanded",String(mode === "statistics"));
@@ -238,7 +249,7 @@
     showZoom:false,
     onDataChange:() => { if (selected) heritage.focusResource(selected.key,selected.id); },
     fetchJson:json,
-    onScopeChange:(selection,{origin}) => { if (origin !== "remote") scopeSync?.publish(selection); },
+    onScopeChange:scopeChanged,
     onSelection:s => detail.open(s.resource,s.item.id),
   });
   async function checkQgisDownload() {
@@ -261,7 +272,8 @@
   const navigation = TopNavigation.createController({entries:{
     heritage:{canOpen:() => central !== "views",panel:heritage.panel,toggleButton:heritage.toggleButton,closeButton:heritage.closeButton,setOpen:heritage.setOpen},
     tools:{toggleButton:toolsButton,setOpen:open => { toolsMenu.hidden = !open; toolsButton.setAttribute("aria-expanded",String(open)); AppHeaderController.positionMenus(); if (open && qgisDownload) void checkQgisDownload(); }},
-  },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);}});
+  },onChange:(state,mode) => {main.dataset.layout=mode; main.classList.toggle("heritage-open",state.heritage);
+    if (account && statsCatalog) scopeHeader(Object.keys(heritage.getSelection().excluded).length>0);}});
   new ResizeObserver(() => navigation.setLayout(workspace.clientWidth,innerHeight)).observe(workspace);
   const prestationReports = window.PrestationReports?.mount({host:$("main"),
     button:$('[data-tool-action=prestation-report]'),getContext:() => account?.context,request,
@@ -320,40 +332,121 @@
     if (selected) interruptedSelection = {context:event.detail, key:selected.key, id:selected.id};
     if (statisticsScope) interruptedStatistics = {context:event.detail, scope:statisticsScope, label:statisticsScopeLabel};
   });
-  function setStatisticsScope(value, label = "") {
-    ++statsGeneration;
-    statisticsScope = value; statisticsScopeLabel = label; statisticsSources = null;
-    $("#statistics-partial").hidden = !value;
-    statisticsPerimeter.textContent = value ? label || "Patrimoine sélectionné" : "Ensemble du territoire";
-    statisticsGlobal.hidden = !value;
-    statisticsGrid.replaceChildren();
-    void refreshStatistics();
+  const effect=$("#statistics-effect"), all=$("#statistics-all"), include=$("#statistics-include");
+  const undo=$("#statistics-undo"), clear=$("#statistics-reset");
+  let reference, timer, previousScope, focusMetric;
+
+  function snapshot(selection=heritage.getSelection()) {
+    return {selection,target:statisticsScope,label:statisticsScopeLabel};
   }
-  async function refreshStatistics() {
-    const identity=account;
-    if (!identity || !statsCatalog) return;
-    if (central !== "statistics") {
-      statisticsDirty = true;
+  function scopeChanged(selection,{origin,previous}) {
+    if (origin!=="remote") scopeSync?.publish(selection);
+    if (origin==="user") previousScope=snapshot(previous);
+    else if (origin!=="command") previousScope=null;
+    invalidateStatistics(false);
+  }
+  function applyScope(selection,target=statisticsScope,label=statisticsScopeLabel,restore=false) {
+    const saved=snapshot();
+    if (!heritage.applySelection(selection,{origin:"command"})) {
+      statisticsStatus.textContent="Sélection refusée. Limite de 5 000 objets par famille.";
       return;
     }
+    previousScope=restore ? null : saved;
+    if (target!==statisticsScope) setStatisticsScope(target,label,false);
+    undo.disabled=!previousScope;
+  }
+  all.onclick=()=>applyScope(heritage.describeScope().included ? heritage.allExcluded() : {excluded:{}});
+  include.onclick=()=>applyScope({excluded:{}});
+  clear.onclick=()=>applyScope({excluded:{}},null,"");
+  undo.onclick=()=>{
+    if (previousScope) applyScope(previousScope.selection,previousScope.target,previousScope.label,true);
+  };
+  function setStatisticsScope(value,label="",remember=true) {
+    if (remember) previousScope=snapshot();
+    statisticsScope=value; statisticsScopeLabel=label; statisticsSources=null;
+    invalidateStatistics(true);
+  }
+  function scopeHeader(filtered) {
+    const target=!!statisticsScope;
+    const {included,total}=heritage.describeScope();
+    statisticsPerimeter.textContent=target ? statisticsScopeLabel || "Patrimoine sélectionné"
+      : filtered ? "Sélection patrimoniale" : "Ensemble du territoire";
+    statisticsGlobal.hidden=!target;
+    statisticsGlobal.title=filtered ? "Revenir à la sélection partagée sans modifier les cases" : "Revenir au territoire entier";
+    $("#statistics-partial").hidden=!target && !filtered;
+    $("#statistics-partial").textContent=target && filtered ? "Sélection patrimoniale appliquée" : "Résultats partiels";
+    all.textContent=included ? "Tout exclure" : "Tout inclure";
+    all.disabled=!total;
+    include.hidden=!filtered || (!included && navigation.getState().heritage);
+    statisticsNotice.hidden=!filtered;
+    clear.disabled=!filtered && !target;
+    undo.disabled=!previousScope;
+    effect.querySelector("summary").textContent=target ? "Effet sur la cible" : "Effet de la sélection";
+  }
+  function invalidateStatistics(dataChanged=true) {
+    if (dataChanged) reference=null;
+    clearTimeout(timer);
+    ++statsGeneration;
+    statisticsDirty=true;
+    focusMetric=document.activeElement?.dataset.metric || focusMetric;
+    statisticsGrid.replaceChildren();
+    effect.querySelector("div").textContent="Calcul en cours…";
+    statisticsExclusions.textContent="";
+    if (!account || !statsCatalog) return;
+    scopeHeader(Object.keys(heritage.getSelection().excluded).length>0);
+    statisticsStatus.textContent="Calcul des statistiques…";
+    if (central==="statistics") timer=setTimeout(refreshStatistics,130);
+  }
+  function displayEffect(full,data,filtered) {
+    const rows=DataStatistics.compare(full,data);
+    DataStatistics.effectTable(effect.querySelector("div"),rows,!!statisticsScope,!!full);
+    const {names,targetExcluded,remaining,total,included}=heritage.describeScope(statisticsScope);
+    const notices=[];
+    if (filtered) {
+      if (targetExcluded) notices.push(remaining ? "Cible exclue, des descendants restent inclus."
+        : "Branche cible entièrement exclue. Réincluez-la dans Patrimoine ou retirez la cible.");
+      notices.push("Hors sélection · "+(names.slice(0,3).join(", ") || "voir Patrimoine")+
+        (names.length>3 ? " et "+(names.length-3)+" autres dans Patrimoine" : "")+".");
+      if (total && !included && !statisticsScope)
+        notices.push("Les repères territoriaux et le référentiel hydrographique général restent visibles.");
+      const follow=rows.slice(3);
+      if (!full || follow.some(r=>r.delta==null)) notices.push("Comparaison indisponible.");
+      else notices.push(follow.filter(r=>r.delta).map(r=>r.change+" "+r.label.toLocaleLowerCase("fr").replace(/s(?= photo|$)/,s=>Math.abs(r.delta)===1?"":s)).join(" · ") || "Effectifs de suivi inchangés");
+    }
+    statisticsExclusions.textContent=notices.join(" ");
+  }
+  async function refreshStatistics() {
+    clearTimeout(timer);
+    const identity=account;
+    if (!identity || !statsCatalog) return;
+    if (central!=="statistics") { statisticsDirty=true; return; }
     const generation=++statsGeneration;
-    const activeScope = statisticsScope;
-    statisticsDirty = false;
+    const activeScope=statisticsScope;
+    const {excluded}=heritage.getSelection();
+    const filtered=Object.keys(excluded).length>0;
+    scopeHeader(filtered);
+    statisticsDirty=false;
     statisticsGrid.setAttribute("aria-busy","true");
-    statisticsStatus.textContent = "Calcul des statistiques…";
+    statisticsStatus.textContent="Calcul des statistiques…";
     try {
-      statisticsExclusions.textContent = "Les réglages de Carte et les filtres de Vues sont indépendants de ces résultats.";
-      const data = await readStatistics(activeScope);
-      if (identity !== account || generation !== statsGeneration) return;
-      statisticsScopeLabel = data.patrimoine?.libelle || statisticsScopeLabel;
-      statisticsPerimeter.textContent = activeScope ? statisticsScopeLabel || "Patrimoine sélectionné" : "Ensemble du territoire";
+      // La promesse en cours est aussi réutilisée lors de changements rapides.
+      const current=reference ||= readStatistics(activeScope).catch(error=>{
+        if (reference===current) reference=null;
+        throw error;
+      });
+      const [data,full]=await Promise.all([filtered ? readStatistics(activeScope,excluded) : current,
+        current.catch(()=>null)]);
+      if (identity!==account || generation!==statsGeneration) return;
+      statisticsScopeLabel=data.patrimoine?.libelle || statisticsScopeLabel;
+      scopeHeader(filtered);
+      displayEffect(full,data,filtered);
       statisticsSources = new Set([...Object.keys(data.effectifs), "types_prestations", "statuts_prestations",
         "categories_desordre", "types_desordre", "urgences"]);
       if (!activeScope) {
         for (const key of ["communes", "contour_administratif", "bassin_hydrographique"])
           statisticsSources.add(key);
       } else statisticsSources.add(activeScope.famille);
-      renderStatistics(statsCatalog,data,activeScope);
+      renderStatistics(statsCatalog,data,activeScope,excluded,generation);
       statisticsStatus.textContent = "";
     } catch(e) {
       if (identity===account && generation===statsGeneration) {
@@ -361,6 +454,7 @@
         if (e.name !== "AbortError") {
           statisticsGrid.replaceChildren();
           statisticsStatus.textContent = e.message;
+          effect.querySelector("div").textContent="Comparaison indisponible.";
         }
       }
     } finally {
@@ -374,7 +468,8 @@
     scopeSync?.close(); scopeSync = null;
     statisticsDirty=false;statsCatalog=null;++statsGeneration;
     account=null; preferenceKey=null; BaseAccess.reset(null); selected=remoteSelection=null;
-    setStatisticsScope(null);
+    previousScope=null; setStatisticsScope(null,"",false); focusMetric=null;
+    effect.open=false;
     statisticsStatus.textContent = ""; statisticsExclusions.textContent = "";
     statisticsGrid.setAttribute("aria-busy","false");
     if (qgisDownload) {
@@ -440,13 +535,15 @@
     else bus?.publish("request-selection",null);
     if (identity !== account) return;
     interruptedSelection = null;
-    if (resumeStatistics) setStatisticsScope(resumeStatistics.scope, resumeStatistics.label);
+    if (resumeStatistics) setStatisticsScope(resumeStatistics.scope, resumeStatistics.label,false);
+    await heritage.load();
+    if (identity!==account) return;
     statsCatalog=catalog;await refreshStatistics();
     if (identity===account) window.GemapiChanges?.ready(identity.context);
   }
-  function readStatistics(patrimoine) {
+  function readStatistics(patrimoine,heritage_exclusions={}) {
     return json("/api/base/statistiques", {method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({patrimoine})});
+      body:JSON.stringify({patrimoine,heritage_exclusions})});
   }
   async function showSummary(view,item,isCurrent) {
     const target = {famille:item.resource, id:item.id};
@@ -490,11 +587,11 @@
       if (isCurrent()) note.textContent = "Synthèse indisponible. " + error.message;
     }
   }
-  async function showCounter(root, archive, activeScope, fromDetail) {
+  async function showCounter(root, archive, activeScope, fromDetail, exclusions={}, generation) {
     const identity = account;
     const isCurrent = () => identity === account && (fromDetail ? fromDetail.valid() :
-      activeScope === statisticsScope && central === "statistics");
-    const prepared = await builder.prepareStatisticsView({root, archive, patrimoine:activeScope,
+      generation===statsGeneration && activeScope === statisticsScope && central === "statistics");
+    const prepared = await builder.prepareStatisticsView({root, archive, patrimoine:activeScope, exclusions,
       patrimoineLabel:fromDetail?.label || statisticsScopeLabel}, isCurrent);
     if (!isCurrent()) return;
     if (!prepared) {
@@ -505,12 +602,13 @@
     setMode("views");
     $("#data-view-result-title").focus();
   }
-  function renderStatistics(catalog,data,activeScope) {
+  function renderStatistics(catalog,data,activeScope,excluded,generation) {
     $("#base-summary-crs").textContent=data.crs.label; $("#base-summary").hidden=false;
-    const focusMetric = document.activeElement?.dataset.metric;
-    DataStatistics.render(statisticsGrid,catalog,data,(root,archive) => void showCounter(root,archive,activeScope),document);
+
+    DataStatistics.render(statisticsGrid,catalog,data,(root,archive) => void showCounter(root,archive,activeScope,null,excluded,generation),document);
     if (focusMetric)
       statisticsGrid.querySelector(`button[data-metric="${CSS.escape(focusMetric)}"]`)?.focus();
+    focusMetric=null;
   }
   function invalidateFamilies(families, {detailChanged=true}={}) {
     if (!statsCatalog || !families?.length) return;
@@ -520,9 +618,13 @@
     if (families.some(key => statisticsSources?.has(key) ??
         (statsCatalog.roots.some(root => root.id === key) ||
         (!statisticsScope && ["communes","contour_administratif","bassin_hydrographique"].includes(key)))))
-      void refreshStatistics();
-    if (families.some(key => statsCatalog.dependances_arbre.includes(key)))
-      void heritage.invalidate();
+      invalidateStatistics();
+    if (families.some(key => statsCatalog.dependances_arbre.includes(key))) {
+        previousScope=null;
+        undo.disabled=true;
+        const identity=account;
+        void heritage.invalidate().then(()=>identity===account && heritage.load());
+      }
     if (detailChanged) {
       const identity = account;
       void detail.invalidate(families).catch(error => {

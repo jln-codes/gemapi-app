@@ -169,6 +169,34 @@ un jeu distinct de cas représentatifs approuvés pour la non-régression.
 La bascule RELEASE-02 appartient au kit historique 800. Le constructeur PostgreSQL 911 installe une base neuve.
 
 
+### Témoins Montagny par situation
+
+La [matrice commune](../demo/data/temoins_montagny.json) décrit les témoins
+par famille et UUID, les situations qu’ils couvrent et les effectifs
+vérifiés après reconstruction. Le catalogue et le comparateur utilisent
+le même lanceur. Chaque situation remplace le choix de témoin uniquement
+pour la configuration ciblée, en conservant les témoins par défaut ailleurs.
+
+```sh
+.venv/bin/python scripts/form-snapshots/montagny.py --situation historique-long \
+  --mode consultation --interface carte --output audits/historique-montagny
+
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --situation suivi-mixte \
+  --mode edition --interface carte --output audits/edition-berge
+
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --situation historique-long \
+  --mode creation --family observations --interface carte --output audits/creation-visite
+```
+
+Le mode est `consultation` par défaut avec `--situation`. En création,
+`--family` indique l’objet à créer et le témoin désigne son parent.
+Le formulaire doit autoriser le rattachement dans l’interface choisie.
+En consultation et édition, `--family` peut préciser la famille du témoin.
+`--witness UUID` et `--family` restent utilisables pour viser un autre objet
+dans les deux outils. Utiliser un dossier distinct pour comparer deux objets
+dans une même configuration du catalogue, ou `--update` pour remplacer la
+capture concernée. Toute actualisation conserve les configurations hors sélection.
+
 ## Comparaison des consultations
 
 Sur la démonstration jetable, `--mode consultation` conserve les UUID du
@@ -286,8 +314,9 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
 3. La fiche de revue trace les déplacements et retraits de commandes.
    « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
    le patrimoine ou le suivi concerné. Les actions terrain rapides restent
-   en pied. Ordonner Transférer, Reclasser puis les autres opérations et
-   les rapports réservés au Desktop. La commande Reclasser en PWA est une
+   en pied. Dans le menu ⋮ de consultation, ordonner la disposition,
+   Ouvrir dans Vues, Éditer un rapport (Desktop), les opérations métier
+   puis la suppression distincte, selon les capacités. La commande Reclasser en PWA est une
    proposition explicitement tracée dans la fiche de revue, issue de la
    capacité de reclassement réellement extraite et de la fiche modifiable.
    Elle ne correspond pas encore à une mutation terrain disponible.
@@ -345,6 +374,90 @@ Le comparateur présente des **propositions**. Le [catalogue](#catalogue-graphiq
 présente des captures de **l'application existante**. Ces deux productions de
 revue restent dans `audits/`. Les références graphiques Playwright constituent
 le jeu représentatif approuvé et versionné pour la **non-régression**.
+
+#### Revue des panneaux de suivi B1/B2
+
+Utiliser `--comparator --followup` avec une ou plusieurs options `--situation`
+de la [matrice Montagny](../demo/data/temoins_montagny.json). Un seul lancement
+reconstruit et vérifie la démonstration jetable, puis extrait les mêmes UUID
+dans Base, Carte, PWA portrait et PWA paysage. La désignation brute provient
+de `champs.designation` dans le service de consultation, y compris si le
+libellé de navigation a été complété par l’API. La même fiche alimente B1
+(désignation, puis date ou période) et B2 (date ou période, puis désignation
+si elle existe). B2 est la référence validée et le choix affiché par défaut.
+B1 reste disponible pour la comparaison. Les en-têtes principaux utilisent
+la désignation comme titre et les alignements R2 dans les deux vues.
+
+Pour les prochaines maquettes, réutiliser `followupEntry` et ses styles
+responsives. Le composant reçoit l’identité de l’objet et les propriétés
+extraites, puis compose date, désignation et états selon la largeur
+disponible. Les en-têtes restent dans le compositeur des fiches. Présenter
+directement l’observation unique et ses photos. Ouvrir les historiques
+multiples en liste avec accès à la galerie V4. Utiliser `photoGallery` et `photoFiliation` pour
+afficher les liens métier et la date d’observation indépendamment des
+métadonnées de prise de vue. [Source DOM](../webapp/frontend/js/entity-graphics.js) ·
+[CSS commun](../webapp/frontend/css/entity-graphics.css) ·
+[Adaptateur de revue](form-snapshots/comparator/followup.js)
+
+La composition 03D, dont les listes B2, vaut aussi hors `--followup`.
+Le comparateur remonte la structure effectivement consultable et utilise
+`entity-graphics.js` et `entity-graphics.css` embarqués par `packageBundle`.
+Les anciennes extractions et variantes gardent leur présentation indépendante.
+Vérifier sur chaque témoin les informations techniques, relations, commandes,
+modes, changements de propriétaire et dispositions paysage, en distinguant
+capture applicative et simulation. Vérifier la propagation DOM puis CSS
+dans la copie isolée avec `GEMAPI_GRAPHICS_CHECK=1 node --test tests/comparator.test.cjs`.
+Une mise à jour du rendu seul ne remplace jamais les PNG réels.
+Le profil dédié permet de comparer B1 et B2. Le cadre A/B/C reste disponible.
+Pour un ajustement approuvé, modifier une seule fois la source dans
+`webapp/frontend`. La fonction `packageBundle` copie automatiquement ces deux
+ressources dans le dossier autonome et le ZIP. Vérifier les imports et la
+propagation d’un changement isolé avec `node --test tests/comparator.test.cjs`.
+Les adaptations spécifiques à une proposition restent dans le comparateur
+jusqu’à validation. [Répartition des responsabilités](../webapp/README.md#socle-graphique-partagé).
+
+```sh
+revue=audits/suivi-montagny-candidat
+.venv/bin/python scripts/form-snapshots/montagny.py --comparator --followup \
+  --output "$revue" --basemap-url http://127.0.0.1:8788 \
+  --situation observation-unique-sans-photo --situation observation-unique-avec-album \
+  --situation historique-long --situation suivi-mixte --situation listes-longues \
+  --situation prestation-multi-rattachements --situation prestation-sans-designation
+xdg-open "$revue/index.html"
+GEMAPI_FOLLOWUP_CHECK="$revue" node --test tests/comparator.test.cjs
+```
+
+Pour une seule fiche, limiter la commande à `--situation historique-long`
+et éventuellement `--interface pwa-portrait`. Ajouter `--update` sur un dossier
+candidat existant. Pour le style seul, réutiliser ses données avec
+`node scripts/form-snapshots/comparator.cjs --render-only --output "$revue"`.
+Garder les références validées figées dans un dossier distinct avant modification.
+Pour la revue V4, ajouter à la commande des sept situations ci-dessus les options suivantes.
+
+```sh
+  --followup-states \
+  --situation observation-sans-designation-avec-photo \
+  --followup-witness observations:5d0eebc5-25f2-500d-ab1d-e29985b0c480
+```
+
+Le dernier UUID est celui de l’observation directe à plusieurs photos liée au
+témoin de suivi mixte. L’option répétable `--followup-witness famille:UUID`
+complète la matrice pour examiner une fiche liée. `--followup-states` ajoute
+les captures applicatives pertinentes au même ZIP pour chaque fiche sélectionnée.
+La fiche initiale, l’observation dépliée, la galerie et le changement de photo
+restent accessibles depuis la barre du comparateur. Les identifiants des
+photos et propriétaires ainsi que les fichiers manquants figurent dans
+`states` de chaque cellule de `data.js`. Sans cette option, `--references`
+permet de reprendre une capture du catalogue de même UUID et interface.
+Le rendu seul conserve les captures. Pour les actualiser après une modification
+applicative, relancer la sélection concernée avec `--update --followup-states`.
+
+`GEMAPI_FOLLOWUP_CHECK` attend les sept situations initiales dans les quatre
+interfaces et contrôle aussi les fiches supplémentaires de cette revue.
+`GEMAPI_GRAPHICS_CHECK=1 node --test tests/comparator.test.cjs` suffit pour
+vérifier dans Chromium qu’une modification isolée de la légende commune
+se propage au rendu avec les styles des hôtes et à l’archive extraite.
+Les tests ne réécrivent aucune référence.
 
 ## Qualification des rapports de prestations
 

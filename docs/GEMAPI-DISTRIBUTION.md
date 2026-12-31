@@ -16,9 +16,23 @@ Ouvrir l’adresse indiquée à la fin de l’installation. Depuis le répertoir
 2. Depuis le nouveau kit, exécuter `bash scripts/install-demo.sh --update-kit /chemin/de/linstallation`.
 3. Revenir dans le répertoire de l’installation et exécuter `bash scripts/install-demo.sh`.
 
-Le remplacement préserve le fichier opérateur, les données, les volumes, les comptes et les identifiants. Il vérifie la compatibilité des fichiers SQL et du jeu de référence. En cas d’interruption du remplacement, relancer la même commande depuis le même kit. Pour revenir à une révision compatible, utiliser son archive avec la même procédure.
+Le remplacement préserve le fichier opérateur, les données et UUID PostgreSQL, les volumes, les comptes, les médias et la génération terrain. Les deux kits doivent déclarer le même modèle SQL et présenter les mêmes empreintes des fichiers qui le définissent. Le plan photographique distribué et ses originaux doivent aussi correspondre, car l’installateur vérifie les copies de référence dans le volume existant. Les données SQL de démonstration et leur importeur peuvent évoluer. Le remplacement copie ces sources et ne lance aucun import.
 
-`bash scripts/install-demo.sh --reset-demo` restaure le jeu de référence après confirmation et efface les données et médias ajoutés. [Guide complet](https://github.com/jln-codes/gemapi-app/blob/main/docs/GEMAPI-DEPLOY.md)
+Vérifier le SHA-256 de chaque archive avant extraction. Chaque manifeste est contrôlé avec l’inventaire et les empreintes des fichiers distribués, puis les images sont vérifiées par digest et révision OCI. L’installateur refuse d’écraser un fichier distribué modifié localement. Le journal de remplacement réserve l’installation. En cas d’interruption, relancer la même commande avec le même kit source, depuis une copie intacte du nouvel installateur.
+
+### Retour applicatif
+
+Conserver l’archive précédente compatible et une copie extraite du nouveau kit. Pour revenir à un kit historique dont l’installateur ne connaît pas la mise à jour des références Montagny, utiliser le nouvel installateur avec une source explicite. Depuis une copie extraite du nouvel installateur, distincte de l’installation et du kit historique
+
+```bash
+bash scripts/install-demo.sh --update-kit /chemin/de/linstallation --kit-source /chemin/du/kit-precedent
+cd /chemin/de/linstallation
+bash scripts/install-demo.sh
+```
+
+Le kit appliqué, y compris ses scripts, redevient celui de la révision précédente. Vérifier la révision et les digests en cours d’exécution, la connexion, Carte, Base et les médias. Le retour applicatif conserve les modifications utilisateur encore compatibles avec le modèle commun. La restauration d’une sauvegarde SQL ou média relève d’une opération séparée.
+
+`bash scripts/install-demo.sh --reset-demo` recharge, après confirmation, le jeu de référence du **kit alors installé**. Il efface les données et médias ajoutés et renouvelle la génération terrain. Sauvegarder la base et les médias avant cette opération distincte. Un retour applicatif ultérieur ne revient pas sur les effets d’un reset. [Guide complet](https://github.com/jln-codes/gemapi-app/blob/main/docs/GEMAPI-DEPLOY.md)
 
 ## Installer Montagny 911
 

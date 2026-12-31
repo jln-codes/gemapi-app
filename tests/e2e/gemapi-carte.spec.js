@@ -188,6 +188,7 @@ test("filtre communal, tronçons, aménagements et archives depuis Carte", async
   await page.locator('[data-object-resource="ah"]').first().click();
   await expect(page.locator("#map-read-detail")).toContainText("Aménagement hydraulique");
   await expect(page.locator(".map-read-relation").first()).toBeVisible();
+  await page.locator(".graphic-more:visible").click();
   await expect(page.locator("#map-read-detail").getByRole("button",{name:"Éditer un rapport"})).toBeVisible();
   await page.locator("#map-read-detail [data-role=close]").click();
   if (!await form.isVisible()) await page.locator("#toggle-map-search").click();

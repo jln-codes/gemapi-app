@@ -27,6 +27,8 @@ const SHELL_URLS = [
   "/static/css/login.css",
   "/static/js/login.js",
   "/static/css/entity-forms.css",
+  "/static/css/entity-graphics.css",
+  "/static/js/entity-graphics.js",
   "/static/css/modal.css",
   "/static/css/map-disorder-legend.css",
   "/static/css/business-session.css",

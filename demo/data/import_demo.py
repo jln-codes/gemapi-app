@@ -1,6 +1,7 @@
 """Reconstruire la démo fictive dans une base locale vide, en une transaction."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,8 @@ FILES = {
     "15_prestations.sql": "c1f9e1077490efd1638b2d3ada047ab2a98912f3a727c9370899fb6338617159",
     "16_suivi.sql": "8683f49f6f916f104c56681366ce15f92a8337fe10442de9899d0fe137229f34",
 }
+ENRICHMENT = DIRECTORY / "montagny-02.json"
+ENRICHMENT_SHA256 = "c3bfb8dde018f91439e6803f7e16cb7804620b1d28870b1becb22a379a5df703"
 
 
 def demo(database, schema, *, installation_marker=None):
@@ -73,6 +76,37 @@ END $medias$;
 """, schema)
 
 
+def enrichment_sql(schema):
+    source = ENRICHMENT.read_bytes()
+    if hashlib.sha256(source).hexdigest() != ENRICHMENT_SHA256:
+        raise ValueError("Enrichissement commun de Montagny altéré")
+    data = json.loads(source)
+    target = identifier(schema)
+    statements = []
+    for row in data["renommages"]:
+        statements.append(
+            f"UPDATE {target}.parties_physiques SET designation={literal(row['nouvelle'])}"
+            f" WHERE id={literal(row['id'])} AND type_partie_id={literal(row['type_partie_id'])}"
+            f" AND designation={literal(row['ancienne'])};"
+        )
+    for table in ("desordres", "observations"):
+        for row in data[table]:
+            columns = ", ".join(identifier(key) for key in row)
+            values = ", ".join(str(bool(value)).upper() if key == "valid" else
+                               str(value) if type(value) is int else
+                               "NULL" if value is None else literal(value)
+                               for key, value in row.items())
+            statements.append(f"INSERT INTO {target}.{table} ({columns}) VALUES ({values});")
+    for row in data["sans_designation"]:
+        if row["famille"] not in {"observations", "prestations"}:
+            raise ValueError("Famille inattendue pour le témoin sans désignation")
+        statements.append(
+            f"UPDATE {target}.{identifier(row['famille'])} SET designation=NULL"
+            f" WHERE id={literal(row['id'])} AND designation={literal(row['ancienne'])};"
+        )
+    return "\n".join(statements)
+
+
 def dataset(schema):
     """Restaurer exclusivement les exports PostgreSQL attestés dans la transaction de maintenance."""
     statements = []
@@ -102,7 +136,7 @@ BEGIN
     END LOOP;
 END $restauration$;
 """
-    return "\n".join([triggers(False), *statements,
+    return "\n".join([triggers(False), *statements, enrichment_sql(schema),
                       "SET CONSTRAINTS ALL IMMEDIATE;", triggers(True)])
 
 

@@ -29,3 +29,31 @@ La bibliothèque photographique est celle de [GEMAPI-QGIS 0.9.61, commit 4dcd4c3
 La reprise fictive vers PostgreSQL 908 ajoute `mode_geometrique=PROPRE` aux 100 prestations du lot 15. Le témoin de référence 907 vérifie toutes les valeurs et géométries conservées, y compris les onze liens. PostgreSQL 910 transpose les seules lignes de tronçons depuis la source 923 qualifiée. Les cinq tronçons de Montagny avaient deux dates NULL ; leurs neuf attributs restants sont identiques, comme leurs bornes, géométries dérivées et rattachements. Les autres lots sont conservés, avec leurs dates civiles et références photographiques conformes aux contraintes de domaine.
 
 PostgreSQL 911 reprend exclusivement les emprises des racines `systemes` et `ah` depuis la transmission commune [GEMAPI-QGIS 924, extensions 0.9.64](https://github.com/jln-codes/gemapi-qgis/tree/e4ce6cd685514289c985adb7bd5cf4449c2f4c88) (CSV `emprises-gemapi.csv`, SHA-256 `b9fd93824aa12a9f64ab9da947cc6a1570ac8596e74edae9f1bd61f2a54fc6f0`). Les neuf identités concordent, les sept MultiPolygon WKB EPSG:2154 sont identiques et les deux NULL sont conservés. Les autres attributs et lots, associations, géométries et références photographiques de Montagny sont conservés. Les emprises AH renseignées correspondent au peuplement initial par union des zones de stockage de référence, sans lien automatique.
+
+
+## GEMAPI-DEMO-MONTAGNY-02
+
+Le [complément commun](montagny-02.json) ajoute un désordre actif sans
+observation et cinq visites à une érosion existante. Les identifiants ajoutés
+sont des UUIDv5, calculés dans le namespace URL avec le préfixe
+`https://github.com/jln-codes/gemapi-qgis/demo/montagny-02/` et une clé de
+scénario stable. Le fichier fixe les identifiants résultants, les parents et
+les dates. Il recense huit corrections de désignation. Les lots SQL de
+transcription historique restent inchangés. Le chargeur applique ce complément
+dans la même transaction sur une base neuve.
+
+Les 36 originaux, 123 copies et 20 absences intentionnelles du scénario PDF
+sont conservés. Le jeu SQLite complet expose les mêmes données métier,
+identités et historiques. Son manifeste de copies omet les 20 chemins
+intentionnellement absents que PostgreSQL déclare avec une valeur JSON nulle.
+
+
+Pour la recette des fiches sans titre, les désignations suivantes sont
+remplacées par `NULL` dans les données fictives. Les dates, identités,
+géométries, liens et clés de médias restent identiques.
+
+| Famille | UUID | Ancienne désignation |
+|---|---|---|
+| Prestation | `a8d7b24f-3507-59f6-ab46-cd18c23647b2` | Étude des habitats de la zone humide — rive gauche |
+| Observation avec photo | `da1449a0-5d93-541e-bed9-65321f37ebfd` | Érosion constatée |
+| Observation sans photo | `9b43b2ec-2129-5980-8dd3-5935cbeb5acd` | Retrait des eaux |
