@@ -81,7 +81,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
     const fields = record.champs;
     if (!Object.hasOwn(fields,"designation")) throw Error("Désignation brute indisponible : "+record.id);
     followup[family+":"+record.id] = {
-      designation:fields.designation,
+      designation:fields.designation,contexte:fields.contexte,
       from:fields.date_observation ?? fields.date_debut ?? null,
       to:fields.date_fin ?? null,
       urgency:fields.urgence ?? fields.urgence_recente ?? null,
@@ -124,9 +124,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
       if (!src) notes.push("Aperçu photographique indisponible : "+row.id);
     }
     return {id:row.id, label:(row.champs || row).designation ?? null, src,
-      owner:row.observation_id ? {family:"observations",id:row.observation_id,label:row.observation,disorder:row.desordre,
-        ...(mode==="consultation" ? {disorderId:row.desordre_id,date:row.date_observation} : {})}
-        : row.prestation_id ? {family:"prestations",id:row.prestation_id,label:row.prestation,date:row.date_fin_prestation} : null,
+      owner:EntityGraphics.photoOwner(row) || null,
       date:row.champs?.date_photo ?? row.date_photo ?? null,
       commentaire:row.champs?.commentaire ?? row.commentaire ?? null};
   }
@@ -136,11 +134,15 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
   const attributes = ["class","id","for","name","aria-label","aria-pressed","aria-expanded","role","title","data-section",
     "data-command-role","data-action-zone","data-entity-port","data-gallery-for","data-spatial-read","datetime","type","placeholder",
     "required","disabled","readonly","multiple","min","max","step","rows","colspan","rowspan","data-photo-index","data-entity-form"];
-  if (mode==="consultation") attributes.push("data-identity","data-association","data-observation-id");
+  if (mode==="consultation") attributes.push("data-identity","data-association","data-observation-id","data-field",
+    "data-validation-field","data-layout","data-followup","data-destination","data-role","data-presentation",
+    "data-photo-count","data-mode","data-entity-view","data-active-photo","data-owner","data-limit");
   function visit(el) {
     if (el.nodeType===3) return el.textContent || null;
     if (el.nodeType!==1 || ignoredTags.has(el.localName) || el.matches("input[type=hidden],input[type=password]")) return null;
-    const alternate = el.matches(".base-followup__carousel") && el.querySelector(".base-followup__slide:not([hidden])");
+    if (el.matches(".job-progress")) return null;
+    const alternate = el.matches(".graphic-more,.graphic-menu,.graphic-layout,.read-links > [data-identity],.followup-gallery") ||
+      el.matches(".base-followup__carousel") && el.querySelector(".base-followup__slide:not([hidden])");
     if (!alternate && !el.matches(".entity-relation-row > small") && (el.hidden || getComputedStyle(el).display==="none")) return null;
     // Les albums sont reconstruits depuis leurs enregistrements complets.
     // Ne pas importer les commandes transitoires de la première diapositive.
@@ -167,7 +169,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
       if (el.selected) attr.selected = "";
     }
     if (el.disabled) attr.disabled = "";
-    if (alternate && el.hidden) attr.hidden = "";
+    if (alternate && el.hidden && !el.matches("[data-identity]")) attr.hidden = "";
     if (["button","a"].includes(tag)) {
       const label = (el.getAttribute("aria-label")||el.textContent).replace(/\s+/g," ").trim();
       const zone = el.closest("[data-action-zone]")?.dataset.actionZone ?? null;
@@ -216,7 +218,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
         const {date_observation,urgence,commentaire,suite_apporter} = observation.champs;
         const photos = [];
         for (const media of observation.photos || [])
-          photos.push({...await photo(media),owner:{family:"observations",id:row.id,label:observation.libelle}});
+          photos.push({...await photo(media),owner:{family:"observations",id:row.id,label:observation.champs.designation,date:date_observation}});
         readings.history.push({id:row.id,label:observation.libelle,date:date_observation,urgence,commentaire,suite:suite_apporter,photos});
       }
     }
@@ -237,7 +239,7 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
         albums.photos.push({...await photo(media),owner:{family:key,id,label:detail.libelle}});
     }
     const patrimony = HeritagePanel.isPatrimony(key) && key!=="troncons_virtuels";
-    if (patrimony && !detail.historique_partiel) for (const group of ["desordres","prestations"]) {
+    if ((patrimony || key==="desordres") && !detail.historique_partiel) for (const group of (key==="desordres"?["prestations"]:["desordres","prestations"])) {
       try {
         const entries=await rows("/api/base/suivi/"+key+"/"+id+"?photographies=true&galerie="+group);
         const album=[];
@@ -262,8 +264,9 @@ async function readPanel(root, {key,id,mode,interfaceName,profile,maps,mapSelect
     }
   }
   return {tree,actions,readings,readouts,galleries,notes,transformations,
+    composition:mode==="consultation" ? "03D" : undefined,
     ...(mode==="consultation" ? {followup} : {}),
-    witness:detail ? {id:detail.id,label:detail.libelle} : null,
+    witness:detail ? {id:detail.id,label:EntityGraphics.readTitle(key,detail.champs,detail.libelle)} : null,
     detail, relations, capabilities:GemapiEditing.capabilities.get(key),
     children:BusinessEditing.children(GemapiEditing,key).map(row=>row.family)};
 }
@@ -290,6 +293,10 @@ async function extract(page, panel, context, asset) {
         if (await list.isVisible()) await list.click();
     }
     await paginate(page,panel);
+    // Inclure également les lignes masquées par la progression locale.
+    await panel.locator(".read-links[data-limit]").evaluateAll(groups=>groups.forEach(group=>{
+      for (const row of group.querySelectorAll("[data-identity]")) row.hidden=false;
+    }));
     await revealPhotos(page,panel);
   }
   const warnings = [];

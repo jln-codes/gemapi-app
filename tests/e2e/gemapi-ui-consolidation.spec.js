@@ -158,6 +158,7 @@ test('Opérations, relations et choix explicite du rattachement dans les fiches'
     await page.goto(`/${route}?entity=digues&id=${id}`);
     const sheet = page.locator(selector);
     const actions = zone(sheet,'operations');
+    await sheet.locator(".graphic-more").click();
     await expect(actions.getByRole('button',{name:'Découpage de la digue'})).toBeVisible({timeout:30000});
     await expect(sheet.locator('[data-spatial-read]').getByRole('button',{name:/Découpage|Reclasser|rapport/})).toHaveCount(0);
     await sheet.getByText('Ajouter au patrimoine',{exact:true}).click();

@@ -314,8 +314,9 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
 3. La fiche de revue trace les déplacements et retraits de commandes.
    « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
    le patrimoine ou le suivi concerné. Les actions terrain rapides restent
-   en pied. Ordonner Transférer, Reclasser puis les autres opérations et
-   les rapports réservés au Desktop. La commande Reclasser en PWA est une
+   en pied. Dans le menu ⋮ de consultation, ordonner la disposition,
+   Ouvrir dans Vues, Éditer un rapport (Desktop), les opérations métier
+   puis la suppression distincte, selon les capacités. La commande Reclasser en PWA est une
    proposition explicitement tracée dans la fiche de revue, issue de la
    capacité de reclassement réellement extraite et de la fiche modifiable.
    Elle ne correspond pas encore à une mutation terrain disponible.
@@ -398,7 +399,15 @@ métadonnées de prise de vue. [Source DOM](../webapp/frontend/js/entity-graphic
 [CSS commun](../webapp/frontend/css/entity-graphics.css) ·
 [Adaptateur de revue](form-snapshots/comparator/followup.js)
 
-Le rendu B2 vaut aussi pour les nouvelles extractions hors `--followup`.
+La composition 03D, dont les listes B2, vaut aussi hors `--followup`.
+Le comparateur remonte la structure effectivement consultable et utilise
+`entity-graphics.js` et `entity-graphics.css` embarqués par `packageBundle`.
+Les anciennes extractions et variantes gardent leur présentation indépendante.
+Vérifier sur chaque témoin les informations techniques, relations, commandes,
+modes, changements de propriétaire et dispositions paysage, en distinguant
+capture applicative et simulation. Vérifier la propagation DOM puis CSS
+dans la copie isolée avec `GEMAPI_GRAPHICS_CHECK=1 node --test tests/comparator.test.cjs`.
+Une mise à jour du rendu seul ne remplace jamais les PNG réels.
 Le profil dédié permet de comparer B1 et B2. Le cadre A/B/C reste disponible.
 Pour un ajustement approuvé, modifier une seule fois la source dans
 `webapp/frontend`. La fonction `packageBundle` copie automatiquement ces deux

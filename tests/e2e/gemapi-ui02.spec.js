@@ -161,6 +161,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
     await expect(page.locator("#data-entity-detail")).toContainText(id);
     const got=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/base/rapports-desordres/compter"
       && r.request().postDataJSON().filtres[resource]?.includes(id),{timeout:30000});
+    await page.locator(".graphic-more:visible").click();
     await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
     const response=await got;
     expect(response.status()).toBe(200);

@@ -171,7 +171,7 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await remaining.click();
     await expect(base.locator("#toggle-heritage")).toBeVisible();
     await expect(base.locator("#heritage-panel")).toBeVisible();
-    await base.locator("#data-entity-detail-back").click();
+    await base.locator("#base-detail-close").click();
     await expect(remaining).toHaveAttribute("data-entity-id", retainedId);
     await expect(base.locator(`#data-view-result-body tr:has(button[data-entity-id="${id}"])`)).toHaveCount(1);
     await base.locator("#show-statistics").click();

@@ -260,7 +260,7 @@
             if (!block.querySelector(".read-empty")) block.append(EntityGraphics.emptyFollowup(category));
           }
           if (available && list && !block.querySelector(".base-followup__modes"))
-            EntityGraphics.followupModes(block.firstElementChild,list,host);
+            EntityGraphics.followupModes(block.firstElementChild,list,host,null,item.followupState?.modes?.includes(category));
         });
       };
       if (patrimony && definition.observationParent) photoGallery("desordres","Désordres");
@@ -298,9 +298,9 @@
             cell.append(view.node("dt", null, title), view.node("dd", null, value)); list.append(cell);
           }
           const commands = view.node("div", "base-followup__actions");
-          const link=command("Ouvrir l’observation", "Ouvrir ↗", () => navigate("observations", row.id));
-          if (single) EntityGraphics.observationLink(card,link);
-          else commands.append(link);
+          const link=command("Ouvrir l’observation", "Fiche de l’observation ↗", () => navigate("observations", row.id));
+          EntityGraphics.observationLink(card,link);
+          if (!single) commands.append(link);
           details.append(list, commands);
           body.append(details);
           card.append(body);
@@ -330,7 +330,7 @@
         const block = view.slot("photos-prestation", "Photographies de la prestation", {parent:view.children});
         gallery(block, id, null, "Prestation", resource);
       }
-      if (patrimony && (definition.observationParent || resource === "cours_eau"))
+      if ((patrimony || resource==="desordres") && (item.links.items.some(row=>row.famille==="prestations") || definition.observationParent || resource === "cours_eau"))
         photoGallery("prestations","Prestations");
     }
     return {open, clear};

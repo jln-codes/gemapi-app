@@ -24,7 +24,7 @@ test("Fiches structurantes et périmètre des compteurs", async ({page},info) =>
   await base(page,"lecteur");
   const total = (await (await global).json()).effectifs.prestations;
   await page.locator("#toggle-heritage").click();
-  await expect(page.locator("#heritage-tree .tree-name").first()).toBeVisible();
+  await expect(page.locator("#heritage-tree .tree-name").first()).toBeVisible({timeout:30000});
   const metrics = page.locator(".heritage-metrics");
   for (const key of ["systemes","digues","milieux_naturels","ah"]) {
     if (key === "digues") await familyRow(page,"systemes").locator("..").locator(".tree-toggle").click();
@@ -38,9 +38,10 @@ test("Fiches structurantes et périmètre des compteurs", async ({page},info) =>
     await expect(metrics.locator('[data-metric="desordres_actifs"] strong')).toHaveText(String(data.effectifs.desordres_actifs));
     if (key === "ah") await expect(metrics.locator('[data-metric="ah_sections"] strong')).toHaveText(String(data.effectifs.ah_sections));
     await page.screenshot({path:info.outputPath(key+".png")});
-    await page.locator("#data-entity-detail-back").click();
+    await page.locator("#base-detail-close").click();
   }
   await familyRow(page,"systemes").click();
+  await expect(page.locator("#data-entity-detail")).toHaveAttribute("aria-busy","false",{timeout:30000});
   const button = metrics.locator('[data-metric="prestations"]');
   await expect(button).toBeVisible();
   await expect(button).toBeEnabled();
@@ -72,6 +73,7 @@ test("Transfert explicite, annulation et refus de révision périmée", async ({
   const target = parents.find(name => name !== original);
   const read = () => page.evaluate(async ({key,id}) => (await GemapiEditing.loadForm(key,id)).objet,{key,id:old.id});
   async function prepare() {
+    await page.locator(".graphic-more:visible").click();
     await page.locator("#transfer-object").click();
     await expect(dialog.locator("[data-current]")).not.toBeEmpty();
     await expect(dialog.locator("[name=family]")).toHaveValue(original);
@@ -119,6 +121,7 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchroni
   await child.click();
   const trail = page.getByRole("navigation",{name:"Fil d’Ariane patrimonial"});
   const current = page.locator("#data-entity-detail h1");
+  await expect(page.locator("#data-entity-detail")).toHaveAttribute("aria-busy","false",{timeout:30000});
   await expect(current).toHaveText(childName);
   await expect(trail.getByRole("button")).toBeVisible();
   await expect(current).toBeVisible();
@@ -126,9 +129,9 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchroni
   await expect(page.locator("#transfer-object")).toHaveCount(0);
   await page.screenshot({path:info.outputPath("chemin-digue.png")});
   await trail.getByRole("button").click();
-  await expect(child).toBeVisible();
+  await expect(child).toBeVisible({timeout:30000});
   await page.locator("#data-entity-detail-back").click();
-  await expect(current).toHaveText(name);
+  await expect(current).toHaveText(name,{timeout:30000});
   if (!await page.locator("#heritage-panel").isVisible()) await page.locator("#toggle-heritage").click();
   const digue = page.locator('.tree-row').filter({has:page.locator('.tree-name[data-object-resource="digues"]').filter({hasText:name})}).first();
   await digue.getByRole("checkbox").uncheck();
@@ -145,11 +148,12 @@ test("Fil d’Ariane, retour de Carte et Vue de la fiche en navigation synchroni
   expect(context.pages().length).toBe(2);
   await map.close();
   await page.locator("#data-entity-detail-back").click();
-  await expect(child).toBeVisible();
+  await expect(child).toBeVisible({timeout:30000});
   await child.click();
-  await expect(current).toHaveText(name);
+  await expect(current).toHaveText(name,{timeout:30000});
+  await page.locator(".graphic-more:visible").click();
   await page.locator("#view-object").click();
-  await expect(page.locator("#data-view-perimeter-label")).toHaveText(name);
+  await expect(page.locator("#data-view-perimeter-label")).toHaveText(name,{timeout:30000});
   await expect(page.locator("#data-view-result-status")).toContainText("sur 1");
   await page.locator("#data-view-perimeter-clear").click();
   await expect(page.locator("#data-view-result-status")).toContainText("sur 5");

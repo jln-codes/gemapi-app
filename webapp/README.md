@@ -34,8 +34,8 @@ vérifient l’origine configurée et l’en-tête `X-Gemapi-CSRF: 1`.
   `photographies=true` donne l’album agrégé des observations du parent.
   Pour un patrimoine, `galerie=desordres|observations|prestations` sélectionne
   les photos du suivi direct, les photos d’observations directes ou celles des
-  prestations directement rattachées ou associées. Aucune remontée récursive
-  depuis les enfants. Chaque page contient au plus 20 photos distinctes,
+  prestations portées par le sujet ou ses descendants et de celles explicitement associées
+  au sujet. Chaque page contient au plus 20 photos distinctes,
   classées par date de prise de vue (à défaut date d’observation ou fin de
   prestation), puis UUID croissant. Les métadonnées identifient le propriétaire
   et le désordre éventuel. Les aperçus et originaux sont lus sous les droits de
@@ -59,8 +59,8 @@ descripteurs déclarent les champs et leurs besoins. Les emplacements
 contextuelles, opérations métier, suppression et enregistrement. Les ports
 de données `data-entity-port` accueillent notamment les relations, médias,
 coordonnées en lecture, composition des prestations et reprise d’écriture.
-Une extension fonctionnelle utilise son port dédié. Les opérations
-Transférer, Reclasser et Rapports rejoignent l’espace métier de la fiche.
+Une extension fonctionnelle utilise son port dédié.
+Le menu ⋮ regroupe les rapports et les opérations disponibles.
 
 Un seul formulaire principal porte `data-entity-form`. Lorsqu’il est
 applicable, le bloc géométrique porte ses commandes dans un seul
@@ -220,7 +220,8 @@ compte les objets et le sélecteur les fiches photographiques, y compris
 lorsqu’un fichier manque. Ne jamais afficher de carrousel vide.
 
 **Galeries V4.** Afficher la filiation utile au-dessus de la photographie,
-puis sa désignation cliquable (à défaut « Fiche photographique »), sa date,
+puis sa désignation cliquable ou « Photographie du … » si seule la date
+est connue, à défaut « Fiche photographique ». Ne pas répéter la date. Afficher
 les miniatures et la navigation. Centrer la légende et réserver le commentaire
 à la fiche détaillée. Un clic sur l’image principale ouvre l’original.
 À partir de 570 px utiles, garder l’image et sa légende à gauche, le contexte,
@@ -234,7 +235,8 @@ indiquer séparément désordre et observation propriétaire. Ne pas les agrége
 aux observations directes. Distinguer une lecture partielle d’un résultat vide.
 
 Pour les listes de suivi et les rattachements, montrer initialement cinq
-objets par liste. Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
+objets par liste, sauf pour les prestations (trois puis cinq de plus,
+avec retour au premier groupe). Le volet « Voir 1 élément supplémentaire » ou « Voir N éléments
 supplémentaires » ne compte que les lignes déjà reçues et repliées.
 Il ne préjuge pas du total métier. Si le service fournit une autre page, sa commande de pagination
 reste accessible. Les effectifs relationnels portent sur les objets chargés,
@@ -246,9 +248,9 @@ actions métier sous les mêmes droits. L’encart cartographique dépend de la
 visibilité de la carte principale et ne constitue pas un écart fonctionnel. Le paysage adapte cette composition
 sans modifier son périmètre. La dernière observation, sa date et ses
 photographies ainsi que l’accès à l’historique sont communs. Les prestations
-ont un raccourci Associer si la modification est autorisée. Ordonner les
-opérations métier : Transférer, Reclasser, les autres opérations métier, puis
-Éditer un rapport (ou PDF). Les rapports et l’accès à Base restent au bureau.
+ont un raccourci Gérer les associations si la modification est autorisée.
+Dans ⋮, afficher dans cet ordre la disposition éventuelle, Ouvrir dans Vues,
+Éditer un rapport, les opérations autorisées et la suppression séparée. Les rapports et l’accès à Base restent au bureau.
 Le reclassement doit également être accessible sur PWA, lorsque la famille,
 les droits et l’état de l’objet le permettent. Cette commande est prospective
 sur PWA connectée : le serveur interdit actuellement son exécution en
@@ -310,6 +312,31 @@ Le dossier local les projette depuis les fiches embarquées, sans nouveau stocka
 Le comparateur conserve son cadre de simulation, les actions extraites et les
 variantes expérimentales isolées. Ces différences de contexte justifient
 des enveloppes distinctes autour du même contenu graphique.
+
+### Consultations 03D
+
+Le comparateur actuel reprend le DOM autorisé de chaque hôte et rattache
+les interactions de lecture du socle. Les destinations sont simulées dans
+la revue. Conserver en fin de fiche le volet technique conditionnel commun
+avec ses valeurs réelles, validation de fiche et contrôle du cours d’eau
+distincts. Contrôler libellés, identités et valeurs à chaque extraction.
+`readTitle` privilégie la désignation, puis le nom singulier et les dates
+connues en toutes lettres. Les lignes B2 conservent leurs dates courtes.
+
+`readMenu` et `bindReadMenu` partagent le menu natif, son positionnement
+et la préférence de disposition PWA. Sections (C2) place les observations
+à droite puis le reste du suivi sur la largeur. Colonnes (B) les replace
+à gauche sans recréer le contenu. La pile Base est interne. Retour restaure
+la fiche précédente et la fermeture ramène à Vues ou Statistiques.
+
+`jobProgress` et `jobContext` utilisent le même périmètre que la galerie
+des prestations. Retenir une fois par UUID les principaux sur le sujet ou
+ses descendants et les associations explicites au sujet uniquement. Trier
+par début décroissant puis identité avant pagination. Ne jamais déduire
+une filiation d’un recouvrement, d’une association à un descendant ou d’un
+compteur statistique. Le dossier local reste limité aux fiches préparées.
+Ce regroupement de lecture ne touche ni au propriétaire ni au classement
+des photographies, qui demeure déterminé par le patrimoine principal.
 
 ### Navigation et commandes Web
 

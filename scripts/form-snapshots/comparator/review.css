@@ -352,3 +352,22 @@ dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
 .compact-thumbnails img { width:100%; height:58px; object-fit:cover; display:block; border-radius:4px }
 
 #state-links:not(:empty) { display:flex; flex-wrap:wrap; gap:5px 12px }
+
+/* Cadre hors application, le contenu de lecture vient du DOM de consultation. */
+.current-review > [data-entity-view] { display:flex; flex-direction:column; min-height:0; flex:auto }
+.current-review .sheet-scroll { padding:10px 12px }
+.current-review .terrain-sheet__bar,.current-review .terrain-sheet__footer {
+  display:flex; align-items:center; background:var(--brand); color:white; padding:4px;
+}
+.current-review .terrain-sheet__bar h2 { flex:auto; font-size:16px }
+.current-review .terrain-sheet__bar button { color:white; background:none; border:none }
+.current-review .terrain-sheet__connection { font-size:12px }
+.current-review .terrain-sheet__footer button { flex:auto }
+.current-review :is(.base-detail__header,.entity-form__header) {
+  display:flex; justify-content:space-between; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line);
+}
+.current-review .entity-form__command-bar { padding:4px 12px }
+.current-review .graphic-title { font-size:20px }
+.current-review .snapshot-map { width:100%; margin:0 }
+.current-review .snapshot-map img { display:block; width:100%; height:auto }
+.current-review .followup-link { padding-inline:0; background:none; border:0 }

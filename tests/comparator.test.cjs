@@ -78,70 +78,110 @@ test("socle commun : une seule source servie, mise en cache et embarquée dans l
     fs.cpSync(path.join(frontend,file),path.join(app,file));
   const css=path.join(app,"css/entity-graphics.css");
   const before=read(css);
-  fs.writeFileSync(css,before.replace(/(\.graphic-caption \{[^}]*gap:)2px/,"$1 7px"));
   const js=path.join(app,"js/entity-graphics.js");
-  fs.writeFileSync(js,read(js).replace('"graphic-caption"','"graphic-caption propagation-test"'));
-  assert.match(read(js),/propagation-test/);
-  assert.notEqual(read(css),before);
-  const output=path.join(copy,"revue");
-  fs.cpSync(template,output,{recursive:true});
-  fs.writeFileSync(path.join(output,"data.js"),"const reviewData={};");
-  require(path.join(tools,"comparator.cjs")).packageBundle(output,[]);
-  const extracted=path.join(copy,"extraite");
-  require("node:child_process").execFileSync("python3",["-m","zipfile","-e",path.join(output,"comparateur.zip"),extracted]);
-  for (const ext of ["css","js"]) {
-    const name="entity-graphics."+ext;
-    assert.equal(read(path.join(extracted,name)),read(path.join(app,ext,name)));
-  }
-  // La cascade complète de chaque hôte doit conserver la modification témoin.
-  if (!process.env.CI && !process.env.GEMAPI_FOLLOWUP_CHECK && !process.env.GEMAPI_GRAPHICS_CHECK) return;
-  const browser=await require("playwright").chromium.launch();
-  t.after(()=>browser.close());
-  for (const host of ["base","carte","pwa","revue"]) {
-    const page=await browser.newPage();
-    const archived=host==="revue";
-    const styles=archived ? ["review.css","entity-graphics.css","variants.css"] :
-      ["app.css","entity-forms.css",...(host==="base"?[]:["pwa-followup.css"]),"entity-graphics.css"];
-    for (const name of styles) await page.addStyleTag({path:archived ? path.join(extracted,name)
-      : name==="entity-graphics.css" ? css : path.join(frontend,"css",name)});
-    await page.addScriptTag({path:archived ? path.join(extracted,"entity-graphics.js") : js});
-    const results=await page.evaluate(host=>{
-      document.body.className=host==="revue"?"followup-review b2":"";
-      const sheet=document.createElement("section");
-      if (host!=="revue") {
-        sheet.dataset.mode="read";
-        sheet.dataset.entityView=host;
-      }
-      if (host==="pwa") sheet.classList.add("terrain-sheet");
-      const album=document.createElement("div");
-      sheet.append(album);
-      document.body.append(sheet);
-      const photos=[{id:"1",label:"Essai",date:"2026-03-01",owner:{family:"observations",id:"a",date:"2026-02-01"}},
-        {id:"2",label:null,commentaire:"Hors légende"}];
-      const gallery=EntityGraphics.photoGallery(album,{
-        preview:(photo,small)=>{
-          const button=document.createElement("button");
-          if (photo.id==="2") EntityGraphics.unavailable(button,small);
-          return button;
-        },
-        open(){},select:index=>gallery.update(photos,index)
+  const original=read(js);
+  const v1=path.join(audits,"GEMAPI-UI-SUIVI-03D/initial-830524f/GEMAPI-03D.html");
+  const frozen=()=>require("node:crypto").createHash("sha256").update(fs.readFileSync(v1)).digest("hex");
+  for (const change of ["dom","css"]) {
+    fs.writeFileSync(css,change==="css" ? before.replace(/(\.graphic-caption \{[^}]*gap:)2px/,"$1 7px") : before);
+    fs.writeFileSync(js,change==="dom" ? original.replace('"Fiche photographique"','"Photographie de contrôle"') : original);
+    assert.notEqual(change==="dom" ? read(js) : read(css),change==="dom" ? original : before);
+    const output=path.join(copy,"revue-"+change);
+    fs.cpSync(template,output,{recursive:true});
+    fs.writeFileSync(path.join(output,"data.js"),"const reviewData={};");
+    require(path.join(tools,"comparator.cjs")).packageBundle(output,[]);
+    const extracted=path.join(copy,"extraite-"+change);
+    require("node:child_process").execFileSync("python3",["-m","zipfile","-e",path.join(output,"comparateur.zip"),extracted]);
+    for (const ext of ["css","js"]) {
+      const name="entity-graphics."+ext;
+      assert.equal(read(path.join(extracted,name)),read(path.join(app,ext,name)));
+    }
+    // La cascade complète de chaque hôte doit conserver la modification témoin.
+    if (!process.env.CI && !process.env.GEMAPI_FOLLOWUP_CHECK && !process.env.GEMAPI_GRAPHICS_CHECK) continue;
+    const browser=await require("playwright").chromium.launch();
+    t.after(()=>browser.close());
+    for (const host of ["base","carte","pwa-portrait","pwa-paysage","revue"]) {
+      const page=await browser.newPage({viewport:{width:({"pwa-portrait":389,"pwa-paysage":843,carte:447})[host] || 1320,height:800}});
+      const archived=host==="revue";
+      const styles=archived ? ["review.css","entity-graphics.css","variants.css"] :
+        ["app.css","entity-forms.css",...(host==="base"?[]:["pwa-followup.css"]),"entity-graphics.css"];
+      for (const name of styles) await page.addStyleTag({path:archived ? path.join(extracted,name)
+        : name==="entity-graphics.css" ? css : path.join(frontend,"css",name)});
+      await page.addScriptTag({path:archived ? path.join(extracted,"entity-graphics.js") : js});
+      const results=await page.evaluate(host=>{
+        document.body.className=host==="revue"?"followup-review b2":"";
+        const sheet=document.createElement("section");
+        if (host!=="revue") {
+          sheet.dataset.mode="read";
+          sheet.dataset.entityView=host;
+        }
+        if (host.startsWith("pwa")) sheet.classList.add("terrain-sheet");
+        const album=document.createElement("div");
+        sheet.append(album);
+        document.body.append(sheet);
+        const photos=[{id:"1",label:"Essai",date:"2026-03-01",owner:{family:"observations",id:"a",date:"2026-02-01"}},
+          {id:"2",label:null,commentaire:"Hors légende"}];
+        const gallery=EntityGraphics.photoGallery(album,{
+          preview:(photo,small)=>{
+            const button=document.createElement("button");
+            if (photo.id==="2") EntityGraphics.unavailable(button,small);
+            return button;
+          },
+          open(){},select:index=>gallery.update(photos,index)
+        });
+        gallery.update(photos,0);
+        const rows=[285,365,414,445,520,570,738].map(width=>{
+          album.style.width=width+"px";
+          const box=selector=>album.querySelector(selector).getBoundingClientRect();
+          const figure=box("figure"), controls=box(".graphic-controls");
+          const caption=getComputedStyle(album.querySelector(".graphic-caption"));
+          return [caption.rowGap,caption.textAlign,album.scrollWidth<=album.clientWidth+1,
+            width>=570 ? controls.left>figure.right : controls.top>figure.bottom];
+        });
+        gallery.next.click();
+        return {rows,missing:album.querySelector(".graphic-preview").disabled,
+          legend:album.querySelector("figcaption").textContent,thumb:album.querySelector("[aria-pressed=true]").dataset.photoId};
+      },host);
+      assert.deepEqual(results,{rows:Array(7).fill([change==="css"?"7px":"2px","center",true,true]),missing:true,
+        legend:change==="dom"?"Photographie de contrôle ↗":"Fiche photographique ↗",thumb:"2"},host);
+      // S14, scénario synthétique. Chaque lien doit changer de destination avec son image.
+      await page.evaluate(()=>{
+        const album=document.createElement("section"),list=document.createElement("div");
+        document.body.replaceChildren(album,list);
+        const photos=[1,1,2,3,3,4].map((owner,index)=>({
+          id:String(index),label:"Photo "+index,date:"2026-02-0"+(index+1),
+          owner:{id:String(owner),family:"observations",date:"2026-01-0"+owner,
+            label:owner===2?null:"Observation "+owner,disorderId:String([1,1,2,3][owner-1]),disorder:"Désordre"}
+        }));
+        let target;
+        const gallery=EntityGraphics.photoGallery(album,{preview:()=>document.createElement("button"),
+          select:index=>gallery.update(photos,index),open:(key,id)=>{target=key+":"+id;}});
+        gallery.update(photos,0);
+        for(const i of [0,1,2,3,4,5,4,3,2,1,0]){
+          if (i!==Number(album.dataset.activePhoto)) {
+            if(i===2) album.querySelector('.graphic-thumb[data-photo-id="2"]').click();
+            else (i>Number(album.dataset.activePhoto)?gallery.next:gallery.previous).click();
+          }
+          const {id,disorderId}=photos[i].owner;
+          const links=[...album.querySelectorAll("[data-destination]")];
+          if(links.length!==3 || album.dataset.activePhoto!==String(i) || album.dataset.owner!==id ||
+            album.querySelector("time").dateTime!==photos[i].date) throw Error("Sélection "+i);
+          for(const key of ["photos:"+i,"observations:"+id,"desordres:"+disorderId]){
+            target=null;
+            links.find(link=>link.dataset.destination===key).click();
+            if(target!==key) throw Error(key);
+          }
+        }
+        for(let i=0;i<13;i++)list.appendChild(document.createElement("div")).dataset.identity=String(i);
+        EntityGraphics.jobProgress(list);
+        for(const n of [3,8,13,3]){
+          if(list.querySelectorAll("[data-identity]:not([hidden])").length!==n)throw Error("Progression "+n);
+          list.querySelector(".job-progress button:last-child").click();
+        }
       });
-      gallery.update(photos,0);
-      const rows=[285,365,414,445,520,570,738].map(width=>{
-        album.style.width=width+"px";
-        const box=selector=>album.querySelector(selector).getBoundingClientRect();
-        const figure=box("figure"), controls=box(".graphic-controls");
-        const caption=getComputedStyle(album.querySelector(".graphic-caption.propagation-test"));
-        return [caption.rowGap,caption.textAlign,album.scrollWidth<=album.clientWidth+1,
-          width>=570 ? controls.left>figure.right : controls.top>figure.bottom];
-      });
-      gallery.next.click();
-      return {rows,missing:album.querySelector(".graphic-preview").disabled,
-        legend:album.querySelector("figcaption").textContent,thumb:album.querySelector("[aria-pressed=true]").dataset.photoId};
-    },host);
-    assert.deepEqual(results,{rows:Array(7).fill(["7px","center",true,true]),missing:true,
-      legend:"Fiche photographique ↗",thumb:"2"},host);
-    await page.close();
+      await page.close();
+    }
+    if (fs.existsSync(v1)) assert.equal(frozen(),"1a66030fd883c3c854ca32ab67b83ae6bdb3219f4ab198884a636f319147041e");
   }
 });
 
@@ -508,6 +548,8 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
   const dimensions={base:[1440,1000],carte:[448],"pwa-portrait":[390,844],"pwa-paysage":[844,390]};
   const witnessIds=new Set(situations.map(situation=>matrix.find(row=>row.situations.includes(situation)).id));
   for (const extra of cells.filter(cell=>!witnessIds.has(cell.id))) {
+    if (extra.family==="cours_eau" && extra.id===require("../scripts/form-snapshots/comparator.config.cjs").witnesses.cours_eau) continue;
+    if (matrix.some(row=>row.id===extra.id && row.famille===extra.family)) continue;
     assert.equal(extra.family,"observations");
     assert(cells.some(parent=>parent.interface===extra.interface &&
       parent.source.readings.history?.some(row=>row.id===extra.id && row.photos.length>1)));
@@ -604,7 +646,21 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
           .test(action.label) || ["Désordre","Observation","Prestation","Photo"].includes(action.label);
         if (mustKeep) assert(preserved.has(i),title+" / "+action.label);
       }
-      const heading=frame.locator(".heading h1");
+      if (cell.source.composition==="03D") {
+        const technical=frame.locator("[data-section=technical]");
+        const text=item=>typeof item==="string" ? item : (item.children || []).map(text).join("");
+        const sections=item=>item.attr?.["data-section"]==="technical" ? [item] :
+          (item.children || []).flatMap(sections);
+        const expected=sections(cell.source.tree).map(text);
+        assert.deepEqual(await technical.allTextContents(),expected,title+" / champs techniques");
+        if (expected.length) {
+          assert.equal(await technical.evaluate(el=>el.open),false);
+          await technical.locator("summary").click();
+          assert(await technical.locator("dd").first().isVisible(),title);
+          await technical.locator("summary").click();
+        }
+      }
+      const heading=frame.locator(".graphic-title, .heading h1");
       assert.equal(await heading.textContent(),cell.source.witness.label,title);
       for (const variant of ["b1","b2"]) {
         await page.selectOption("#layout",variant);
@@ -659,7 +715,7 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
         }
       }
       const observations=cell.source.readings.history || [];
-      const observationPanel=frame.locator("[data-section=observations]");
+      const observationPanel=frame.locator("[data-section=observations],[data-section=suivi]");
       if (observations.length===1) {
         assert.equal(await observationPanel.locator("[data-observation-id]:visible").count(),1,title);
         assert.equal(await observationPanel.getByText("Dernière observation",{exact:true}).count(),0,title);
@@ -688,10 +744,10 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
       const modes=frame.getByRole("group",{name:"Présentation du suivi"});
       const expectedAlbum=observations.length>1 && observations.some(row=>row.photos.length);
       if (expectedAlbum)
-        assert(await frame.locator("[data-section=observations]").getByRole("group",{name:"Présentation du suivi"}).count(),title);
+        assert(await frame.locator("[data-section=observations],[data-section=suivi]").getByRole("group",{name:"Présentation du suivi"}).count(),title);
       for (const mode of await modes.all()) {
         assert.equal(await mode.getByRole("button",{name:"Liste",exact:true}).getAttribute("aria-pressed"),"true");
-        assert(await mode.locator("..").locator("..").locator(".followup-list").isVisible());
+        assert(await mode.locator("..").locator("..").locator(":scope > :is(.followup-list,.read-links,.terrain-sheet__last,.base-followup__observations)").first().isVisible());
         await mode.getByRole("button",{name:/^Photographies · [1-9]\d*$/}).click();
         assert.equal(await mode.getByRole("button",{name:/^Photographies · [1-9]\d*$/}).getAttribute("aria-pressed"),"true");
         assert.equal(await page.locator("#demo-dialog[open]").count(),0,title);
@@ -717,6 +773,11 @@ test("revue B2 de Montagny : en-têtes, listes, filiations et autonomie sur les 
         if (await image.count()) assert(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0;}),title);
       }
       for (const media of await frame.locator(".graphic-gallery:visible").all()) {
+        if (!await media.getAttribute("data-active-photo")) {
+          assert(await media.locator(".read-empty").isVisible(),title);
+          assert.equal(await media.locator(".graphic-controls:visible").count(),0,title);
+          continue;
+        }
         const measured=await media.evaluate(el=>{
           const rect=selector=>el.querySelector(selector).getBoundingClientRect();
           const figure=rect("figure"),caption=rect("figcaption"),photo=rect(".graphic-preview");
@@ -909,4 +970,33 @@ test("HTML autonome : sources, habilitations, géométrie et dimensions", {skip:
     assert(await page.locator(".compare-scroll").evaluate(el=>el.scrollWidth>el.clientWidth));
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
+});
+
+test("03D · dossier partiel, chronologie globale et associations limitées au sujet",async()=>{
+  const scope={window:{},URL,location:{origin:"http://localhost"},
+    FieldOperations:{label:r=>r.state.id,spatialDetail:()=>({})}};
+  require("node:vm").runInNewContext(fs.readFileSync(path.join(__dirname,
+    "../webapp/frontend/js/field-map.js"),"utf8"),scope);
+  const parents={systemes:{},digues:{systeme_id:"systemes"},
+    prestations:{systeme_id:"systemes",digue_id:"digues"}};
+  const data={pointer:{catalogue:[],manifest:{parents},scope:{historique:false}},
+    forms:Object.fromEntries(Object.keys(parents).map(k=>[k,{champs:[]}])),records:{}};
+  const add=(family,id,champs={},liens=[])=>{
+    data.records[family+"/"+id]={family,state:{id,champs,associations:{liens}}};
+  };
+  add("systemes","A");
+  add("systemes","B");
+  add("digues","d",{systeme_id:"A"});
+  const here={famille:"systemes",objet:"A"},child={famille:"digues",objet:"d"};
+  for(let i=1;i<=13;i++)add("prestations","p"+i,{
+    date_debut:"2026-01-"+String(i).padStart(2,"0"),...(i===5?{systeme_id:"A"}:{digue_id:"d"})
+  },[here,child,child]);
+  add("prestations","externe",{systeme_id:"B"},[here]);
+  add("prestations","hors",{systeme_id:"B"},[child]);
+  const {items}=await scope.window.FieldMap.create(data,{}).read("/api/consultation/systemes/A/relations?chronologie=true");
+  const jobs=items.filter(row=>row.famille==="prestations");
+  assert.deepEqual(Array.from(jobs,row=>row.id),[...Array.from({length:13},(_,i)=>"p"+(13-i)),"externe"]);
+  assert.equal(jobs[8].suivi.contexte.principal,null);
+  assert.equal(jobs[0].suivi.contexte.cibles.length,1);
+  assert.equal(jobs.at(-1).suivi.contexte.principal.id,"B");
 });

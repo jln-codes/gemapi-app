@@ -268,19 +268,20 @@
   function followupRecord(fields) {
     return {designation:fields.designation,from:fields.date_observation ?? fields.date_debut,
       to:fields.date_fin,urgency:fields.urgence ?? fields.urgence_recente,
-      status:fields.statut,archived:Boolean(fields.date_fin)};
+      contexte:fields.contexte,status:fields.statut,archived:Boolean(fields.date_fin)};
   }
   // Un lien d’association peut également être décrit par la lecture d’édition.
   // Conserver sa qualification sans créer deux entrées pour la même identité.
-  function readRelation(block, group, item, run) {
+  function readRelation(block, group, item, run, navigate) {
     const doc=block.ownerDocument;
     const identity=item.famille+":"+item.id;
     const context=block.closest(".read-context");
     const association=context?.querySelector('[data-association="'+identity+'"]');
     const row=relationRow(doc,item.libelle,run);
     row.dataset.identity=identity;
-    const roles=item.liens.filter(link=>link!=="Enfant direct");
-    if (item.famille==="prestations" && item.liens.includes("Enfant direct")) roles.unshift("Rattachement direct");
+    const job=item.famille==="prestations" && item.suivi?.contexte;
+    const roles=item.liens.filter(link=>link!=="Enfant direct" &&
+      !(job && ["Rattachement indirect","Rattachement direct","Association explicite"].includes(link)));
     if (association) {
       roles.push(association.querySelector("small").textContent);
       const parent=association.parentElement;
@@ -292,7 +293,12 @@
       note.textContent=roles.join(" · ");
       row.append(note);
     }
-    appendReadItem(group, row);
+    if (job) {
+      const info=graphics.jobContext(job,navigate);
+      if (info) row.append(info);
+      group.append(row);
+      graphics.jobProgress(group,Number(group.dataset.limit || 3));
+    } else appendReadItem(group, row);
     const heading=group.querySelector("h4") || block.querySelector("h2");
     graphics.followupCount(heading,group.querySelectorAll("[data-identity]").length);
     if (item.suivi) {
@@ -1100,6 +1106,8 @@
           (["surface_ha","surface_km2"].includes(name) && Number.isFinite(values.surface_m2)) ||
           (name==="unite" && values.quantite!=null) || (name==="date_fin" && values.date_debut && raw)) continue;
       let title=readLabels[name] || label, value=text;
+      if (family==="parties_physiques" && ["type_partie","type_partie_id","type_partie_physique","type_partie_physique_id","type"].includes(name))
+        title="Type de partie physique";
       if (origin && ["aucune","référence"].includes(detail.origine) && !["systemes","ah"].includes(family)) continue;
       if (origin && (detail.origine!=="propre" || ["systemes","ah"].includes(family)) && text) {
         const note=make("p",text);
@@ -1130,7 +1138,7 @@
     }
     if (visible.childElementCount) section("characteristics","Caractéristiques").append(visible);
     if (missing.childElementCount) section("characteristics","Caractéristiques")
-      .append(disclosure(doc,"Champs non renseignés · "+missing.childElementCount,missing));
+      .append(disclosure(doc,(missing.childElementCount===1?"Champ non renseigné":"Champs non renseignés")+" · "+missing.childElementCount,missing));
     if (technical.childElementCount) section("technical","Informations techniques").append(technical);
     return {blocks,section,alerts};
   }

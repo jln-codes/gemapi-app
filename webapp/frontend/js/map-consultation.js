@@ -919,7 +919,7 @@
       }
       const view = EntityFormView.create({descriptor:{family:key,fields},id:"map-read-detail",submitAction:false,
         onClose:back ? goBack : closeDetail,onCancel:back ? goBack : closeDetail});
-      view.sync({mode:"read",objectId:id}); view.setSubject({objectName:data.libelle});
+      view.sync({mode:"read",objectId:id}); view.setSubject({objectName:EntityGraphics.readTitle(key,data.champs,data.libelle)});
       for (const [name,control] of view.controls) {
         const value = EntityFormView.readMode(name,values[name]);
         control.textContent = EntityFormView.readMeasure(name,value) ?? (typeof value === "boolean" ? (value ? "Oui" : "Non")
@@ -954,7 +954,9 @@
         createBasemap:()=>getBasemap()?.previewLayer(field.local || !navigator.onLine),
         onModify:canModify ? ()=>perform(formEditor.open(key,id)) : null,
         onAssociate:canModify && key==="prestations"
-          ? ()=>perform(formEditor.open(key,id,null,{associates:true})) : null,
+          ? ()=>perform(formEditor.open(key,id,null,{associates:true}).then(()=>{
+            if (!terrain) EntityGraphics.focusAssociations(host);
+          })) : null,
         actions:BusinessEditing.children(editing,key).map(({family})=>({
           family,label:EntityFormView.familyLabel(family),run:()=>perform(openRelated(family)),
         })),
@@ -967,6 +969,18 @@
       map.invalidateSize();
       paintSelection();
       if (announce && changed) publishSelection();
+      if (canModify && editing.capabilities.get(key)?.suppression && (!editing.local || key==="troncons_virtuels")) {
+        const remove=command("destructive","Supprimer…",()=>perform(formEditor.open(key,id).then(()=>{
+          const control=[...host.querySelectorAll('[data-action-zone=destructive] button')]
+            .find(button=>button.textContent==="Supprimer la fiche");
+          if (control) {
+            control.scrollIntoView({block:"center"});
+            control.focus({preventScroll:true});
+          }
+        })));
+        remove.title="Accéder à la suppression dans la fiche modifiable";
+        view.operations.append(remove);
+      }
       perform(BusinessEditing.relations(view,editing,key,id,open,target=>{
         perform(heritage.invalidate());
         for (const family of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(family);
@@ -976,15 +990,15 @@
         if (reportTarget && webNavigation()) {
           const open = command("secondary","Éditer un rapport", () => openReport(key,id,open));
           open.dataset.report="";
-          view.operations.append(open);
+          view.operations.insertBefore(open,view.operations.querySelector("button"));
         }
         if (reportTarget?.family === "desordres" && webNavigation() && !AppHeaderController.capabilities().canAccessData) {
           const direct = key === "desordres";
-          const report = command("secondary",direct ? "Fiche PDF" : "Catalogue des désordres…",
+          const report = command("secondary",direct ? "Exporter la fiche PDF" : "Catalogue des désordres…",
             () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));
-          view.operations.append(report);
+          view.operations.insertBefore(report,view.operations.querySelector("[data-command-role=destructive]"));
         }
-        if (webNavigation()) view.navigation.append(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})));
+        if (webNavigation()) view.navigation.insertBefore(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})),view.navigation.querySelector(".graphic-more"));
       }
       sheet.element.setAttribute("aria-busy","true");
       try { await sheet.start(); }

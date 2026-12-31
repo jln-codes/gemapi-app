@@ -90,6 +90,7 @@ test("Reclassement individuel, refus d’urgence et choix explicite sur écran �
   await login(page);
   for (const n of [912,911]) {
     await detail(page,"desordres",n,"carte");
+    await page.locator(".graphic-more:visible").click();
     await action(page.locator("#map-read-detail"),"Reclasser").click({timeout:20000});
     const dialog = page.locator(".business-dialog");
     const family = dialog.getByLabel("Famille cible");
@@ -129,6 +130,7 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
   await login(page);
   await detail(page,"digues",910);
   for (const start of [0,5]) {
+    await page.locator(".graphic-more:visible").click();
     await action(page,"Découpage de la digue").first().click({timeout:15000});
     const dialog = page.locator(".business-dialog").first();
     await expect(dialog.locator('[name=date_debut],[name=date_fin],input[type=date]')).toHaveCount(0);
@@ -144,6 +146,7 @@ test("Découpage continu, validation terrain et déconnexion",async ({page})=>{
     await expect(dialog).toHaveCount(0);
     await detail(page,"digues",910);
   }
+  await page.locator(".graphic-more:visible").click();
   await expect(action(page,"Découpage de la digue").first()).toBeVisible({timeout:20000});
   expect((await read(page,"digues",910)).decoupage.troncons[0].fin_m).toBe(5);
   await action(page,"Découpage de la digue").first().click();
@@ -207,6 +210,7 @@ test("Transfert d’un réseau et détection d’une révision périmée",async 
   expect(network.champs.designation).toBeTruthy();
   expect(network.champs.valid).toBe(true);
   await page.goto("/base?entity=reseaux_equipements&id="+network.id);
+  await page.locator(".graphic-more:visible").click();
   await action(page,"Transférer").click();
   const dialog = page.locator(".heritage-transfer");
   const input = dialog.locator("[name=digue_id]");

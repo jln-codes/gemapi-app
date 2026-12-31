@@ -94,7 +94,7 @@ function fromSource(value,cell,prefix) {
   }
   const actionId = value.attr["data-source-command"];
   const action = cell.source.actions[actionId];
-  if (action && excluded(action,cell)) return null;
+  if (action && cell.source.composition!=="03D" && excluded(action,cell)) return null;
   const tag = value.tag==="a" ? "button" : value.tag;
   const el=node(tag);
   for (const [key,attr] of Object.entries(value.attr)) {
@@ -107,7 +107,7 @@ function fromSource(value,cell,prefix) {
   el.append(...value.children.map(part=>fromSource(part,cell,prefix)).filter(part=>part!==null));
   if (action && el.matches("button")) el.addEventListener("click",event=>{
     if (event.defaultPrevented) return;
-    if (el.onclick) return;
+    if (el.onclick || el.closest(".graphic-layout")) return;
     const method=cell.source.readouts[actionId];
     if (method==="history") return showHistory(action.label,cell.source.readings.history,
       followupReview ? cell : null,el.closest(".variant")?.dataset.variant);
@@ -135,7 +135,7 @@ function reviewGallery(host,photos,cell,observationId) {
       if (family==="photos") return showPhoto(photos.find(photo=>photo.id===id),cell);
       const record=cell?.source.followup?.[family+":"+id];
       const row=host.querySelector('[data-photo-relation="'+family+':'+id+'"]');
-      show(followups[family][0],record ? EntityGraphics.followupEntry(family+":"+id,record) : node("p",row.textContent));
+      show(followups[family]?.[0] || "Fiche associée",record ? EntityGraphics.followupEntry(family+":"+id,record) : node("p",row?.textContent || host.querySelector('[data-destination="'+family+':'+id+'"]')?.textContent));
     },
     preview:(photo,small)=>{
       const button=node("button",null,small ? "base-followup__miniature" : "base-followup__thumbnail");
@@ -898,6 +898,11 @@ function build(cell,variant) {
   content.append(node("h2",variant.label,"variant-title"));
   const frame=node("div",null,"frame "+view.className);
   const source=fromSource(cell.source.tree,cell,variant.id+"-");
+  if (cell.source.composition==="03D") {
+    mountConsultation(source,cell,frame);
+    content.append(frame);
+    return content;
+  }
   galleries(source,cell);
   const terminal=decorate(source,cell);
   const header=source.querySelector(":scope > header");

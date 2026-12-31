@@ -184,7 +184,8 @@ test("huit familles patrimoniales et prestations sur la présentation terrain co
   await page.goto(path("prestations",rows.prestations));
   await expect(sheet.getByRole("heading",{name:"Prestation",exact:true})).toBeVisible({timeout:30000});
   await capture(info,page,"prestation-portrait");
-  await sheet.getByRole("button",{name:"Associer",exact:true}).click();
+  await sheet.locator(".graphic-more").click();
+  await sheet.getByRole("button",{name:"Gérer les associations",exact:true}).click();
   const modes = sheet.getByRole("group",{name:"Localisation de la prestation"});
   await expect(modes.getByRole("button",{name:"Associations",exact:true})).toBeVisible({timeout:30000});
   await expect(modes.getByRole("button",{name:"Parent",exact:true})).toBeVisible();

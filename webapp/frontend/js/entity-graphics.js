@@ -19,6 +19,177 @@ function date(value) {
     ? value.slice(0,10).split("-").reverse().join("/") : value;
 }
 
+function focusAssociations(host) {
+  const section=host.querySelector('[data-entity-port="composition"] .business-controls');
+  if (!section) return;
+  section.scrollIntoView({block:"start"});
+  section.querySelector("select,button")?.focus({preventScroll:true});
+}
+
+function statusLabel(value) {
+  return ({Planifié:"Planifiée",Terminé:"Terminée",Annulé:"Annulée"})[value] || value;
+}
+
+function longDate(value) {
+  if (typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+  const day=new Date(value+"T00:00:00Z");
+  return Number.isFinite(+day) && day.toISOString().startsWith(value)
+    ? day.toLocaleDateString("fr-FR",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}) : "";
+}
+
+function readTitle(family,fields,fallback) {
+  const name=fields.designation?.trim();
+  if (name) return name;
+  if (!["observations","prestations","photos"].includes(family)) return fallback;
+  const label=family==="photos" ? "Photographie" :
+    family==="prestations" && fields.type_prestation?.trim() || families[family];
+  const start=longDate(fields.date_observation || fields.date_photo || fields.date_debut);
+  const end=longDate(fields.date_fin);
+  if (!start) return end ? label+" au "+end : label;
+  return label+" du "+start+(end && start!==end ? " au "+end : "");
+}
+
+function jobContext(context,open) {
+  if (!context) return null;
+  const {principal,cibles=[]}=context;
+  if (!principal && !cibles.length) return null;
+  const box=node("div",null,"job-context");
+  const target=item=>photoLink(item.libelle,item.famille,item.id,open);
+  if (principal) {
+    const row=node("div","Rattachée à ");
+    row.append(target(principal));
+    box.append(row);
+  }
+  if (cibles.length) {
+    const row=node("div","Concerne · ");
+    const names=node("span");
+    cibles.forEach((item,index)=>{
+      if (index) names.append(" · ");
+      names.append(target(item));
+    });
+    if (cibles.length>2) {
+      const n=cibles.filter(item=>item.famille==="desordres").length;
+      const count=(v,unit)=>v ? v+" "+unit+(v>1?"s":"") : "";
+      const more=node("details");
+      more.append(node("summary",[count(cibles.length-n,"composant"),count(n,"désordre")].filter(Boolean).join(" · ")),names);
+      row.append(more);
+    } else row.append(names);
+    box.append(row);
+  }
+  return box;
+}
+
+// Les pages de relations restent celles du service. Le seuil ne s'applique
+// qu'aux lignes du panneau, jamais aux propriétaires accessibles en galerie.
+function jobProgress(group,limit=3) {
+  const entries=[...group.querySelectorAll(":scope > [data-identity]")];
+  const bar=group.querySelector(":scope > .job-progress") || node("div",null,"job-progress");
+  function display(max) {
+    const shown=Math.min(max,entries.length);
+    group.dataset.limit=String(max);
+    entries.forEach((entry,index)=>{entry.hidden=index>=shown;});
+    if (entries.length<=3) return;
+    const label=node("small",shown+" sur "+entries.length);
+    label.setAttribute("aria-live","polite");
+    bar.replaceChildren(label);
+    function control(text,next) {
+      const button=node("button",text);
+      button.type="button";
+      button.onclick=()=>{
+        display(next);
+        bar.lastElementChild.focus({preventScroll:true});
+      };
+      bar.append(button);
+    }
+    if (shown>3) control("Réduire",3);
+    if (shown<entries.length) control("Voir "+Math.min(5,entries.length-shown)+" de plus",shown+5);
+    group.append(bar);
+  }
+  display(limit);
+}
+
+function bindReadMenu(trigger,operations,grid,terrain=false) {
+  const doc=grid.ownerDocument;
+  const choice=operations.querySelector(".graphic-layout");
+  const pref="gemapi.consultation.paysage";
+  function arrange(value) {
+    grid.dataset.layout=value;
+    syncLayout();
+    for (const button of choice.querySelectorAll("button"))
+      button.setAttribute("aria-pressed",String(button.dataset.layout===value));
+  }
+  function syncLayout() {
+    const wide=grid.clientWidth>=660 && Boolean(grid.querySelector("[data-section=desordres],[data-section=prestations]"));
+    grid.toggleAttribute("data-split",wide);
+    choice.hidden=!wide;
+    const obs=grid.querySelector("[data-section=observations]");
+    const parent=grid.querySelector(wide && grid.dataset.layout==="B" ? ".read-main" : ".read-context");
+    if (obs && parent && obs.parentElement!==parent) parent.append(obs);
+    refresh();
+  }
+  function refresh() {
+    trigger.hidden=!operations.querySelector("button:not(.graphic-layout button)") && (!choice || choice.hidden);
+  }
+  if (terrain && choice) {
+    let saved;
+    try { saved=localStorage.getItem(pref); } catch {}
+    arrange(saved==="B" ? "B" : "C2");
+    choice.onclick=event=>{
+      const value=event.target.dataset.layout;
+      if (!value) return;
+      arrange(value);
+      try { localStorage.setItem(pref,value); } catch {}
+    };
+    new ResizeObserver(syncLayout).observe(grid);
+    new MutationObserver(syncLayout).observe(grid,{subtree:true,childList:true});
+  }
+  operations.setAttribute("popover","auto");
+  trigger.popoverTargetElement=operations;
+  trigger.onclick=()=>{}; // Le bouton est géré nativement, y compris dans la revue.
+  const opened=()=>operations.matches(":popover-open");
+  const position=()=>{
+    const rect=trigger.getBoundingClientRect();
+    operations.style.right=Math.max(6,doc.documentElement.clientWidth-rect.right)+"px";
+    operations.style.top=Math.max(4,Math.min(rect.bottom+4,innerHeight-operations.offsetHeight-6))+"px";
+  };
+  operations.addEventListener("toggle",()=>{
+    trigger.setAttribute("aria-expanded",String(opened()));
+    if (opened()) {
+      position();
+      [...operations.querySelectorAll("button:enabled")].find(el=>el.getClientRects().length)?.focus({preventScroll:true});
+      window.addEventListener("resize",position);
+    } else window.removeEventListener("resize",position);
+  });
+  operations.addEventListener("click",event=>{
+    if (opened() && event.target.closest("button")) operations.hidePopover();
+  });
+  new MutationObserver(refresh).observe(operations,{childList:true});
+  refresh();
+}
+
+function readMenu(operations,grid,terrain=false) {
+  const doc=grid.ownerDocument;
+  operations.classList.add("graphic-menu");
+  const trigger=node("button","⋮","graphic-more",doc);
+  trigger.type="button";
+  trigger.setAttribute("aria-label","Autres actions");
+  trigger.setAttribute("aria-expanded","false");
+  trigger.title="Autres actions";
+  if (terrain) {
+    const choice=node("div",null,"graphic-layout",doc);
+    choice.append(node("small","Disposition",null,doc));
+    for (const [value,name] of [["C2","Sections"],["B","Colonnes"]]) {
+      const button=node("button",name,null,doc);
+      button.type="button";
+      button.dataset.layout=value;
+      choice.append(button);
+    }
+    operations.prepend(choice);
+  }
+  bindReadMenu(trigger,operations,grid,terrain);
+  return trigger;
+}
+
 function urgency(value) {
   if (value==="Sans observation") return value;
   return "Urgence "+(value==="Indéfini" ? "indéfinie" : value.toLocaleLowerCase("fr"));
@@ -35,7 +206,7 @@ function heading(container,path,title,states) {
 
 function readStates(family,fields,partial) {
   const values=[];
-  if (fields.statut) values.push(fields.statut);
+  if (fields.statut) values.push(statusLabel(fields.statut));
   if (family==="desordres") values.push(fields.date_fin ? "Archivé" : "Actif");
   if (partial) values.push("Historique partiel");
   else if (fields.urgence_recente) values.push(urgency(fields.urgence_recente));
@@ -71,7 +242,7 @@ function followupEntry(identity,record) {
   const labels=node("span",null,"followup-states");
   if (record.urgency) labels.append(node("span",urgency(record.urgency),"followup-urgency"));
   const status=record.status || (family==="desordres" ? record.archived ? "Archivé" : "Actif" : null);
-  if (status) labels.append(node("span",status,"followup-status"));
+  if (status) labels.append(node("span",statusLabel(status),"followup-status"));
   if (labels.childElementCount) fields.append(labels);
   return line;
 }
@@ -99,6 +270,7 @@ function followupEntry(identity,record) {
 
 function observationLink(entry,link) {
   if (entry.matches("details")) {
+    link.textContent="Fiche de l’observation ↗";
     entry.append(link);
     return;
   }
@@ -129,7 +301,8 @@ function period(record) {
 function photoOwner(item) {
   if (item.observation_id) return {family:"observations",id:item.observation_id,label:item.observation,
     date:item.date_observation,disorderId:item.desordre_id,disorder:item.desordre};
-  if (item.prestation_id) return {family:"prestations",id:item.prestation_id,label:item.prestation,date:item.date_fin_prestation};
+  if (item.prestation_id) return {family:"prestations",id:item.prestation_id,label:item.prestation,date:item.date_fin_prestation,
+    from:item.date_debut_prestation,to:item.date_fin_prestation,contexte:item.contexte};
 }
 
 function photoLink(label,family,id,open) {
@@ -137,7 +310,8 @@ function photoLink(label,family,id,open) {
   const link=node("button",label,"graphic-photo-link");
   link.type="button";
   link.setAttribute("aria-label",family==="photos" ? "Ouvrir la fiche photographique — "+label :
-    "Ouvrir "+families[family].toLocaleLowerCase("fr")+" — "+label);
+    "Ouvrir "+(families[family]?.toLocaleLowerCase("fr") || "la fiche")+" — "+label);
+  link.dataset.destination=family+":"+id;
   link.append(node("span"," ↗"));
   link.onclick=()=>open(family,id);
   return link;
@@ -153,13 +327,15 @@ function photoFiliation(owner,{records,context=[],open}={}) {
   for (const {family,id,label,date:when} of levels) {
     const key=family+":"+id, record=records?.[key];
     const name=(record ? record.designation : label)?.trim();
-    const dates=period(record) || date(when);
+    const dates=family==="desordres" ? null : period(record || owner) || date(when);
     const row=node("div");
     row.dataset.photoRelation=key;
     if (levels.length>1) row.append(node("strong",families[family]));
     if (dates && name) row.append(node("span",dates));
     row.append(photoLink(name || dates || families[family],family,id,open));
     block.append(row);
+    const extra=jobContext(record?.contexte || owner.contexte,open);
+    if (family==="prestations" && extra) block.append(extra);
   }
   return block;
 }
@@ -223,10 +399,11 @@ function photoGallery(host,{preview,select,open,dispose,records,context=[],photo
     galleryContext.set(host,renderContext);
     renderContext();
     const main=preview(photo,false);
+    main.dataset.photoId=photo.id;
     main.classList.add("graphic-preview");
     const caption=node("figcaption",null,"graphic-caption");
-    caption.append(photoLink(photo.label?.trim() || "Fiche photographique","photos",photo.id,photoSheet ? null : open));
-    if (photo.date) {
+    caption.append(photoLink(photo.label?.trim() || (longDate(photo.date) ? readTitle("photos",{date_photo:photo.date}) : "Fiche photographique"),"photos",photo.id,photoSheet ? null : open));
+    if (photo.date && photo.label?.trim()) {
       const taken=node("time",date(photo.date));
       taken.dateTime=photo.date;
       caption.append(taken);
@@ -318,6 +495,6 @@ function followupModes(top,list,album,controls,showPhotos=false) {
   return tabs;
 }
 
-return {appendReadItem,date,urgency,heading,badges,readStates,observation,observationLink,sectionHeader,followupEntry,
+return {focusAssociations,readMenu,bindReadMenu,readTitle,jobContext,jobProgress,statusLabel,appendReadItem,date,urgency,heading,badges,readStates,observation,observationLink,sectionHeader,followupEntry,
   photoFiliation,photoOwner,photoGallery,unavailable,emptyFollowup,followupCount,followupScope,followupModes};
 });

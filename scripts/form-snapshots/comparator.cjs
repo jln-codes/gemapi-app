@@ -152,7 +152,39 @@ async function followupStates(page,panel,source,asset) {
     states.push({label,photos,file:asset(images.full || images.preview,"png")});
   }
   await panel.locator("details[open]").evaluateAll(nodes=>nodes.forEach(el=>{el.open=false;}));
+  await panel.locator(".read-links[data-limit]").evaluateAll(groups=>groups.forEach(group=>EntityGraphics.jobProgress(group)));
   await capture("Consultation initiale");
+  const tech=panel.locator('[data-section="technical"]');
+  if (await tech.count()) {
+    await tech.evaluate(el=>{el.open=true;});
+    await capture("Informations techniques");
+    await tech.evaluate(el=>{el.open=false;});
+  }
+  const theme=await page.evaluate(()=>{
+    const root=document.documentElement;
+    const original=root.dataset.theme;
+    root.dataset.theme="dark";
+    return original;
+  });
+  await capture("Sombre");
+  await page.evaluate(value=>{
+    if (value) document.documentElement.dataset.theme=value;
+    else delete document.documentElement.dataset.theme;
+  },theme);
+  const trigger=panel.locator(".graphic-more:visible");
+  if (await trigger.count()) {
+    await trigger.click();
+    const menu=panel.locator(".graphic-menu:popover-open");
+    await menu.waitFor({timeout:3000});
+    states.push({label:"Menu",photos:[],file:asset(await page.screenshot({animations:"disabled"}),"png")});
+    const columns=menu.locator('[data-layout="B"]:visible');
+    if (await columns.count()) {
+      await columns.click();
+      await capture("Colonnes");
+      await trigger.click();
+      await menu.locator('[data-layout="C2"]').click();
+    } else await page.keyboard.press("Escape");
+  }
   const visit=source.readings.history?.find(row=>row.photos.length);
   if (visit) {
     const row=panel.locator('[data-observation-id="'+visit.id+'"] > summary');

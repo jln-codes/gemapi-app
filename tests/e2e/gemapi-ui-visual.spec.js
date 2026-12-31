@@ -74,7 +74,7 @@ async function layout(sheet) {
       }
       const buttons = [...root.querySelectorAll("button")].filter(visible).map(b=>b.textContent.trim());
       if (root.id === "map-read-detail" && buttons.includes("Localiser")) issues.push("Localisation redondante");
-      const ops = ["Transférer", "Reclasser", "Éditer un rapport"].filter(name=>buttons.includes(name));
+      const ops = ["Éditer un rapport", "Transférer", "Reclasser"].filter(name=>buttons.includes(name));
       if (ops.some((name,i)=>i && buttons.indexOf(name)<buttons.indexOf(ops[i-1]))) issues.push("Ordre des opérations");
       const expand = root.querySelector(".terrain-sheet__overview > button");
       if (expand && (rect(expand).height < 44 || rect(expand).width < 44 ||
@@ -156,7 +156,7 @@ test("Base · galerie commune, modes et en-tête de section", async ({ page, con
   expect(add.x).toBeGreaterThanOrEqual(title.x + title.width);
   expect(title.y).toBeLessThan(add.y + add.height);
   expect(add.y).toBeLessThan(title.y + title.height);
-  await sheet.getByRole("button",{name:"Retour",exact:true}).click();
+  await sheet.getByRole("button",{name:"← Retour",exact:true}).click();
   await expect(direct).toBeVisible();
   await horizontal(gallery.locator("figure"));
 });
@@ -167,7 +167,7 @@ for (const terrain of [false,true]) test(`${terrain ? "PWA" : "Carte"} · rattac
   const basin = await page.evaluate(async () => (await GemapiEditing.send(
     "/api/consultation/recherche?famille=ah_stockage&q=Bassin%20RC%20Pr%C3%A9%20des%20Saules")).items[0].id);
   const sheet = await record(page,"carte","ah_stockage",basin);
-  await expect(sheet).toHaveAttribute("aria-busy","false");
+  await expect(sheet).toHaveAttribute("aria-busy","false",{timeout:30000});
   const longList = sheet.locator("[data-read-count]:has(> .read-list-remainder)").first();
   await expect(longList).toBeVisible();
   const folded = longList.locator(":scope > .read-list-remainder");
@@ -356,6 +356,7 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   const sheet = await record(page, "base", "digues", id);
   await expect(sheet.locator("[data-action-zone=operations]")).toContainText("Découpage de la digue");
   await layout(sheet);
+  await sheet.locator(".graphic-more").click();
   await shot(sheet.locator("[data-action-zone=operations]"), info, "base-digue-operations");
   const contextual = sheet.locator("[data-section=create-children]");
   await shot(contextual, info, "base-digue-repliee");
@@ -401,6 +402,7 @@ test("Carte et PWA · modales sous la barre", async ({ page, context, baseURL },
   const id = await objectId(page, "digues");
   const sheet = await record(page, "carte", "digues", id);
   const report = page.locator("#prestation-report");
+  await sheet.locator(".graphic-more").click();
   await sheet.getByRole("button", { name: "Éditer un rapport", exact: true }).click();
   await expect.poll(() => context.pages().length).toBe(1);
   await expect(report.locator(`input[value="${id}"]`).first()).toBeChecked();

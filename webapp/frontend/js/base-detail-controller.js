@@ -33,7 +33,7 @@
       const state = getState();
       view.sync({ loading, editing, pending: state.pending || editing && editor.isBlocked(),
         canEdit: Boolean(current) && (canEditResource(current.resource, current.values)),
-        canMap: canMap(), hasDetail: Boolean(current), parentContext: state.creatingChild ? editContext.label : null });
+        previousTitle:stack.at(-1)?.title, origin:source, canMap: canMap(), hasDetail: Boolean(current), parentContext: state.creatingChild ? editContext.label : null });
     }
     function canMap() { return Boolean(current?.map); }
     function allowLeave() {
@@ -47,10 +47,16 @@
       const albums = Array.from(view.children?.querySelectorAll?.("[data-gallery-for]") || []);
       const localIndices = Object.fromEntries(albums.map(album => [album.dataset.galleryFor, Number(album.dataset.photoIndex || 0)]));
       const photoMode = view.children?.querySelector?.("[data-section=suivi] .base-followup__modes:not([hidden]) > button:nth-child(2)");
-      return { localIndices, observations: rows.filter(row => row.open).map(row => row.dataset.observationId), observationCount: rows.length,
+      const modes=Array.from(view.children?.querySelectorAll?.("[data-gallery-for]") || [])
+        .filter(album=>album.parentElement?.querySelector(".base-followup__modes > button:nth-child(2)[aria-pressed=true]"))
+        .map(album=>album.dataset.galleryFor);
+      const expanded=Array.from(view.grid.querySelectorAll?.("details[open]") || [])
+        .filter(el=>!el.dataset.observationId).map(el=>[el.closest("[data-section]")?.dataset.section,el.firstElementChild?.textContent]);
+      const limit=view.children?.querySelector?.(".read-links[data-limit]")?.dataset.limit;
+      return { localIndices, modes, expanded, limit, observations: rows.filter(row => row.open).map(row => row.dataset.observationId), observationCount: rows.length,
         photosMode: photoMode ? photoMode.getAttribute("aria-pressed")==="true" : undefined, photoIndex: Number(carousel?.dataset.photoIndex || 0) };
     }
-    function snapshot() { return target && { ...target, scroll: view.scroll.hidden || editContext?.parent ? readScroll : view.scroll.scrollTop,
+    function snapshot() { return target && { ...target, title:view.title.textContent, scroll: view.scroll.hidden || editContext?.parent ? readScroll : view.scroll.scrollTop,
       sections: [...view.slots].filter(([, section]) => section.open).map(([key]) => key),
       ...followupState() }; }
     async function load(options = {}) {
@@ -60,7 +66,7 @@
       finally { if (currentRead === operation) currentRead = null; }
     }
     async function performLoad({ scroll = 0, focus = true, propagateError = false, sections = [],
-      observations = [], observationCount = 0, localIndices = {}, photosMode, photoIndex = 0 } = {}) {
+      modes=[], expanded=[], limit, observations = [], observationCount = 0, localIndices = {}, photosMode, photoIndex = 0 } = {}) {
       const token = ++generation, selected = { ...target };
       const previous = current?.id === selected.id && current.resource === selected.resource ? current : null;
       loading = true; stale = false;
@@ -70,13 +76,17 @@
       view.status.textContent = `Chargement de la fiche ${definitions[selected.resource].label.toLocaleLowerCase("fr")}…`;
       view.error.textContent = ""; sync();
       function restoreRead(detail) {
-        detail.followupState = { observations, observationCount, localIndices, scroll, photosMode, photoIndex };
+        detail.followupState = { modes,limit,observations, observationCount, localIndices, scroll, photosMode, photoIndex };
         view.grid.hidden = false;
         view.render(detail);
         readExtensions?.(view, detail, navigate, () => live(token) && current === detail, createRelated);
         for (const key of sections) {
           const section = view.slots.get(key);
           if (section) section.open = true;
+        }
+        for (const el of view.grid.querySelectorAll?.("details") || []) {
+          if (expanded.some(([key,label])=>key===el.closest("[data-section]")?.dataset.section &&
+              label===el.firstElementChild?.textContent)) el.open=true;
         }
         view.scroll.scrollTop = scroll;
       }
@@ -87,7 +97,7 @@
         restoreRead(detail);
         view.status.textContent = "";
         onReady({ entityClass: detail.resource, entityId: detail.id, entity: detail, payload: detail.payload });
-        if (focus) view.back.focus({ preventScroll: true });
+        if (focus) (view.back.hidden ? view.close : view.back).focus({ preventScroll: true });
         return true;
       } catch (error) {
         if (!live(token)) return false;

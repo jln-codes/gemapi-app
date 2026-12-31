@@ -262,6 +262,7 @@ test("Carte ouvre le constructeur sur le patrimoine consulté dans le même ongl
     const id = await system.getAttribute("data-object-id");
     await system.click();
     await expect(carte.locator("#map-read-detail")).toBeVisible();
+    await carte.locator(".graphic-more:visible").click();
     await carte.locator("#map-read-detail").getByRole("button",{name:"Éditer un rapport"}).click();
     const dialog = carte.getByRole("dialog",{name:"Éditer un rapport"});
     await expect(dialog).toBeVisible();

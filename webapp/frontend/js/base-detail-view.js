@@ -62,7 +62,7 @@
     const actions = node("div", "base-detail__actions");
     const navigation = EntityFormView.actionRegion(doc,"navigation");
     const primaryActions = EntityFormView.actionRegion(doc,"primary");
-    const back = button("Retour", onBack, "data-entity-detail-back");
+    const back = button("← Retour", onBack, "data-entity-detail-back");
     const map = button("Voir sur Carte", onMap, "data-entity-detail-map");
     const edit = EntityFormView.command(doc,"primary","Modifier",onEdit,"data-entity-detail-edit");
     edit.dataset.requires = "business.update";
@@ -78,6 +78,8 @@
     grid.append(primary, context);
     const extensions = node("div", "base-detail__extensions");
     const operations = EntityFormView.actionRegion(doc,"operations");
+    const more=graphics.readMenu(operations,grid);
+    primaryActions.insertBefore(more,close);
     const related = EntityFormView.port(doc,"relations");
     const readGeometry = EntityFormView.port(doc,"geometry");
     const creations = EntityFormView.port(doc,"contextual-create");
@@ -110,7 +112,8 @@
     function render(detail) {
       clearPreview();
       for (const region of [primary,context,readGeometry,creations,related,extensions]) region.replaceChildren();
-      operations.replaceChildren(operations.firstElementChild);
+      if (operations.matches(":popover-open")) operations.hidePopover();
+      operations.replaceChildren(operations.querySelector("h3"));
       path.replaceChildren();
       navigation.querySelector("#view-object")?.remove();
       context.hidden = false;
@@ -124,7 +127,7 @@
       EntityFormView.readLayout(grid,object,context,slots.get("technical"));
       for (const name of ["characteristics","geometry"]) if (slots.has(name)) primary.append(slots.get(name));
       kind.textContent = EntityFormView.familyLabel(detail.resource) || detail.definition.label;
-      title.textContent = detail.title;
+      title.textContent = graphics.readTitle(detail.resource,detail.values,detail.title);
       contextualSubtitle = facts.alerts;
       graphics.badges(subtitle,contextualSubtitle);
       error.textContent = "";
@@ -134,7 +137,7 @@
       return slots.get(key);
     }
     function sync({ loading = false, editing = false, pending = false, canEdit = false, canMap = false,
-      hasDetail = false, parentContext = null } = {}) {
+      hasDetail = false, previousTitle, origin, parentContext = null } = {}) {
       const creatingChild = editing && parentContext !== null;
       if (creatingChild !== childEditor) {
         childEditor = creatingChild;
@@ -149,10 +152,15 @@
       if (!creatingChild && !loading && !editing) graphics.badges(subtitle,contextualSubtitle);
       else subtitle.textContent = creatingChild ? ["Contexte parental", parentContext].filter(Boolean).join(" · ")
         : loading ? "Chargement…" : "Édition";
+      back.hidden=!editing && !previousTitle;
+      back.title=previousTitle ? "Revenir à "+previousTitle : "Retour";
+      close.title="Fermer et revenir à "+(origin==="views" ? "Vues" : "Statistiques");
+      more.disabled=loading || editing || pending;
       back.disabled = close.disabled = pending; map.disabled = pending || loading || editing;
       map.hidden = !canMap; edit.hidden = !canEdit; edit.disabled = loading || pending || editing;
       primary.hidden = editing; editorHost.hidden = !editing;
       operations.hidden = creations.hidden = editing;
+      if (editing && operations.matches(":popover-open")) operations.hidePopover();
       path.hidden = editing || loading;
       kind.hidden = editing || loading;
       const views = navigation.querySelector("#view-object");

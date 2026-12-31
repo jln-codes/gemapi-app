@@ -60,3 +60,43 @@ function photoFiliation(photo,cell,observationId) {
   return EntityGraphics.photoFiliation(photo.owner,{records:cell?.source.followup,
     context:[cell.family+":"+cell.id,"observations:"+observationId]});
 }
+
+// Les nouvelles consultations réemploient le DOM produit par les hôtes.
+// Ne réactiver que les interactions de présentation, sans API ni mutation.
+function mountConsultation(source,cell,frame) {
+  const {galleries,readings,followup}=cell.source;
+  const visits=readings.history || [];
+  const desktop=cell.interface==="base";
+  const mobile=cell.interface.startsWith("pwa-");
+  frame.classList.add("current-review");
+  const scroll=source.querySelector(".base-detail__scroll,.terrain-sheet__scroll,.entity-form__body");
+  scroll.classList.add("sheet-scroll");
+  scroll.tabIndex=0;
+  source.querySelectorAll('[data-command-role="primary"]').forEach(button=>button.classList.add("primary"));
+  const grid=source.querySelector(".read-columns");
+  const menu=source.querySelector(".graphic-menu");
+  const trigger=source.querySelector(".graphic-more");
+  if (menu && trigger) EntityGraphics.bindReadMenu(trigger,menu,grid,mobile);
+  for (const line of source.querySelectorAll("[data-followup]")) {
+    const key=line.dataset.followup;
+    if (followup[key]) line.replaceWith(EntityGraphics.followupEntry(key,followup[key]));
+  }
+  for (const group of source.querySelectorAll(".read-links[data-limit]")) EntityGraphics.jobProgress(group);
+  for (const host of source.querySelectorAll(".graphic-gallery")) {
+    const visit=host.closest("[data-observation-id]")?.dataset.observationId;
+    const type=host.closest("[data-section]")?.dataset.section;
+    const album=desktop ? galleries[host.dataset.galleryFor || "direct"] :
+      visit ? visits.find(row=>row.id===visit)?.photos :
+      type==="observations" ? visits.flatMap(row=>row.photos).sort((a,b)=>
+        (b.date || b.owner.date || "").localeCompare(a.date || a.owner.date || "") || a.id.localeCompare(b.id)) :
+      readings.compactAlbums?.[type];
+    if (album?.length) reviewGallery(host,album,cell,visit);
+  }
+  for (const block of source.querySelectorAll(".read-block")) {
+    const list=block.querySelector(":scope > :is(.read-links,.followup-list,.terrain-sheet__last)");
+    const gallery=block.querySelector(":scope > :is(.graphic-gallery,.followup-gallery)");
+    if (list && gallery) EntityGraphics.followupModes(block.firstElementChild,list,gallery,
+      block.querySelector(".base-followup__modes"));
+  }
+  frame.append(source);
+}

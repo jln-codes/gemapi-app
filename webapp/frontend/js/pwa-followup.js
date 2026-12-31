@@ -104,7 +104,7 @@
       header.append(header.querySelector(".terrain-sheet__connection"));
       const heading=node("div","read-heading");
       const states=node("div");
-      EntityGraphics.heading(heading,breadcrumb,node("h1",null,data.libelle),states);
+      EntityGraphics.heading(heading,breadcrumb,node("h1",null,EntityGraphics.readTitle(key,data.champs,data.libelle)),states);
       EntityGraphics.badges(states,facts.alerts);
       scroll.append(view.messages,heading);
     } else {
@@ -134,8 +134,11 @@
     for (const name of terrain ? ["geometry","characteristics"] : ["characteristics","geometry"])
       if (facts.blocks.has(name)) main.append(facts.blocks.get(name));
     main.append(view.readGeometry,view.operations);
+    const more=EntityGraphics.readMenu(view.operations,columns,terrain);
+    if (terrain) sheet.querySelector(".terrain-sheet__connection").before(more);
+    else view.navigation.append(more);
     context.append(view.related);
-    if (onAssociate) (footer || view.context).append(command("Associer",onAssociate));
+    if (onAssociate) view.operations.append(command("Gérer les associations",onAssociate));
     EntityFormView.consultationActions(document,actions.filter(item=>{
       if (!terrain || !["observations","photos"].includes(item.family) ||
           !(disorder || key==="prestations" || key==="observations" || CartographicStyle.componentFamilies.has(key))) return true;
@@ -233,7 +236,7 @@
       if (single) void load();
       else entry.addEventListener("toggle",load);
     }
-    const visits=[];
+    const visits=[],jobs=[];
     const groups=new Map(), seen=new Set();
     function related(item) {
       const family=item.famille, roles=item.liens;
@@ -244,6 +247,7 @@
         return;
       }
       if (family==="photos" && data.photos?.some(entry=>entry.id===item.id)) return;
+      if (family==="prestations") jobs.push(item);
       const tracked=EntityFormView.followupTitles[family];
       const child=roles.includes("Enfant direct");
       const block=tracked ? slot(family) : child ? slot("enfants","Patrimoine rattaché") : slot("relations","Relations");
@@ -253,7 +257,7 @@
         block.append(group);
         groups.set(groupKey,group);
       }
-      const line=EntityFormView.readRelation(block,groups.get(groupKey),item,()=>open(family,item.id));
+      const line=EntityFormView.readRelation(block,groups.get(groupKey),item,()=>open(family,item.id),open);
       line.classList.add("map-read-relation");
       if (family==="photos") album(line,[item]);
     }
@@ -314,6 +318,10 @@
           ...photo,observation_id:id,observation:suivi.designation,date_observation:suivi.date_observation,
           ...(disorder ? {desordre_id:data.id,desordre:data.champs.designation} : {})
         }))));
+        if (family==="prestations") add(jobs.flatMap(({id,suivi,photos})=>(photos||[]).map(photo=>({
+          ...photo,prestation_id:id,prestation:suivi.designation,contexte:suivi.contexte,
+          date_debut_prestation:suivi.date_debut,date_fin_prestation:suivi.date_fin
+        }))));
         return;
       }
       async function fetchPage(offset) {
@@ -330,6 +338,7 @@
       catch { if (!signal.aborted) scroll.append(node("p","terrain-sheet__quiet","Relations indisponibles.")); }
       if (!signal.aborted) {
         const families=HeritagePanel.isPatrimony(key) && key!=="troncons_virtuels" ? ["desordres","prestations"] : [];
+        if (disorder && jobs.length) families.push("prestations");
         if (visits.length>1) families.push("observations");
         for (const family of families) {
           if (!facts.blocks.has(family)) continue;

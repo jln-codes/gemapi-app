@@ -62,10 +62,15 @@
         family => definitions[family].label, navigate));
     view.path.querySelector("[aria-current]")?.remove();
     if (HeritagePanel.isPatrimony(key)) {
-      view.navigation.append(view.button("Ouvrir dans Vues", () =>
+      view.operations.append(view.button("Ouvrir dans Vues", () =>
         showCounter(key,"tous",{famille:key,id},{
           valid:() => isCurrent() && !detail.getState().editing, label:item.title, error:view.error,
         }), "view-object"));
+    }
+    if (key==="prestations" && GemapiEditing.canEdit(key,item.values)) {
+      view.operations.append(view.button("Gérer les associations",async()=>{
+        if (await detail.startEditing()) EntityGraphics.focusAssociations(view.editorHost);
+      }));
     }
     let transfer;
     if (HeritageTransfer.available(GemapiEditing,key)) {
@@ -126,7 +131,7 @@
           relationGroups.set(groupKey,group);
         }
         const entry = EntityFormView.readRelation(block,relationGroups.get(groupKey),row,
-          () => navigate(row.famille,row.id));
+          () => navigate(row.famille,row.id),navigate);
         entry.classList.add("base-relation");
         if (!item.map && (row.liens.includes("Parent direct") || row.liens.includes("Association explicite"))) {
           const focus = view.button("Localiser le rattachement",() => {
@@ -154,6 +159,10 @@
       }
     }
     append(item.links);
+    if (item.followupState?.limit) {
+      const jobs=view.children.querySelector(".read-links[data-limit]");
+      if (jobs) EntityGraphics.jobProgress(jobs,Number(item.followupState.limit));
+    }
     if (key === "digues") {
       const load = view.button("Calculer le bilan", async () => {
         load.disabled = true;
@@ -180,14 +189,14 @@
       view.operations.append(load);
     }
     if (DisorderReports.reportContext(key, id, item.title)) {
-      const button = view.button(key === "desordres" ? "Fiche PDF" : "Éditer un rapport", () => {
+      const button = view.button("Éditer un rapport", () => {
         if (isCurrent() && !detail.getState().creatingChild) {
           const {family,target} = DisorderReports.reportContext(key,id,item.title);
           prestationReports.open(family,target,button);
         }
       });
       button.dataset.report="";
-      view.operations.append(button);
+      view.operations.insertBefore(button,view.operations.querySelector("button:not(#view-object)"));
     }
   }
   let reopenNavigator = false;

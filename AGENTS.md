@@ -189,6 +189,12 @@ n’autorise aucune refonte graphique implicite.
   et `entity-graphics.css` de l’application et du comparateur. Éviter les
   duplications HTML/CSS, justifier toute exception et réutiliser les primitives
   pertinentes lors des futurs travaux de création et d’édition.
+- **Consultation 03D.** Appliquer le [socle partagé](webapp/README.md#socle-graphique-partagé)
+  aux fiches et à chaque nouvelle extraction, y compris hors profil suivi.
+  Contrôler les clés et valeurs techniques autorisées avant/après et entre
+  hôtes et revue. Tester séparément la propagation d’une modification DOM
+  et CSS dans une copie isolée puis le ZIP extrait, styles calculés compris.
+  Vérifier la référence indépendante et conserver les preuves hors Git.
 - **Qualification du suivi.** À chaque évolution de champ, famille, relation
   ou règle photographique, contrôler les effets sur les trois panneaux. Pour
   toute évolution structurante, obtenir la validation humaine préalable dans le
@@ -203,8 +209,9 @@ n’autorise aucune refonte graphique implicite.
   y compris la dernière observation et les métadonnées des photographies.
   Les mêmes opérations métier accessibles aux mêmes droits et au même état
   de l’objet doivent être proposées, dont Associer sur une prestation
-  modifiable. Disposer les opérations dans l’ordre Transférer, Reclasser,
-  autres opérations métier, puis Éditer un rapport (ou PDF). Les rapports
+  modifiable. Dans le menu ⋮ commun, placer la disposition si applicable,
+  Ouvrir dans Vues, Éditer un rapport, les opérations autorisées puis
+  Supprimer… séparé. Les rapports
   restent réservés à Base et Carte Desktop. L’arbitrage prospectif réintègre
   Reclasser sur PWA pour les familles et droits compatibles, comme Transférer :
   commencer par les fiches connectées, avec les protections métier intactes.
