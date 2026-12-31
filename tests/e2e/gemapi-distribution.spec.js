@@ -50,13 +50,31 @@ test("démo distribuée, Carte, fond, JPEG protégé et Base", async ({page, con
   await expect.poll(() => photo.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await page.locator("#close-lightbox").click();
   expect(failedSessionReads).toEqual([]);
+  const statisticsResponse = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/base/statistiques");
   await page.goto("/base");
+  const response = await statisticsResponse;
+  expect(response.ok()).toBe(true);
+  const bilan = await response.json();
   const statistics = page.locator("#family-statistics");
-  await expect(statistics.locator(":scope > section > h2")).toHaveText([
-    "Territoire et hydrographie", "Systèmes d’endiguement", "Digues et tronçons",
+  await expect(statistics.locator(".stat-inventory > section > h2")).toHaveText([
+    "Territoire et hydrographie", "Endiguement",
     "Aménagements hydrauliques", "Milieux naturels", "Patrimoines secondaires et équipements",
-    "Interventions et suivi", "Répartitions des interventions et du suivi",
   ], {timeout: 15000});
+  const distributions = [
+    "desordres.urgence_actuelle", "desordres.categorie_desordre", "desordres.type_desordre",
+    "observations.localisation", "prestations.statut", "prestations.annee", "prestations.type_prestation",
+  ];
+  expect(Object.keys(bilan.repartitions).sort()).toEqual([...distributions].sort());
+  for (const key of distributions) {
+    expect(bilan.repartitions[key].length).toBeGreaterThan(0);
+    await expect(statistics.locator(`[data-distribution="${key}"]`)).toBeVisible();
+  }
+  for (const key of ["digues", "desordres", "observations", "prestations", "photos"]) {
+    expect(bilan.effectifs[key]).toBeGreaterThan(0);
+    await expect(statistics.locator(`.base-summary-item[data-metric="${key}"] .statistics-value`))
+      .toHaveText(new Intl.NumberFormat("fr-FR").format(bilan.effectifs[key]));
+  }
   await page.getByRole("button", {name:/Se déconnecter$/}).click();
   await expect(page.getByRole("heading", {name:"Connexion"})).toBeVisible();
   if (baseURL === "https://gemapi.dev") {
