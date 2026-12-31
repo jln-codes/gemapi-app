@@ -56,8 +56,8 @@ qualify_kit_update() {
     # La révision change aussi le jeu source. Les données en place ne doivent
     # recevoir aucune des valeurs de cet import.
     complement="$clone/demo/data/montagny-02.json"
-    sed -i 's/Érosion de berge · 007/Érosion de berge · 007 (kit suivant)/' "$complement"
-    grep -q '007 (kit suivant)' "$complement"
+    sed -i 's/"nouvelle": "Berge de la digue des Prés"/"nouvelle": "Berge de la digue des Prés (kit suivant)"/' "$complement"
+    grep -Fq '"nouvelle": "Berge de la digue des Prés (kit suivant)"' "$complement"
     digest=$(sha256sum "$complement" | cut -d' ' -f1)
     sed -i -E "s/^ENRICHMENT_SHA256 = \"[0-9a-f]{64}\"$/ENRICHMENT_SHA256 = \"$digest\"/" "$clone/demo/data/import_demo.py"
     git -C "$clone" -c user.name=Qualification -c user.email=ci@example.invalid \
