@@ -2,40 +2,28 @@
 (function (root, factory) {
   const common = typeof module === "object" && module.exports;
   const api = factory(common ? require("./entity-form-view.js") : root.EntityFormView,
-    common ? require("./disorder-urgency-style.js") : root.DisorderUrgencyStyle);
+    common ? require("./disorder-urgency-style.js") : root.DisorderUrgencyStyle,
+    common ? require("./cartographic-charter-data.js") : root.CartographicCharter,
+    common ? require("./entity-graphics.js") : root.EntityGraphics);
   if (common) module.exports = api;
   else root.DataStatistics = api;
-})(globalThis, function (forms, urgency) {
+})(globalThis, function (forms, urgency, charter, graphics) {
   "use strict";
   const integer = new Intl.NumberFormat("fr-FR", {maximumFractionDigits:0});
   const decimal = new Intl.NumberFormat("fr-FR", {maximumFractionDigits:1});
-  const colors = ["#397b65", "#6e9a98", "#a58a55", "#7779a6", "#87a467", "#7793ad"];
+  const statuses = new Map(charter.prestations.statuts.map(row=>[row.id,row]));
+  const statusColors = {PLANIFIE:"#8271B2",EN_COURS:"#2B87B3",TERMINE:"#1C806C",ANNULE:"#A6B4BE"};
+  const locations = new Map([["Propre",["Position propre","#9965a2"]],["Désordre",["Position du désordre","#237963"]],
+    ["Patrimoine",["Position du patrimoine","#749CC6"]]]);
   const groups = [
     ["territoire", "Territoire et hydrographie", ["communes", "cours_eau"]],
-    ["systemes", "Systèmes d’endiguement", ["systemes"]],
-    ["digues", "Digues et tronçons", ["digues", "troncons_virtuels"]],
+    ["systemes", "Endiguement", ["systemes","digues", "troncons_virtuels"]],
     ["ah", "Aménagements hydrauliques", ["ah", "ah_ouvrage", "ah_sections", "ah_stockage"]],
     ["milieux", "Milieux naturels", ["milieux_naturels"]],
     ["secondaires", "Patrimoines secondaires et équipements", ["parties_physiques", "structures_constitutives",
       "ouvrages_hydrauliques", "ouvrages_particuliers", "equipements_mesure", "reseaux_equipements", "cheminements", "vegetation"]],
-    ["suivi", "Interventions et suivi", ["prestations", "desordres", "desordres_actifs", "desordres_archives", "observations", "photos"]],
+    ["suivi", "Mesures des prestations", ["prestations", "desordres", "desordres_actifs", "desordres_archives", "observations", "photos"]],
   ];
-  const chartGroups = [
-    ["desordres", "Désordres", [
-      ["urgence_actuelle", "Dernière urgence des désordres", "ring"],
-      ["categorie_desordre", "Désordres par catégorie", "bars"],
-      ["type_desordre", "Désordres par type", "bars"],
-    ]],
-    ["prestations", "Prestations", [
-      ["statut", "Prestations par statut", "ring"],
-      ["type_prestation", "Prestations par type", "bars"],
-      ["annee", "Prestations par année de début", "bars"],
-    ]],
-    ["observations", "Observations", [
-      ["localisation", "Localisation des observations", "ring"],
-    ]],
-  ];
-
   function formatMeasure(value, unit, {adaptive = true} = {}) {
     if (value == null || !Number.isFinite(Number(value))) return "Non renseigné";
     const number = Number(value);
@@ -68,7 +56,13 @@
         const style = urgency.resolve(neverObserved ? null : item.id ?? "urgence-invalide");
         return {id:style.id, label:style.label, count:item.effectif, invalid:!rank.has(style.id)};
       }
-      return {id:item.id, label, count:item.effectif};
+      const status = key==="prestations.statut" && statuses.get(item.id);
+      const location = key==="observations.localisation" && locations.get(label);
+      const agreed = status && graphics.statusLabel(status.label);
+      return {id:item.id, count:item.effectif,
+        label:status ? agreed+(agreed.endsWith("ée")?"s":"") : location?.[0] || label,
+        color:statusColors[status?.code] || location?.[1] || "#6d737a",
+        order:status ? Object.keys(statusColors).indexOf(status.code) : 99};
     });
     if (isUrgency) {
       // Une classe canonique absente de cette distribution complète a un effectif nul.
@@ -77,10 +71,227 @@
           rows.push({id:level.id, label:level.label, count:0, invalid:false});
       }
       rows.sort((a,b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
-    } else if (key !== "prestations.annee") rows.sort((a,b) => b.count - a.count || a.label.localeCompare(b.label,"fr"));
-    return rows.map((row,index) => ({...row, color:isUrgency ? urgency.resolve(row.id).color : colors[index % colors.length]}));
+      return rows.map(row=>({...row,color:urgency.resolve(row.id).color}));
+    }
+    const tie=(a,b)=>a.label.localeCompare(b.label,"fr") || String(a.id).localeCompare(String(b.id));
+    if (key==="prestations.annee") return rows.sort((a,b)=>(a.id==null)-(b.id==null) || Number(a.id)-Number(b.id) || tie(a,b));
+    if (key==="prestations.statut") return rows.sort((a,b)=>a.order-b.order || tie(a,b));
+    return rows.sort((a,b)=>b.count-a.count || tie(a,b));
   }
 
+  const effects = [
+    ["systemes","Systèmes"],["digues","Digues"],["digues_km","Linéaire (km)"],
+    ["desordres","Désordres"],["observations","Observations"],["prestations","Prestations"],["photos","Fiches photo"],
+  ];
+  function compare(reference, retained) {
+    return effects.map(([key,label]) => {
+      const km = key === "digues_km";
+      const field = km ? "mesures" : "effectifs";
+      const value = data => data?.[field]?.[key];
+      const first=value(reference), last=value(retained);
+      const format=(data,n) => Number.isFinite(n) ? n.toLocaleString("fr-FR",{minimumFractionDigits:+km,maximumFractionDigits:+km})
+        : data?.patrimoine && !Object.hasOwn(data[field] || {},key) ? "S. O." : "Indisponible";
+      const delta = Number.isFinite(first) && Number.isFinite(last) ? last-first : null;
+      const change = delta == null ? (format(retained,last)==="S. O." ? "S. O." : "Indisponible")
+        : delta === 0 ? "—" : (delta<0 ? "−" : "+") + Math.abs(delta).toLocaleString("fr-FR",
+          km && Math.abs(delta)<.05 ? {maximumSignificantDigits:2} : {minimumFractionDigits:+km,maximumFractionDigits:+km});
+      return {key,label,full:format(reference,first),kept:format(retained,last),delta,change};
+    });
+  }
+
+  function effectTable(container,rows,target,available) {
+    const doc=container.ownerDocument;
+    const table=doc.createElement("table");
+    const header=table.createTHead().insertRow();
+    function heading(row,text,scope) {
+      const cell=doc.createElement("th");
+      cell.scope=scope; cell.textContent=text; row.append(cell);
+    }
+    for (const text of ["Indicateur",target?"Cible":"Territoire","Retenu","Écart"]) heading(header,text,"col");
+    const body=table.createTBody();
+    for (const entry of rows) {
+      const row=body.insertRow();
+      row.dataset.indicator=entry.key;
+      heading(row,entry.label,"row");
+      for (const value of [entry.full,entry.kept,entry.change]) {
+        const cell=row.insertCell();
+        cell.textContent=value;
+        if (value==="—") cell.setAttribute("aria-label","aucun écart");
+        if (value==="S. O.") cell.title="Sans objet pour cette cible";
+      }
+    }
+    container.replaceChildren(table);
+    if (!available) container.prepend("Comparaison indisponible");
+  }
+
+  function scale(maximum) {
+    if (!(maximum>0)) return 1;
+    const unit=10**Math.floor(Math.log10(maximum));
+    return Math.ceil([1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit>=maximum)*unit);
+  }
+
+  // Un seul abonnement au document pour les deux anneaux, libéré à chaque rendu.
+  const bindings=new WeakMap();
+  function drawCharts(doc,node,container,data,metrics) {
+    bindings.get(container)?.abort();
+    const events=new AbortController();
+    bindings.set(container,events);
+    const charts=node("div","statistics-distributions");
+    const series=data.repartitions || {};
+    const maxOf=key=>Math.max(0,...(series[key] || []).map(item=>item.effectif));
+    const shared=scale(Math.max(maxOf("desordres.type_desordre"),maxOf("prestations.type_prestation")));
+    const metric=key=>metrics.querySelector('[data-metric="'+key+'"]');
+    function panel(title,family,keys) {
+      const part=node("section","statistics-panel "+family);
+      part.dataset.chartFamily=family;
+      const header=node("header");
+      header.append(node("h2","",title));
+      for (const key of keys) if (metric(key)) header.append(metric(key));
+      part.append(header);
+      charts.append(part);
+      return part;
+    }
+    function chart(parent,key,title,kind) {
+      if (!Object.hasOwn(series,key)) return;
+      const items=distribution(key,series[key]);
+      const rows=items.filter(row=>!row.invalid);
+      const invalid=items.filter(row=>row.invalid).reduce((sum,row)=>sum+row.count,0);
+      const total=rows.reduce((sum,row)=>sum+row.count,0);
+      const figure=node("figure","statistics-chart "+kind);
+      figure.dataset.distribution=key;
+      const caption=node("figcaption");
+      caption.append(node("h3","",title));
+      figure.append(caption);
+      parent.append(figure);
+      const list=node("ul","statistics-chart-rows");
+      const segment=node("div","stat-segment");
+      const pct=row=>decimal.format(total ? row.count*100/total : 0)+" %";
+      const maximum=kind==="annual" || key==="desordres.categorie_desordre" ? scale(maxOf(key)) : shared;
+      const entries=rows.map(row=>{
+        const item=node(kind==="annual" && row.id==null ? "div" : "li","statistics-chart-row");
+        item.dataset.count=row.count;
+        item.dataset.category=row.id ?? "";
+        const text=node("span","statistics-chart-label",row.label);
+        const count=node("strong","statistics-chart-count",integer.format(row.count));
+        if (kind==="annual" && row.id!=null) {
+          item.style.setProperty("--share",row.count/maximum);
+          item.append(count,node("span","annual-column"),text);
+        } else if (kind==="bars") {
+          const track=node("span","statistics-bar-track"), bar=node("span","statistics-bar");
+          bar.style.width=row.count*100/maximum+"%";
+          track.append(bar);
+          item.append(text,track,count);
+        } else if (kind==="annual") {
+          item.classList.add("missing-year");
+          item.append(text,count);
+        } else {
+          const swatch=node("span","statistics-swatch");
+          swatch.style.backgroundColor=row.color;
+          const line=node(kind==="ring"?"button":"div","stat-line");
+          line.append(swatch,text,count);
+          if (kind==="locations") {
+            const slice=node("span");
+            slice.style.width=(total ? row.count*100/total : 0)+"%";
+            slice.style.backgroundColor=row.color;
+            segment.append(slice);
+            line.append(node("span","stat-pct",pct(row)));
+          }
+          item.append(line);
+        }
+        list.append(item);
+        return item;
+      });
+      if (kind==="ring") {
+        const family=key.split(".")[0];
+        const ring=node("div","statistics-ring");
+        const svg=doc.createElementNS("http://www.w3.org/2000/svg","svg");
+        svg.setAttribute("viewBox","0 0 120 120");
+        svg.setAttribute("aria-hidden","true");
+        const center=node("div","statistics-ring-total");
+        if (metric(family)) center.append(metric(family));
+        const detail=node("div","stat-share");
+        let pinned=null, offset=0;
+        function highlight(index) {
+          ring.classList.toggle("inspecting",index!=null);
+          detail.replaceChildren();
+          if (index!=null) detail.append(node("strong","",pct(rows[index])),node("span","",rows[index].label));
+          entries.forEach((entry,i)=>{
+            entry.classList.toggle("current",index===i);
+            entry.firstChild.setAttribute("aria-pressed",String(pinned===i));
+            entry.sector?.classList.toggle("current",index===i);
+          });
+        }
+        function release() { pinned=null; highlight(null); }
+        function bind(el,i) {
+          el.addEventListener("pointerenter",event=>{ if (event.pointerType!=="touch") highlight(i); });
+          el.addEventListener("pointerleave",()=>highlight(pinned));
+          el.addEventListener("focus",()=>highlight(i));
+          el.addEventListener("blur",()=>highlight(pinned));
+          el.onclick=()=>{ pinned=pinned===i ? null : i; highlight(pinned); };
+        }
+        doc.addEventListener("keydown",event=>{ if (event.key==="Escape") release(); },{signal:events.signal});
+        doc.addEventListener("click",event=>{ if (!figure.contains(event.target)) release(); },{signal:events.signal});
+        for (const [i,row] of rows.entries()) {
+          const entry=entries[i];
+          bind(entry.firstChild,i);
+          if (!row.count) continue;
+          const fraction=row.count/total;
+          const circle=doc.createElementNS(svg.namespaceURI,"circle");
+          circle.setAttribute("cx","60"); circle.setAttribute("cy","60"); circle.setAttribute("r","50");
+          circle.setAttribute("stroke",row.color);
+          circle.setAttribute("pathLength","1");
+          if (fraction<1) {
+            const gap=Math.min(.006,fraction*.12);
+            circle.setAttribute("stroke-dasharray",(fraction-gap)+" 1");
+            circle.setAttribute("stroke-dashoffset",String(-offset-gap/2));
+          }
+          offset+=fraction;
+          bind(circle,i);
+          svg.append(circle);
+          entry.sector=circle;
+        }
+        highlight(null);
+        ring.append(svg,center,detail);
+        figure.prepend(ring);
+        if (invalid) figure.append(node("p","statistics-data-warning",invalid+" désordre(s) avec urgence incohérente, hors graphique. Parts sur "+total+"."));
+      }
+      if (kind==="locations") figure.prepend(segment);
+      if (kind==="bars") {
+        const ticks=node("div","stat-scale");
+        for (const n of [0,maximum/2,maximum]) ticks.append(node("span","",Number.isInteger(n)?integer.format(n):""));
+        figure.append(ticks);
+      }
+      if (kind==="annual") {
+        const plot=node("div","stat-years");
+        const axis=node("div","year-axis");
+        const steps=[4,5,3,2,1].find(n=>maximum%n===0);
+        list.style.setProperty("--step",100/steps+"%");
+        for (let i=steps;i>=0;i--) axis.append(node("span","",integer.format(i*maximum/steps)));
+        plot.append(axis,list);
+        figure.append(node("small","","Tous statuts confondus"),plot);
+        for (const item of entries) if (item.classList.contains("missing-year")) figure.append(item);
+      } else figure.append(list);
+      if (!total) figure.append(node("p","statistics-empty","Aucune donnée"));
+    }
+    if (!Object.values(series).some(items=>items.length))
+      charts.append(node("p","statistics-empty","Aucune donnée de suivi ou d’intervention dans ce périmètre."));
+    if (metric("desordres")) chart(panel("Désordres","desordres",["desordres_actifs","desordres_archives"]),
+      "desordres.urgence_actuelle","Dernière urgence","ring");
+    if (metric("prestations")) chart(panel("Prestations","prestations",[]),"prestations.statut","Statut","ring");
+    chart(charts,"prestations.annee","Prestations par année de début","annual");
+    if (metric("observations")) chart(panel("Observations","observations",["observations"]),"observations.localisation","Localisation des observations","locations");
+    if (metric("photos")) {
+      const photos=panel("Fiches photographiques","photos",["photos"]);
+      for (const key of ["references_photographiques","fichiers_disponibles"]) if (metric(key)) photos.append(metric(key));
+    }
+    const ranks=node("div","stat-ranks");
+    chart(ranks,"desordres.categorie_desordre","Désordres par catégorie","bars");
+    chart(ranks,"desordres.type_desordre","Désordres par type","bars");
+    if (ranks.childElementCount) charts.append(ranks);
+    chart(charts,"prestations.type_prestation","Prestations par type","bars");
+    if (metrics.querySelector(".base-summary-item")) charts.append(metrics);
+    return charts;
+  }
   function render(container, catalog, data, onCounter, doc = document) {
     const node = (tag, cls, content) => {
       const el = doc.createElement(tag);
@@ -91,7 +302,7 @@
     const counts = data.effectifs, measurements = data.mesures || {};
     const roots = new Map(catalog.roots.map(root => [root.id, root.label]));
     const labels = {communes:"Communes enregistrées", photos:"Fiches photographiques", desordres:"Désordres totaux",
-      desordres_actifs:"Désordres actifs", desordres_archives:"Désordres archivés"};
+      desordres_actifs:"actifs", desordres_archives:"archivés"};
     const archives = {desordres_actifs:"actifs", desordres_archives:"archives"};
     const sections = [];
     for (const [group, title, families] of groups) {
@@ -121,8 +332,9 @@
           const counter = node("button", "statistics-counter", count);
           counter.type = "button";
           counter.dataset.metric = family;
-          counter.title = `Ouvrir dans Vues — ${label}`;
-          counter.setAttribute("aria-label", `Ouvrir dans Vues — ${label} (${count})`);
+          const destination=archive ? "Désordres "+label : label;
+          counter.title = `Ouvrir dans Vues — ${destination}`;
+          counter.setAttribute("aria-label", `Ouvrir dans Vues — ${destination} (${count})`);
           counter.addEventListener("click", () => onCounter(root, archive || "tous"));
           metric(family,label,counter,"","statistics-link-card statistics-count-card");
         } else metric(family,label,count,"","statistics-count-card");
@@ -165,76 +377,13 @@
       }
     }
 
-    const distributions = data.repartitions || {};
-    const charts = node("section", "statistics-distributions");
-    charts.append(node("h2", "", "Répartitions des interventions et du suivi"));
-    if (Object.values(distributions).some(items => items.length)) {
-      for (const [family,title,definitions] of chartGroups) {
-        const available = definitions.filter(([field]) => Object.hasOwn(distributions, `${family}.${field}`));
-        if (!available.length) continue;
-        const group = node("section", "statistics-chart-group");
-        group.dataset.chartFamily = family;
-        const grid = node("div", "statistics-chart-grid");
-        for (const [field,label,kind] of available) {
-          const key = `${family}.${field}`;
-          const allRows = distribution(key,distributions[key]);
-          const rows = allRows.filter(row => !row.invalid);
-          const invalid = allRows.filter(row => row.invalid).reduce((sum,row) => sum + row.count,0);
-          const figure = node("figure", `statistics-chart statistics-chart-${kind}`);
-          figure.dataset.distribution = key;
-          const caption = node("figcaption", "");
-          caption.append(node("h4", "", label));
-          figure.append(caption);
-          const total = rows.reduce((sum,row) => sum + row.count,0);
-          if (!total) figure.append(node("p", "statistics-empty", "Aucune donnée"));
-          else {
-            const legend = node("ul", "statistics-chart-rows");
-            if (kind === "ring") {
-              let offset = 0;
-              const stops = rows.filter(row => row.count > 0).map(row => {
-                const start = offset;
-                offset += row.count;
-                return `${row.color} ${start / total * 100}% ${offset / total * 100}%`;
-              });
-              const ring = node("div", "statistics-ring");
-              ring.style.background = `conic-gradient(${stops.join(", ")})`;
-              ring.setAttribute("aria-hidden", "true");
-              ring.append(node("span", "statistics-ring-total", integer.format(total)));
-              figure.append(ring);
-            }
-            const maximum = Math.max(...rows.map(row => row.count));
-            for (const row of rows) {
-              const item = node("li", "statistics-chart-row");
-              item.dataset.count = row.count;
-              item.dataset.category = row.id ?? "";
-              const text = node("span", "statistics-chart-label", row.label);
-              if (kind === "ring") {
-                const swatch = node("span", "statistics-swatch");
-                swatch.style.backgroundColor = row.color;
-                swatch.setAttribute("aria-hidden", "true");
-                item.append(swatch);
-              }
-              item.append(text, node("strong", "statistics-chart-count", integer.format(row.count)));
-              if (kind === "bars") {
-                const track = node("span", "statistics-bar-track"), bar = node("span", "statistics-bar");
-                bar.style.width = `${row.count / maximum * 100}%`;
-                track.setAttribute("aria-hidden", "true");
-                track.append(bar); item.append(track);
-              }
-              legend.append(item);
-            }
-            figure.append(legend);
-          }
-          if (invalid) figure.append(node("p", "statistics-data-warning", `${integer.format(invalid)} désordre(s) avec urgence incohérente, hors graphique.`));
-          grid.append(figure);
-        }
-        group.append(node("h3", "", title), grid);
-        charts.append(group);
-      }
-    } else charts.append(node("p", "statistics-empty", "Aucune donnée de suivi ou d’intervention dans ce périmètre."));
-    sections.push(charts);
-    container.replaceChildren(...sections);
+    const inventory=node("div","stat-inventory");
+    const metrics=sections.find(el=>el.dataset.statisticsGroup==="suivi") || node("section");
+    inventory.append(...sections.filter(el=>el!==metrics));
+    const layout=node("div","stat-layout");
+    layout.append(drawCharts(doc,node,container,data,metrics),inventory);
+    container.replaceChildren(layout);
   }
 
-  return {formatMeasure, formatQuantity, distribution, render};
+  return {formatMeasure,formatQuantity,distribution,compare,effectTable,scale,render};
 });

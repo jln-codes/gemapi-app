@@ -36,6 +36,7 @@ function page(search="", {hasCatalogue=true}={}) {
   element("#tools-menu-list").querySelector = selector =>
     selector === '[role="menuitem"]:not([hidden])' && hasCatalogue
       ? element("[data-tool-action=disorder-catalogue]") : null;
+  element("#statistics-effect").querySelector=selector=>element("#statistics-effect "+selector);
   element("#data-entity-detail").ownerDocument=doc;
   element("#data-entity-detail").hidden=true;
   const roots=["systemes",key].map(id=>({id,label:id,group:"Patrimoine"}));
@@ -45,7 +46,7 @@ function page(search="", {hasCatalogue=true}={}) {
   const state={canLeave:true, context:{context:"session-un",login:"lecteur"}};
   let detail, builder, navigation;
   const bindings={
-    document:doc,console,URL,URLSearchParams,Promise,queueMicrotask,setTimeout,clearTimeout,
+    document:doc,matchMedia:()=>({matches:true}),console,URL,URLSearchParams,Promise,queueMicrotask,setTimeout,clearTimeout,
     location:new URL("https://gemapi.test/base"+search),
     history:{state:{},replaceState(state,_title,url){this.state=state;bindings.location=new URL(url,bindings.location);}},
     CustomEvent,ResizeObserver:class {observe(){}},innerHeight:900,
@@ -72,13 +73,13 @@ function page(search="", {hasCatalogue=true}={}) {
     BaseEditing:{create:()=>({close:()=>state.canLeave, hasDraft:()=>false,getState:()=>({}),isBlocked:()=>false})},
     BaseFollowup:{create:()=>({clear(){},open(){}})},
     DataGeoPackage:{createController:()=>({}),createCsvController:()=>({})},
-    DataStatistics:moduleFor("data-statistics"),
+    DataStatistics:{...moduleFor("data-statistics"),effectTable(){},render(){}},
     DataViewBuilder:{createController(options){builder=options;return {reset(){},setOpen(open){
       element("#data-view-builder-workspace").hidden=!open;
     },snapshot:()=>({root:key,fields:[]})};}},
     HeritageSelectionSync:{bindScope(){return {close(){},publish(){}};}},
     HeritagePanel:{createController:()=>({panel:element("#heritage-panel"),toggleButton:element("#toggle-heritage"),
-      closeButton:element("#close-heritage"),setOpen(){},reset(){},focusResource(){},invalidate(){},getSelection:()=>({excluded:{}})})},
+      closeButton:element("#close-heritage"),setOpen(){},reset(){},focusResource(){},async invalidate(){},async load(){},describeScope:()=>({total:1,included:1,names:[]}),getSelection:()=>({excluded:{}})})},
     TopNavigation:{createController(options){navigation=moduleFor("top-navigation").createController({...options,documentTarget:doc});return navigation;}},
     BaseDetailRegistry:moduleFor("base-detail-registry"),BaseDetailRepository:moduleFor("base-detail-repository"),
     BaseDetailView:moduleFor("base-detail-view"),DisplayDate:moduleFor("display-date"),EntityFormView:moduleFor("entity-form-view"),
@@ -173,5 +174,5 @@ test("les statistiques masquées restent différées après invalidation et reco
   invalidate("session-un");invalidate("session-deux");await settle();assert.equal(count(),1);
   p.click("show-statistics");await settle();p.mode("statistics");assert.equal(count(),2);
   invalidate("session-un");await settle();assert.equal(count(),2);
-  invalidate("session-deux");await settle();assert.equal(count(),3);
+  invalidate("session-deux");await new Promise(r=>setTimeout(r,200));assert.equal(count(),3);
 });

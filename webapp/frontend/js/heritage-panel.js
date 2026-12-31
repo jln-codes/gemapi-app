@@ -228,12 +228,13 @@
         visibility.setAttribute("aria-label", visibility.title);
         visibility.addEventListener("click", (event) => {
           event.stopPropagation();
+          const previous=getSelection();
           for (const key of keys) {
             if (visibility.checked) excluded.delete(key);
             else excluded.add(key);
           }
           updateControls();
-          onScopeChange(getSelection(), {origin:"user"});
+          onScopeChange(getSelection(), {origin:"user",previous});
         });
         actions.append(visibility);
       }
@@ -402,9 +403,25 @@
       if (!loaded && !loadingPromise && !propagateError) return load();
       return requestHierarchy({ preserveSelection: loaded, propagateError });
     }
-    function getSelection() {
+    // Même univers et mêmes identités que les cases, y compris les objets sans emprise.
+    function describeScope(target) {
+      const covered=new Set(), names=[];
+      const branch=target && target.famille+":"+target.id;
+      let targetExcluded=false, remaining=false;
+      for (const {input,keys,item} of [...controls].reverse()) {
+        if (!input || !excluded.has(keys[0])) continue;
+        const partial=keys.some(key=>!excluded.has(key));
+        if (branch===keys[0]) { targetExcluded=true; remaining=partial; }
+        if (covered.has(keys[0])) continue;
+        names.push(label(item)+(partial ? " (objet seul)" : ""));
+        if (!partial) keys.forEach(key=>covered.add(key));
+      }
+      return {names,targetExcluded,remaining,total:objectKeys.size,
+        included:[...objectKeys].filter(key=>!excluded.has(key)).length};
+    }
+    function getSelection(keys=excluded) {
       const groups = {};
-      for (const key of excluded) {
+      for (const key of keys) {
         const [family, id] = key.split(":");
         (groups[family] ||= []).push(id);
       }
@@ -496,7 +513,9 @@
       applySelection,
       get data() { return data; },
       get selected() { return selected; },
-      getSelection,
+      getSelection:()=>getSelection(),
+      describeScope,
+      allExcluded:()=>getSelection(objectKeys),
       invalidate,
       load,
       reload,

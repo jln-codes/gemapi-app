@@ -102,11 +102,13 @@ class DataViewTest(unittest.TestCase):
         self.assertIn('json("/api/base/statistiques",', self.data_script)
         self.assertIn('$("#base-summary-crs").textContent=data.crs.label', self.data_script)
 
-        base_rule = self.app_css.split(".base-summary {", 1)[1].split("}", 1)[0]
-        grid_rule = self.app_css.split(".base-summary-grid {", 1)[1].split("}", 1)[0]
-        item_rule = self.app_css.split(".base-summary-item {", 1)[1].split("}", 1)[0]
-        self.assertIn("grid-column: 1 / -1", base_rule)
-        self.assertIn("background: var(--app-white)", item_rule)
+        grid_rule = self.app_css.split(".stat-inventory { grid-template-columns:", 1)[1].split("}", 1)[0]
+        self.assertIn("grid-template-columns:25% minmax(0,1fr)", self.app_css)
+        self.assertIn("@container stats (min-width:720px)", self.app_css)
+        self.assertIn("grid-column:2; grid-row:2 / span 2", self.app_css)
+        self.assertIn("background:var(--app-white)", self.app_css.split(".base-summary-item {", 1)[1].split("}", 1)[0])
+        self.assertIn('id="statistics-effect"', self.data_page)
+        self.assertNotIn('id="statistics-effect"', self.map_page)
         self.assertIn("repeat(auto-fit", grid_rule)
         self.assertIn("minmax(min(100%", grid_rule)
         self.assertIn('src="/static/js/data-statistics.js"', self.data_page)

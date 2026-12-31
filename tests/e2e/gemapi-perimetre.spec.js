@@ -71,7 +71,7 @@ async function checkColumns(page) {
 
 for (const width of [1280, 390]) test.describe(width + " px", () => {
   test.use({viewport:{width,height:800},hasTouch:width===390,reducedMotion:"reduce"});
-  test("périmètre réservé à Carte, colonnes fixes et commandes indépendantes",async ({page,context,baseURL}) => {
+  test("périmètre partagé Carte et Statistiques, colonnes fixes et commandes indépendantes",async ({page,context,baseURL}) => {
     test.setTimeout(240000);
     await servePublicBasemaps(page,context,baseURL);
     await page.goto("/"); await page.getByLabel("Identifiant PostgreSQL").fill("lecteur");
@@ -148,7 +148,12 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(noLocation.locator(".tree-zoom")).toBeDisabled();
     const unlocated = noLocation.getByRole("checkbox");
     await unlocated.uncheck(); await expect(unlocated).not.toBeChecked(); await unlocated.check();
-    expect(refresh).toEqual([]);
+    await expect(stat).toHaveText(String(siteTotal-1));
+    expect(refresh.some(r=>r.heritage_exclusions.milieux_naturels?.includes(id))).toBe(true);
+    await site.getByRole("checkbox").check();
+    await expect(stat).toHaveText(String(siteTotal));
+    await site.getByRole("checkbox").uncheck();
+    await expect(stat).toHaveText(String(siteTotal-1));
     await base.locator("#toggle-views").click();
     await expect(base.locator("#toggle-heritage")).toBeHidden();
     await expect(base.locator("#heritage-panel")).toBeHidden();
@@ -176,9 +181,9 @@ for (const width of [1280, 390]) test.describe(width + " px", () => {
     await expect(base.locator(`#data-view-result-body tr:has(button[data-entity-id="${id}"])`)).toHaveCount(1);
     await base.locator("#show-statistics").click();
     await expect(base.locator("#heritage-panel")).toBeVisible();
-    await expect(stat).toHaveText(String(siteTotal));
+    await expect(stat).toHaveText(String(siteTotal-1));
     await page.close();
     await base.reload();
-    await expect(stat).toHaveText(String(siteTotal),{timeout:30000});
+    await expect(stat).toHaveText(String(siteTotal-1),{timeout:30000});
   });
 });
