@@ -244,7 +244,9 @@ class HeritageScope(BaseModel):
     def predicate(self, db, family, args, alias="t"):
         """Même filtre avant comptage, pagination et export. Les identités viennent des FK, jamais de la géométrie."""
         excluded = self.heritage_exclusions
-        if not excluded or family == "communes":
+        # Le référentiel hydrographique et ses compteurs restent entiers.
+        # Les cours d'eau exclus sont pris en compte pour leurs descendants métier.
+        if not excluded or family in ("communes", "cours_eau"):
             return "TRUE"
 
         def matches(key, expression):
@@ -592,18 +594,85 @@ class MapReader:
             {"id": identifier},
         )
 
+    def followup_jobs(self, family):
+        """Même périmètre pour la liste et les photos, avant pagination.
+
+        Seul le principal traverse la filiation. Les associations au sujet
+        lui-même complètent le périmètre, celles à ses descendants le décrivent.
+        """
+        from .composition import TARGET_KEYS
+
+        descendants = set(descendant_families(family))
+        ctes = descendant_ctes_for_selection(self, family, "id=%(id)s", ("prestations", "desordres"), prefix="branch")
+        selected = "SELECT id FROM branch_prestations"
+        if family in TARGET_KEYS:
+            selected += (f" UNION SELECT prestation_id FROM {self.schema}.prestations_objets"
+                         f" WHERE {TARGET_KEYS[family]}=%(id)s")
+        ctes.append(f"selected_jobs AS ({selected})")
+        parents = MANAGEMENT_PARENTS["prestations"]
+        def identity(target):
+            return f"jsonb_build_object('famille','{target}','id',o.id,'libelle',{display_name(target, 'o')})"
+
+        # Le principal peut être extérieur à la branche (association explicite).
+        principal = " UNION ALL ".join(
+            f"SELECT p.id, {identity(target)} AS object FROM selected_jobs s "
+            f"JOIN {self.schema}.prestations p ON p.id=s.id JOIN {self.schema}.{target} o ON o.id=p.{fk}"
+            for fk, target in parents.items()
+        )
+        ctes.append(f"principals AS ({principal})")
+        targets = " UNION ALL ".join(
+            f"SELECT DISTINCT s.id, {identity(target)} AS object FROM selected_jobs s "
+            f"JOIN {self.schema}.prestations_objets l ON l.prestation_id=s.id "
+            f"JOIN branch_{target} b ON b.id=l.{fk} JOIN {self.schema}.{target} o ON o.id=b.id"
+            for target, fk in TARGET_KEYS.items() if target in descendants and target != family
+        )
+        if targets:
+            ctes.append(f"targets AS ({targets})")
+        links = ("(SELECT jsonb_agg(object ORDER BY object->>'famille',object->>'libelle',object->>'id') "
+                 "FROM targets WHERE id=s.id)") if targets else "NULL"
+        direct = f"p.object->>'famille'='{family}' AND p.object->>'id'=%(id)s::uuid::text"
+        return f"""WITH {', '.join(ctes)}
+            SELECT s.id, CASE WHEN {direct} THEN 'Enfant direct'
+                WHEN s.id IN (SELECT id FROM branch_prestations) THEN 'Rattachement indirect'
+                ELSE 'Association explicite' END AS nature,
+                jsonb_build_object('principal',CASE WHEN NOT ({direct}) THEN p.object END,
+                                   'cibles',coalesce({links},'[]'::jsonb)) AS contexte
+            FROM selected_jobs s LEFT JOIN principals p USING(id)"""
+
     def relations(self, family, identifier, offset, limit, chronological=False):
         parts = []
+        scoped = chronological and family in MANAGEMENT_PARENTS and family not in (
+            "observations", "photos", "prestations", "troncons_virtuels")
 
         def add(target, join, predicate, nature):
             order = "NULL::date"
-            if chronological and target == "observations" and nature == "Enfant direct":
-                order = "t.date_observation"
+            # Projection de lecture uniquement. Le paquet terrain ne demande pas la chronologie.
+            summary = "NULL::jsonb"
+            if chronological and target in ("observations", "prestations", "desordres"):
+                if target == "observations":
+                    order = "t.date_observation"
+                    join += f" LEFT JOIN {self.schema}.urgences u ON u.id=t.urgence_id"
+                    fields = "'date_observation',t.date_observation,'urgence',u.libelle"
+                else:
+                    order = "coalesce(t.date_debut,t.date_fin)"
+                    fields = "'date_debut',t.date_debut,'date_fin',t.date_fin"
+                    if target == "prestations":
+                        join += f" LEFT JOIN {self.schema}.statuts_prestations st ON st.id=t.statut_id"
+                        fields += ",'statut',st.libelle"
+                        if scoped:
+                            order = "t.date_debut"
+                            fields += ",'contexte',jobs.contexte"
+                    else:
+                        join += " " + latest_observation(self.schema, "t")
+                        fields += """,'urgence_recente',CASE WHEN obs.id IS NULL THEN 'Sans observation'
+                                      ELSE coalesce(u.libelle,'Non renseignée') END"""
+                summary = f"jsonb_build_object('designation',t.designation,{fields})"
             if target == "photos":
                 order = (f"coalesce(t.date_photo, (SELECT date_observation FROM {self.schema}.observations WHERE id=t.observation_id),"
                          f" (SELECT date_fin FROM {self.schema}.prestations WHERE id=t.prestation_id))")
+            role_sql = "jobs.nature" if nature is None else f"'{nature}'"
             parts.append(
-                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, {order} AS ordre, '{nature}' AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
+                f"SELECT '{target}' AS famille,t.id,{display_name(target, 't')} AS libelle, {order} AS ordre, {summary} AS suivi, {role_sql} AS nature FROM {self.source(target)} t {join} WHERE {predicate}"
             )
 
         for child, parents in PARENTS.items():
@@ -613,14 +682,16 @@ class MapReader:
                     role = "Référence hydrographique"
                 elif child == "troncons_virtuels":
                     role = "Découpage analytique"
-                if family == parent:
+                if family == parent and not (scoped and child == "prestations"):
                     add(child, "", f"t.{fk}=%(id)s", role or "Enfant direct")
                 if family == child:
                     add(parent, f"JOIN {self.schema}.{child} link ON link.{fk}=t.id", "link.id=%(id)s", role or "Parent direct")
         # Les relations indirectes de gestion suivent les FK complètes du modèle.
         # Le pivot des associations métier est consulté séparément dans les fiches.
         indirect_roots = ("ah", "milieux_naturels")
-        if family in indirect_roots:
+        if scoped:
+            add("prestations", f"JOIN ({self.followup_jobs(family)}) jobs ON jobs.id=t.id", "true", None)
+        elif family in indirect_roots:
             ctes = descendant_ctes_for_selection(self, family, "id=%(id)s", ("prestations",), prefix="relation")
             predicate = f"t.id IN (WITH {', '.join(ctes)} SELECT id FROM relation_prestations)"
             if family == "milieux_naturels":
@@ -641,9 +712,10 @@ class MapReader:
             return {"items": [], "suite": None}
         order = "CASE WHEN famille='observations' AND bool_or(nature='Enfant direct') THEN 0 ELSE 1 END," if chronological else ""
         rows = self.rows(
-            "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens FROM ("
+            "SELECT famille,id,libelle,array_agg(DISTINCT nature ORDER BY nature) AS liens"
+            + (",suivi" if chronological else "") + " FROM ("
             + " UNION ALL ".join(parts)
-            + f") links GROUP BY famille,id,libelle,ordre ORDER BY {order}famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
+            + f") links GROUP BY famille,id,libelle,ordre,suivi ORDER BY {order}famille,ordre DESC NULLS LAST,id OFFSET %(offset)s LIMIT %(limit)s",
             {"id": identifier, "offset": offset, "limit": limit + 1},
         )
         return {"items": rows[:limit], "suite": offset + limit if len(rows) > limit else None,

@@ -734,6 +734,7 @@ test("Transfert hors ligne depuis la fiche préparée et reprise sous la même i
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
   await page.goto("/carte?entity=parties_physiques&id="+old.id);
+  await page.locator(".graphic-more:visible").click();
   await page.locator("#map-read-detail").getByRole("button",{name:"Transférer"}).click();
   const dialog = page.locator(".heritage-transfer");
   await expect(dialog.locator("[name=family]")).toHaveValue(original);

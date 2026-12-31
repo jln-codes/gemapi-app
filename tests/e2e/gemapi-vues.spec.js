@@ -83,7 +83,7 @@ test("Vues · descendants filtrés, regroupements et exports",async ({page,conte
   await page.locator("#view-scope").selectOption("associated");
   await expect(rows).toHaveCount(5);
   await rows.first().getByRole("button",{name:"Fiche",exact:true}).click();
-  await page.locator("#data-entity-detail-back").click();
+  await page.locator("#base-detail-close").click();
   await expect(page.locator("#view-active")).toContainText("1800");
   await page.locator("#view-active").getByRole("button",{name:/Modifier le filtre/}).click();
   await expect(page.getByLabel("Valeur du filtre")).toHaveValue("1800");
@@ -120,7 +120,7 @@ test("Vues · descendants filtrés, regroupements et exports",async ({page,conte
   await page.screenshot({path:info.outputPath("associations.png")});
   await link.click();
   await expect(page.locator("#data-entity-detail")).toBeVisible();
-  await page.locator("#data-entity-detail-back").click();
+  await page.locator("#base-detail-close").click();
   await expect(root).toHaveValue("prestations");
   await page.locator("#open-interface-settings").click();
   await page.locator("#interface-theme").selectOption("dark");

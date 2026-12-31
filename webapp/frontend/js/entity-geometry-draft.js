@@ -255,7 +255,7 @@
       const metres = value => EntityFormView.readMeasure("longueur_m",value);
       row.textContent = measure.depuis_debut_m == null
         ? label + " · projection sur l’axe non univoque."
-        : label + " projetée sur le tracé de la digue · " +
+        : label + (label==="Début" ? " projeté" : " projetée") + " sur le tracé de la digue · " +
           metres(measure.depuis_debut_m) + " depuis le début · " +
           metres(measure.depuis_fin_m) + " depuis la fin · écart " + metres(measure.ecart_m);
       measures.append(row);

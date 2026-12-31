@@ -34,16 +34,23 @@ def update(source, target, private):
         raise ValueError("Terminer la réinitialisation de la démonstration avant la mise à jour.")
     incoming = distribution.load(source, demo_images.REGISTRY)
     journal = private / "kit-update.json"
-    previous = distribution.load(target, demo_images.REGISTRY, verify_files=False)
+    installed = distribution.load(target, demo_images.REGISTRY, verify_files=False)
+    previous = installed
     if journal.exists():
         pending = json.loads(read_private(journal))
         if pending["incoming"] != incoming:
             raise ValueError("Mise à jour interrompue. Relancer avec le même kit.")
         previous = distribution.validate_manifest(pending["previous"], demo_images.REGISTRY)
+        if installed not in (previous, incoming):
+            raise ValueError("Le manifeste installé ne correspond pas au journal de mise à jour.")
     if previous["revision"] == incoming["revision"] and previous != incoming:
         raise ValueError("Deux manifestes différents désignent la même révision.")
-    if distribution.data_fingerprint(previous) != distribution.data_fingerprint(incoming):
-        raise ValueError("Le modèle SQL ou le jeu de référence a changé. Mise à jour en place incompatible.")
+    if distribution.model_files(previous) != distribution.model_files(incoming):
+        raise ValueError("Le modèle SQL a changé. Mise à jour en place incompatible.")
+    # La reprise et l'installateur historique vérifient les copies des JPEG
+    # dans le volume installé par rapport à ce plan.
+    if distribution.media_fixture(previous) != distribution.media_fixture(incoming):
+        raise ValueError("Le plan photographique de référence a changé. Vérification du volume installé incompatible.")
     old, new = previous["files"], incoming["files"]
     for name in sorted(old.keys() | new.keys()):
         path = target / name

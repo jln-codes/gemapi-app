@@ -91,12 +91,6 @@
 .terrain-sheet__visit { min-width: 0; overflow-wrap: anywhere; }
 .terrain-sheet__visit p { margin: .3rem 0 .55rem; white-space: pre-wrap; }
 .terrain-sheet button.terrain-sheet__visit-link { font-weight: 700; text-align: left; padding-inline: 0; }
-.terrain-sheet__timeline { border-left: 2px solid var(--app-border); margin-left: .3rem; padding-left: 1rem; }
-.terrain-sheet__timeline .terrain-sheet__visit { position: relative; padding-block: .5rem .85rem; border-bottom: 1px solid var(--app-border); }
-.terrain-sheet__timeline .terrain-sheet__visit::before {
-  content: ""; position: absolute; width: .65rem; height: .65rem; top: 1.25rem;
-  left: -1.4rem; background: var(--app-green-strong); border-radius: 50%;
-}
 .terrain-sheet button.terrain-sheet__row { border-bottom: 1px solid var(--app-border); }
 .terrain-sheet button.terrain-sheet__row { width: 100%; text-align: left; padding-inline: 0; font-weight: 650; }
 .terrain-sheet__count { float: right; padding-inline: .5rem; border-radius: .35rem; background: var(--app-green-pale); }

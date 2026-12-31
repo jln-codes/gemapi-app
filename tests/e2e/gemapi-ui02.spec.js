@@ -152,6 +152,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
     const target=tree.locator('[data-object-resource="'+resource+'"]').first();
     await target.waitFor({state:"attached"});
     await target.evaluate(el=>{
+      el.closest(".heritage-branch")?.querySelector(".group-toggle[aria-expanded=false]")?.click();
       const parents=[];
       for(let p=el.parentElement;p;p=p.parentElement)if(p.classList.contains("tree-node-children"))parents.unshift(p);
       for(const p of parents)if(p.hidden)p.parentElement.querySelector(":scope > .tree-row .tree-toggle").click();
@@ -161,6 +162,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
     await expect(page.locator("#data-entity-detail")).toContainText(id);
     const got=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/base/rapports-desordres/compter"
       && r.request().postDataJSON().filtres[resource]?.includes(id),{timeout:30000});
+    await page.locator(".graphic-more:visible").click();
     await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
     const response=await got;
     expect(response.status()).toBe(200);
@@ -173,6 +175,7 @@ test("sélection, catalogue et préférences entre Base et Carte", async({page,c
   const map=await popup;await expect(map.locator("#toggle-map-search")).toBeEnabled({timeout:30000});
   await expect(map.locator("#map-read-detail")).toContainText("Aménagement hydraulique",{timeout:30000});
   await map.locator("#toggle-heritage").click();
+  await map.locator('.group-toggle[data-group="milieux_naturels"]').click();
   const site=map.locator('[data-object-resource="milieux_naturels"]').first();
   await site.click();const id=await site.getAttribute("data-object-id");
   await expect(site).toHaveAttribute("aria-current","true",{timeout:30000});

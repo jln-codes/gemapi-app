@@ -9,7 +9,6 @@ from fastapi import Depends, Query, Request
 from fastapi.responses import Response
 
 from . import base_reads, base_reports, base_statistics
-from .composition import TARGET_KEYS
 from .heritage import MANAGEMENT_PARENTS
 from .geopackage import DataGeoPackageError, build_geopackage
 from .map_reads import PARENTS, HeritageScope, fail
@@ -87,19 +86,15 @@ def register_base_routes(app, read, verify_origin):
                 params = {"id": id, "offset": offset}
                 direct_parent = {"observations": "observation_id", "prestations": "prestation_id"}.get(famille)
                 if galerie:
-                    if famille not in MANAGEMENT_PARENTS or famille in ("desordres", "observations", "prestations", "photos", "troncons_virtuels"):
+                    if (famille not in MANAGEMENT_PARENTS or (famille == "desordres" and galerie != "prestations")
+                            or famille in ("observations", "prestations", "photos", "troncons_virtuels")):
                         fail(404, "Galerie patrimoniale indisponible pour cette famille.")
                     if galerie in ("desordres", "observations"):
                         source = "desordres" if galerie == "desordres" else "observations"
                         fk = next((fk for fk, parent in MANAGEMENT_PARENTS[source].items() if parent == famille), None)
                         predicate = f"{'d' if source == 'desordres' else 'o'}.{fk}=%(id)s" if fk else "false"
                     else:
-                        fk = next((fk for fk, parent in MANAGEMENT_PARENTS["prestations"].items() if parent == famille), None)
-                        predicates = [f"pr.{fk}=%(id)s"] if fk else []
-                        association = TARGET_KEYS.get(famille)
-                        if association:
-                            predicates.append(f"EXISTS (SELECT 1 FROM {db.schema}.prestations_objets l WHERE l.prestation_id=pr.id AND l.{association}=%(id)s)")
-                        predicate = " OR ".join(predicates) or "false"
+                        predicate = "jobs.id IS NOT NULL"
                 elif direct_parent:
                     predicate = f"p.{direct_parent}=%(id)s"
                 else:
@@ -107,14 +102,17 @@ def register_base_routes(app, read, verify_origin):
                     if not parent:
                         fail(404, "Cette famille ne porte pas de photographies directes ou de suivi.")
                     predicate = f"o.{parent}=%(id)s"
+                jobs = galerie == "prestations"
+                job_join = f"JOIN ({db.followup_jobs(famille)}) jobs ON jobs.id=pr.id" if jobs else ""
                 rows = db.rows(f"""WITH photos AS (
                     SELECT p.id,p.designation,coalesce(p.date_photo,o.date_observation,pr.date_fin) AS chronologie,p.date_photo,p.commentaire,p.prestation_id,
                         p.observation_id,o.date_observation,o.designation AS observation,
                         pr.designation AS prestation,pr.date_fin AS date_fin_prestation,
+                        pr.date_debut AS date_debut_prestation,{"jobs.contexte" if jobs else "NULL::jsonb"} AS contexte,
                         d.id AS desordre_id,d.designation AS desordre,p.storage_key IS NOT NULL AS media
                     FROM {db.schema}.photos p LEFT JOIN {db.schema}.observations o ON o.id=p.observation_id
                     LEFT JOIN {db.schema}.prestations pr ON pr.id=p.prestation_id
-                    LEFT JOIN {db.schema}.desordres d ON d.id=o.desordre_id
+                    LEFT JOIN {db.schema}.desordres d ON d.id=o.desordre_id {job_join}
                     WHERE {predicate})
                     SELECT total,page.* FROM (SELECT count(*) AS total FROM photos) n
                     LEFT JOIN (SELECT * FROM photos ORDER BY chronologie DESC NULLS LAST,id LIMIT 20 OFFSET %(offset)s) page ON true

@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GEMAPI · Revue des fiches de Montagny</title>
   <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="entity-graphics.css">
   <link rel="stylesheet" href="variants.css">
+  <script defer src="entity-graphics.js"></script>
   <script defer src="data.js"></script>
   <script defer src="variants.js"></script>
+  <script defer src="followup.js"></script>
   <script defer src="review.js"></script>
 </head>
 <body>
@@ -27,6 +30,7 @@
       <span id="dimensions"></span>
       <label id="size-choice"><input type="checkbox" id="native"> Taille de référence</label>
       <a id="reference" target="_blank" rel="noopener" hidden>Capture de l’application ↗</a>
+      <span id="state-links"></span>
       <button id="metadata" type="button">Fiche de revue</button>
     </div>
     <p id="observations" role="status"></p>

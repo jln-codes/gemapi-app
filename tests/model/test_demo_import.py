@@ -10,6 +10,7 @@ import sqlite3
 from psycopg2 import sql
 
 from test_demo_topologie import ROOT, territories
+from montagny_witnesses import check_witnesses
 
 ORACLE = ROOT / "tests/fixtures/montagny-907.json"
 SOURCE_HASH = "3a7955acfa380ea666542b0715a0eb5c4a01d9a1c33ff63e592ff90b8c6108d9"
@@ -77,6 +78,11 @@ def sqlite_reference(path):
 
 def check_database(cursor, schema, reference=None):
     """Le schéma métier et celui de PostGIS sont présents dans le search_path de test."""
+    from import_demo import ENRICHMENT
+
+    enrichment = json.loads(ENRICHMENT.read_text())
+    renames = {row["id"]: row for row in enrichment["renommages"]}
+    unnamed = {(row["famille"], row["id"]): row["ancienne"] for row in enrichment["sans_designation"]}
     oracle = json.loads(ORACLE.read_text())
     actual = {}
     if reference:
@@ -93,7 +99,8 @@ def check_database(cursor, schema, reference=None):
         cursor.execute("""SELECT column_name FROM information_schema.columns
                           WHERE table_schema=%s AND table_name=%s ORDER BY column_name COLLATE "C" """,
                        (schema, name))
-        added = {"prestations": {"mode_geometrique"}, "digues": {"longueur_m"}}.get(name, set())
+        added = {"prestations": {"mode_geometrique"}, "digues": {"longueur_m"},
+                 "systemes": {"geom"}, "ah": {"geom"}}.get(name, set())
         assert set(row[0] for row in cursor) == set(columns) | added, f"Colonnes : {name}"
         if name == "prestations":
             cursor.execute(sql.SQL("SELECT count(*) FROM {} WHERE mode_geometrique<>'PROPRE'").format(table))
@@ -111,6 +118,32 @@ def check_database(cursor, schema, reference=None):
             fields.append(field)
         cursor.execute(sql.SQL("SELECT {} FROM {} ORDER BY id").format(sql.SQL(",").join(fields), table))
         rows = normalized(cursor.fetchall(), columns)
+        actual[name] = fingerprint(rows)
+        id_index = columns.index("id")
+        additions = {row["id"]: row for row in enrichment.get(name, [])}
+        found = set()
+        original_rows = []
+        for row in rows:
+            uid = row[id_index]
+            if uid in additions:
+                record = dict(zip(columns, row, strict=True))
+                for key, value in additions[uid].items():
+                    assert record[key] == canonical_value(key, value), (name, uid, key)
+                found.add(uid)
+                continue
+            if name == "parties_physiques" and uid in renames:
+                index = columns.index("designation")
+                rename = renames[uid]
+                assert row[index] == rename["nouvelle"], uid
+                assert row[columns.index("type_partie_id")] == rename["type_partie_id"], uid
+                row = (*row[:index], rename["ancienne"], *row[index + 1:])
+            if (name, uid) in unnamed:
+                index = columns.index("designation")
+                assert row[index] is None, (name, uid)
+                row = (*row[:index], unnamed.pop((name, uid)), *row[index + 1:])
+            original_rows.append(row)
+        assert found == additions.keys(), (name, "Objets ajoutés manquants")
+        rows = original_rows
         if reference:
             if name == "photos":
                 # La source 920 contient les 110 fiches historiques. Les nouvelles
@@ -119,8 +152,8 @@ def check_database(cursor, schema, reference=None):
                 assert [row for row in rows if row[columns.index("id")] in old_ids] == source_rows[name], name
             else:
                 assert rows == source_rows[name], name
-        actual[name] = fingerprint(rows)
-        assert (len(rows), actual[name]) == (expected["count"], expected["sha256"]), name
+        assert (len(rows), fingerprint(rows)) == (expected["count"], expected["sha256"]), name
+    assert not unnamed, unnamed
 
     # Les sources territoriales redistribuées conservent les mêmes WKB.
     for name, expected in territories():
@@ -147,6 +180,7 @@ def check_database(cursor, schema, reference=None):
     from import_demo import check_media_sql
     from demo_runtime import photo_plan
     cursor.execute(check_media_sql(schema, photo_plan(ROOT / "demo/photos")))
+    check_witnesses(cursor)
     return actual
 
 

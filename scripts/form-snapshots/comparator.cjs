@@ -4,7 +4,7 @@ const {createHash} = require("node:crypto");
 const {execFileSync} = require("node:child_process");
 const {isDeepStrictEqual} = require("node:util");
 const {options,newDirectory,withDemo} = require("./session.cjs");
-const {discover,applicable,openCell,viewportFor,provenance,modes} = require("./catalogue.cjs");
+const {discover,applicable,openCell,viewportFor,provenance,modes,selectionOptions,settle} = require("./catalogue.cjs");
 const {outsideSelection} = require("./catalogue-storage.cjs");
 const config = require("./comparator.config.cjs");
 const browserConfig = require("./catalogue.config.cjs");
@@ -12,7 +12,8 @@ const {extract} = require("./comparator/extract.cjs");
 const {summarizeCoordinates} = require("./comparator/coordinates.cjs");
 
 const template = path.join(__dirname,"comparator");
-const resources = ["index.html","review.js","review.css","variants.js","variants.css"];
+const shared = ["entity-graphics.css","entity-graphics.js"];
+const resources = [...shared,"index.html","review.js","review.css","variants.js","variants.css","followup.js"];
 const audits = path.resolve(__dirname,"../../audits");
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -20,7 +21,7 @@ function lookupReference(catalogue, context, asset) {
   const {key,id,mode,interfaceName} = context;
   const row = catalogue?.manifest.families.find(entry=>entry.key===key);
   const cell = row?.cells[mode+":"+interfaceName];
-  if (!cell || (cell.witness?.id ?? null)!==(id ?? null)) return null;
+  if ((!cell?.full && !cell?.preview) || (cell.witness?.id ?? null)!==(id ?? null)) return null;
   const {file} = cell.full || cell.preview;
   const target = path.resolve(catalogue.directory,file);
   if (!target.startsWith(catalogue.directory+path.sep) || fs.realpathSync(target)!==target ||
@@ -37,7 +38,9 @@ function references(file) {
 }
 
 function selected(entry, opts) {
-  return !outsideSelection(entry,opts) && (!opts.witness || opts.witness===entry.id);
+  if (opts["followup-witness"] && !opts["followup-witness"].includes(entry.family+":"+entry.id)) return false;
+  const id = opts.witness || opts.parent?.split(":")[1];
+  return !outsideSelection(entry,opts) && (!id || id===entry.id);
 }
 
 function preserveCells(previous, current, opts) {
@@ -91,6 +94,10 @@ function assetStore(directory) {
 }
 
 function packageBundle(directory, assets) {
+  for (const name of shared) {
+    const source=path.join(__dirname,"../../webapp/frontend",path.extname(name).slice(1),name);
+    fs.copyFileSync(source,path.join(directory,name));
+  }
   const members = [...resources,"data.js",...assets];
   const temporary = path.join(directory,"comparateur.tmp.zip");
   try {
@@ -111,6 +118,109 @@ with ZipFile("comparateur.tmp.zip") as archive:
   } finally { fs.rmSync(temporary,{force:true}); }
 }
 
+// Uniquement à la demande. Les variantes sont rendues après l'extraction,
+// les PNG proviennent ici des vrais panneaux de la session Montagny.
+async function followupStates(page,panel,source,asset) {
+  const {capturePanel}=require("./coverage.cjs");
+  const states=[];
+  async function capture(label) {
+    await settle(page,panel,{deferredMedia:true});
+    const media=panel.locator(".graphic-gallery:visible :is(.graphic-preview,.graphic-thumb):visible");
+    for (const button of await media.all()) {
+      await button.scrollIntoViewIfNeeded();
+      await button.evaluate(async el=>{
+        const deadline=performance.now()+12000;
+        while (!el.querySelector("img") && !el.classList.contains("photo-missing")) {
+          if (performance.now()>deadline) throw Error("Aperçu non résolu");
+          await new Promise(resolve=>setTimeout(resolve,80));
+        }
+        await el.querySelector("img")?.decode();
+      });
+    }
+    await panel.evaluate(root=>{
+      for (const scroll of root.querySelectorAll(".base-detail__scroll,.terrain-sheet__scroll,.entity-form__body"))
+        scroll.scrollTop=0;
+      for (const el of root.querySelectorAll(".graphic-gallery,.followup-line,.graphic-section-title")) {
+        if (el.checkVisibility() && el.scrollWidth>el.clientWidth+1)
+          throw Error("Débordement du panneau "+el.className);
+      }
+    });
+    const images=await capturePanel(page,panel);
+    const photos=await panel.locator(".graphic-gallery[data-active-photo]:visible").evaluateAll(nodes=>nodes.map(el=>({
+      id:el.dataset.activePhoto,owner:el.dataset.owner,unavailable:!!el.querySelector(".graphic-preview.photo-missing")
+    })));
+    states.push({label,photos,file:asset(images.full || images.preview,"png")});
+  }
+  await panel.locator("details[open]").evaluateAll(nodes=>nodes.forEach(el=>{el.open=false;}));
+  await panel.locator(".read-links[data-limit]").evaluateAll(groups=>groups.forEach(group=>EntityGraphics.jobProgress(group)));
+  await capture("Consultation initiale");
+  const tech=panel.locator('[data-section="technical"]');
+  if (await tech.count()) {
+    await tech.evaluate(el=>{el.open=true;});
+    await capture("Informations techniques");
+    await tech.evaluate(el=>{el.open=false;});
+  }
+  const theme=await page.evaluate(()=>{
+    const root=document.documentElement;
+    const original=root.dataset.theme;
+    root.dataset.theme="dark";
+    return original;
+  });
+  await capture("Sombre");
+  await page.evaluate(value=>{
+    if (value) document.documentElement.dataset.theme=value;
+    else delete document.documentElement.dataset.theme;
+  },theme);
+  const trigger=panel.locator(".graphic-more:visible");
+  if (await trigger.count()) {
+    await trigger.click();
+    const menu=panel.locator(".graphic-menu:popover-open");
+    await menu.waitFor({timeout:3000});
+    states.push({label:"Menu",photos:[],file:asset(await page.screenshot({animations:"disabled"}),"png")});
+    const columns=menu.locator('[data-layout="B"]:visible');
+    if (await columns.count()) {
+      await columns.click();
+      await capture("Colonnes");
+      await trigger.click();
+      await menu.locator('[data-layout="C2"]').click();
+    } else await page.keyboard.press("Escape");
+  }
+  const visit=source.readings.history?.find(row=>row.photos.length);
+  if (visit) {
+    const row=panel.locator('[data-observation-id="'+visit.id+'"] > summary');
+    if (await row.count()) {
+      await row.evaluate(el=>{
+        const more=el.closest(".read-list-remainder");
+        if (more) more.open=true;
+        el.click();
+      });
+      await row.locator("..").locator(".graphic-preview").waitFor();
+      await capture("Observation dépliée");
+      await row.evaluate(el=>el.click());
+    }
+  }
+  const modes=panel.locator(".base-followup__modes:visible");
+  for (const group of await modes.all()) await group.locator("button").last().click();
+  if (await modes.count()) await capture("Photographies");
+  let changed=false;
+  for (const album of await panel.locator(".graphic-gallery[data-active-photo]:visible").all()) {
+    const next=album.locator('[aria-label="Photo suivante"]:visible');
+    if (!await next.count()) continue;
+    const owner=await album.getAttribute("data-owner");
+    const id=await album.getAttribute("data-active-photo");
+    const entries=[...Object.values(source.galleries),...Object.values(source.readings.compactAlbums || {}),
+      (source.readings.history || []).flatMap(row=>row.photos)].find(photos=>photos[0]?.id===id);
+    const index=entries?.findIndex(row=>row.owner?.id!==owner || !row.src);
+    for (let i=0;i<Math.max(1,index || 1);i++) {
+      if (await next.isDisabled()) break;
+      await next.click();
+      changed=true;
+    }
+  }
+  if (changed) await capture("Changement de photographie");
+  return states;
+}
+
 async function generate(opts, manifest, storage) {
   const catalogue = references(opts.references);
   const chosen = Object.keys(config.interfaces).filter(name=>!opts.interface || name===opts.interface);
@@ -126,7 +236,16 @@ async function generate(opts, manifest, storage) {
   for (const interfaceName of chosen) {
     const viewport = viewportFor(interfaceName,opts.viewport);
     await withDemo({...opts,viewport,standalone:interfaceName.startsWith("pwa-"),browserConfig}, async (page,blocked)=>{
-      if (!discovered.families.length) await discover(page,selection,discovered);
+      if (!discovered.families.length) {
+        if (opts["followup-witness"]) {
+          for (const target of opts["followup-witness"]) {
+            const [family,witness] = target.split(":");
+            const one = {families:[]};
+            await discover(page,{...selection,families:undefined,family,witness},one);
+            discovered.families.push(...one.families);
+          }
+        } else await discover(page,selection,discovered);
+      }
       for (const row of discovered.families) for (const mode of sources) {
         const id = mode==="creation" ? row.parent?.id : row.witness?.id;
         const key = [row.key,id || "nouveau",mode,interfaceName].join(":");
@@ -141,8 +260,23 @@ async function generate(opts, manifest, storage) {
             continue;
           }
           attempted = true;
-          const source = storage.materialize(await extract(page,panel,context,storage.asset));
-          const reference = lookupReference(catalogue,context,storage.asset) ?? manifest.cells[key]?.reference ?? null;
+          let reference = lookupReference(catalogue,context,storage.asset) ?? manifest.cells[key]?.reference ?? null;
+          if (!opts["followup-states"] && !reference && manifest.profile==="followup") {
+            await settle(page,panel,{deferredMedia:true});
+            const screenshot = await page.screenshot({animations:"disabled"});
+            reference = storage.asset(screenshot,"png");
+            manifest.references ??= {};
+            manifest.references[reference] = {width:viewport.width,height:viewport.height,
+              generation:manifest.generation};
+          }
+          const source = storage.materialize(await extract(page,panel,{...context,profile:manifest.profile,nativeMap:opts["followup-states"]},storage.asset));
+          if (opts["followup-states"]) {
+            entry.states=await followupStates(page,panel,source,storage.asset);
+            reference=entry.states[0].file;
+            manifest.references ??= {};
+            for (const state of entry.states) manifest.references[state.file]={viewport,generation:manifest.generation};
+          }
+          delete manifest.issues[key];
           manifest.cells[key] = {...entry,source,reference,generation:manifest.generation};
           console.log(row.key,mode,interfaceName,source.actions.length+" commandes");
         } catch (error) {
@@ -157,10 +291,10 @@ async function generate(opts, manifest, storage) {
 }
 
 async function main() {
-  const args = options(true,{witness:{type:"string"},references:{type:"string"},"all-families":{type:"boolean"},
-    "render-only":{type:"boolean"}});
+  const args = options(true,{...selectionOptions,references:{type:"string"},"all-families":{type:"boolean"},
+    "render-only":{type:"boolean"},"followup-states":{type:"boolean"},"followup-witness":{type:"string",multiple:true}});
   const renderOnly = args["render-only"];
-  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args["all-families"]))
+  if (renderOnly && (!args.output || args.family || args.mode || args.interface || args.witness || args.parent || args["all-families"]))
     throw Error("Le rendu seul reprend toutes les fiches du dossier --output.");
   if (!renderOnly && (process.env.GEMAPI_CATALOGUE_MONTAGNY!=="1" || args.hostname!=="127.0.0.1"))
     throw Error("Utiliser le lanceur Montagny jetable avec --comparator.");
@@ -170,6 +304,9 @@ async function main() {
   if (args.interface && !Object.hasOwn(config.interfaces,args.interface)) throw Error("Interface inconnue.");
   if (args.mode==="all") delete args.mode;
   else args.mode ||= config.defaultMode;
+  if (args["followup-witness"] && (renderOnly || args.mode!=="consultation" ||
+      args["followup-witness"].some(value=>!uuid.test(value.split(":")[1]))))
+    throw Error("Les témoins de suivi sont réservés à l’extraction en consultation.");
   const directory = newDirectory(args.output,renderOnly || args.update);
   const lock = path.join(directory,".comparateur.lock");
   fs.closeSync(fs.openSync(lock,"wx"));
@@ -179,7 +316,10 @@ async function main() {
     const previous = renderOnly || args.update ? JSON.parse(fs.readFileSync(file,"utf8").slice("const reviewData = ".length,-2))
       : {version:1, cells:{}, issues:{}};
     if (previous.version!==1) throw Error("Format de comparateur incompatible.");
+    if (args.update && (previous.profile==="followup")!==Boolean(args["followup-witness"]))
+      throw Error("Poursuivre la revue dans son profil d’origine.");
     const manifest = structuredClone(previous);
+    if (args["followup-witness"]) manifest.profile = "followup";
     manifest.interfaces = config.interfaces;
     manifest.generation = provenance();
     const storage = assetStore(directory);
@@ -205,7 +345,7 @@ async function main() {
       .filter(([,cell])=>cell.mode==="consultation")
       .map(([key,cell])=>[key,summarizeCoordinates(cell.source.detail)]));
     const assets = storage.writeAssets(manifest);
-    for (const name of resources)
+    for (const name of resources.filter(file=>!shared.includes(file)))
       fs.copyFileSync(path.join(template,name),path.join(directory,name));
     const data = "const reviewData = "+JSON.stringify(manifest,null,2)+";\n";
     fs.writeFileSync(file+".tmp",data);

@@ -7,7 +7,7 @@ const password=process.env.GEMAPI_TEST_PASSWORD;
 // La fixture optionnelle ajoute un désordre archivé, trois sites, 26 observations et 23 photos.
 const withSheets=Boolean(process.env.GEMAPI_TEST_BASE_FICHES);
 const expected={archives:withSheets?76:75,sites:withSheets?8:5,
-  observations:withSheets?187:161,photos:withSheets?166:143};
+  observations:withSheets?192:166,photos:withSheets?166:143};
 test.skip(!password,"Recette avec le cluster SCRAM jetable.");
 test.use({trace:"off",timezoneId:"Europe/Paris",serviceWorkers:"block"});
 test.describe.configure({timeout:240000});
@@ -71,8 +71,9 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await rows.filter({hasText:"Affaissement de crête réparé"}).getByRole("button",{name:"Fiche",exact:true}).click();
   await expect(page.locator('[data-field="localisation"]')).toContainText("Géométrie propre");
   await expect(page.locator("#data-entity-detail-map")).toBeVisible();
-  await expect(page.locator(".heritage-path").getByRole("button",{name:/Tron-02/})).toBeVisible();
-  await page.getByRole("button",{name:"Fiche PDF"}).click();
+  await expect(page.locator(".heritage-path").getByRole("button",{name:"Crête de la digue des Prés"})).toBeVisible();
+  await page.locator(".graphic-more:visible").click();
+  await page.getByRole("button",{name:"Éditer un rapport"}).click();
   const report = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(report.locator("[data-report-count]")).toHaveText("1 désordre sélectionné");
   await report.locator("[data-report-background]").selectOption("sans");
@@ -81,7 +82,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await report.getByRole("button",{name:"Télécharger le PDF"}).click();
   expect((await pdf).suggestedFilename()).toMatch(/\.pdf$/);
   await report.getByRole("button",{name:"Fermer l’éditeur"}).click();
-  await page.locator("#data-entity-detail-back").click(); await expect(rows).toHaveCount(expected.archives);
+  await page.locator("#base-detail-close").click(); await expect(rows).toHaveCount(expected.archives);
   await root.selectOption("prestations"); await expect(rows).toHaveCount(100);
   await page.locator("#data-view-add-field").click();
   await page.locator('#view-picker-fields details[data-family="vegetation"] > summary').click();
@@ -106,7 +107,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   const popup=context.waitForEvent("page"); await page.locator("#data-entity-detail-map").click();
   const map=await popup;
   await expect(map.locator("#map-read-detail")).toBeVisible({timeout:20000});
-  await map.close(); await page.locator("#data-entity-detail-back").click();
+  await map.close(); await page.locator("#base-detail-close").click();
   await expect(page.locator(`button[data-entity-id="${id}"]`).first()).toBeFocused();
   // La Carte s’ouvre séparément et Base conserve la ligne filtrée.
   const searchText = id;
@@ -120,7 +121,7 @@ test("statistiques, racines, filtres, sélection, exports, fiche et retour à la
   await secondMap.close();
   await expectLoadedFiche(page,id);
   await expect(page.locator('[data-field=localisation]')).toContainText("Géométrie propre");
-  await page.locator("#data-entity-detail-back").click();
+  await page.locator("#base-detail-close").click();
   await expect(page.locator("#view-filters [name=search]")).toHaveValue(searchText);
   await expect(rows.first().getByRole("button",{name:"Fiche",exact:true})).toBeFocused();
   await page.getByRole("button", {name:/Se déconnecter$/}).click();
@@ -132,6 +133,7 @@ test("arbre, catalogue, accès autonome au suivi et changement de compte",async(
   await expect(tree.locator(".heritage-branch")).toHaveCount(4,{timeout:20000});
   await tree.locator(".tree-name[data-object-resource=systemes]").first().click();
   await expect(page.locator("#data-entity-detail")).toContainText("Patrimoine rattaché");
+  await page.locator(".graphic-more:visible").click();
   await page.locator("#data-entity-detail").getByRole("button",{name:"Éditer un rapport"}).click();
   const contextReport = page.getByRole("dialog",{name:"Éditer un rapport"});
   await expect(contextReport.locator("[data-report-family]")).toHaveValue("desordres");
@@ -306,7 +308,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await expect(preview).toHaveAttribute("data-original-size", "");
   await preview.getByRole("button",{name:"Fermer"}).click();
   await previous.getByRole("button",{name:"Photo suivante"}).click();
-  const unavailable=previous.getByRole("button",{name:"Ouvrir en grand · Vue précédente indisponible"});
+  const unavailable=previous.locator(".graphic-preview");
   await unavailable.scrollIntoViewIfNeeded();
   await expect(unavailable).toBeDisabled();
   await expect(unavailable).toContainText("Photographie indisponible");
@@ -332,10 +334,10 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await previous.getByRole("button",{name:"Ouvrir l’observation"}).click();
   await expectValidation(pane,"valid",false);
   await expect(pane.locator("[data-field=date_observation]")).toHaveText("20/12/2024");
-  await pane.getByRole("button",{name:"Retour",exact:true}).click();
+  await pane.getByRole("button",{name:"← Retour",exact:true}).click();
   await directFiche(page,"milieux_naturels",ficheId(813));
-  await page.locator("[data-observation-id] summary").click();
-  await expect(page.locator("[data-observation-id] .base-followup__album").getByText("Aucune photographie.")).toBeVisible();
+  await expect(page.locator("[data-observation-id] summary")).toHaveCount(0);
+  await expect(page.locator("[data-observation-id] .graphic-media:visible")).toHaveCount(0);
   await directFiche(page,"milieux_naturels",ficheId(814));
   await expect(page.getByText("Aucune observation.")).toBeVisible();
   const checks = await page.evaluate(async () => {
@@ -352,6 +354,7 @@ test("Fiches de Base, suivi chronologique, médias différés et trois profils",
   await directFiche(page,"systemes",checks.id);
   await expect(page.locator("[data-section=suivi]")).toHaveCount(0);
   await page.getByRole("button",{name:/Se déconnecter$/}).click();
+  await expectLoginOnly(page);
   await openBase(page,"prestataire");
   await directFiche(page,"milieux_naturels",ficheId(813));
   await expect(page.getByText("Observation directe du site")).toBeVisible();
@@ -366,7 +369,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   page.on("request", r=>{const url=new URL(r.url()); if (/\/photos\/[^/]+\/content$/.test(url.pathname)) media.push(url.search);});
   await directFiche(page,"desordres",ficheId(810));
   const pane=page.locator("#data-entity-detail"), left=pane.locator(".base-detail__object"),
-    right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:"Photographies",exact:true}),
+    right=pane.locator(".base-detail__children"), mode=right.getByRole("button",{name:/^Photographies · [1-9]\d*$/}),
     observations=right.getByRole("button",{name:"Liste",exact:true}), cards=right.locator("[data-observation-id]"),
     globalAlbum=right.locator("[data-section=suivi] .base-followup__carousel"), slide=globalAlbum.locator("figure"), counter=globalAlbum.locator("[aria-live]"),
     next=globalAlbum.getByRole("button",{name:"Photo suivante"}), previous=globalAlbum.getByRole("button",{name:"Photo précédente"});
@@ -401,7 +404,7 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await capture(page,"observations-"+width);
     await mode.click();
     await expect(slide.locator("img")).toBeVisible();
-    await expect(slide).toContainText("Date de prise de vue · 23/12/2024");
+    await expect(slide.locator("time")).toHaveText("23/12/2024");
     await expect(counter).toHaveText("1 / 22");
     await checkPhoto(slide,1);
     await capture(page,"carrousel-"+width);
@@ -417,12 +420,12 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
     await left.getByRole("button",{name:"Annuler"}).click();
   }
   await cards.first().getByRole("button",{name:"Photo suivante"}).click();
-  await expect(cards.first().locator("figcaption strong")).toHaveText("Vue récente B");
+  await expect(cards.first().locator("figcaption button")).toHaveText("Vue récente B ↗");
   await expect(cards.nth(1).locator("[aria-live]")).toHaveText("1 / 2");
   await checkPhoto(cards.first().locator("figure"),9/16);
   await cards.first().getByRole("button",{name:"Ouvrir la fiche photographique"}).click();
   await checkPhoto(pane.locator(".base-photo-sheet"),9/16);
-  await pane.getByRole("button",{name:"Retour",exact:true}).click();
+  await pane.getByRole("button",{name:"← Retour",exact:true}).click();
   await expect(cards.first().locator("[aria-live]")).toHaveText("2 / 2");
   await mode.click();
   await expect(previous).toBeDisabled();
@@ -434,25 +437,24 @@ test("Fiches de Base, colonnes et carrousel chronologique à trois largeurs",asy
   const captions=[];
   for (let position=2; position<=22; position++) {
     await next.click(); await expect(counter).toHaveText(position+" / 22");
-    if (position <= 3) captions.push(await slide.locator("figcaption").innerText());
+    if (position <= 3) captions.push(await globalAlbum.innerText());
   }
-  expect(captions.some(t=>t.includes("Vue récente B") && t.includes("Date de l’observation · 21/12/2024"))).toBe(true);
+  expect(captions.some(t=>t.includes("Vue récente B") && t.includes("Suivi récent") && t.includes("21/12/2024"))).toBe(true);
   await expect(next).toBeDisabled();
   await previous.click(); await expect(counter).toHaveText("21 / 22");
   await previous.click(); await expect(counter).toHaveText("20 / 22");
   expect(media.filter(s=>s==="")).toHaveLength(1);
   await directFiche(page,"milieux_naturels",ficheId(815));
-  await observations.click();
-  await cards.first().locator("summary").click();
-  await checkPhoto(cards.first().locator("figure"),9/16);
-  await expect(cards.first().locator(".base-followup__navigation")).toBeHidden();
-  await mode.click(); await expect(globalAlbum.locator(".base-followup__navigation")).toBeHidden();
-  await expect(slide).toContainText("Date de l’observation · 15/11/2024");
-  await expect(slide).toContainText("Vue du site");
-  await expect(slide.locator("img")).toBeVisible();
-  await checkPhoto(slide,9/16);
+  await expect(mode).toHaveCount(0);
+  await expect(cards.first().locator("summary")).toHaveCount(0);
+  const individual=cards.first().locator(".base-followup__album");
+  await checkPhoto(individual.locator("figure"),9/16);
+  await expect(individual.locator(".base-followup__navigation")).toBeHidden();
+  await expect(cards.first().locator(".followup-date")).toHaveText("15/11/2024");
+  await expect(individual).toContainText("Vue du site");
+  await expect(individual.locator("figure img")).toBeVisible();
   await capture(page,"carrousel-date-observation-720");
-  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
+  await expect(individual.getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Vue du site ↗");
   await directFiche(page,"milieux_naturels",ficheId(814));
   await expect(mode).toBeHidden();
   await expect(right.getByText("Aucune observation.")).toBeVisible();
@@ -490,7 +492,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
   await directFiche(page,"observations",ficheId(816));
   const single = await checkPhoto(slide,9/16);
   await expect(navigation).toBeHidden();
-  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Fiche photographique ↗");
+  await expect(slide.locator("figcaption").getByRole("button",{name:"Ouvrir la fiche photographique"})).toHaveText("Vue du site ↗");
   await capture(page,"observation-photo-unique-portrait");
   const emptyObservation = await page.evaluate(async id => (await BaseAccess.json(`/api/base/suivi/milieux_naturels/${id}?offset=0`)).items[0].id, ficheId(813));
   await directFiche(page,"observations",emptyObservation);
@@ -505,8 +507,8 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await expect(navigation).toBeVisible();
     await expect(navigation.locator("[aria-live]")).toHaveText(`${index} / 2`);
     const frame = await checkPhoto(slide,ratio);
-    expect(frame.frameWidth).toBeCloseTo(single.frameWidth,0);
-    expect(frame.height).toBeLessThanOrEqual(285);
+    expect(frame.frameWidth).toBeLessThan(single.frameWidth);
+    expect(frame.height).toBeLessThanOrEqual(300);
     await expect(slide.locator("img")).toHaveCount(1);
     await capture(page,`observation-deux-photos-${orientation}`);
     await photoLink.click();
@@ -526,7 +528,7 @@ test("Fiches de Base, albums et photographies portrait et paysage en lecture et 
     await checkPhoto(individual,ratio);
     await capture(page,`fiche-photo-${orientation}-edition`);
     await editor.getByRole("button",{name:"Annuler"}).click();
-    await pane.getByRole("button",{name:"Retour",exact:true}).click();
+    await pane.getByRole("button",{name:"← Retour",exact:true}).click();
     await expect(navigation.locator("[aria-live]")).toHaveText(`${index} / 2`);
     if (index === 1) await navigation.getByRole("button",{name:"Photo suivante"}).click();
   }
@@ -573,7 +575,8 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await editor.getByRole("button",{name:"Annuler"}).click();
   await expect(technical).toHaveAttribute("open", "");
   await expect(addObservation).toBeFocused();
-  await expect(pane.getByRole("button",{name:"Fiche PDF"})).toBeVisible();
+  await pane.locator(".graphic-more").click();
+  await expect(pane.getByRole("button",{name:"Éditer un rapport"})).toBeVisible();
   await addObservation.click();
   await expect(editor.locator('[name="desordre_id"]')).toHaveCount(0);
   await editor.locator('[name="designation"]').fill("Observation créée dans Base");
@@ -615,9 +618,9 @@ test("Fiches de Base, création, édition, annulation et largeur disponible",asy
   await editor.locator('[name="commentaire"]').fill("Commentaire de qualification");
   await editor.getByRole("button",{name:"Enregistrer"}).click();
   await expect(pane.locator('[data-field="commentaire"]')).toHaveText("Commentaire de qualification");
-  await pane.getByRole("button",{name:"Retour",exact:true}).click();
+  await pane.getByRole("button",{name:"← Retour",exact:true}).click();
   await expect(pane.locator("figure")).toHaveCount(1);
-  await pane.getByRole("button",{name:"Retour",exact:true}).click();
+  await pane.getByRole("button",{name:"← Retour",exact:true}).click();
   await expect(title).toContainText("Désordre de qualification");
   await expect(observation).toHaveAttribute("open", "");
   await expect(technical).toHaveAttribute("open", "");

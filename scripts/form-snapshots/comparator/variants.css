@@ -1,6 +1,4 @@
 /* A utilise les séparateurs du compositeur. B et C partagent les mêmes retraits. */
-.variant.b .block:not([data-section=create-children]),
-.variant.b .quiet-category,
 .variant.c .grouped:not([data-section=create-children]) {
   padding:13px 15px;
   background:var(--tint);
@@ -34,4 +32,11 @@
   border:0;
   border-radius:7px;
   padding:3px 12px;
+}
+
+.followup-review.b1 :is(.followup-name,.followup-fallback) { order:-1 }
+.followup-review.b1 .followup-line:not(:has(.followup-name)) .followup-fallback { font-weight:550 }
+.variant.a .current-review .read-block,
+.variant.c .current-review .read-main .read-block {
+  border-radius:0; border-width:1px 0 0; background:none;
 }

@@ -50,9 +50,16 @@ assert not (files("gemapi_webapp.frontend_assets") / "qgis").is_dir()'
 }
 qualify_kit_update() {
     # Mettre à jour un vrai fichier distribué et la révision des deux images.
-    local next service repo staged proxy
+    local next service repo staged proxy complement digest
     echo '# Révision suivante de qualification' >> "$clone/docker/caddy/Caddyfile"
     echo "Révision de recette du guide." >> "$clone/docs/GEMAPI-DISTRIBUTION.md"
+    # La révision change aussi le jeu source. Les données en place ne doivent
+    # recevoir aucune des valeurs de cet import.
+    complement="$clone/demo/data/montagny-02.json"
+    sed -i 's/Érosion de berge · 007/Érosion de berge · 007 (kit suivant)/' "$complement"
+    grep -q '007 (kit suivant)' "$complement"
+    digest=$(sha256sum "$complement" | cut -d' ' -f1)
+    sed -i -E "s/^ENRICHMENT_SHA256 = \"[0-9a-f]{64}\"$/ENRICHMENT_SHA256 = \"$digest\"/" "$clone/demo/data/import_demo.py"
     git -C "$clone" -c user.name=Qualification -c user.email=ci@example.invalid \
         commit -q -am 'Qualification kit update'
     next=$(git -C "$clone" rev-parse HEAD)
@@ -90,8 +97,8 @@ PYTEST
     docker compose stop
     printf 'témoin local\n' > docs/local.txt
     proxy=$(docker compose ps -aq caddy)
-    for staged in "$scratch/update/gemapi-demo-$next" "$scratch/previous/gemapi-demo-$revision"; do
-        (cd "$staged" && installer --update-kit "$kit")
+    for staged in "$GEMAPI_TEST_NEXT_KIT" "$scratch/previous/gemapi-demo-$revision" "$GEMAPI_TEST_NEXT_KIT"; do
+        (cd "$GEMAPI_TEST_NEXT_KIT" && installer --kit-source "$staged" --update-kit "$kit")
         cmp "$staged/gemapi-distribution.json" gemapi-distribution.json || {
             diff -u "$staged/gemapi-distribution.json" gemapi-distribution.json
             exit 1

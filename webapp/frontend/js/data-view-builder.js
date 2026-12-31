@@ -177,8 +177,9 @@
     const perimeterLabel = byId("data-view-perimeter-label");
     function renderPerimeter() {
       if (!perimeter) return;
-      perimeter.hidden = !patrimoine;
-      perimeterLabel.textContent = patrimoineLabel;
+      const filtered=Object.keys(heritageExclusions).length>0;
+      perimeter.hidden = !patrimoine && !filtered;
+      perimeterLabel.textContent = [patrimoineLabel,filtered && "Sélection patrimoniale figée"].filter(Boolean).join(" · ");
     }
     function currentRoot() {
       return chosenRoot || catalog.defaultRoot;
@@ -816,7 +817,7 @@
       sort = null; descending = false; picked.clear();
     }
     byId("data-view-perimeter-clear")?.addEventListener("click", () => {
-      patrimoine = null; patrimoineLabel = ""; picked.clear(); renderPerimeter(); void query();
+      heritageExclusions = {}; patrimoine = null; patrimoineLabel = ""; picked.clear(); renderPerimeter(); void query();
     });
     filters.addEventListener("submit", event => {
       event.preventDefault(); criteria.search = filters.elements.search.value.trim(); refreshCriteria();
@@ -825,6 +826,7 @@
       if (!filters.elements.search.value) { delete criteria.search; refreshCriteria(); }
     });
     rootSelect.addEventListener("change", () => {
+      heritageExclusions = {}; patrimoine = null; patrimoineLabel = ""; renderPerimeter();
       chosenRoot = rootSelect.value; resetCriteria(); selectedFields = defaults(chosenRoot);
       renderSelectedFields(); void query();
     });
@@ -868,7 +870,7 @@
     return {
       snapshot() {
         return {root:currentRoot(), fields:selectedFields, axes, criteria, sort, descending,
-          picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop, patrimoine, patrimoineLabel};
+          picked:[...picked], loaded:result.rows.length, scroll:scrollContainer.scrollTop, heritageExclusions, patrimoine, patrimoineLabel};
       },
       async restore(saved) {
         if (!saved) return;
@@ -877,6 +879,7 @@
             !saved.fields.every(f => tablesForRoot(catalog,saved.root).some(t => t.id === f.table && t.fields.some(col => col.id === f.field)))) return;
         chosenRoot=saved.root; selectedFields=saved.fields; axes=saved.axes || []; criteria=saved.criteria || {};
         sort=saved.sort; descending=saved.descending; picked=new Set(saved.picked);
+        heritageExclusions=saved.heritageExclusions || {};
         patrimoine=saved.patrimoine || null; patrimoineLabel=saved.patrimoineLabel || "";
         renderPerimeter();
         rootSelect.value=chosenRoot; renderSelectedFields();
@@ -885,7 +888,7 @@
         while (open && result.has_next && result.rows.length < saved.loaded) await loadNextBatch(requestSequence,true);
         scrollContainer.scrollTop=saved.scroll;
       },
-      async prepareStatisticsView({root, archive, patrimoine:scope, patrimoineLabel:label}, isCurrent) {
+      async prepareStatisticsView({root, archive, patrimoine:scope, patrimoineLabel:label, exclusions={}}, isCurrent) {
         const pending = loadCatalog();
         const loadedVersion = catalogVersion;
         await pending;
@@ -897,6 +900,7 @@
         selectedFields = defaults(root);
         resetCriteria();
         criteria = {archive};
+        heritageExclusions = structuredClone(exclusions);
         patrimoine = scope;
         patrimoineLabel = label;
         renderPerimeter();
@@ -917,12 +921,6 @@
       query,
       refresh,
       setBuilderHeight,
-      setHeritageExclusions(excluded) {
-        heritageExclusions = excluded;
-        picked.clear();
-        if (open) return query();
-        needsRefresh = true;
-      },
       setOpen,
     };
   }

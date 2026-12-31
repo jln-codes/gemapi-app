@@ -2,6 +2,7 @@
 
 from collections import Counter
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -141,6 +142,41 @@ class DisposableDemo:
 
 
 class ConsultationTest(DisposableDemo, unittest.TestCase):
+    def test_chronologie_prestations_et_photos(self):
+        matrix = json.loads((ROOT / "demo/data/temoins_montagny.json").read_text())
+        with self.login("lecture") as client:
+            for witness in matrix:
+                family = witness["famille"]
+                if family not in ("systemes", "ah", "digues", "ah_stockage", "parties_physiques"):
+                    continue
+                key = family + "/" + witness["id"]
+                with self.subTest(key=key):
+                    def pages(path, offset=0):
+                        result = []
+                        while offset is not None:
+                            response = client.get(path + f"&offset={offset}")
+                            self.assertEqual(response.status_code, 200, response.text)
+                            page = response.json()
+                            result.extend(page["items"])
+                            offset = page.get("suite")
+                            if len(result) < page.get("total", 0):
+                                offset = len(result)
+                        return result
+
+                    jobs = [r for r in pages(f"/api/consultation/{key}/relations?chronologie=true&limite=7")
+                            if r["famille"] == "prestations"]
+                    scope = {r["id"]: r["suivi"]["contexte"] for r in jobs}
+                    self.assertEqual(len(scope), len(jobs))
+                    self.assertEqual(len(jobs), witness["attendus"]["descendants"]["prestations"])
+                    dates = [r["suivi"]["date_debut"] or "" for r in jobs]
+                    self.assertEqual(dates, sorted(dates, reverse=True))
+                    photos = pages(f"/api/base/suivi/{key}?galerie=prestations")
+                    for photo in photos:
+                        self.assertEqual(scope[photo["prestation_id"]], photo["contexte"])
+                    if family == "ah_stockage":
+                        self.assertGreaterEqual(len(photos), witness["attendus"]["prestations_directes_avec_photo"])
+                        self.assertTrue(any(c["principal"] for c in scope.values()))
+
     def test_octets_des_collections_geojson(self):
         # Le témoin reçoit les lignes de la transaction du vrai lecteur, avant
         # encodage, puis compare toute la réponse à la sérialisation FastAPI.
@@ -478,7 +514,7 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
                     len(c.get("/api/consultation/systemes/" + s["id"] + "/emprise").json()["bbox"]), 4
                 )
             active = c.get("/api/desordres").json()["features"]
-            truth = self.admin.execute("SELECT id::text FROM desordres WHERE geometry IS NOT NULL AND date_fin IS NULL").fetchall()
+            truth = self.admin.execute("SELECT id::text FROM desordres_effectifs WHERE geometry IS NOT NULL AND date_fin IS NULL").fetchall()
             self.assertCountEqual([f["id"] for f in active], [r[0] for r in truth])
             ds = c.get("/api/desordres/search?archives=true&limit=100").json()["items"]
             self.assertEqual(len(ds), 100)
@@ -487,7 +523,9 @@ class ConsultationTest(DisposableDemo, unittest.TestCase):
             selection = c.get("/api/desordres/selection", params={"ids": requested}).json()
             self.assertEqual([row["id"] for row in selection["items"]], [requested[0], requested[2]])
             self.assertEqual(selection["missing_ids"], [missing])
-            self.assertEqual(self.admin.execute("SELECT count(*) FROM desordres WHERE geometry IS NULL").fetchone()[0], 0)
+            self.assertEqual(self.admin.execute(
+                "SELECT count(*) FROM desordres_effectifs WHERE geometry_propre IS NULL AND geometry IS NOT NULL"
+            ).fetchone()[0], 1)
             photo_id, observation = self.admin.execute("SELECT id, observation_id FROM photos WHERE observation_id IS NOT NULL ORDER BY id LIMIT 1").fetchone()
             self.assertEqual(c.get(f"/api/photos/{photo_id}/content").content[:2], b"\xff\xd8")
             absent = self.admin.execute("INSERT INTO photos(observation_id, storage_key) VALUES (%s,'photos/temoin-absent.jpg') RETURNING id", (observation,)).fetchone()[0]

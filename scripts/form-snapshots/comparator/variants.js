@@ -1,5 +1,8 @@
 // GEMAPI-UI-CONSULTATION-02A. Ces variantes partagent les mêmes arbitrages.
-const variants = [
+const variants = reviewData.profile==="followup" ? [
+  {id:"b1", label:"B1 · Désignation en premier (comparaison)"},
+  {id:"b2", label:"B2 · Suivi par date (validé)"},
+] : [
   {id:"a", label:"A · Séparateurs"},
   {id:"b", label:"B · Fonds teintés"},
   {id:"c", label:"C · Hybride"},

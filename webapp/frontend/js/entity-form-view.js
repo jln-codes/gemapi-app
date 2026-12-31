@@ -1,9 +1,9 @@
 /* Composition des formulaires. Les sessions et mutations restent chez leurs propriétaires. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(typeof module === "object" && module.exports ? require("./entity-graphics.js") : root.EntityGraphics);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.EntityFormView = api;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (graphics) {
   "use strict";
   const SECTIONS = Object.freeze(["identification", "classification", "characteristics", "attachments", "geometry", "historical", "technical", "actions"]);
   const LABELS = Object.freeze({ identification: "Identification", classification: "Classification",
@@ -265,17 +265,23 @@
     }
     return row;
   }
+  function followupRecord(fields) {
+    return {designation:fields.designation,from:fields.date_observation ?? fields.date_debut,
+      to:fields.date_fin,urgency:fields.urgence ?? fields.urgence_recente,
+      contexte:fields.contexte,status:fields.statut,archived:Boolean(fields.date_fin)};
+  }
   // Un lien d’association peut également être décrit par la lecture d’édition.
   // Conserver sa qualification sans créer deux entrées pour la même identité.
-  function readRelation(block, group, item, run, readService) {
+  function readRelation(block, group, item, run, navigate) {
     const doc=block.ownerDocument;
     const identity=item.famille+":"+item.id;
     const context=block.closest(".read-context");
     const association=context?.querySelector('[data-association="'+identity+'"]');
     const row=relationRow(doc,item.libelle,run);
     row.dataset.identity=identity;
-    const roles=item.liens.filter(link=>link!=="Enfant direct");
-    if (item.famille==="prestations" && item.liens.includes("Enfant direct")) roles.unshift("Rattachement direct");
+    const job=item.famille==="prestations" && item.suivi?.contexte;
+    const roles=item.liens.filter(link=>link!=="Enfant direct" &&
+      !(job && ["Rattachement indirect","Rattachement direct","Association explicite"].includes(link)));
     if (association) {
       roles.push(association.querySelector("small").textContent);
       const parent=association.parentElement;
@@ -287,32 +293,25 @@
       note.textContent=roles.join(" · ");
       row.append(note);
     }
-    appendReadItem(group, row);
+    if (job) {
+      const info=graphics.jobContext(job,navigate);
+      if (info) row.append(info);
+      group.append(row);
+      graphics.jobProgress(group,Number(group.dataset.limit || 3));
+    } else appendReadItem(group, row);
     const heading=group.querySelector("h4") || block.querySelector("h2");
-    let count=heading.querySelector(".read-count");
-    if (!count) {
-      count=doc.createElement("span");
-      count.className="read-count";
-      heading.append(count);
-    }
-    count.textContent=group.querySelectorAll("[data-identity]").length;
-    // La page de liens ne contient pas les dates. Ne charger les compléments
-    // que pour les lignes de prestation affichées, sous le même droit de lecture.
-    if (item.famille==="prestations" && readService) {
-      const observer=new IntersectionObserver(entries=>{
-        if (!entries.some(entry=>entry.isIntersecting)) return;
-        observer.disconnect();
-        readService(item.id).then(result=>{
-          if (!row.isConnected) return;
-          const values=result.champs;
-          const period=[values.date_debut,values.date_fin].filter(Boolean).map(date=>DisplayDate.format(date));
-          if (!period.length) return;
-          const line=doc.createElement("small");
-          line.textContent=period.join(" – ");
-          row.firstChild.append(line);
-        }).catch(()=>{}); // Le lien reste utilisable même en l’absence du détail local.
-      });
-      observer.observe(row);
+    graphics.followupCount(heading,group.querySelectorAll("[data-identity]").length);
+    if (item.suivi) {
+      if (group.classList.contains("read-links")) {
+        const top=block.firstElementChild;
+        graphics.followupScope(top,group);
+        block.querySelector(".read-empty")?.remove();
+        const album=block.querySelector("[data-photo-count]");
+        if (album && !top.querySelector(".base-followup__modes"))
+          graphics.followupModes(top,group,album.closest(".followup-gallery") || album);
+      }
+      row.firstChild.classList.add("followup-link");
+      row.firstChild.replaceChildren(graphics.followupEntry(identity,followupRecord(item.suivi)));
     }
     return row;
   }
@@ -1073,34 +1072,15 @@
     block.classList.add("read-block");
     block.dataset.section = key;
     if (!collapsed) {
-      const heading = doc.createElement("h2");
-      heading.textContent = title;
-      const header = doc.createElement("header");
-      header.className = "read-section-header";
-      header.append(heading);
+      const header = graphics.sectionHeader(title,"h2",doc);
+      header.classList.add("read-section-header");
       block.append(header);
     }
     return block;
   }
-  const readListLimit = 5;
-  function appendReadItem(list, item) {
-    let remaining = list.querySelector(":scope > .read-list-remainder");
-    const count = Number(list.dataset.readCount || 0) + 1;
-    list.dataset.readCount = String(count);
-    if (count <= readListLimit) {
-      list.append(item);
-      return;
-    }
-    if (!remaining) {
-      remaining = disclosure(list.ownerDocument,"");
-      remaining.classList.add("read-list-remainder");
-      list.append(remaining);
-    }
-    const more = count - readListLimit;
-    remaining.firstElementChild.textContent = more === 1
-      ? "Voir 1 élément supplémentaire"
-      : `Voir ${more} éléments supplémentaires`;
-    remaining.append(item);
+  // Les hôtes sans consultation peuvent charger le compositeur seul.
+  function appendReadItem(list,item) {
+    return graphics.appendReadItem(list,item);
   }
   function reading(doc,detail,fields) {
     const make = (tag,text) => {
@@ -1114,11 +1094,7 @@
       if (!blocks.has(key)) blocks.set(key,readSection(doc,key,title,key==="technical"));
       return blocks.get(key);
     }
-    const alerts=[];
-    if (values.statut) alerts.push(values.statut);
-    if (family==="desordres") alerts.push(values.date_fin ? "Archivé" : "Actif");
-    if (detail.historique_partiel) alerts.push("Historique partiel");
-    else if (values.urgence_recente) alerts.push("Urgence · "+values.urgence_recente);
+    const alerts=graphics.readStates(family,values,detail.historique_partiel);
     const visible=make("dl"), missing=make("dl"), technical=make("dl");
     const formatted=new Map(fields.map(field=>[field.name,field.text]));
     for (const {name,label,text,technical:internal} of fields) {
@@ -1130,6 +1106,8 @@
           (["surface_ha","surface_km2"].includes(name) && Number.isFinite(values.surface_m2)) ||
           (name==="unite" && values.quantite!=null) || (name==="date_fin" && values.date_debut && raw)) continue;
       let title=readLabels[name] || label, value=text;
+      if (family==="parties_physiques" && ["type_partie","type_partie_id","type_partie_physique","type_partie_physique_id","type"].includes(name))
+        title="Type de partie physique";
       if (origin && ["aucune","référence"].includes(detail.origine) && !["systemes","ah"].includes(family)) continue;
       if (origin && (detail.origine!=="propre" || ["systemes","ah"].includes(family)) && text) {
         const note=make("p",text);
@@ -1160,7 +1138,7 @@
     }
     if (visible.childElementCount) section("characteristics","Caractéristiques").append(visible);
     if (missing.childElementCount) section("characteristics","Caractéristiques")
-      .append(disclosure(doc,"Champs non renseignés · "+missing.childElementCount,missing));
+      .append(disclosure(doc,(missing.childElementCount===1?"Champ non renseigné":"Champs non renseignés")+" · "+missing.childElementCount,missing));
     if (technical.childElementCount) section("technical","Informations techniques").append(technical);
     return {blocks,section,alerts};
   }
@@ -1185,8 +1163,8 @@
     if (!patrimony.length) return;
     const parent=slot("enfants","Patrimoine rattaché");
     const group=patrimony.length===1 ? command(doc,"secondary","+ "+patrimony[0].label,patrimony[0].run)
-      : contextualCreations(doc,patrimony);
-    if (patrimony.length>1) group.querySelector("summary").textContent="Ajouter au patrimoine";
+      : graphics.patrimonyDisclosure(contextualCreations(doc,patrimony));
+    if (patrimony.length===1) group.classList.add("read-add");
     group.dataset.section="create-children";
     parent.firstElementChild.after(group);
     return group;
@@ -1194,7 +1172,7 @@
   const validationLabel = (name, family) => name === "valid" || name === "valide"
     ? (["observations", "photos"].includes(family) ? "Validée" : "Validé") : null;
   const validationValue = value => value == null ? "Non renseigné" : value ? "Oui" : "Non";
-  return { readRelation, reading, readLayout, readSection, appendReadItem, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
+  return { followupRecord, readRelation, reading, readLayout, readSection, appendReadItem, consultationActions, readArea, followupTitles, create, command, actionRegion, disclosure, contextualCreations, relationGroup, relationRow, port,
     terrainReader, mountTerrainEditor, mountTerrainRead,
     validate, fromFields, readMeasure, readNumber, readMode, longText, contextualFields, editingFields, bindEditingFields, validationLabel, validationValue, geometryStatus, setMetreDistance, SECTIONS, familyLabel: family => FAMILIES[family]?.[0] };
 });

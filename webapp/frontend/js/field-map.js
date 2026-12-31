@@ -110,6 +110,27 @@
     function descendants(row) {
       return (children.get(row) || []).flatMap(child => [child, ...descendants(child)]);
     }
+    // Projection de consultation seulement, limitée aux fiches du dossier.
+    function followupJobs(root) {
+      const below=new Set(descendants(root));
+      const jobs=[];
+      for (const job of rows) {
+        if (job.family!=="prestations") continue;
+        const links=job.state.associations?.liens || job.state.objets || [];
+        const explicit=links.some(l=>l.famille===root.family && l.objet===root.state.id);
+        if (!below.has(job) && !explicit) continue;
+        const principal=parents.get(job);
+        const targets=new Set(links.map(l=>data.records[l.famille+"/"+l.objet]).filter(t=>below.has(t)));
+        const contexte={principal:principal && principal!==root ? link(principal) : null,
+          cibles:Array.from(targets,link).sort((a,b)=>a.famille.localeCompare(b.famille) ||
+            a.libelle.localeCompare(b.libelle,"fr") || a.id.localeCompare(b.id))};
+        const detail=details(job);
+        jobs.push({...link(job),liens:[principal===root ? "Enfant direct" :
+          below.has(job) ? "Rattachement indirect" : "Association explicite"],
+          suivi:{...detail.champs,contexte},photos:detail.photos});
+      }
+      return jobs;
+    }
     function ancestry(row) {
       const path = [];
       while ((row = parents.get(row))) path.unshift(row);
@@ -232,8 +253,23 @@
       const row = data.records[spec ? spec.famille+"/"+parts.at(-1) : parts[3]+"/"+parts[4]];
       if (!row || row.removed) throw absent();
       if (spec) return details(row);
-      if (parts[5]==="relations") return {chemin:ancestry(row).map(link),suite:null,
-        items:(children.get(row)||[]).map(child => ({...link(child),liens:["Rattachement direct"]}))};
+      if (parts[5]==="relations") {
+        const scoped=q.get("chronologie")==="true" && !["prestations","photos","observations","troncons_virtuels"].includes(row.family);
+        const items=(children.get(row)||[]).filter(child=>!scoped || child.family!=="prestations").map(child => {
+          const item={...link(child),liens:["Rattachement direct"]};
+          if (q.get("chronologie")==="true" && ["observations","desordres","prestations"].includes(child.family)) {
+            const detail=details(child);
+            item.suivi=detail.champs;
+            if (detail.photos) item.photos=detail.photos;
+          }
+          return item;
+        });
+        if (scoped) items.push(...followupJobs(row));
+        const date=item=>item.suivi?.date_observation || item.suivi?.date_debut ||
+          (item.famille!=="prestations" && item.suivi?.date_fin) || "";
+        items.sort((a,b)=>a.famille.localeCompare(b.famille) || date(b).localeCompare(date(a)) || a.id.localeCompare(b.id));
+        return {chemin:ancestry(row).map(link),suite:null,items};
+      }
       if (parts[5]==="descendants") return {features:features(descendants(row))};
       if (parts[5]==="emprise") return bounds(row.family === "cours_eau" ? [row] : [row,...descendants(row)]);
       throw absent();

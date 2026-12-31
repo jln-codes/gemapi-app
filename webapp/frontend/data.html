@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/static/css/modal.css">
     <link rel="stylesheet" href="/static/css/app.css">
     <link rel="stylesheet" href="/static/css/entity-forms.css">
+    <link rel="stylesheet" href="/static/css/entity-graphics.css">
     <link rel="stylesheet" href="/static/css/business-session.css">
     <link rel="stylesheet" href="/static/css/login.css">
   </head>
@@ -23,13 +24,19 @@
       <p class="technical-access-status" role="status" hidden>Connectez-vous pour consulter le patrimoine.</p>
       <div id="app-workspace" hidden class="data-workspace">
         <section id="data-statistics-view" class="data-statistics-view" aria-labelledby="data-statistics-title">
-          <h1 id="data-statistics-title">Statistiques</h1>
           <div class="statistics-scope">
+            <h1 id="data-statistics-title">Statistiques</h1>
+            <p id="statistics-perimeter"></p>
             <strong id="statistics-partial" hidden>Résultats partiels</strong>
-            <p id="statistics-perimeter">Ensemble du territoire</p>
-            <button type="button" id="statistics-global" hidden>Revenir à l’ensemble du territoire</button>
+            <button type="button" id="statistics-global" hidden>Retirer la cible</button>
+            <button type="button" id="statistics-undo" disabled>Annuler</button>
+            <button type="button" id="statistics-reset" disabled>Réinitialiser</button>
           </div>
-          <p id="statistics-exclusions" class="field-help"></p>
+          <p class="statistics-help">Les statistiques suivent la sélection du panneau Patrimoine. La visibilité des couches et les filtres de Vues ne modifient pas les résultats.</p>
+          <div class="statistics-notice" hidden>
+            <span id="statistics-exclusions" aria-live="polite"></span>
+            <button type="button" id="statistics-include" hidden>Tout inclure</button>
+          </div>
           <p id="statistics-status" role="status"></p>
           <div id="family-statistics" aria-busy="false"></div>
         </section>
@@ -115,11 +122,18 @@
           <h2 id="heritage-title">Patrimoine</h2>
           <button id="close-heritage" class="icon-button" type="button" aria-label="Fermer le patrimoine" title="Fermer le patrimoine">×</button>
         </header>
-        <p id="heritage-selection-summary" class="heritage-selection-summary" role="status"></p>
+        <div class="heritage-scope-line">
+          <p id="heritage-selection-summary" class="heritage-selection-summary" role="status"></p>
+          <button type="button" id="statistics-all" hidden>Tout exclure</button>
+        </div>
         <section class="navigation-panel-scroll heritage-tree-section" aria-label="Navigation patrimoniale">
           <p id="heritage-loading" class="field-help">Ouvrez le module pour charger l’arbre.</p>
           <div id="heritage-tree" class="heritage-tree" role="tree"></div>
         </section>
+        <details id="statistics-effect" hidden>
+          <summary>Effet de la sélection</summary>
+          <div></div>
+        </details>
       </aside>
       <aside id="ai-panel" class="ai-panel tool-panel" aria-label="Assistant IA" hidden>
         <button
@@ -187,6 +201,7 @@
     <script src="/static/js/help-panel.js" data-session-scoped></script>
     <script src="/static/js/relation-selector.js"></script>
     <script src="/static/js/display-date.js"></script>
+    <script src="/static/js/entity-graphics.js"></script>
     <script src="/static/js/entity-form-view.js"></script>
     <script src="/static/vendor/proj4/proj4.js"></script>
     <script src="/static/js/entity-geometry-draft.js"></script>
