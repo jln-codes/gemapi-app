@@ -153,9 +153,12 @@ et le menu ⋮. Le bandeau de la PWA centre l’icône de retour sur son titre.
 dans l’ordre Liste, Photographies, ajout. L’ajout de patrimoine occupe le même
 en-tête lorsqu’il est replié. Les commandes qui descendent à la ligne restent
 à droite. Le choix des rattachements occupe la largeur de la section à son
-ouverture. Sur le terrain, préserver les cibles de 44 px et rapprocher les
-informations d’un même objet. Dans une galerie, ancrer le trait de filiation
-sur la première ligne d’observation indépendamment des retours du libellé.
+ouverture. Sur le terrain, préserver les cibles de 44 px des commandes de
+création, de mode et de navigation du carrousel. Composer les renseignements
+d’un objet en bloc, avec un espacement croissant entre lignes internes,
+objets, familles et sections. Les liens textuels de contexte suivent
+l’interligne du bloc. Dans une galerie, aligner la filiation sur la ligne de
+base typographique et ancrer le trait sur la première ligne d’observation.
 
 **Deux zones stables.** La zone principale montre les caractéristiques, le
 repérage, l’encart cartographique lorsqu’il est pertinent, la synthèse disponible

@@ -528,7 +528,7 @@ test("Finitions PWA · ajout aligné, retour tactile et filiation",async({page,c
   await page.setViewportSize({width:844,height:390});
   await setup({page,context,baseURL},true);
   const {witnesses}=require("../../scripts/form-snapshots/comparator.config.cjs");
-  const system=await record(page,"carte","systemes",witnesses.systemes);
+  const system=await record(page,"carte","systemes","162c4869-a992-4ae2-8d95-32388a74076d");
   await expect(system).toHaveAttribute("aria-busy","false");
   const header=system.locator("[data-section=enfants] > header");
   const add=header.getByRole("button",{name:/Digue/});
@@ -542,6 +542,22 @@ test("Finitions PWA · ajout aligné, retour tactile et filiation",async({page,c
   expect(Math.abs(alignment.add.centre-alignment.title.centre),JSON.stringify(alignment)).toBeLessThan(2);
   expect((await add.boundingBox()).height).toBeGreaterThanOrEqual(44);
   await header.screenshot({path:info.outputPath("paysage-patrimoine.png")});
+
+  await page.setViewportSize({width:390,height:844});
+  const association=system.locator("[data-section=prestations] .job-context").filter({hasText:"Rattachée à Boisement"}).first();
+  await expect(association).toBeVisible();
+  const spacing=await association.evaluate(context=>{
+    const row=context.closest(".entity-relation-row");
+    const box=element=>element.getBoundingClientRect();
+    const prefix=document.createRange();
+    prefix.selectNodeContents(context.firstElementChild.firstChild);
+    const target=box(context.querySelector("button"));
+    return {before:box(context).top-box(row.querySelector(".followup-link")).bottom,
+      outside:box(row.nextElementSibling).top-box(row).bottom,
+      sameLine:Math.abs(prefix.getBoundingClientRect().top-target.top)};
+  });
+  expect(spacing.before).toBeLessThan(spacing.outside);
+  expect(spacing.sameLine).toBeLessThan(4);
 
   const digue=await page.evaluate(async()=>{
     const {items}=await GemapiEditing.send("/api/consultation/recherche?famille=digues&q=Digue%20des%20Pr%C3%A9s");
@@ -577,11 +593,14 @@ test("Finitions PWA · ajout aligné, retour tactile et filiation",async({page,c
       const label=el.querySelector("strong").getBoundingClientRect();
       const position=row.top+parseFloat(marker.top)+parseFloat(marker.height);
       return {offset:position-label.top,firstLine:parseFloat(getComputedStyle(el).lineHeight),
-        touch:el.querySelector("button").getBoundingClientRect().height};
+        linkHeight:el.querySelector("button").getBoundingClientRect().height,
+        alignment:getComputedStyle(el.querySelector("button")).verticalAlign};
     });
     expect(sizes.offset).toBeGreaterThanOrEqual(0);
     expect(sizes.offset).toBeLessThanOrEqual(sizes.firstLine);
-    expect(sizes.touch).toBeGreaterThanOrEqual(44);
+    expect(sizes.linkHeight).toBeLessThan(44);
+    expect(sizes.alignment).toBe("baseline");
+    expect((await album.getByRole("button",{name:"Photo suivante"}).boundingBox()).height).toBeGreaterThanOrEqual(44);
     await layout(sheet);
     await observation.locator("..").screenshot({path:info.outputPath("portrait-filiation-"+theme+".png")});
     await album.getByRole("button",{name:"Photo suivante"}).click();

@@ -91,7 +91,12 @@
   margin-inline-start:12px;
 }
 .read-columns .entity-relation-row [data-command-role=link] { min-height:0; padding:4px 0 }
-.consultation.terrain-sheet .entity-relation-row [data-command-role=link] { min-height:44px }
+:is(.read-columns,.snapshot) :is([data-section=enfants],[data-section=relations]) .entity-relation-group > h4 { margin:0 0 2px }
+:is(.read-columns,.snapshot) :is([data-section=enfants],[data-section=relations]) .entity-relation-row { gap:0 7px; margin-block:0 }
+.terrain-sheet .read-columns :is([data-section=enfants],[data-section=relations]) .entity-relation-row > [data-command-role=link] {
+  min-height:28px; min-width:28px; padding-block:2px;
+}
+.read-columns :is([data-section=enfants],[data-section=relations]) .entity-relation-row > small { flex-basis:auto }
 .read-list-remainder { margin:2px 0 0 }
 .read-columns .entity-relation-row button { text-align:left; overflow-wrap:anywhere }
 .read-columns .entity-relation-row small { max-width:50%; color:var(--read-muted) }
@@ -129,7 +134,18 @@ button.graphic-back { display:grid; place-items:center; min-width:44px; min-heig
 .read-columns .followup-link .followup-line { color:var(--read-green); font-size:14px }
 .read-columns .entity-relation-row:has(.followup-link) { flex-wrap:wrap; gap:0 5px }
 .read-columns .entity-relation-row:has(.followup-link) small { max-width:100% }
-.read-columns .read-links:has(.followup-link) .entity-relation-row { margin-block:3px }
+.read-columns :is([data-section=desordres],[data-section=galerie-desordres]) .read-links { --followup-object-gap:5px }
+.read-columns :is([data-section=prestations],[data-section=galerie-prestations]) .read-links { --followup-object-gap:8px }
+:is(.read-columns,.snapshot) .read-links:not([hidden]):has(.followup-link) {
+  display:grid; gap:var(--followup-object-gap,5px); min-width:0;
+}
+:is(.read-columns,.snapshot) .read-links .entity-relation-row { margin-block:0 }
+.terrain-sheet .read-columns [data-section=desordres] .read-links { --followup-object-gap:8px }
+.terrain-sheet .read-columns [data-section=desordres] .followup-link { min-height:44px }
+@media (orientation:landscape) {
+  .terrain-sheet .read-columns [data-section=desordres] .read-links { --followup-object-gap:4px }
+  .terrain-sheet .read-columns [data-section=desordres] .followup-link { min-height:42px }
+}
 .consultation .terrain-sheet__bar button { flex:none; white-space:nowrap; color:white; background:transparent }
 .consultation .terrain-sheet__scroll { padding:8px 12px 12px }
 .consultation.terrain-sheet :is(button,summary) { min-height:44px }
@@ -301,24 +317,27 @@ button.graphic-back { display:grid; place-items:center; min-width:44px; min-heig
 .graphic-gallery .graphic-photo-link:hover { text-decoration:underline }
 .graphic-gallery .graphic-media .graphic-photo-link span { color:inherit; white-space:nowrap; font-size:.86em }
 .graphic-gallery .graphic-media .graphic-caption time { color:var(--read-muted,var(--quiet)); font-size:13px }
-.photo-filiation { display:grid; gap:4px; min-width:0; font-variant-numeric:tabular-nums }
-.photo-filiation > [data-photo-relation] { display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 7px; text-align:start }
+.photo-filiation { display:grid; gap:2px; min-width:0; font:13px/1.35 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+.photo-filiation > [data-photo-relation] { text-align:start; line-height:inherit; overflow-wrap:anywhere }
 .photo-filiation > [data-photo-relation] > span { font-weight:600 }
 .photo-filiation > [data-photo-relation] + [data-photo-relation] {
-  margin-inline-start:8px; padding-inline-start:18px; position:relative; line-height:1.35;
+  margin-inline-start:8px; padding-inline-start:18px; position:relative;
 }
 .photo-filiation > [data-photo-relation] + [data-photo-relation]::before {
-  content:""; position:absolute; inset-inline-start:0; top:0; width:12px; height:.6lh;
+  content:""; position:absolute; inset-inline-start:0; top:0; width:12px; height:.65lh;
   border:solid currentColor; border-width:0 0 1px 1px; opacity:.65;
 }
-.photo-filiation [data-photo-relation] > strong { font-size:12px; color:var(--read-muted,var(--quiet)) }
-.graphic-gallery .photo-filiation [data-photo-relation] > .graphic-photo-link {
-  align-content:start; text-align:start; line-height:inherit; padding-block:0;
+.photo-filiation [data-photo-relation] > strong { color:var(--read-muted,var(--quiet)) }
+:is(.job-context,.graphic-gallery .photo-filiation) button.graphic-photo-link {
+  display:inline-block; vertical-align:baseline; width:auto; min-width:0; max-width:100%;
+  min-height:0; padding:0; border:0; background:none; text-align:start;
+  color:var(--read-green,var(--green)); font:inherit; font-weight:650;
+  white-space:normal; overflow-wrap:anywhere; cursor:pointer;
 }
+:is(.job-context,.graphic-gallery .photo-filiation) button.graphic-photo-link:is(:hover,:focus-visible) { text-decoration:underline }
 .terrain-sheet .graphic-gallery { margin-block:4px }
 .terrain-sheet .graphic-gallery .graphic-media:not([hidden]), .terrain-sheet .graphic-controls:not([hidden]) { row-gap:5px }
 .terrain-sheet .graphic-gallery .graphic-media .base-followup__slide { gap:3px }
-.terrain-sheet .graphic-gallery .graphic-caption .graphic-photo-link { align-content:end }
 .graphic-controls:not([hidden]) { display:grid; min-width:0; gap:8px }
 .graphic-thumbs { display:flex; justify-content:center; gap:6px }
 .graphic-gallery .graphic-media .graphic-thumb {
@@ -345,7 +364,7 @@ button.graphic-back { display:grid; place-items:center; min-width:44px; min-heig
 }
 .graphic-photo-nav button:disabled { opacity:.42; cursor:default }
 .graphic-gallery :is(.graphic-controls,.graphic-photo-nav,.graphic-media)[hidden] { display:none }
-:is(.mobile,.terrain-sheet) .graphic-gallery .graphic-media :is(.graphic-photo-link,.graphic-photo-nav button) { min-height:44px }
+:is(.mobile,.terrain-sheet) .graphic-gallery .graphic-media .graphic-photo-nav button { min-height:44px }
 :is(.mobile,.terrain-sheet) .graphic-gallery .graphic-photo-nav button { min-width:44px }
 .landscape { --gallery-height:202px }
 @container reader (min-width:660px) {
@@ -420,15 +439,11 @@ button.graphic-back { display:grid; place-items:center; min-width:44px; min-heig
 [data-mode=read] .entity-form__command-bar.graphic-actions .graphic-more { margin-inline-start:auto; min-height:36px }
 .terrain-sheet[data-mode=read] :is(.graphic-more,.graphic-menu button) { min-width:44px; min-height:44px }
 .read-columns :is(.job-context, [data-section=technical] dd) { overflow-wrap:anywhere; min-width:0 }
-.job-context { width:100%; font-size:13px; color:var(--read-muted,var(--quiet)); text-align:start }
+.job-context { width:100%; font-size:13px; line-height:1.35; color:var(--read-muted,var(--quiet)); text-align:start }
 .job-context details { display:inline }
-.job-context summary { display:inline; cursor:pointer }
+:is(.read-columns,.snapshot) .job-context summary { display:inline-block; vertical-align:baseline; min-height:0; cursor:pointer }
 .job-context summary::after { content:" ▾" }
 .job-context details[open] > span { display:block }
-.read-columns .job-context .graphic-photo-link {
-  display:inline; width:auto; padding:1px 0; border:0; background:none;
-  font:600 13px/1.4 system-ui; white-space:normal; color:var(--read-green); cursor:pointer;
-}
 .job-progress { display:flex; align-items:center; flex-wrap:wrap; gap:5px; margin-block:6px }
 .job-progress small { margin-inline-end:auto }
 .job-progress button { border:1px solid var(--read-line); background:var(--app-white,var(--paper)); border-radius:5px; padding:6px; font-size:13px; cursor:pointer }
@@ -436,13 +451,10 @@ button.graphic-back { display:grid; place-items:center; min-width:44px; min-heig
 .read-columns .base-followup__observation > summary::before { content:"›"; color:var(--read-green); font-size:18px }
 .read-columns .base-followup__observation[open] > summary::before { transform:rotate(90deg) }
 .read-columns .graphic-section-title h2 { margin-inline-end:auto }
-.read-columns .entity-relation-row:has(.job-context) { flex-direction:column; align-items:stretch; gap:2px }
-.terrain-sheet .read-columns .entity-relation-row:has(.job-context) > .followup-link { align-content:end; padding-block-end:2px }
-.terrain-sheet .read-columns .job-context .graphic-photo-link { align-content:start; padding-block:0 }
-.terrain-sheet .read-columns .entity-relation-group .entity-relation-row > [data-command-role=link]:not(.followup-link) {
-  align-content:start; padding-block:4px 0;
+.read-columns .entity-relation-row:has(.job-context) { display:grid; grid-template-columns:minmax(0,1fr); gap:2px }
+.terrain-sheet .read-columns [data-section=prestations] .followup-link {
+  min-height:28px; padding-block:2px 0; align-content:start;
 }
-.terrain-sheet.consultation .read-columns .entity-relation-row > .followup-link { min-height:44px }
 @container reader (min-width:660px) {
   .terrain-sheet .read-columns[data-layout][data-split]:not([hidden]) {
     grid-template-columns:minmax(0,45fr) minmax(0,55fr);
