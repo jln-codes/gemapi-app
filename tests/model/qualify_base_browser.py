@@ -203,6 +203,7 @@ def main():
                 Fixture.admin.execute("""UPDATE systemes SET geom=NULL; UPDATE ah SET geom=NULL;
                     UPDATE systemes SET geom=ST_Multi(ST_MakeEnvelope(800000,6500000,803600,6500010,2154))
                     WHERE id=(SELECT id FROM systemes LIMIT 1)""")
+                env["AUTH_DEMO_LOGIN"] = "lecteur"
             if diagnostic_fixture or any(name.endswith("gemapi-cartographie-charte.spec.js") for name in sys.argv[1:]):
                 cache = Path(folder)/"cache"
                 cache.mkdir()

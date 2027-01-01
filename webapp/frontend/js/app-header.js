@@ -96,7 +96,6 @@
           <button type="button" role="menuitem" data-tool-action="print-map" data-capability="desktop-map-tools">Éditer une carte…</button>
           <button type="button" role="menuitem" data-tool-action="prestation-report" data-capability="desktop-map-tools"
             aria-haspopup="dialog">Éditer un rapport…</button>
-          <button type="button" role="menuitem" data-tool-action="diagnostic" aria-haspopup="dialog" hidden>Diagnostic</button>
           ${disabled && QGIS_ARCHIVE_ENABLED ? '<button type="button" role="menuitem" data-tool-action="qgis-download" disabled>Kit QGIS 901 indisponible</button>' : ""}
         </div>
       </div>`;
@@ -121,6 +120,7 @@
             <select id="interface-theme"><option value="light">Clair</option><option value="dark">Sombre</option></select>
           </label>
         ${interfaceType === "map" ? '<div id="map-settings-host"></div>' : ''}
+        <button type="button" id="open-diagnostic" aria-haspopup="dialog" aria-controls="diagnostic-dialog" hidden>Diagnostic</button>
         <button type="button" id="open-lidar-management" aria-haspopup="dialog" hidden>Gestion du LiDAR</button>
       </dialog>`;
   }

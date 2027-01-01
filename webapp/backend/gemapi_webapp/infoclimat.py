@@ -84,12 +84,19 @@ def catalogue():
         raise ProviderError("catalogue_invalide") from None
 
 
-def measurements(ids, start, end, key):
+def measurement_path(ids, start, end, key):
     if not ids or not 0 <= (end-start).days < 7:
         raise ValueError("Lot de dates ou de stations invalide.")
     query = urlencode(dict(version=2, method="get", format="json", **{"stations[]": ids},
                            start=start, end=end, token=key), doseq=True)
-    data = request("/opendata/?" + query)
+    return "/opendata/?" + query
+
+
+def measurements(ids, start, end, key):
+    return parse_measurements(request(measurement_path(ids, start, end, key)), ids, start, end, key)
+
+
+def parse_measurements(data, ids, start, end, key):
     if not isinstance(data, dict):
         raise ProviderError("reponse_invalide")
     if data.get("status") != "OK" or data.get("errors") != []:

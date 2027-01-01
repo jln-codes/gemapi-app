@@ -253,7 +253,6 @@
       if (command === "import-sig") perform(sigImport.open());
       else if (command === "offline-consultation") window.FieldTerrain?.show(toolsToggle);
       else if (command === "print-map") printDialog.open(active && {famille:active.famille,id:active.id},toolsToggle);
-      else if (command === "diagnostic") window.GemapiDiagnostic?.open();
       else if (command === "prestation-report" && webNavigation()) openReport(active?.famille, active?.id);
     }
     for (const action of toolsList.querySelectorAll("[data-tool-action]")) {
