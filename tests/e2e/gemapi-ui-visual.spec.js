@@ -361,9 +361,10 @@ test("Base · commandes de la digue et édition étendue", async ({ page, contex
   const contextual = sheet.locator("[data-section=create-children]");
   const trigger = contextual.locator("summary");
   await expect(trigger).toHaveText("+ Rattachement");
-  const [disclosure, compact] = await Promise.all([contextual.boundingBox(), trigger.boundingBox()]);
-  expect(compact.width).toBeLessThan(disclosure.width);
-  expect(Math.abs(compact.x + compact.width - disclosure.x - disclosure.width)).toBeLessThan(2);
+  const header = contextual.locator("..");
+  const [section, compact] = await Promise.all([header.boundingBox(), trigger.boundingBox()]);
+  expect(compact.width).toBeLessThan(section.width);
+  expect(Math.abs(compact.x + compact.width - section.x - section.width)).toBeLessThan(2);
   const group = sheet.locator("[data-section=enfants] .entity-relation-group:has(.entity-relation-row)").first();
   await expect(group.locator(".entity-relation-row").first()).toHaveCSS("margin-inline-start", "12px");
   await shot(contextual, info, "base-digue-repliee");
@@ -473,6 +474,7 @@ for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["port
         else expect(item.name-item.date>7).toBe(item.width<=500);
       }
     }
+
     await photos.click();
     await expect(rows).toHaveCount(0);
     const album=section.locator(".graphic-gallery:visible");
@@ -499,3 +501,100 @@ for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["port
     await expect(unnamed.getByRole("button",{name:/Ouvrir l’observation|Fiche de l’observation/})).toBeVisible();
   });
 }
+
+test("Finitions desktop · rythme des en-têtes et ordre des commandes", async ({page,context,baseURL},info)=>{
+  await page.setViewportSize({width:1320,height:850});
+  await setup({page,context,baseURL},false);
+  const id=await objectId(page,"observations");
+  for (const host of ["carte","base"]) {
+    const sheet=await record(page,host,"observations",id);
+    const actions=await sheet.locator(".graphic-actions button:visible").allTextContents();
+    expect(actions.map(text=>text.trim()).filter(text=>text!=="×")).toEqual([
+      host==="base"?"Voir sur Carte":"Voir dans Base","Modifier",
+      ...(actions.includes("⋮") ? ["⋮"] : []),
+    ]);
+    const gaps=await sheet.locator(".graphic-heading").evaluate(el=>{
+      const boxes=[...el.children].filter(child=>child.getClientRects().length).map(child=>child.getBoundingClientRect());
+      return boxes.slice(1).map((child,index)=>child.top-boxes[index].bottom);
+    });
+    expect(gaps.length).toBeGreaterThanOrEqual(1);
+    for (const gap of gaps) expect(gap).toBeCloseTo(4);
+    await layout(sheet);
+    await sheet.locator(".graphic-heading").screenshot({path:info.outputPath(host+"-observation.png")});
+  }
+});
+
+test("Finitions PWA · ajout aligné, retour tactile et filiation",async({page,context,baseURL},info)=>{
+  await page.setViewportSize({width:844,height:390});
+  await setup({page,context,baseURL},true);
+  const {witnesses}=require("../../scripts/form-snapshots/comparator.config.cjs");
+  const system=await record(page,"carte","systemes",witnesses.systemes);
+  await expect(system).toHaveAttribute("aria-busy","false");
+  const header=system.locator("[data-section=enfants] > header");
+  const add=header.getByRole("button",{name:/Digue/});
+  await expect(add).toBeVisible();
+  const centre=box=>box.y+box.height/2;
+  const visualCentre=async control=>centre(await control.boundingBox());
+  const alignment=await header.evaluate(el=>{
+    const position=child=>{const box=child.getBoundingClientRect();return {width:box.width,centre:box.y+box.height/2};};
+    return {width:el.clientWidth, title:position(el.querySelector("h2")),add:position(el.querySelector(".read-add"))};
+  });
+  expect(Math.abs(alignment.add.centre-alignment.title.centre),JSON.stringify(alignment)).toBeLessThan(2);
+  expect((await add.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await header.screenshot({path:info.outputPath("paysage-patrimoine.png")});
+
+  const digue=await page.evaluate(async()=>{
+    const {items}=await GemapiEditing.send("/api/consultation/recherche?famille=digues&q=Digue%20des%20Pr%C3%A9s");
+    return items.find(item=>item.libelle==="Digue des Prés — section aval").id;
+  });
+  const sheet=await record(page,"carte","digues",digue);
+  const bar=sheet.locator(".terrain-sheet__bar");
+  const back=bar.getByRole("button",{name:"Retour",exact:true});
+  const backBox=await back.boundingBox();
+  expect(Math.min(backBox.width,backBox.height)).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(await visualCentre(bar.locator("h2"))-await visualCentre(back.locator("svg")))).toBeLessThan(2);
+  const disorder=sheet.locator("[data-section=desordres]");
+  const photos=disorder.getByRole("button",{name:/^Photographies · /});
+  await expect(photos).toBeVisible();
+  const command=disorder.locator("header button.read-add");
+  await expect(command).toBeEnabled();
+  for (const width of [390,320]) {
+    await page.setViewportSize({width,height:710});
+    const [last, bounds, toggle]=await Promise.all([command.boundingBox(),disorder.locator("header").boundingBox(),photos.boundingBox()]);
+    expect(Math.abs(last.x+last.width-bounds.x-bounds.width)).toBeLessThan(2);
+    expect(last.height).toBeGreaterThanOrEqual(44);
+    if (width===320) expect(last.y).toBeGreaterThan(toggle.y);
+  }
+  await photos.click();
+  const album=disorder.locator(".graphic-gallery");
+  const observation=album.locator('[data-photo-relation^="observations:"]');
+  await expect(observation).toBeVisible();
+  for (const theme of ["light","dark"]) {
+    await page.locator("html").evaluate((root,value)=>root.dataset.theme=value,theme);
+    const sizes=await observation.evaluate(el=>{
+      const marker=getComputedStyle(el,"::before");
+      const row=el.getBoundingClientRect();
+      const label=el.querySelector("strong").getBoundingClientRect();
+      const position=row.top+parseFloat(marker.top)+parseFloat(marker.height);
+      return {offset:position-label.top,firstLine:parseFloat(getComputedStyle(el).lineHeight),
+        touch:el.querySelector("button").getBoundingClientRect().height};
+    });
+    expect(sizes.offset).toBeGreaterThanOrEqual(0);
+    expect(sizes.offset).toBeLessThanOrEqual(sizes.firstLine);
+    expect(sizes.touch).toBeGreaterThanOrEqual(44);
+    await layout(sheet);
+    await observation.locator("..").screenshot({path:info.outputPath("portrait-filiation-"+theme+".png")});
+    await album.getByRole("button",{name:"Photo suivante"}).click();
+    await album.getByRole("button",{name:"Photo précédente"}).click();
+  }
+  await disorder.getByRole("button",{name:"Liste",exact:true}).click();
+  await expect(album).toBeHidden();
+  await back.click();
+  await expect(sheet).toBeHidden();
+  await record(page,"carte","prestations",witnesses.prestations);
+  const identity=sheet.locator(".graphic-heading");
+  const title=identity.locator(".graphic-title");
+  expect(await title.evaluate(el=>el.offsetHeight/parseFloat(getComputedStyle(el).lineHeight))).toBeGreaterThan(1.5);
+  await layout(sheet);
+  await identity.screenshot({path:info.outputPath("portrait-prestation.png")});
+});

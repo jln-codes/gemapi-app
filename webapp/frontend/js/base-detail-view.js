@@ -59,7 +59,7 @@
     const subtitle = node("p", "base-detail__subtitle"); const kind = node("div","read-kind"), path = node("div","read-path");
     identity.append(kind);
     graphics.heading(identity,path,title,subtitle);
-    const actions = node("div", "base-detail__actions");
+    const actions = node("div", "base-detail__actions graphic-actions");
     const navigation = EntityFormView.actionRegion(doc,"navigation");
     const primaryActions = EntityFormView.actionRegion(doc,"primary");
     const back = button("← Retour", onBack, "data-entity-detail-back");

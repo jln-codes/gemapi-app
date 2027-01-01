@@ -51,7 +51,9 @@ async function findDisorder(page) {
   await search.locator('[name=family]').selectOption('desordres');
   await search.getByRole('button',{name:'Rechercher',exact:true}).tap();
   await search.locator('#map-results button').first().tap();
-  await expect(page.locator('#map-read-detail')).toBeVisible();
+  const detail = page.locator('#map-read-detail');
+  await expect(detail).toHaveAttribute('aria-busy','false',{timeout:15000});
+  await expect(detail).toBeVisible();
 }
 
 async function searchNaturalEnvironments(page, available) {

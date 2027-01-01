@@ -102,6 +102,7 @@
     if (terrain) {
       const header=sheet.querySelector("header");
       header.append(header.querySelector(".terrain-sheet__connection"));
+      EntityGraphics.backIcon(header.querySelector('[data-role="close"]'));
       const heading=node("div","read-heading");
       const states=node("div");
       EntityGraphics.heading(heading,breadcrumb,node("h1",null,EntityGraphics.readTitle(key,data.champs,data.libelle)),states);
@@ -113,6 +114,9 @@
       EntityGraphics.heading(subject.parentElement,breadcrumb,subject,states);
       EntityGraphics.badges(states,facts.alerts);
       sheet.querySelector(".entity-form__kind").textContent=title;
+      const actions=view.navigation.parentElement;
+      actions.classList.add("graphic-actions");
+      actions.prepend(view.navigation);
       if (onModify) view.context.append(command("Modifier",onModify,"primary"));
     }
     const columns=node("div"), main=node("div"), context=node("div");
@@ -136,7 +140,7 @@
     main.append(view.readGeometry,view.operations);
     const more=EntityGraphics.readMenu(view.operations,columns,terrain);
     if (terrain) sheet.querySelector(".terrain-sheet__connection").before(more);
-    else view.navigation.append(more);
+    else view.context.append(more);
     context.append(view.related);
     if (onAssociate) view.operations.append(command("Gérer les associations",onAssociate));
     EntityFormView.consultationActions(document,actions.filter(item=>{
