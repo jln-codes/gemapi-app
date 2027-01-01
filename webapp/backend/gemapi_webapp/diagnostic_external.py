@@ -1,17 +1,19 @@
-"""Isolated active metadata/TLS checks. No business cache, session or observations.
+"""Isolated, bounded external checks. No business cache or business session.
 
 Provider URLs, credentials and response contracts come from the existing clients.
 Their data-acquisition methods intentionally aren't called: retries, full catalogues
 and raster/dataset budgets belong to business use, not administrative diagnostics.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import codecs
+import http.client
 import json
+import os
 import re
 import socket
 import ssl
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree as ET
 
 import requests
@@ -21,7 +23,11 @@ CACHE_SECONDS = 300
 MAX_BYTES = 128 * 1024
 IO_TIMEOUT = 1
 PROBE_SECONDS = 3
-PROBES = ('arome', 'arpege', 'hubeau', 'topage', 'vigicrues', 'https_business', 'https_admin')
+PUBLIC_PROVIDERS = ('ign', 'ign_lidar', 'hubeau', 'vigicrues', 'topage', 'https_business')
+PROVIDERS = ('ign', 'ign_lidar', 'hubeau', 'vigicrues', 'infoclimat', 'arome', 'arpege', 'topage', 'mistral', 'https_business')
+CREDENTIALS = {'arome': 'AROME_API_KEY', 'arpege': 'ARPEGE_API_KEY', 'infoclimat': 'INFOCLIMAT_API_KEY',
+               'mistral': 'MISTRAL_API_KEY', 'https_business': 'GEMAPI_PUBLIC_ORIGIN'}
+HTTP_FAILURES = {401: 'auth_refused', 403: 'access_denied', 429: 'quota'}
 REASONS = {
     'timeout': 'Délai court de la sonde dépassé.',
     'transport': 'Connexion fournisseur indisponible.',
@@ -34,7 +40,17 @@ REASONS = {
     'too_large': 'Métadonnées dépassant la limite de lecture.',
     'encoding': 'Encodage de transport inattendu.',
     'configuration': 'Configuration de la sonde invalide.',
+    'auth_refused': 'Authentification refusée.',
+    'access_denied': 'Accès au produit refusé.',
+    'quota': 'Quota ou limite de requêtes atteint.',
 }
+
+
+def configuration(name):
+    key = CREDENTIALS.get(name)
+    if key and not os.getenv(key, '').strip():
+        return {'status': 'not_configured', 'check': 'Configuration absente.', 'network_attempted': False}
+    return {'status': 'not_verified', 'network_attempted': False}
 
 
 class ProbeFailure(Exception):
@@ -111,6 +127,40 @@ class WmsMetadata:
         return False
 
 
+def _read_body(response, get_header, deadline, prefix=None):
+    if get_header('Content-Encoding', 'identity').lower() not in ('', 'identity'):
+        raise ProbeFailure('encoding')
+    # Prefix checks deliberately leave the rest of the catalogue unread.
+    length = get_header('Content-Length', '')
+    if not prefix and length and (not length.isdigit() or int(length) > MAX_BYTES):
+        raise ProbeFailure('too_large')
+    payload = bytearray()
+    while True:
+        if time.monotonic() >= deadline:
+            raise ProbeFailure('timeout')
+        # A single buffered read keeps wall time under control even for slow streams.
+        chunk = response.read1(min(4096, MAX_BYTES + 1 - len(payload)))
+        if time.monotonic() >= deadline:
+            raise ProbeFailure('timeout')
+        if not chunk:
+            break
+        payload.extend(chunk)
+        if len(payload) > MAX_BYTES:
+            raise ProbeFailure('too_large')
+        if prefix and prefix.feed(chunk, payload):
+            return bytes(payload)
+    if prefix:
+        raise ProbeFailure('format')
+    return bytes(payload)
+
+
+def _status(status):
+    if 300 <= status < 400:
+        raise ProbeFailure('redirect', status)
+    if status not in (200, 206):
+        raise ProbeFailure(HTTP_FAILURES.get(status, 'http_status'), status)
+
+
 def _read(url, params, headers, deadline, *, prefix=None):
     # Fixed provider URL or configured origin only, never an HTTP query parameter.
     parsed = urlsplit(url)
@@ -120,42 +170,51 @@ def _read(url, params, headers, deadline, *, prefix=None):
         session.trust_env = False
         with session.get(url, params=params, headers={'Accept-Encoding': 'identity', **headers},
                          timeout=(IO_TIMEOUT, IO_TIMEOUT), allow_redirects=False, stream=True) as response:
-            if 300 <= response.status_code < 400 or response.history:
+            if response.history:
                 raise ProbeFailure('redirect', response.status_code)
             if response.url.split('?', 1)[0] != url:
                 raise ProbeFailure('redirect')
-            if response.status_code not in (200, 206):
-                raise ProbeFailure('http_status', response.status_code)
-            if response.headers.get('Content-Encoding', 'identity').lower() not in ('', 'identity'):
-                raise ProbeFailure('encoding')
-            # For prefix validation Content-Length describes the deliberately
-            # unread remainder. All other responses must fit completely.
-            length = response.headers.get('Content-Length')
-            if not prefix and length and (not length.isdigit() or int(length) > MAX_BYTES):
-                raise ProbeFailure('too_large')
-            payload = bytearray()
-            while True:
-                if time.monotonic() >= deadline:
-                    raise ProbeFailure('timeout')
-                # read1 performs one buffered read: a trickling peer cannot hold
-                # read(n) indefinitely by continually resetting a socket timeout.
-                chunk = response.raw.read1(min(4096, MAX_BYTES + 1 - len(payload)))
-                if not chunk:
-                    break
-                payload.extend(chunk)
-                if time.monotonic() >= deadline:
-                    raise ProbeFailure('timeout')
-                if len(payload) > MAX_BYTES:
-                    raise ProbeFailure('too_large')
-                if prefix and prefix.feed(chunk, payload):
-                    return bytes(payload)
-            if prefix:
-                raise ProbeFailure('format')
-            return bytes(payload)
+            _status(response.status_code)
+            return _read_body(response.raw, response.headers.get, deadline, prefix)
+
+
+def _infoclimat(deadline):
+    from . import infoclimat
+    key = os.environ['INFOCLIMAT_API_KEY'].strip()
+    # Une seule station publique documentée, une seule journée close.
+    stations = ['07156']
+    day = datetime.now(timezone.utc).date() - timedelta(days=2)
+    connection = http.client.HTTPSConnection(infoclimat.HOST, timeout=IO_TIMEOUT)
+    try:
+        # Le fournisseur exige le jeton dans la requête ; http.client ne journalise pas l'URL.
+        connection.request('GET', infoclimat.measurement_path(stations, day, day, key),
+                           headers={'Accept': 'application/json', 'Accept-Encoding': 'identity'})
+        reply = connection.getresponse()
+        if reply.status == 400:
+            error = _read_body(reply, reply.getheader, deadline).lower()
+            for code, pattern in (
+                ('access_denied', br'ip address|adresse ip|whitelist|white.?list'),
+                ('auth_refused', br'could not authenticate|invalid (?:token|key)'),
+                ('quota', br'quota|rate.?limit|too many requests'),
+            ):
+                if re.search(pattern, error):
+                    raise ProbeFailure(code, reply.status)
+        _status(reply.status)
+        body = _read_body(reply, reply.getheader, deadline)
+    finally:
+        connection.close()
+    if b'could not authenticate' in body[:512].lower():
+        raise ProbeFailure('auth_refused')
+    try:
+        infoclimat.parse_measurements(json.loads(body), stations, day, day, key)
+    except infoclimat.ProviderError as error:
+        raise ProbeFailure('auth_refused' if error.code == 'authentification' else 'format') from None
+    return body
 
 
 def _provider(name, deadline):
     from . import weather, vigicrues, hydrometry
+    access = 'public'
     if name == 'ign':
         data = _read('https://data.geopf.fr/wmts',
                      {'service':'WMTS','version':'1.0.0','request':'GetCapabilities'}, {}, deadline, prefix=WmsMetadata(wmts=True))
@@ -164,12 +223,22 @@ def _provider(name, deadline):
         data = _read('https://data.geopf.fr/wms-r/wms',
                      {'service':'WMS','version':'1.3.0','request':'GetCapabilities'}, {}, deadline, prefix=WmsMetadata())
         scope = 'Métadonnées WMS IGN validées ; couverture, tuiles et rasters non téléchargés.'
-    elif name in ('infoclimat', 'mistral'):
-        import os
-        key = os.getenv('INFOCLIMAT_API_KEY' if name == 'infoclimat' else 'MISTRAL_API_KEY', '').strip()
-        return {'status': 'not_verified' if key else 'not_configured',
-                'check': 'Configuration présente ; authentification et service non vérifiés sans acquisition.' if key else 'Clé absente.',
-                'network_attempted': False}
+    elif name == 'infoclimat':
+        data = _infoclimat(deadline)
+        access = 'authenticated'
+        scope = 'Accès Open Data vérifié sur une station publique et un jour clos. Aucune mesure conservée.'
+    elif name == 'mistral':
+        from . import ai
+        endpoint = ai.MISTRAL_CHAT_URL.rsplit('/chat/', 1)[0] + '/models/' + quote(ai.MISTRAL_MODEL, safe='')
+        data = _read(endpoint, {}, {'Authorization': 'Bearer '+os.environ['MISTRAL_API_KEY'].strip()}, deadline)
+        model = json.loads(data)
+        if not isinstance(model, dict) or not isinstance(model.get('id'), str):
+            raise ProbeFailure('format')
+        aliases = model.get('aliases')
+        if model['id'] != ai.MISTRAL_MODEL and not (isinstance(aliases, list) and ai.MISTRAL_MODEL in aliases):
+            raise ProbeFailure('access_denied')
+        access = 'authenticated'
+        scope = 'Modèle configuré accessible dans le catalogue authentifié. Aucune inférence exécutée.'
     elif name in ('arome', 'arpege'):
         key = weather.load_arome_api_key() if name == 'arome' else weather._load_api_key(weather.ARPEGE_API_KEY_ENV)
         if not key:
@@ -177,7 +246,8 @@ def _provider(name, deadline):
         endpoint = weather.AROME_WCS_ENDPOINT if name == 'arome' else weather.WCS_ENDPOINT
         data = _read(endpoint.rstrip('/') + '/GetCapabilities',
                      {'service': 'WCS', 'version': '2.0.1', 'language': 'fre'}, {'apikey': key}, deadline, prefix=WcsMetadata())
-        scope = 'Métadonnées WCS ServiceIdentification validées ; catalogue, échéances et rasters non parcourus.'
+        access = 'product_metadata'
+        scope = 'Métadonnées du produit WCS reçues avec la clé configurée. Accès aux rasters non vérifié.'
     elif name == 'hubeau':
         data = _read(hydrometry.HUBEAU_SITES_URL, {'size': '1', 'format': 'json'}, {'Accept': 'application/json'}, deadline)
         p = json.loads(data)
@@ -207,11 +277,10 @@ def _provider(name, deadline):
         scope = 'WFS TOPAGE : décompte hits sur une emprise technique minuscule, aucune géométrie téléchargée.'
     else:
         raise ProbeFailure('configuration')
-    return {'status': 'ok', 'check': scope, 'response_bytes': len(data), 'network_attempted': True}
+    return {'status': 'ok', 'check': scope, 'access': access, 'response_bytes': len(data), 'network_attempted': True}
 
 
-def _https(name, deadline):
-    import os
+def _https(deadline):
     value = os.getenv("GEMAPI_PUBLIC_ORIGIN")
     if not value:
         return {'status': 'not_configured', 'check': 'Origine HTTPS non configurée.', 'network_attempted': False}
@@ -237,13 +306,16 @@ def _https(name, deadline):
 def probe(name):
     start = time.monotonic()
     try:
-        value = _https(name, start + PROBE_SECONDS) if name.startswith('https_') else _provider(name, start + PROBE_SECONDS)
+        configured = configuration(name)
+        if configured['status'] == 'not_configured':
+            return configured
+        value = _https(start + PROBE_SECONDS) if name == 'https_business' else _provider(name, start + PROBE_SECONDS)
     except Exception as error:
         if isinstance(error, ProbeFailure):
             code = error.code
         elif isinstance(error, ssl.SSLCertVerificationError):
             code = 'certificate_expired' if getattr(error, 'verify_code', None) == 10 else 'certificate_invalid'
-        elif isinstance(error, requests.exceptions.SSLError):
+        elif isinstance(error, (requests.exceptions.SSLError, ssl.SSLError)):
             code = 'tls'
         elif isinstance(error, (requests.Timeout, TimeoutError, TransportTimeout)):
             code = 'timeout'
@@ -252,7 +324,8 @@ def probe(name):
         else:
             code = 'transport'
         # Never return or log exception text, body, request URL, headers or secrets.
-        value = {'status': 'error', 'check': REASONS[code], 'code': code, 'network_attempted': code != 'configuration'}
+        status_name = code if code in {*HTTP_FAILURES.values(), 'timeout'} else 'error'
+        value = {'status': status_name, 'check': REASONS[code], 'code': code, 'network_attempted': code != 'configuration'}
         status = getattr(error, 'http_status', None)
         if isinstance(status, int) and 100 <= status <= 599:
             value['http_status'] = status

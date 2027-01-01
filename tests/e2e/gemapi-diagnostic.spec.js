@@ -16,8 +16,9 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   const diagnostic=page.locator('#diagnostic-dialog');
   const management=page.locator('#lidar-management-dialog');
   async function showDiagnostic(){
-    await page.locator('#toggle-tools-menu').click();
-    await page.getByRole('menuitem',{name:'Diagnostic'}).click();
+    await expect(page.locator('#tools-menu-list [data-tool-action=diagnostic]')).toHaveCount(0);
+    await page.locator('#open-interface-settings').click();
+    await page.locator('#open-diagnostic').click();
     await expect(diagnostic).toContainText('911 (0.9.11)',{timeout:30000});
   }
   async function showManagement(){
@@ -30,9 +31,18 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await showDiagnostic();
   expect(probes).toBe(0);expect(estimates).toBe(0);
   await expect(diagnostic).toContainText('Stockage GEMAPI-App');
+  await expect(diagnostic.locator('[data-bar] span').first()).toBeVisible();
+  await page.screenshot({path:info.outputPath('diagnostic-clair.png')});
+  await diagnostic.getByText('Familles et volumes',{exact:true}).click();
+  await expect(diagnostic.getByRole('row').filter({hasText:'Désordres'})).toBeVisible();
+  await diagnostic.getByRole('button',{name:'Actualiser les mesures'}).click();
+  await expect(diagnostic.locator('[data-status]')).toContainText('Mesures du');
+  await expect(diagnostic.getByRole('row').filter({hasText:'Désordres'})).toBeVisible();
+  expect(probes).toBe(0);
+  await diagnostic.getByText('Couverture LiDAR',{exact:true}).click();
   await diagnostic.getByRole('button',{name:'Actualiser le bilan'}).click();
   await expect(diagnostic.locator('[data-coverage]')).toContainText('Blocs utiles',{timeout:45000});
-  await page.screenshot({path:info.outputPath('diagnostic-clair.png')});
+  await page.screenshot({path:info.outputPath('diagnostic-detail-lidar.png')});
   await diagnostic.getByRole('button',{name:'Fermer'}).click();
   await page.goto('/carte');
   await page.locator('#open-interface-settings').click();
@@ -82,7 +92,8 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await mobile.addInitScript(()=>{const original=window.matchMedia.bind(window);window.matchMedia=q=>q==='(display-mode: standalone)'?{matches:true,addEventListener(){},removeEventListener(){}}:original(q);});
   await mobile.goto('/carte');
   await expect(mobile.locator('.app-header')).toHaveAttribute('data-runtime','standalone');
-  await expect(mobile.locator('[data-tool-action=diagnostic]')).toBeHidden();
+  await mobile.locator('#open-interface-settings').click();
+  await expect(mobile.locator('#open-diagnostic')).toBeHidden();
   await expect(mobile.locator('#open-lidar-management')).toBeHidden();
   await mobile.close();
   await management.getByRole('button',{name:'Fermer'}).click();
@@ -102,4 +113,21 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await expect(page.locator('#offline-status')).toContainText('Préparation terminée',{timeout:150000});
   expect(fs.readFileSync(process.env.GEMAPI_TEST_LIDAR_REQUESTS,'utf8')).toBe(before);
   await page.screenshot({path:info.outputPath('terrain-reutilisation.png')});
+});
+
+test('Compte public · diagnostic limité dans Paramètres de Carte et Base',async({page,context,baseURL})=>{
+  await context.route('**/*',route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+  await page.goto('/');await enterSession(page,'lecteur');
+  for (const screen of ['/carte','/base']) {
+    await page.goto(screen);
+    await page.locator('#open-interface-settings').click();
+    await expect(page.locator('#open-lidar-management')).toBeHidden();
+    await page.locator('#open-diagnostic').click();
+    const dialog=page.locator('#diagnostic-dialog');
+    await expect(dialog.locator('[data-summary]')).toHaveText('Application et PostgreSQL disponibles');
+    await expect(dialog.locator('[data-probe]')).toBeHidden();
+    await expect(dialog.locator('[data-refresh]')).toBeHidden();
+    await expect(dialog.locator('[data-services]')).not.toContainText('Mistral');
+    await dialog.getByRole('button',{name:'Fermer'}).click();
+  }
 });

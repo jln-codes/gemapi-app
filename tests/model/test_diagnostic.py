@@ -53,7 +53,7 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
     def test_diagnostic_and_native_preload(self):
         from gemapi_webapp import diagnostic_external
         with self.login('prestation') as denied:
-            self.assertEqual(denied.get('/api/diagnostic/capabilities').json(),dict(read=False,preload=False,control=False))
+            self.assertEqual(denied.get('/api/diagnostic/capabilities').json(),dict(read=False,preload=False,control=False,limited=False))
             for path in ('','/lidar/coverage','/lidar/task'):
                 self.assertEqual(denied.get('/api/diagnostic'+path).status_code,403)
             self.assertEqual(denied.post('/api/diagnostic/lidar/estimate',json={}).status_code,403)
@@ -62,6 +62,18 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
                 res=reader.get('/api/diagnostic');self.assertEqual(res.status_code,200,res.text)
             info=res.json(); self.assertEqual(info['application']['signature'],MODEL_SIGNATURE)
             self.assertEqual(info['application']['srid'],2154)
+            self.assertEqual(info['application']['postgresql_version'].split('.')[0], '16')
+            self.assertTrue(info['application']['postgis_version'])
+            self.assertGreaterEqual(info['application']['uptime_seconds'], 0)
+            counts={row['family']:row for row in info['application']['families']}
+            for name in ('digues', 'prestations', 'photos'):
+                self.assertEqual(counts[name]['count'], self.admin.execute(f'SELECT count(*) FROM {name}').fetchone()[0])
+                self.assertGreater(counts[name]['table_bytes'],0)
+                self.assertGreater(counts[name]['index_bytes'],0)
+            self.assertEqual(counts['desordres']['active']+counts['desordres']['archived'],counts['desordres']['count'])
+            storage=info['storage']
+            self.assertEqual(storage['total']['bytes'],sum(part['bytes'] for key,part in storage.items()
+                if key!='total' and part['status']=='measured'))
             self.assertEqual(res.headers['Cache-Control'],'private, no-store')
             self.assertEqual(info['storage']['media']['referenced_present'],123)
             self.assertEqual(info['storage']['media']['referenced_missing'],20)
@@ -70,9 +82,12 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             self.assertEqual(reader.post('/api/diagnostic/lidar/stop',json={}).status_code,403)
             self.assertEqual(reader.post('/api/diagnostic/lidar/policy',json={'buffer_m':0}).status_code,403)
             self.assertEqual(reader.post('/api/diagnostic/services',json={},headers={'X-Gemapi-CSRF':'0'}).status_code,403)
-            with patch.object(diagnostic_external,'probe',return_value={'status':'ok','check':'Témoin simulé'}) as probe:
+            with patch.object(diagnostic_external,'probe',return_value={'status':'ok','check':'Témoin simulé',
+                    'checked_at':'2027-01-01T10:00:00Z'}) as probe:
                 self.assertEqual(reader.post('/api/diagnostic/services',json={}).status_code,200)
-                self.assertEqual(reader.post('/api/diagnostic/services',json={}).status_code,200)
+                cached=reader.post('/api/diagnostic/services',json={})
+                self.assertEqual(cached.status_code,200)
+                self.assertEqual(cached.json()['ign']['last_success_at'],'2027-01-01T10:00:00Z')
                 self.assertEqual(probe.call_count,10)
             self.assertEqual(self.count(),0)
         # Montage complet : diagnostic non acquis, puis scénario borné de recouvrement.
@@ -186,3 +201,28 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             last=client.get('/api/diagnostic/lidar/coverage').json()
             self.assertEqual(last['roots']['SE']['admissible'],0)
             self.assertGreaterEqual(last['valid_cached'],1)
+
+    def test_public_diagnostic_is_limited_even_when_explicitly_listed_as_operator(self):
+        from gemapi_webapp import diagnostic_external
+        environment = {'AUTH_DEMO_LOGIN':'lecture', 'GEMAPI_DIAGNOSTIC_READERS':'[]',
+                       'GEMAPI_LIDAR_OPERATORS':'["lecture"]', 'GEMAPI_LIDAR_CONTROLLERS':'["lecture"]',
+                       'MISTRAL_API_KEY':'private-sentinel'}
+        with patch.dict(os.environ,environment), self.login('lecture') as demo:
+            self.assertEqual(demo.get('/api/diagnostic/capabilities').json(),
+                             dict(read=True,preload=False,control=False,limited=True))
+            with patch.object(diagnostic_external,'probe',side_effect=AssertionError('Public probes disabled')):
+                response=demo.get('/api/diagnostic')
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertEqual(demo.post('/api/diagnostic/services',json={}).status_code,403)
+            self.assertNotIn('private-sentinel',response.text)
+            self.assertNotIn(str(self.cache),response.text)
+            self.assertNotIn('MISTRAL_API_KEY',response.text)
+            self.assertNotIn('mistral', response.json()['services'])
+            self.assertNotIn('postgresql_version', response.json()['application'])
+            self.assertNotIn('table_bytes', response.json()['application']['families'][0])
+            self.assertTrue(response.json()['limited'])
+            for path in ('/lidar/coverage','/lidar/task'):
+                self.assertEqual(demo.get('/api/diagnostic'+path).status_code,403)
+            for path,body in (('/lidar/estimate',{}),('/lidar/start',{}),
+                              ('/lidar/stop',{}),('/lidar/policy',{'buffer_m':0})):
+                self.assertEqual(demo.post('/api/diagnostic'+path,json=body).status_code,403)

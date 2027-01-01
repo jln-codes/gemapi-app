@@ -153,9 +153,12 @@ et le menu ⋮. Le bandeau de la PWA centre l’icône de retour sur son titre.
 dans l’ordre Liste, Photographies, ajout. L’ajout de patrimoine occupe le même
 en-tête lorsqu’il est replié. Les commandes qui descendent à la ligne restent
 à droite. Le choix des rattachements occupe la largeur de la section à son
-ouverture. Sur le terrain, préserver les cibles de 44 px et rapprocher les
-informations d’un même objet. Dans une galerie, ancrer le trait de filiation
-sur la première ligne d’observation indépendamment des retours du libellé.
+ouverture. Sur le terrain, préserver les cibles de 44 px des commandes de
+création, de mode et de navigation du carrousel. Composer les renseignements
+d’un objet en bloc, avec un espacement croissant entre lignes internes,
+objets, familles et sections. Les liens textuels de contexte suivent
+l’interligne du bloc. Dans une galerie, aligner la filiation sur la ligne de
+base typographique et ancrer le trait sur la première ligne d’observation.
 
 **Deux zones stables.** La zone principale montre les caractéristiques, le
 repérage, l’encart cartographique lorsqu’il est pertinent, la synthèse disponible
@@ -354,7 +357,7 @@ des photographies, qui demeure déterminé par le patrimoine principal.
 
 ### Navigation et commandes Web
 
-Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte et Éditer un rapport. Diagnostic est disponible selon les habilitations. Import et impression s’ouvrent dans Carte. La modale commune de rapport s’ouvre dans l’interface courante et présélectionne le patrimoine consulté. Le canal interpages et les fenêtres nommées réutilisent l’onglet existant pour les commandes nécessitant l’autre interface. Les formulaires en cours bloquent les changements de fiche reçus. La PWA ouvre le dossier depuis Terrain et conserve les commandes de collecte.
+Les menus Outils de Base et Carte proposent Importer des données, Éditer une carte et Éditer un rapport. Paramètres donne accès au diagnostic et à la gestion du LiDAR selon des habilitations distinctes dans Carte et Base. Les deux commandes sont masquées dans la PWA. Import et impression s’ouvrent dans Carte. La modale commune de rapport s’ouvre dans l’interface courante et présélectionne le patrimoine consulté. Le canal interpages et les fenêtres nommées réutilisent l’onglet existant pour les commandes nécessitant l’autre interface. Les formulaires en cours bloquent les changements de fiche reçus. La PWA ouvre le dossier depuis Terrain et conserve les commandes de collecte.
 
 Le constructeur d'adresse `EntityNavigation.automaticUrl` utilise le mode `position` dans Carte (latitude, longitude et zoom) et `minimal` dans Base. Le mode alternatif `object` reste disponible techniquement ; les liens explicites contenant un objet, une création, un rapport ou une commande restent interprétés par le même mécanisme. Les valeurs d'URL et la réutilisation des onglets sont des comportements par défaut sans préférence visible dans les paramètres.
 

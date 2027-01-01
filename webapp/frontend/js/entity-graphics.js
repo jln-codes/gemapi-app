@@ -355,8 +355,8 @@ function photoFiliation(owner,{records,context=[],open}={}) {
     const dates=family==="desordres" ? null : period(record || owner) || date(when);
     const row=node("div");
     row.dataset.photoRelation=key;
-    if (levels.length>1) row.append(node("strong",families[family]));
-    if (dates && name) row.append(node("span",dates));
+    if (levels.length>1) row.append(node("strong",families[family])," ");
+    if (dates && name) row.append(node("span",dates)," ");
     row.append(photoLink(name || dates || families[family],family,id,open));
     block.append(row);
     const extra=jobContext(record?.contexte || owner.contexte,open);
