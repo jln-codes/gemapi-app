@@ -187,7 +187,7 @@ function area(value) {
 function section(key,title,grouped=true) {
   const block=node("section",null,grouped?"block grouped":"block");
   block.dataset.section=key;
-  if (title) block.append(node("h3",title));
+  if (title) block.append(key==="enfants" ? EntityGraphics.sectionHeader(title,"h3") : node("h3",title));
   return block;
 }
 
@@ -224,6 +224,8 @@ function identity(source,cell) {
   const family=kind?.textContent || kind?.children?.[0] || cell.label;
   if (mobile) {
     head.querySelector("h2").textContent=family;
+    const back=head.querySelector('button[aria-label="Retour"]');
+    if (back) EntityGraphics.backIcon(back);
     const connection=head.querySelector(".terrain-sheet__connection");
     if (connection) {
       connection.title=connection.getAttribute("aria-label");
@@ -592,12 +594,12 @@ function followupSections(source,cell,context) {
     remaining[0].textContent="+ "+textOf(remaining[0]);
     remaining[0].classList.add("read-add");
     remaining[0].dataset.section="create-children";
-    if (sections.enfants) sections.enfants.firstElementChild.after(remaining[0]);
+    if (sections.enfants) EntityGraphics.sectionAddition(sections.enfants.firstElementChild,remaining[0]);
     else context.append(remaining[0]);
   } else if (remaining?.length) {
     EntityGraphics.patrimonyDisclosure(create);
     create.open=false;
-    if (sections.enfants) sections.enfants.firstElementChild.after(create);
+    if (sections.enfants) EntityGraphics.sectionAddition(sections.enfants.firstElementChild,create);
     else context.append(create);
   }
   for (const gallery of all(source,".read-album")) omit(gallery,"Commandes reprises par la galerie commune");

@@ -144,6 +144,18 @@ près de l’identité. Dans Base, Retour remonte la pile interne ou ferme la fi
 si elle est vide. Fermer vide la pile et rend le focus à l’origine. Conserver les
 deux commandes. Dans Carte et la PWA, le retour retrouve la carte sans ajouter
 une commande Localiser redondante. Maintenir le réseau à droite du bandeau terrain.
+Utiliser le même rythme vertical entre famille, fil d’Ariane, désignation et
+états lorsqu’ils sont présents. Garder les liens multilignes et leurs cibles
+tactiles. Sur ordinateur, placer la navigation entre interfaces avant Modifier
+et le menu ⋮. Le bandeau de la PWA centre l’icône de retour sur son titre.
+
+**Commandes de section.** Aligner verticalement le titre et les commandes,
+dans l’ordre Liste, Photographies, ajout. L’ajout de patrimoine occupe le même
+en-tête lorsqu’il est replié. Les commandes qui descendent à la ligne restent
+à droite. Le choix des rattachements occupe la largeur de la section à son
+ouverture. Sur le terrain, préserver les cibles de 44 px et rapprocher les
+informations d’un même objet. Dans une galerie, ancrer le trait de filiation
+sur la première ligne d’observation indépendamment des retours du libellé.
 
 **Deux zones stables.** La zone principale montre les caractéristiques, le
 repérage, l’encart cartographique lorsqu’il est pertinent, la synthèse disponible
