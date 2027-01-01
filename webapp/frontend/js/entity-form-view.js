@@ -1165,8 +1165,7 @@
     const group=patrimony.length===1 ? command(doc,"secondary","+ "+patrimony[0].label,patrimony[0].run)
       : graphics.patrimonyDisclosure(contextualCreations(doc,patrimony));
     if (patrimony.length===1) group.classList.add("read-add");
-    group.dataset.section="create-children";
-    parent.firstElementChild.after(group);
+    graphics.sectionAddition(parent.firstElementChild,group);
     return group;
   }
   const validationLabel = (name, family) => name === "valid" || name === "valide"

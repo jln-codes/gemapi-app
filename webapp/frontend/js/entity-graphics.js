@@ -204,6 +204,26 @@ function heading(container,path,title,states) {
   return container;
 }
 
+function backIcon(button) {
+  const doc=button.ownerDocument;
+  const ns="http://www.w3.org/2000/svg";
+  const icon=doc.createElementNS(ns,"svg");
+  icon.setAttribute("viewBox","0 0 20 20");
+  icon.setAttribute("width","20");
+  icon.setAttribute("height","20");
+  icon.setAttribute("aria-hidden","true");
+  const path=doc.createElementNS(ns,"path");
+  path.setAttribute("d","M16 10H4m5-5-5 5 5 5");
+  path.setAttribute("fill","none");
+  path.setAttribute("stroke","currentColor");
+  path.setAttribute("stroke-width","1.5");
+  path.setAttribute("stroke-linecap","round");
+  path.setAttribute("stroke-linejoin","round");
+  icon.append(path);
+  button.classList.add("graphic-back");
+  button.replaceChildren(icon);
+}
+
 function readStates(family,fields,partial) {
   const values=[];
   if (fields.statut) values.push(statusLabel(fields.statut));
@@ -221,6 +241,11 @@ function sectionHeader(title,tag="h2",doc=document) {
   const top=node("header",null,"graphic-section-title",doc);
   top.append(node(tag,title,null,doc));
   return top;
+}
+
+function sectionAddition(header,control) {
+  control.dataset.section="create-children";
+  header.append(control);
 }
 
 function followupEntry(identity,record) {
@@ -497,11 +522,11 @@ function followupModes(top,list,album,controls,showPhotos=false) {
   });
   tabs.setAttribute("role","group");
   tabs.setAttribute("aria-label","Présentation du suivi");
-  top.insertBefore(tabs, top.querySelector(":scope > .read-add"));
+  top.insertBefore(tabs, top.querySelector(":scope > :is(.read-add,[data-section=create-children])"));
   select(showPhotos);
   return tabs;
 }
 
-return {focusAssociations,readMenu,bindReadMenu,readTitle,jobContext,jobProgress,statusLabel,appendReadItem,date,urgency,heading,badges,readStates,observation,observationLink,sectionHeader,followupEntry,
+return {focusAssociations,readMenu,bindReadMenu,readTitle,jobContext,jobProgress,statusLabel,appendReadItem,date,urgency,heading,backIcon,badges,readStates,observation,observationLink,sectionHeader,sectionAddition,followupEntry,
   photoFiliation,photoOwner,photoGallery,unavailable,emptyFollowup,followupCount,followupScope,followupModes,patrimonyDisclosure};
 });

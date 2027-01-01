@@ -998,7 +998,7 @@
             () => void disorderReport(report,{[reportTarget.target.key]:[id],etat:[]}));
           view.operations.insertBefore(report,view.operations.querySelector("[data-command-role=destructive]"));
         }
-        if (webNavigation()) view.navigation.insertBefore(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})),view.navigation.querySelector(".graphic-more"));
+        if (webNavigation()) view.navigation.append(command("secondary","Voir dans Base",()=>openBase({resource:key,item:{id}})));
       }
       sheet.element.setAttribute("aria-busy","true");
       try { await sheet.start(); }

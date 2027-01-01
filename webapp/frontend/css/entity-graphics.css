@@ -71,6 +71,8 @@
 .read-add[data-section=create-children] {
   display:flex; width:fit-content; margin-inline-start:auto;
 }
+.graphic-section-title > details[data-section=create-children] { border:0 }
+.graphic-section-title > details[data-section=create-children][open] { flex:0 0 100% }
 [data-section=create-children][open] > summary.read-add { margin-bottom:6px; }
 :is(.mobile,.terrain-sheet) .read-add:is(button,summary) { min-height:44px; }
 @media (pointer:coarse) {
@@ -121,7 +123,8 @@
 [data-mode=read] :is(.read-heading h1,.base-detail__header h1,.entity-form__title) { margin:0; color:var(--read-ink); line-height:1.22; letter-spacing:-.025em; overflow-wrap:anywhere }
 .read-heading { margin:0 0 8px }
 .read-heading h1 { font-size:21px }
-.consultation .terrain-sheet__bar [data-role=close] { display:grid; place-items:center; padding:0; font-size:22px }
+button.graphic-back { display:grid; place-items:center; min-width:44px; min-height:44px }
+.consultation .terrain-sheet__bar button.graphic-back { padding:0 }
 [data-mode=read] :is(.base-detail__header,.entity-form__header,.base-detail__actions,.entity-actions[data-action-zone=navigation]) { align-items:center }
 .read-columns .followup-link .followup-line { color:var(--read-green); font-size:14px }
 .read-columns .entity-relation-row:has(.followup-link) { flex-wrap:wrap; gap:0 5px }
@@ -151,20 +154,22 @@
 
 /* La grille se mesure dans la largeur utile du composant. */
 .graphic-heading { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; min-width:0; text-align:start }
-.graphic-heading .graphic-title { margin:0; overflow-wrap:anywhere; line-height:1.22; letter-spacing:-.025em }
-.graphic-heading :is(.graphic-path,.graphic-states):empty { display:none }
+.graphic-heading .graphic-title { margin:0; overflow-wrap:anywhere; line-height:1.25; letter-spacing:-.025em }
+.graphic-heading :is(.read-kind,.entity-form__kind) { line-height:1.2; margin:0 }
+.graphic-heading :is(.read-kind,.entity-form__kind,.graphic-path,.graphic-states):empty { display:none }
 .graphic-heading .graphic-states:not(:empty) { display:flex; flex-wrap:wrap; gap:5px; margin:0; font-size:13px }
 .graphic-states > span { padding:2px 8px; border-radius:5px; color:var(--read-green,var(--green)); background:var(--read-tint,var(--accent)); font-weight:650 }
 .graphic-heading .heritage-path { display:flex; flex-wrap:wrap; gap:3px 7px; align-items:center; margin:0; padding:0; line-height:1.2 }
 .graphic-heading .heritage-path button {
   display:inline-flex; align-items:center; gap:7px; text-decoration:none; text-align:start;
-  font-size:13px; font-weight:550; padding:2px 0; border:0; background:transparent;
+  font-size:13px; font-weight:550; line-height:1.25; padding:0; border:0; background:transparent;
   color:var(--read-green,var(--green)); overflow-wrap:anywhere; min-width:0;
 }
 .graphic-heading .heritage-path button:is(:hover,:focus-visible) { text-decoration:underline }
 .graphic-heading .heritage-path button::after { content:none }
 .graphic-heading .heritage-path button+button::before { content:"›"; margin:0; line-height:1 }
-.graphic-section-title { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-bottom:6px }
+.consultation.terrain-sheet .graphic-heading .heritage-path button { padding:8px 0 0 }
+.graphic-section-title { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:4px 8px; margin-bottom:6px }
 .graphic-section-title > :is(h2,h3) { margin:0 auto 0 0; font-size:16px; line-height:1.25; color:var(--read-ink,var(--ink)) }
 .read-columns .read-block, .variant.b .block:not([data-section=create-children]), .variant.b .quiet-category {
   background:var(--read-tint,var(--tint)); border:1px solid var(--read-line,var(--line));
@@ -296,20 +301,24 @@
 .graphic-gallery .graphic-photo-link:hover { text-decoration:underline }
 .graphic-gallery .graphic-media .graphic-photo-link span { color:inherit; white-space:nowrap; font-size:.86em }
 .graphic-gallery .graphic-media .graphic-caption time { color:var(--read-muted,var(--quiet)); font-size:13px }
-.photo-filiation { display:grid; gap:5px; min-width:0; font-variant-numeric:tabular-nums }
-.photo-filiation > [data-photo-relation] { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 9px; text-align:start }
+.photo-filiation { display:grid; gap:4px; min-width:0; font-variant-numeric:tabular-nums }
+.photo-filiation > [data-photo-relation] { display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 7px; text-align:start }
 .photo-filiation > [data-photo-relation] > span { font-weight:600 }
-.photo-filiation > [data-photo-relation]:has(strong) {
-  display:flex; align-items:baseline; gap:3px 7px; flex-wrap:wrap;
-}
 .photo-filiation > [data-photo-relation] + [data-photo-relation] {
-  margin-inline-start:8px; padding-inline-start:18px; position:relative;
+  margin-inline-start:8px; padding-inline-start:18px; position:relative; line-height:1.35;
 }
 .photo-filiation > [data-photo-relation] + [data-photo-relation]::before {
-  content:""; position:absolute; inset-inline-start:0; top:0; width:12px; height:.85em;
+  content:""; position:absolute; inset-inline-start:0; top:0; width:12px; height:.6lh;
   border:solid currentColor; border-width:0 0 1px 1px; opacity:.65;
 }
 .photo-filiation [data-photo-relation] > strong { font-size:12px; color:var(--read-muted,var(--quiet)) }
+.graphic-gallery .photo-filiation [data-photo-relation] > .graphic-photo-link {
+  align-content:start; text-align:start; line-height:inherit; padding-block:0;
+}
+.terrain-sheet .graphic-gallery { margin-block:4px }
+.terrain-sheet .graphic-gallery .graphic-media:not([hidden]), .terrain-sheet .graphic-controls:not([hidden]) { row-gap:5px }
+.terrain-sheet .graphic-gallery .graphic-media .base-followup__slide { gap:3px }
+.terrain-sheet .graphic-gallery .graphic-caption .graphic-photo-link { align-content:end }
 .graphic-controls:not([hidden]) { display:grid; min-width:0; gap:8px }
 .graphic-thumbs { display:flex; justify-content:center; gap:6px }
 .graphic-gallery .graphic-media .graphic-thumb {
@@ -351,7 +360,7 @@
   .graphic-media .graphic-controls { grid-area:2/2; align-self:end }
   .graphic-gallery .graphic-media .graphic-thumb { flex-basis:87px }
 }
-.graphic-section-title .base-followup__modes { display:flex; flex-wrap:wrap; gap:5px; min-width:0 }
+.graphic-section-title .base-followup__modes { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:5px; min-width:0 }
 .graphic-section-title .base-followup__modes button {
   white-space:nowrap; padding:6px 9px; font-size:13px; font-weight:550; min-height:32px;
   border-radius:5px; border:1px solid var(--read-line,var(--line)); color:var(--read-green,var(--green)); background:transparent;
@@ -403,11 +412,12 @@
 .consultation.terrain-sheet .terrain-sheet__bar { gap:3px; padding-inline:4px }
 .consultation .terrain-sheet__bar > button { padding-inline:5px }
 [data-mode=read] .entity-form__header { align-items:flex-start }
-[data-mode=read] .entity-form__identity .entity-form__kind { min-height:32px; display:flex; align-items:center }
-[data-mode=read] .entity-form__command-bar { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap }
-[data-mode=read] .entity-form__command-bar .entity-actions { margin:0; flex-wrap:wrap }
-[data-mode=read] .entity-form__command-bar [data-action-zone=navigation] { flex:1 }
-[data-mode=read] .entity-form__command-bar .graphic-more { margin-inline-start:auto; min-height:36px }
+[data-mode=read] .entity-form__header > [data-role=close] { line-height:1; align-content:start }
+[data-mode=read] .graphic-actions { align-items:center; gap:6px; flex-wrap:wrap }
+[data-mode=read] .graphic-actions > .entity-actions { margin:0; gap:inherit }
+[data-mode=read] .graphic-actions .entity-form__button { flex:none }
+[data-mode=read] .entity-form__command-bar.graphic-actions > [data-action-zone=primary] { flex:1 }
+[data-mode=read] .entity-form__command-bar.graphic-actions .graphic-more { margin-inline-start:auto; min-height:36px }
 .terrain-sheet[data-mode=read] :is(.graphic-more,.graphic-menu button) { min-width:44px; min-height:44px }
 .read-columns :is(.job-context, [data-section=technical] dd) { overflow-wrap:anywhere; min-width:0 }
 .job-context { width:100%; font-size:13px; color:var(--read-muted,var(--quiet)); text-align:start }
@@ -426,7 +436,12 @@
 .read-columns .base-followup__observation > summary::before { content:"›"; color:var(--read-green); font-size:18px }
 .read-columns .base-followup__observation[open] > summary::before { transform:rotate(90deg) }
 .read-columns .graphic-section-title h2 { margin-inline-end:auto }
-.read-columns .entity-relation-row:has(.job-context) { flex-direction:column; align-items:stretch }
+.read-columns .entity-relation-row:has(.job-context) { flex-direction:column; align-items:stretch; gap:2px }
+.terrain-sheet .read-columns .entity-relation-row:has(.job-context) > .followup-link { align-content:end; padding-block-end:2px }
+.terrain-sheet .read-columns .job-context .graphic-photo-link { align-content:start; padding-block:0 }
+.terrain-sheet .read-columns .entity-relation-group .entity-relation-row > [data-command-role=link]:not(.followup-link) {
+  align-content:start; padding-block:4px 0;
+}
 .terrain-sheet.consultation .read-columns .entity-relation-row > .followup-link { min-height:44px }
 @container reader (min-width:660px) {
   .terrain-sheet .read-columns[data-layout][data-split]:not([hidden]) {
