@@ -2,14 +2,18 @@
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);
-  const entry = $('[data-tool-action=diagnostic]'), manage = $('#open-lidar-management');
+  const entry = $('#open-diagnostic'), manage = $('#open-lidar-management');
   const standalone = () => AppHeader.isStandalone(window);
   const request = (path, json) => GemapiEditing.send('/api/diagnostic'+path,
     json === undefined ? {} : {method:'POST',json});
   let rights = {}, context = null, estimate = null, state = 'idle', busy = false, timer, pollGeneration = 0, policyVersion = null, taskRead = null;
-  const labels = {ign:'IGN WMTS',ign_lidar:'IGN LiDAR',hubeau:'Hub’Eau',infoclimat:'Infoclimat',arome:'AROME',arpege:'ARPEGE',
-    vigicrues:'Vigicrues',topage:'TOPAGE',mistral:'Mistral AI',https_business:'Certificat HTTPS'};
-  const statusLabels = {ok:'Disponible',error:'Indisponible',not_configured:'Non configuré',not_verified:'Non vérifié'};
+  const labels = {ign:'IGN · Fonds cartographiques',ign_lidar:'IGN · LiDAR HD',hubeau:'Hub’Eau',infoclimat:'Infoclimat',
+    arome:'Météo-France · AROME',arpege:'Météo-France · ARPEGE',vigicrues:'Vigicrues',topage:'BD TOPAGE',
+    mistral:'Mistral AI'};
+  const statusLabels = {ok:'Opérationnel',error:'Indisponible',not_configured:'Non configuré',not_verified:'Configuré · non testé',
+    auth_refused:'Authentification refusée',access_denied:'Accès au produit refusé',quota:'Quota atteint',timeout:'Délai dépassé'};
+  const storageLabels = {tables:'Tables',indexes:'Index',media:'Médias photographiques',cartography:'Caches cartographiques',
+    lidar:'Cache LiDAR',environment:'Cache hydrométéorologique'};
   const format = new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
   function bytes(value) {
     if (value == null) return 'Indisponible';
@@ -17,7 +21,10 @@
       if (value >= scale) return `${format.format(value/scale)} ${unit}`;
     return `${format.format(value)} octets`;
   }
-  function date(value) { return value ? new Date(value).toLocaleString('fr-FR') : 'Non vérifié'; }
+  function date(value) { return Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('fr-FR') : 'Non vérifié'; }
+  function disclosure(title, content, open = false) {
+    return `<details${open?' open':''}><summary>${title}</summary><div class="diagnostic-block">${content}</div></details>`;
+  }
   function modal(id,title,content) {
     const dialog = document.createElement('dialog');
     dialog.id=id;
@@ -30,10 +37,18 @@
     return dialog;
   }
   const diagnostic=modal('diagnostic-dialog','Diagnostic',`
-    <section><h3>Application et base de données</h3><dl data-app></dl></section>
-    <section><h3>Stockage GEMAPI-App</h3><dl data-storage></dl><p data-photos></p></section>
-    <section><h3>Services externes</h3><dl data-services></dl><button type="button" class="app-modal-primary" data-probe>Vérifier la connectivité</button></section>
-    <section><h3>Couverture LiDAR</h3><dl data-coverage></dl><button type="button" class="app-modal-primary" data-refresh>Actualiser le bilan</button></section>`);
+    <div class="diagnostic-overview">
+      <div class="diagnostic-overview-header"><strong data-summary>Mesures locales</strong><button type="button" class="app-modal-primary" data-reload>Actualiser les mesures</button></div>
+      <p data-measurement></p>
+      <div class="diagnostic-storage-bar" data-bar aria-hidden="true"></div>
+      <ul class="diagnostic-storage-key" data-legend></ul>
+    </div>
+    ${disclosure('Application','<dl data-app></dl>',true)}
+    ${disclosure('Base de données','<dl data-database></dl>'+disclosure('Familles et volumes','<div data-families class="diagnostic-table-wrap" role="region" aria-label="Familles et volumes" tabindex="0"></div>'),true)}
+    ${disclosure('Stockage GEMAPI-App','<dl data-storage></dl><p data-photos></p>')}
+    ${disclosure('Services externes','<dl data-services></dl><button type="button" class="app-modal-primary" data-probe>Vérifier la connectivité</button>')}
+    ${disclosure('Couverture LiDAR','<p data-coverage-note></p><dl data-coverage></dl><button type="button" class="app-modal-primary" data-refresh>Actualiser le bilan</button>')}
+    ${disclosure('Sauvegardes et infrastructure','<dl data-infrastructure></dl><dl data-certificate></dl>')}`);
   const management=modal('lidar-management-dialog','Gestion du LiDAR',`
     <section><h3>Préchargement serveur à 50 cm</h3><p>SE et AH dotés d’une emprise déclarée. Les blocs déjà valides sont réutilisés.</p><div class="app-modal-actions lidar-buffer-settings"><label>Tampon commun de haute précision (m) <input data-buffer type="number" min="0" max="100" step="any" disabled></label><button type="button" class="secondary" data-save-buffer disabled>Enregistrer le tampon</button></div><dl data-coverage></dl>
     <div class="app-modal-actions"><button type="button" data-refresh class="secondary">Actualiser</button><button type="button" data-estimate class="secondary">Estimer les besoins</button><button type="button" data-start disabled>Précharger</button></div></section>
@@ -46,11 +61,99 @@
       dt.textContent=label; dd.textContent=String(value ?? 'Indisponible');container.append(dt,dd);
     }
   }
+  function element(tag,text) {
+    const node=document.createElement(tag);
+    if (text != null) node.textContent=text;
+    return node;
+  }
   function notice(dialog,value) {dialog.querySelector('[data-status]').textContent=value;}
+  function showFromSettings(dialog) {
+    $('#interface-settings').close();
+    dialog.showModal();
+  }
   function services(values={}) {
-    rows(diagnostic.querySelector('[data-services]'),Object.entries(labels).map(([key,label])=>{
-      const result=values[key];return [label,result ? [statusLabels[result.status] || 'Non vérifié',result.check,result.checked_at ? date(result.checked_at) : null].filter(Boolean).join(' · ') : 'Non vérifié'];
+    rows(diagnostic.querySelector('[data-services]'),Object.entries(labels).filter(([key])=>values[key]).map(([key,label])=>{
+      const result=values[key], failure=result.last_failure;
+      return [label,[statusLabels[result.status],result.check,result.checked_at && date(result.checked_at),
+        result.latency_ms != null && `${format.format(result.latency_ms)} ms`,
+        result.last_success_at && 'Dernier succès · '+date(result.last_success_at),
+        failure && 'Dernier échec · '+[date(failure.checked_at),failure.check].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')];
     }));
+    const certificate=values.https_business;
+    rows(diagnostic.querySelector('[data-certificate]'),[['Certificat HTTPS',
+      [certificate && statusLabels[certificate.status],certificate?.check,
+        certificate?.certificate_expires_at && 'Échéance · '+date(certificate.certificate_expires_at),
+        certificate?.checked_at && 'Vérifié le '+date(certificate.checked_at)].filter(Boolean).join(' · ') || null]]);
+  }
+  function familyTable(families) {
+    const host=diagnostic.querySelector('[data-families]');
+    host.replaceChildren();
+    if (!families.length) {
+      host.append(element('p','Effectifs indisponibles.'));
+      return;
+    }
+    const table=element('table'), head=table.createTHead().insertRow(), body=table.createTBody();
+    const headers=['Famille','Total','Actifs','Archivés'];
+    if (!rights.limited) headers.push('Tables','Index');
+    for (const label of headers) {
+      const th=element('th',label);th.scope='col';head.append(th);
+    }
+    for (const family of families) {
+      const row=body.insertRow(), label=element('th',family.label);label.scope='row';row.append(label);
+      const values=[family.count,family.active,family.archived].map(value=>value==null?'—':format.format(value));
+      if (!rights.limited) values.push(bytes(family.table_bytes),bytes(family.index_bytes));
+      for (const value of values) row.insertCell().textContent=value;
+    }
+    host.append(table);
+  }
+  function storageOverview(storage) {
+    const bar=diagnostic.querySelector('[data-bar]'), legend=diagnostic.querySelector('[data-legend]');
+    bar.replaceChildren();legend.replaceChildren();
+    const groups=[
+      ['database','PostgreSQL',['tables','indexes']],
+      ['media','Photographies',['media']],
+      ['cache','Caches',['cartography','lidar','environment']]
+    ];
+    for (const [kind,label,keys] of groups) {
+      const measured=keys.filter(key=>storage[key].status==='measured');
+      if (!measured.length) continue;
+      const value=measured.reduce((sum,key)=>sum+storage[key].bytes,0);
+      const item=element('li',`${label} · ${bytes(value)}${measured.length<keys.length?' · partiel':''}`);
+      item.dataset.kind=kind;legend.append(item);
+      if (value>0) {
+        const segment=element('span');segment.dataset.kind=kind;
+        segment.style.flexGrow=String(value);bar.append(segment);
+      }
+    }
+  }
+  function renderDiagnostic(data) {
+    const app=data.application, storage=data.storage, infrastructure=data.infrastructure;
+    diagnostic.querySelector('[data-summary]').textContent='Application et PostgreSQL disponibles';
+    const partial=storage.total.status==='partial'?' · Mesure partielle':'';
+    diagnostic.querySelector('[data-measurement]').textContent=`Stockage mesuré · ${bytes(storage.total.bytes)}${partial}`;
+    storageOverview(storage);
+    const uptime=app.uptime_seconds;
+    rows(diagnostic.querySelector('[data-app]'),[['Version applicative',app.version],['Révision Git',app.revision],
+      ['Construction frontend',app.build_id],['Durée du service HTTP',uptime==null?null:`${format.format(Math.floor(uptime/60))} min`]]);
+    rows(diagnostic.querySelector('[data-database]'),[
+      ['Modèle PostgreSQL',app.model && `${app.model} (${app.model_release})`],['Catalogue',app.compatible?'Conforme':'Incompatible'],
+      ['Disponibilité','Disponible'],['Latence (SELECT 1)',app.sql_ms==null?null:`${format.format(app.sql_ms)} ms`],
+      ['Version PostgreSQL',app.postgresql_version],['Version PostGIS',app.postgis_version],['SCR métier',app.srid && `EPSG:${app.srid}`]]);
+    familyTable(app.families);
+    rows(diagnostic.querySelector('[data-storage]'),Object.entries(storageLabels).map(([key,label],index)=>[
+      label,bytes(storage[key].bytes)+(storage[key].status==='partial'?' · Partiel':'')+' · '+(index<3?'Persistant':'Régénérable')]));
+    const media=storage.media;
+    diagnostic.querySelector('[data-photos]').textContent=media.referenced_present==null?'Inventaire photographique indisponible.':
+      [`Références disponibles : ${format.format(media.referenced_present)}`,
+        `Manquantes : ${media.referenced_missing ?? 'indéterminé'}`,
+        !data.limited && `Originaux à rapprocher : ${media.managed_unmatched ?? 'indéterminé'}`].filter(Boolean).join(' · ');
+    const capacity=infrastructure.cache_capacity;
+    rows(diagnostic.querySelector('[data-infrastructure]'),[['Dernière sauvegarde','Mesure indisponible'],
+      ['Service de fonds',statusLabels[infrastructure.renderer.status] || 'Indisponible'],
+      ['Budget des caches',bytes(capacity.capacity_bytes)],['Réserve des caches',bytes(capacity.reserve_bytes)],
+      ['Capacité de cache disponible',bytes(capacity.available_bytes)]]);
+    services(data.services);
+    notice(diagnostic,`Mesures du ${date(data.checked_at)}.`);
   }
   function coverage(dialog,c) {
     rows(dialog.querySelector('[data-coverage]'),[
@@ -79,6 +182,12 @@
     finally {busy=false;updateButtons();}
   }
   function updateButtons() {
+    diagnostic.querySelector('[data-reload]').disabled=busy;
+    for (const selector of ['[data-probe]','[data-refresh]']) {
+      const button=diagnostic.querySelector(selector);
+      button.hidden=!!rights.limited;
+      button.disabled=busy;
+    }
     const running=['running','stopping'].includes(state);
     management.querySelector('[data-refresh]').disabled=busy || running;
     management.querySelector('[data-estimate]').disabled=busy || running || !rights.preload;
@@ -118,27 +227,24 @@
       if(generation===pollGeneration && management.open && context===owner)timer=setTimeout(()=>refreshTask(generation),2000);
     }
   }
-  function open() {
-    if (!rights.read || standalone() || !context) return;
-    diagnostic.showModal();services();
-    diagnostic.querySelector('[data-app]').replaceChildren();diagnostic.querySelector('[data-storage]').replaceChildren();
-    diagnostic.querySelector('[data-coverage]').replaceChildren();diagnostic.querySelector('[data-photos]').textContent='';
-    void action(diagnostic,async current=>{
-      const data=await request('');if(!current())return;
-      const app=data.application;
-      rows(diagnostic.querySelector('[data-app]'),[['Version applicative',app.version],['Construction frontend',app.build_id],['Modèle PostgreSQL',`${app.model} (${app.model_release})`],['Catalogue',app.compatible?'Conforme':'Incompatible'],['SCR métier',`EPSG:${app.srid}`],['PostgreSQL',`Disponible · ${format.format(app.sql_ms)} ms (SELECT 1)`]]);
-      const names={tables:'Tables',indexes:'Index',media:'Médias',cartography:'Caches cartographiques',lidar:'Cache LiDAR',environment:'Cache environnemental',total:'Total mesuré'};
-      rows(diagnostic.querySelector('[data-storage]'),Object.entries(names).map(([key,label])=>[label,bytes(data.storage[key].bytes)+(data.storage[key].status==='partial'?' · Partiel':'')]));
-      const media=data.storage.media;
-      diagnostic.querySelector('[data-photos]').textContent=media.referenced_present==null?'Inventaire photographique indisponible.':`Références disponibles : ${media.referenced_present} · manquantes : ${media.referenced_missing ?? 'indéterminé'} · originaux gérés à rapprocher : ${media.managed_unmatched ?? 'indéterminé'}`;
-      services(data.services);notice(diagnostic,`Mesures du ${date(data.checked_at)}. Bilan LiDAR sur demande.`);
-    });
+  function clearDiagnostic() {
+    diagnostic.querySelectorAll('dl,[data-families],[data-photos],[data-measurement],[data-bar],[data-legend]').forEach(node=>node.replaceChildren());
+    diagnostic.querySelector('[data-summary]').textContent='Mesures locales';
+    notice(diagnostic,'');
   }
-  diagnostic.querySelector('[data-probe]').onclick=()=>action(diagnostic,async current=>{const data=await request('/services',{});if(current()){services(data);notice(diagnostic,'Connectivité vérifiée dans les limites indiquées.');}});
-  diagnostic.querySelector('[data-refresh]').onclick=()=>action(diagnostic,async current=>{const data=await request('/lidar/coverage');if(current()){coverage(diagnostic,data);notice(diagnostic,'Couverture en blocs, distincte de la surface utile.');}});
+  entry.onclick=()=>{
+    if (!rights.read || standalone() || !context) return;
+    clearDiagnostic();
+    diagnostic.querySelector('[data-coverage-note]').textContent=rights.limited?'Bilan réservé aux comptes habilités.':'Bilan sur demande.';
+    updateButtons();showFromSettings(diagnostic);void refreshDiagnostic();
+  };
+  const refreshDiagnostic=()=>action(diagnostic,async current=>{const data=await request('');if(current())renderDiagnostic(data);});
+  diagnostic.querySelector('[data-reload]').onclick=refreshDiagnostic;
+  diagnostic.querySelector('[data-probe]').onclick=()=>!rights.limited && action(diagnostic,async current=>{const data=await request('/services',{});if(current()){services(data);notice(diagnostic,'Connectivité vérifiée dans les limites indiquées.');}});
+  diagnostic.querySelector('[data-refresh]').onclick=()=>!rights.limited && action(diagnostic,async current=>{const data=await request('/lidar/coverage');if(current()){coverage(diagnostic,data);diagnostic.querySelector('[data-coverage-note]').textContent='';notice(diagnostic,'Couverture en blocs, distincte de la surface utile.');}});
   manage.onclick=()=>{
     if ((!rights.preload && !rights.control)||standalone()||!context)return;
-    $('#interface-settings').close();estimate=null;management.querySelector('[data-coverage]').replaceChildren();management.showModal();notice(management,'');updateButtons();void refreshTask();
+    estimate=null;management.querySelector('[data-coverage]').replaceChildren();showFromSettings(management);notice(management,'');updateButtons();void refreshTask();
     void action(management,async current=>{const data=await GemapiEditing.send('/api/lidar/policy');if(current()){management.querySelector('[data-buffer]').value=data.buffer_m;policyVersion=data.policy_version;notice(management,'');}});
   };
   management.querySelector('[data-save-buffer]').onclick=()=>action(management,async current=>{
@@ -168,6 +274,7 @@
   async function session(account) {
     context=account?.context || null;rights={};entry.hidden=manage.hidden=true;estimate=null;
     if(diagnostic.open)diagnostic.close();if(management.open)management.close();
+    clearDiagnostic();
     if(!context||standalone())return;
     const owner=context;
     try {const result=await request('/capabilities');if(context===owner&&!standalone()){rights=result;entry.hidden=!rights.read;manage.hidden=!(rights.preload||rights.control);}}
@@ -176,5 +283,4 @@
   addEventListener('gemapi:session',event=>void session(event.detail));
   addEventListener('gemapi:local-map',()=>void session(null));
   matchMedia('(display-mode: standalone)').addEventListener('change',()=>void session(context?{context}:null));
-  window.GemapiDiagnostic={open};
 })();

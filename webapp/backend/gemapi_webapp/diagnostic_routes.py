@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import re
 import time
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -18,12 +19,12 @@ from starlette.concurrency import run_in_threadpool
 
 from gemapi.compatibility import MODEL_RELEASE, MODEL_SIGNATURE, MODEL_STRUCTURE, MODEL_VERSION
 from . import diagnostic_external as external, lidar_preload, lidar_distribution, lidar_policy, map_reads
+from .base_reads import archive_predicate
 from .inspect_photo_storage import bounded_storage
 from .rain_cache import RainCache
 
 ROOT = '/api/diagnostic'
 PRIVATE = {'Cache-Control': 'private, no-store'}
-PROVIDERS = ('ign', 'ign_lidar', 'hubeau', 'infoclimat', 'arome', 'arpege', 'vigicrues', 'topage', 'mistral', 'https_business')
 PERMISSIONS = {'read': 'GEMAPI_DIAGNOSTIC_READERS', 'preload': 'GEMAPI_LIDAR_OPERATORS',
                'control': 'GEMAPI_LIDAR_CONTROLLERS'}
 
@@ -32,7 +33,9 @@ def fail(status, message):
     raise HTTPException(status, message, headers=PRIVATE)
 
 
-def grants(login):
+def grants(login, demo_login):
+    if login == demo_login:
+        return {'read': True, 'preload': False, 'control': False, 'limited': True}
     result = {}
     for key, name in PERMISSIONS.items():
         try:
@@ -40,14 +43,26 @@ def grants(login):
             result[key] = isinstance(entries, list) and all(isinstance(item,str) for item in entries) and login in entries
         except (ValueError, TypeError):
             result[key] = False
-    # The public demo account may never grant access to administrative operations.
-    if os.getenv('AUTH_DEPLOYMENT') == 'demo' and login == os.getenv('AUTH_DEMO_LOGIN'):
-        return dict.fromkeys(PERMISSIONS, False)
-    return result
+    return {**result, 'limited': False}
 
 
 def response(value):
     return JSONResponse(value, headers=PRIVATE)
+
+
+def family_inventory(db, sizes):
+    # Static model families only. The session's own PostgreSQL rights still apply.
+    queries = []
+    for family in map_reads.FAMILIES:
+        counts = 'NULL::bigint, NULL::bigint'
+        if family == 'desordres':
+            counts = ', '.join(f'count(*) FILTER (WHERE {archive_predicate(state)})'
+                               for state in ('actifs', 'archives'))
+        queries.append(f"SELECT '{family}', count(*), {counts} FROM {db.schema}.{family} t")
+    return [{'family': family, 'label': map_reads.FAMILIES[family].title, 'count': count,
+             'active': active, 'archived': archived,
+             'table_bytes': sizes.get(family, (None, None))[0], 'index_bytes': sizes.get(family, (None, None))[1]}
+            for family, count, active, archived in db.db.execute(' UNION ALL '.join(queries))]
 
 
 def sql_info(db, app_version, build_id):
@@ -55,26 +70,64 @@ def sql_info(db, app_version, build_id):
     db.db.execute('SELECT 1').fetchone()
     latency = round((time.monotonic()-start)*1000, 2)
     signature, readable = db.db.execute(MODEL_STRUCTURE, (db.schema_name,)).fetchone()
-    if signature != MODEL_SIGNATURE or not readable:
-        fail(503, 'Modèle PostgreSQL incompatible ou consultation non autorisée.')
-    crs = db.crs.srid
-    tables, indexes = db.db.execute('''SELECT coalesce(sum(pg_table_size(c.oid)),0)::bigint,
-                coalesce(sum(pg_indexes_size(c.oid)),0)::bigint FROM pg_class c
+    compatible = signature == MODEL_SIGNATURE and readable
+    version, postgis = db.db.execute("""SELECT current_setting('server_version_num')::integer,
+                (SELECT extversion FROM pg_extension WHERE extname='postgis')""").fetchone()
+    sizes = {name: (tables, indexes) for name, tables, indexes in db.db.execute(
+        '''SELECT c.relname, pg_table_size(c.oid), pg_indexes_size(c.oid) FROM pg_class c
                 JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=%s AND c.relkind IN ('r','m','p')''',
-                (db.schema_name,)).fetchone()
-    refs = {row[0] for row in db.db.execute(f'SELECT storage_key FROM {db.schema}.photos WHERE storage_key IS NOT NULL LIMIT 10001')}
-    return {'version': app_version, 'build_id': build_id, 'model': MODEL_VERSION, 'model_release': MODEL_RELEASE,
-            'signature': signature, 'compatible': True, 'srid': crs, 'postgresql': 'available',
-            'sql_ms': latency}, tables, indexes, refs
+        (db.schema_name,))}
+    tables = sum(tables for tables, indexes in sizes.values())
+    indexes = sum(indexes for tables, indexes in sizes.values())
+    refs = {row[0] for row in db.db.execute(
+        f'SELECT DISTINCT storage_key FROM {db.schema}.photos WHERE storage_key IS NOT NULL LIMIT 10001'
+    )} if compatible else None
+    revision = os.getenv('GEMAPI_BUILD_REVISION', '')
+    info = {'version': app_version, 'build_id': build_id, 'model': MODEL_VERSION if compatible else None,
+            'model_release': MODEL_RELEASE if compatible else None,
+            'revision': revision if re.fullmatch(r'[0-9a-f]{7,40}', revision) else None,
+            'signature': signature, 'compatible': compatible,
+            'srid': db.crs.srid if compatible else None, 'postgresql': 'available',
+            'postgresql_version': f'{version // 10000}.{version % 10000}', 'postgis_version': postgis,
+            'sql_ms': latency, 'families': family_inventory(db, sizes) if compatible else []}
+    return info, tables, indexes, refs
+
+
+def internal_origin(value):
+    base = value.rstrip('/')
+    try:
+        parsed = urlsplit(base)
+        if (parsed.scheme in {'http', 'https'} and parsed.hostname and not parsed.username
+                and not parsed.password and not parsed.path and not parsed.query and not parsed.fragment):
+            return base
+    except ValueError:
+        pass
+    return None
+
+
+async def renderer_health(client):
+    base = internal_origin(os.getenv('BASEMAP_RASTER_URL', ''))
+    if not base:
+        return {'status': 'unavailable'}
+    try:
+        async with client.stream('GET', base+'/health', timeout=2) as reply:
+            if reply.status_code != 200:
+                return {'status': 'error'}
+            body = bytearray()
+            async for chunk in reply.aiter_bytes(16):
+                body.extend(chunk)
+                if len(body) > 16:
+                    return {'status': 'error'}
+            return {'status': 'ok' if body == b'ok\n' else 'error'}
+    except httpx.HTTPError:
+        return {'status': 'error'}
 
 
 async def cache_storage(client, context):
-    base = (os.getenv('BASEMAP_ADMIN_URL') or os.getenv('BASEMAP_RASTER_URL','')).rstrip('/')
+    base = internal_origin(os.getenv('BASEMAP_ADMIN_URL') or os.getenv('BASEMAP_RASTER_URL',''))
     token = os.getenv('BASEMAP_ADMIN_TOKEN','')
     try:
-        parsed = urlsplit(base)
-        if (len(token) < 32 or parsed.scheme not in {'http','https'} or not parsed.hostname or
-                parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment):
+        if len(token) < 32 or not base:
             return {}
         async with client.stream('GET', base+'/internal/cache-admin/storage', timeout=5,
                 headers={'Authorization': 'Bearer '+token, 'X-Admin-Actor': context}) as reply:
@@ -86,17 +139,25 @@ async def cache_storage(client, context):
                 if len(chunks) > 65536:
                     return {}
         data = json.loads(chunks)
-        if data.get('contract_version') != 1:
+        if not isinstance(data, dict) or data.get('contract_version') != 1 or not isinstance(data.get('scopes'), list):
             return {}
         # Allowlist fields from the owner's JSON; never return paths or raw errors.
         scopes = []
+        seen = set()
         for entry in data.get('scopes',[]):
-            if entry.get('product') not in {'ign-epure','ign-plan','ign-ortho','ign-lidar-hd-mnt'}:
+            if not isinstance(entry, dict):
+                return {}
+            product = entry.get('product')
+            if product not in ('ign-epure','ign-plan','ign-ortho','ign-lidar-hd-mnt'):
                 continue
             categories = entry.get('categories',{})
-            values = [category.get('logical_bytes') for category in categories.values()]
+            if product in seen or not isinstance(categories, dict):
+                return {}
+            seen.add(product)
+            values = [categories[name].get('logical_bytes') if isinstance(categories[name], dict) else None
+                      for name in ('tiles', 'resources') if name in categories]
             complete = bool(values) and all(type(value) is int and value >= 0 for value in values)
-            scopes.append({'product':entry['product'], 'bytes':sum(v for v in values if type(v) is int and v >= 0),
+            scopes.append({'product':product, 'bytes':sum(v for v in values if type(v) is int and v >= 0),
                            'status':'measured' if complete else 'partial'})
         result = {'scopes':scopes, 'observed_at':data.get('observed_at'), 'complete': data.get('complete') is True}
         for key in ('available_bytes','capacity_bytes','reserve_bytes'):
@@ -107,16 +168,19 @@ async def cache_storage(client, context):
         return {}
 
 
-def storage_inventory(tables, indexes, refs, caches):
+def storage_inventory(tables, indexes, refs, caches, limited):
     media_root = os.getenv('MEDIA_ROOT') if os.getenv('MEDIA_BACKEND') == 'filesystem' else None
-    media = bounded_storage(media_root, refs)
-    if len(refs) > 10000:
+    inodes = set()
+    media = bounded_storage(media_root, refs, inodes=inodes)
+    if refs is not None and len(refs) > 10000:
         media.update(status='partial', referenced_missing=None, managed_unmatched=None)
     environment_root = RainCache().root
     # A misconfigured overlapping tree must not inflate the sum.
     overlap = media_root and (Path(media_root).absolute().is_relative_to(environment_root.absolute()) or
                               environment_root.absolute().is_relative_to(Path(media_root).absolute()))
-    environment = {'status':'unavailable','bytes':None} if overlap else bounded_storage(environment_root)
+    environment = {'status':'unavailable','bytes':None} if limited or overlap else bounded_storage(environment_root, inodes=inodes)
+    if limited:
+        media.pop('managed_unmatched', None)
     def cache_category(lidar):
         selected = [s for s in caches.get('scopes',[]) if (s['product']=='ign-lidar-hd-mnt') == lidar]
         if not selected:
@@ -136,15 +200,9 @@ class Probes:
         self.checked = 0
         self.task = None
 
-    def current(self):
-        env_keys = {'arome':'AROME_API_KEY','arpege':'ARPEGE_API_KEY','infoclimat':'INFOCLIMAT_API_KEY',
-                    'mistral':'MISTRAL_API_KEY','https_business':'GEMAPI_PUBLIC_ORIGIN'}
-        result = {name:{'status':'not_verified'} for name in PROVIDERS}
-        for name,key in env_keys.items():
-            if not os.getenv(key,'').strip():
-                result[name] = {'status':'not_configured', 'check':'Configuration absente.'}
-        result.update(self.results)
-        return result
+    def current(self, limited=False):
+        names = external.PUBLIC_PROVIDERS if limited else external.PROVIDERS
+        return {name: self.results.get(name) or external.configuration(name) for name in names}
 
     async def run(self):
         if time.monotonic()-self.checked < external.CACHE_SECONDS and self.results:
@@ -156,11 +214,22 @@ class Probes:
             async def one(name):
                 async with slots:
                     return await run_in_threadpool(external.probe, name)
-            tasks = {name:asyncio.create_task(one(name)) for name in PROVIDERS}
+            tasks = {name:asyncio.create_task(one(name)) for name in external.PROVIDERS}
             done, pending = await asyncio.wait(tasks.values(), timeout=15)
-            self.results = {name: task.result() if task in done and not task.exception() else
-                {'status':'not_verified','check':'Durée globale de vérification atteinte.'}
-                for name,task in tasks.items()}
+            for name, task in tasks.items():
+                previous = self.results.get(name, {})
+                if task in done and not task.cancelled() and not task.exception():
+                    result = task.result()
+                else:
+                    result = {'status': 'timeout' if task in pending else 'error',
+                              'check': 'La sonde n’a pas rendu de résultat.',
+                              'checked_at': lidar_preload.timestamp()}
+                succeeded = result['status'] == 'ok'
+                failed = result['status'] not in {'ok', 'not_configured', 'not_verified'}
+                self.results[name] = {**result,
+                    'last_success_at': result.get('checked_at') if succeeded else previous.get('last_success_at'),
+                    'last_failure': {key: result.get(key) for key in ('status', 'check', 'checked_at')}
+                                    if failed else previous.get('last_failure')}
             for task in pending:
                 task.cancel()
             self.checked = time.monotonic()
@@ -181,16 +250,17 @@ class BufferSetting(BaseModel):
 
 def register_diagnostic(app, auth, app_version, build_id, preload):
     probes = Probes()
+    started = time.monotonic()
 
-    def access(request, permission, operation=lambda db: None):
+    def access(request, permission, operation=lambda db: None, *, private=False):
         token, context = auth.token(request), request.headers.get('X-Gemapi-Context','')
-        return access_session(token, context, permission, operation)
+        return access_session(token, context, permission, operation, private=private)
 
-    def access_session(token, context, permission, operation):
+    def access_session(token, context, permission, operation, *, private=False):
         try:
             with auth.sessions.transaction(token, expected=context, readonly=True) as session:
-                rights = grants(session.login)
-                if permission and not any(rights[key] for key in permission):
+                rights = grants(session.login, auth.demo_login)
+                if (private and rights['limited']) or (permission and not any(rights[key] for key in permission)):
                     fail(403, 'Habilitation au diagnostic ou au préchargement requise.')
                 session.connection.execute("SET LOCAL statement_timeout = '5000ms'")
                 return rights, operation(map_reads.MapReader(session))
@@ -213,25 +283,37 @@ def register_diagnostic(app, auth, app_version, build_id, preload):
 
     @app.get(ROOT)
     async def diagnostic(request: Request):
-        _, (info, tables, indexes, refs) = await run_in_threadpool(access, request, ('read',),
+        rights, (info, tables, indexes, refs) = await run_in_threadpool(access, request, ('read',),
             lambda db: sql_info(db,app_version,build_id))
-        cache = await storage(request)
-        parts = await run_in_threadpool(storage_inventory, tables, indexes, refs, cache)
+        limited = rights['limited']
+        cache, renderer = ({}, {'status': 'unavailable'}) if limited else await asyncio.gather(
+            storage(request), renderer_health(client(request)))
+        parts = await run_in_threadpool(storage_inventory, tables, indexes, refs, cache, limited)
+        if limited:
+            for key in ('signature', 'postgresql_version', 'postgis_version', 'sql_ms'):
+                info.pop(key, None)
+            for family in info['families']:
+                family.pop('table_bytes')
+                family.pop('index_bytes')
+        else:
+            info['uptime_seconds'] = int(time.monotonic() - started)
         await run_in_threadpool(access, request, ('read',))
         return response({'application':info, 'storage':parts, 'checked_at':lidar_preload.timestamp(),
-                         'services':probes.current()})
+                         'services':probes.current(limited), 'limited':limited,
+                         'infrastructure':{'renderer':renderer, 'backup':{'status':'unavailable'},
+                             'cache_capacity':{key:cache.get(key) for key in ('available_bytes','capacity_bytes','reserve_bytes')}}})
 
     @app.post(ROOT+'/services')
     async def services(request: Request):
         auth.same_origin(request)
-        await run_in_threadpool(access, request, ('read',))
+        await run_in_threadpool(access, request, ('read',), private=True)
         results = await probes.run()
-        await run_in_threadpool(access, request, ('read',))
+        await run_in_threadpool(access, request, ('read',), private=True)
         return response(results)
 
     async def coverage(request, estimate):
         permission = ('preload',) if estimate else ('read','preload','control')
-        await run_in_threadpool(access, request, permission)
+        await run_in_threadpool(access, request, permission, private=True)
         try:
             result = await preload.inventory(client(request), context(request),
                 lambda: access(request, permission, lidar_preload.snapshot)[1],

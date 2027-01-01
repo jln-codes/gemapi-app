@@ -4880,6 +4880,50 @@ body:not(.show-uuid) .base-detail .disorder-related-object-id { display: none; }
 .diagnostic-dialog .diagnostic-status { min-height: 1.3em; grid-column: 1 / -1; }
 .diagnostic-dialog .app-modal-actions { flex-wrap: wrap; }
 .diagnostic-dialog .lidar-buffer-settings { justify-content: flex-start; align-items: end; }
+#diagnostic-dialog {
+  --diagnostic-panel: #edf4f0;
+  --diagnostic-database: #27604b;
+  --diagnostic-media: #406f99;
+  --diagnostic-cache: #567f76;
+}
+:root[data-theme="dark"] #diagnostic-dialog {
+  --diagnostic-panel: #243e33;
+  --diagnostic-database: #a4d8bc;
+  --diagnostic-media: #91b7df;
+  --diagnostic-cache: #88baae;
+}
+#diagnostic-dialog .app-modal-body { gap: .75rem; }
+.diagnostic-overview {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: .45rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--app-border-dark);
+}
+.diagnostic-overview-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.diagnostic-storage-bar:not(:empty) { display: flex; height: .75rem; border-radius: .25rem; overflow: hidden; }
+.diagnostic-storage-bar [data-kind] { background: var(--diagnostic-color); }
+.diagnostic-storage-key { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0; padding: 0; list-style: none; font-size: .85rem; }
+.diagnostic-storage-key li::before {
+  content: "";
+  display: inline-block;
+  width: .65rem;
+  height: .65rem;
+  margin-inline-end: .4rem;
+  border-radius: .15rem;
+  background: var(--diagnostic-color);
+}
+.diagnostic-overview [data-kind="database"] { --diagnostic-color: var(--diagnostic-database); }
+.diagnostic-overview [data-kind="media"] { --diagnostic-color: var(--diagnostic-media); }
+.diagnostic-overview [data-kind="cache"] { --diagnostic-color: var(--diagnostic-cache); }
+#diagnostic-dialog details { min-width: 0; background: var(--diagnostic-panel); border: 1px solid var(--app-border-dark); border-radius: .4rem; }
+#diagnostic-dialog summary { cursor: pointer; font-weight: 650; padding: .5rem .65rem; }
+.diagnostic-block { display: grid; min-width: 0; gap: .5rem; padding: 0 .65rem .65rem; }
+.diagnostic-block button { justify-self: start; }
+.diagnostic-table-wrap { overflow-x: auto; }
+.diagnostic-table-wrap table { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.diagnostic-table-wrap :is(th,td) { padding: .2rem .3rem; text-align: end; white-space: nowrap; border-bottom: 1px solid var(--app-border-dark); }
+.diagnostic-table-wrap th:first-child { text-align: start; white-space: normal; }
 .lidar-buffer-settings label { display: grid; gap: .3rem; flex: 1 1 10rem; font-size: .88rem; }
 .lidar-buffer-settings input { width: 7rem; min-height: 36px; border: 1px solid var(--app-border); border-radius: .3rem; padding: .35rem; background: var(--app-white); color: var(--app-text); }
 @media (max-width: 850px) { .diagnostic-dialog .app-modal-body { grid-template-columns: minmax(0,1fr); } }

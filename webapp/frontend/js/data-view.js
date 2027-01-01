@@ -293,7 +293,6 @@
       EntityNavigation.openInterface(EntityNavigation.toolUrl(command,context && {entityClass:context.key,id:context.id}),account.context);
     };
   }
-  $('[data-tool-action=diagnostic]').onclick = () => {navigation.close("tools"); window.GemapiDiagnostic?.open();};
   qgisDownload?.addEventListener("click", async () => {
     navigation.close("tools");
     try {

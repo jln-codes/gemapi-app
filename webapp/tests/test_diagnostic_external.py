@@ -79,15 +79,55 @@ class ActiveMetadataTest(unittest.TestCase):
                 self.assertEqual(result['status'], 'not_configured'); self.assertFalse(result['network_attempted'])
         self.session.get.assert_not_called()
 
-    def test_configuration_only_providers_do_not_connect(self):
+    def test_unconfigured_keyed_providers_do_not_connect(self):
         for name, envkey in [('infoclimat', 'INFOCLIMAT_API_KEY'), ('mistral', 'MISTRAL_API_KEY')]:
-            for key, status in [('', 'not_configured'), ('private-sentinel', 'not_verified')]:
-                with patch.dict(os.environ, {envkey: key}):
-                    result = ext.probe(name)
-                    self.assertEqual(result['status'], status)
-                    self.assertFalse(result['network_attempted'])
-                    self.assertNotIn('private-sentinel', json.dumps(result))
+            with patch.dict(os.environ, {envkey: ''}):
+                result = ext.probe(name)
+                self.assertEqual(result['status'], 'not_configured')
+                self.assertFalse(result['network_attempted'])
         self.session.get.assert_not_called()
+
+    def test_mistral_checks_the_configured_model_without_inference(self):
+        from gemapi_webapp.ai import MISTRAL_MODEL
+        with patch.dict(os.environ, {'MISTRAL_API_KEY':'private-sentinel-mistral'}):
+            self.assertEqual(ext.configuration('mistral')['status'],'not_verified')
+            self.response(json.dumps({'id':'mistral-small', 'aliases':[MISTRAL_MODEL]}).encode())
+            result = ext.probe('mistral')
+            self.assertEqual(result['status'],'ok')
+            self.assertEqual(result['access'],'authenticated')
+            self.assertNotIn('private-sentinel',json.dumps(result))
+            url = self.session.get.call_args.args[0]
+            self.assertTrue(url.endswith('/models/'+MISTRAL_MODEL))
+            self.assertEqual(self.options['headers']['Authorization'],'Bearer private-sentinel-mistral')
+            self.response(b'{"id":"other-model","aliases":[]}')
+            self.assertEqual(ext.probe('mistral')['status'],'access_denied')
+
+    def test_infoclimat_uses_one_bounded_technical_witness_and_keeps_no_measurements(self):
+        with patch.dict(os.environ, {'INFOCLIMAT_API_KEY':'private-sentinel-infoclimat'}), (
+                patch.object(ext.http.client,'HTTPSConnection')) as connect:
+            response=connect.return_value.getresponse.return_value
+            response.status=200
+            response.getheader.side_effect=lambda name, default: default
+            body=json.dumps({'status':'OK','errors':[], 'stations':[{'id':'07156','license':{}}],
+                             'hourly':{'07156':[]}}).encode()
+            response.read1.side_effect=BytesIO(body).read1
+            result=ext.probe('infoclimat')
+            self.assertEqual(result['status'],'ok',result)
+            self.assertEqual(result['access'],'authenticated')
+            self.assertNotIn('07156',json.dumps(result))
+            self.assertNotIn('private-sentinel',json.dumps(result))
+            connect.assert_called_with('www.infoclimat.fr',timeout=ext.IO_TIMEOUT)
+            call=connect.return_value.request.call_args
+            self.assertEqual(call.args[0],'GET')
+            self.assertIn('stations%5B%5D=07156',call.args[1])
+            connect.return_value.close.assert_called_once()
+            response.read1.side_effect=BytesIO(b'Could not authenticate').read1
+            self.assertEqual(ext.probe('infoclimat')['status'],'auth_refused')
+            response.status=400
+            response.read1.side_effect=BytesIO(b'IP address outside whitelist: private-sentinel').read1
+            refused=ext.probe('infoclimat')
+            self.assertEqual(refused['status'],'access_denied')
+            self.assertNotIn('private-sentinel',json.dumps(refused))
 
     def test_http_success_is_not_functional_success(self):
         for name, body in [('arome', b'<html>ok</html>'), ('arpege', WCS.replace(b'>WCS<', b'>WRONG<')),
@@ -104,13 +144,15 @@ class ActiveMetadataTest(unittest.TestCase):
             self.response(b'private-sentinel-body', status=status, headers={'Location': 'https://evil.invalid/?secret=private-sentinel'})
             with self.assertNoLogs('gemapi_webapp', level='WARNING'):
                 value = ext.probe('arome')
-            self.assertEqual(value['status'], 'error'); self.assertNotIn('private-sentinel', json.dumps(value))
-            self.assertEqual(value['code'], 'redirect' if status < 400 else 'http_status')
+            self.assertEqual(value['status'], ext.HTTP_FAILURES.get(status,'error')); self.assertNotIn('private-sentinel', json.dumps(value))
+            self.assertEqual(value['code'], 'redirect' if status < 400 else ext.HTTP_FAILURES.get(status,'http_status'))
             self.assertEqual(value['http_status'], status)
             self.session.get.assert_called_once()
         for error in [requests.Timeout('private-sentinel'), requests.ConnectionError('private-sentinel'), requests.exceptions.SSLError('private-sentinel')]:
             self.session.get.side_effect = error
-            value = ext.probe('arome'); self.assertEqual(value['status'], 'error'); self.assertNotIn('private-sentinel', json.dumps(value))
+            value = ext.probe('arome')
+            self.assertEqual(value['status'], 'timeout' if isinstance(error, requests.Timeout) else 'error')
+            self.assertNotIn('private-sentinel', json.dumps(value))
 
     def test_response_size_encoding_and_absolute_deadline_are_bounded(self):
         for body, headers, code in [(b' '* (ext.MAX_BYTES+1), {}, 'too_large'), (b'{}', {'Content-Length': str(ext.MAX_BYTES+1)}, 'too_large'),
@@ -142,13 +184,11 @@ class HttpsTest(unittest.TestCase):
         self.peer = self.context.wrap_socket.return_value.__enter__.return_value
         self.peer.getpeercert.return_value = {'notAfter': (datetime.now(timezone.utc)+timedelta(days=20)).strftime('%b %d %H:%M:%S %Y GMT')}
 
-    def test_both_configured_origins_use_verified_tls_and_report_expiration_only(self):
-        for name, host in [('https_business', 'business.test'), ('https_admin', 'admin.test')]:
-            self.enterContext(patch.dict(os.environ, {"GEMAPI_PUBLIC_ORIGIN": "https://" + host}))
-            value = ext.probe(name); self.assertEqual(value['status'], 'ok'); self.assertGreater(value['certificate_remaining_days'], 18)
-            self.assertIn('certificate_expires_at', value); self.connect.assert_called_with((host, 443), timeout=ext.IO_TIMEOUT)
-            self.assertEqual(self.context.wrap_socket.call_args.kwargs['server_hostname'], host)
-        self.assertEqual(self.create_context.call_count, 2)
+    def test_configured_origin_uses_verified_tls_and_reports_expiration_only(self):
+        value = ext.probe('https_business'); self.assertEqual(value['status'], 'ok'); self.assertGreater(value['certificate_remaining_days'], 18)
+        self.assertIn('certificate_expires_at', value); self.connect.assert_called_with(('business.test', 443), timeout=ext.IO_TIMEOUT)
+        self.assertEqual(self.context.wrap_socket.call_args.kwargs['server_hostname'], 'business.test')
+        self.assertEqual(self.create_context.call_count, 1)
         self.assertTrue(self.context.check_hostname); self.assertEqual(self.context.verify_mode, ssl.CERT_REQUIRED)
         self.assertNotIn('key', json.dumps(value))
 
@@ -158,7 +198,7 @@ class HttpsTest(unittest.TestCase):
         error = ssl.SSLCertVerificationError('private-sentinel'); error.verify_code = 10
         self.context.wrap_socket.side_effect = error
         value = ext.probe('https_business'); self.assertEqual(value['code'], 'certificate_expired'); self.assertNotIn('private-sentinel', json.dumps(value))
-        error.verify_code = 62; self.assertEqual(ext.probe('https_admin')['code'], 'certificate_invalid')
+        error.verify_code = 62; self.assertEqual(ext.probe('https_business')['code'], 'certificate_invalid')
 
     def test_missing_http_and_invalid_origins_do_not_connect(self):
         for origin, status in [('', 'not_configured'), ('http://localhost', 'error'),
