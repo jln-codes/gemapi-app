@@ -1,7 +1,7 @@
 /* Raccordement en lecture de la Carte Leaflet au modèle commun. */
 (() => {
   "use strict";
-  const {groups, app_final:externalGroups} = CartographicStyle.charter.legend;
+  const {groups} = CartographicStyle.charter.legend;
   const createGroups = {
     "Suivi":["desordres","observations","photos"],
     "Interventions":["prestations"],
@@ -725,9 +725,7 @@
           }
         }
       }
-      for (const [index,heading] of [...document.querySelectorAll(".legend-external-group details > summary")].entries()) {
-        heading.textContent = externalGroups[index];
-      }
+
     }
     buildLegend();
     map.on("gemapi:cartographic-background", ({dark}) => {

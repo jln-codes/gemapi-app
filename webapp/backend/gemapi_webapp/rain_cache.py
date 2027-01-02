@@ -229,7 +229,7 @@ class RainCache:
             return True
         return False
 
-    def read(self, territory, *, acquire=True, interval=None):
+    def read(self, territory, *, acquire=True, interval=None, catalogue_only=False):
         shape = territory["features"][0]["geometry"]
         now = datetime.fromtimestamp(self.clock(), timezone.utc)
         end = now.date()
@@ -259,7 +259,7 @@ class RainCache:
                             status = get(db,"error","indisponible")
                         elif not get(db,"catalogue_time"):
                             status = "indisponible"
-                    return self.snapshot(db, ids, licenses, status, end)
+                    return self.snapshot(db, ids, licenses, status, end, catalogue_only=catalogue_only)
                 if (key and get(db,"pruned_day")==str(end) and not get(db,"failures",0)
                         and self.clock() < get(db,"catalogue_time",0)+7*86400):
                     ready = {r[0] for r in db.execute("SELECT id FROM station WHERE through_day>=?", (str(target),))}
@@ -307,13 +307,14 @@ class RainCache:
                 ids = ic.selection(ic.encoded(structure), ic.encoded(shape), margin, licenses)
             return dict(self.snapshot(db, ids, licenses, status, end),more=more)
 
-    def snapshot(self, db, ids, licenses, status, end):
+    def snapshot(self, db, ids, licenses, status, end, *, catalogue_only=False):
         selected = set(ids)
         series = defaultdict(dict)
-        for row in db.execute("SELECT * FROM sample WHERE provider=? AND field=? AND end_utc>? AND end_utc<=?",
-                              (PROVIDER, FIELD, ic.midnight(end-15*ic.DAY), ic.midnight(end))):
-            if row["station"] in selected:
-                series[row["station"]][row["end_utc"]] = (row["state"],row["value"])
+        if not catalogue_only:
+            for row in db.execute("SELECT * FROM sample WHERE provider=? AND field=? AND end_utc>? AND end_utc<=?",
+                                  (PROVIDER, FIELD, ic.midnight(end-15*ic.DAY), ic.midnight(end))):
+                if row["station"] in selected:
+                    series[row["station"]][row["end_utc"]] = (row["state"],row["value"])
         acquired = {r["id"]:r for r in db.execute("SELECT * FROM station")}
         stations = []
         for f in get(db,"catalogue",{"features":[]})["features"]:
@@ -329,7 +330,7 @@ class RainCache:
                                  elevation=p.get("elevation"),license=p["license"],sources=sources,
                                  last_activity=p.get("last_activity"), success=row["success"] if row else None,
                                  through=row["through_day"] if row else None, anomaly=row["anomaly"] if row else None,
-                                 periods=ic.totals(series[sid], end)))
+                                 periods={} if catalogue_only else ic.totals(series[sid], end)))
         return dict(stations=stations,status=status,end=ic.midnight(end),checked=get(db,"checked"),
                     stale=any(s["through"] != str(end) for s in stations) or status!="ok",
                     catalogue_checked=get(db,"catalogue_time"))

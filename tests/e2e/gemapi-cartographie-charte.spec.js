@@ -78,7 +78,7 @@ test("Cinq scènes communes, classification, fonds, thèmes et PWA", async ({pag
   await expect(legend.getByText("Suivi du patrimoine",{exact:true})).toBeVisible();
   expect(await legend.locator("#legend-business-layers > details > summary").allTextContents()).toEqual(
     groups);
-  await expect(legend.locator(".legend-external-group details > summary")).toHaveText(["Météorologie","Hydrométrie"]);
+  await expect(legend.locator("#legend-hydrometeo > summary")).toHaveText(["Hydrométéorologie"]);
   expect(await legend.locator("#legend-business-layers > details").evaluateAll(sections =>
     sections.map(section=>Array.from(section.querySelectorAll("input[data-map-layer], input[data-terr-visible]"))
       .map(input=>input.dataset.mapLayer || input.closest("[data-terr-layer]").dataset.terrLayer))))

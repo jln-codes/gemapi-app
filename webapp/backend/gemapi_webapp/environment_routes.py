@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 import psycopg
 
 from typing import Literal
-from .hydrometeo import views
+from .hydrometeo import views, consultation
 from . import weather, hydrometric_stations as hydro
 from .vigicrues import VigicruesError
 from .environment_tools import EnvironmentToolError
@@ -20,6 +20,8 @@ RAIN = "/api/environnement/pluviometrie"
 OPEN_ENVIRONMENT.update({("GET", RAIN), ("GET", RAIN + "/surface")})
 HYDRO = "/api/hydrometrie"
 OPEN_ENVIRONMENT.update({("GET", HYDRO + path) for path in ("/sites", "/mesures", "/series")})
+ANALYSIS = "/api/hydrometeo"
+OPEN_ENVIRONMENT.update({("GET", ANALYSIS + path) for path in ("/catalogue", "/serie", "/radar")})
 PRIVATE = {"Cache-Control": "private, no-store"}
 
 
@@ -29,12 +31,13 @@ def unavailable(code, message, status=503):
 
 def provider_territory(db):
     for key, table in (("bassin", "bassin_hydrographique"), ("administratif", "contour_administratif")):
-        rows = db.rows(f"SELECT id, ST_AsGeoJSON(ST_Transform(geom,4326))::jsonb AS shape FROM {db.schema}.{table}")
+        name = "nom" if key == "bassin" else "NULL AS nom"
+        rows = db.rows(f"SELECT id, {name}, ST_AsGeoJSON(ST_Transform(geom,4326))::jsonb AS shape FROM {db.schema}.{table}")
         if rows:
             row = rows[0]
             return {"type": "FeatureCollection", "features": [{
                 "type": "Feature", "id": row["id"], "geometry": row["shape"],
-                "properties": {"id": row["id"], "libelle": key},
+                "properties": {"id": row["id"], "libelle": key, "nom": row.get("nom")},
             }]}
     raise HTTPException(422, "Aucun bassin versant ni contour administratif configuré.", headers=PRIVATE)
 
@@ -60,6 +63,30 @@ def register_environment_routes(app, auth):
     cache = RainCache()
     register_schedule(app, cache, provider_territory)
     runtime = app.state.hydrometeo
+
+    def archive_read(request, operation, **options):
+        try:
+            result = territorial_service(auth, request, lambda t: operation(runtime, t, **options))
+            return JSONResponse(result, headers=PRIVATE)
+        except ValueError:
+            raise unavailable("selection", "Sélection hors couverture ou indisponible.", 422) from None
+
+    @app.get(ANALYSIS + "/catalogue")
+    def archive_catalogue(request: Request, at: float | None = None):
+        return archive_read(request, consultation.catalogue, at=at)
+
+    @app.get(ANALYSIS + "/radar")
+    def archive_radar(request: Request):
+        return archive_read(request, consultation.radar_image)
+
+    @app.get(ANALYSIS + "/serie")
+    def archive_page(request: Request, area: str, source: str, start: int, end: int, at: float,
+                     hours: Literal["3", "6", "24"] = "3", support: Literal["point", "basin"] = "point",
+                     lon: float | None = None, lat: float | None = None, station: str = "", gauge: str = "",
+                     catalogue: str | None = None, product: str = "", run: int | None = None, after: int = Query(0, ge=0, le=2**53-1)):
+        return archive_read(request, consultation.page, area=area, source=source, start=start, end=end,
+                            at=at, hours=int(hours), support=support, lon=lon, lat=lat, station=station,
+                            gauge=gauge, product=product, run=run, after=after, catalogue=catalogue)
 
     def rivers(territory,source):
         if source not in runtime.sources:

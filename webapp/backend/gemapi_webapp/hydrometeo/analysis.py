@@ -97,11 +97,15 @@ class Analysis:
     def _value(self,rows,geometry,source,run,end,hours,serialized=None):
         identity,raw = serialized or (digest(geometry),encode(geometry))
         key = (identity,source,run,end,hours,tuple((r["id"],r["fingerprint"]) for r in rows))
+        return self.cached(key, lambda: aggregate(rows, geometry, geometry_json=raw, source=source,
+                                                  run=run, end=end, hours=hours))
+
+    def cached(self, key, calculate):
         with self.lock:
             if key in self.cache:
                 self.cache.move_to_end(key)
                 return self.cache[key][0]
-        result = aggregate(rows,geometry,geometry_json=raw,source=source,run=run,end=end,hours=hours)
+        result = calculate()
         size = len(encode(result))
         with self.lock:
             if key not in self.cache:

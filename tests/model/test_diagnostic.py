@@ -260,6 +260,15 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
                     url='/api/meteo/precipitations'
                     self.assertEqual(len(client.get(url+'/echances').json()['forecast_steps']),4)
                     self.assertEqual(client.get(url).json()['cells'][0]['value_mm'],24)
+                    catalog = client.get('/api/hydrometeo/catalogue').json()
+                    self.assertEqual(catalog['area'], area)
+                    params = dict(area=area, source='arpege', start=run, end=run+86400,
+                                  hours=24, at=catalog['at'], run=run, support='basin')
+                    series = '/api/hydrometeo/serie'
+                    if catalog['basin']:
+                        self.assertEqual(client.get(series,params=params).json()['totals'][0]['origin'],'P1D')
+                    self.assertEqual(client.get(series,params=dict(params,area='autre')).status_code,422)
+                    self.assertNotIn('png',client.get('/api/hydrometeo/radar').json())
                     diagnostic=client.get('/api/diagnostic').json()
                     self.assertNotIn(tmp,json.dumps(diagnostic))
                     if login=='lecture':

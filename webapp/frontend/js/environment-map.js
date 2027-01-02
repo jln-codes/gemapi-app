@@ -283,7 +283,11 @@
       title.textContent = watercourse
         ? `${stationName} — ${watercourse}`
         : stationName;
-      popup.append(title);
+      const analyze = document.createElement("button");
+      analyze.type = "button";
+      analyze.textContent = "Analyser";
+      analyze.onclick = () => analysis.open(properties.code_site, analyze);
+      popup.append(title, analyze);
 
       const values = {};
       const fields = [];
@@ -374,7 +378,7 @@
         popup.append(button, message, output);
       }
       if (layer.getPopup()) layer.setPopupContent(popup);
-      else layer.bindPopup(popup);
+      else layer.bindPopup(popup, {className:"hydro-popup", maxWidth:320, autoPanPadding:[28, 72]});
     }
 
     async function loadHydrometricMeasurements(group) {
@@ -475,6 +479,7 @@
         getPatrimoine:({signal})=>read("/api/lidar/emprises",signal)});
       $("#lidar-toggle").disabled=!relief;
     }
+    const analysis = HydroAnalysis.attach(map, read);
     const gauges = RainMap.attach(map, read);
     function resetExternal() {
       gauges.reset(Boolean(context) && externalAllowed);
@@ -485,6 +490,7 @@
       hydroToggle.disabled = rain.disabled = !context || !externalAllowed;
     }
     function reset() {
+      analysis.reset(Boolean(context));
       resetExternal();
       $("#lidar-toggle").disabled = !relief;
       $("#lidar-legend-item").hidden = false;
@@ -503,6 +509,7 @@
     });
     addEventListener("gemapi:field-relief",startLidar);
     addEventListener("gemapi:territoire-service", () => {
+      analysis.reset(Boolean(context));
       gauges.invalidate();
       clearWeather();
       if (rain.checked && context) void loadWeather();

@@ -49,7 +49,11 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ## 3. Réserves environnementales et techniques
 
-**GEMAPI-HYDROMETEO-04B — socle implémenté et qualifié localement le 2 janvier 2027, recette opérationnelle ouverte.** Les qualifications 03 et 04A sont terminées. Le [contrat des services](docs/GEMAPI-SERVICES.md#archive-hydrométéorologique-opérationnelle) décrit les six acquisitions sur activation explicite, l’archive technique de 720 h, les lectures et le diagnostic. Aucun déploiement. Avant activation, valider le partage autorisé, le trafic, les licences et les emprises amont, choisir la destination et la rotation des copies, puis autoriser et passer la recette VPS avec les autres services en charge. **GEMAPI-HYDROMETEO-05 — non engagé.** Prévoir des lectures progressives au pas natif et la restitution explicite des lacunes, de la qualité et des versions.
+**GEMAPI-HYDROMETEO-04B et GEMAPI-HYDROMETEO-05 — implémentés et qualifiés localement le 2 janvier 2027, recette opérationnelle ouverte.** Les qualifications 03 et 04A sont terminées. Le [contrat des services](docs/GEMAPI-SERVICES.md#archive-hydrométéorologique-opérationnelle) décrit les six acquisitions sur activation explicite, l’archive de 720 h, le diagnostic, le radar et l’espace d’analyse de Carte. Aucun déploiement.
+
+**Hydrométéorologie — réserves ouvertes avant activation.** Seule la démonstration gemapi.dev est envisagée à ce stade. Garder les autres instances autonomes sans collecte par défaut. Autoriser séparément la recette VPS avec les services concurrents, le décodage HDF5, le trafic, les délais de publication, les lacunes radar et Vigicrues, la complétude Infoclimat et les licences. Recalibrer le stockage en saison humide sur l’emprise réelle, requalifier toute extension amont et choisir la destination, la rotation et le coût des sauvegardes avant un essai de restauration. Références HydroPortail non automatisées.
+
+**GEMAPI-CI-CD-01 — différé, non prioritaire, non engagé.** Rationaliser la publication des images Docker. Orientation retenue pour `development` avec tests automatisés et qualification du build sans publication GHCR systématique. Sur `main`, tester, qualifier le build et publier sur GHCR. Déployer sur le VPS uniquement sur autorisation explicite. Avant toute modification, auditer `rebaseline.yml`, les autres workflows concernés, leurs dépendances aux images GHCR de `development` et la rétention des images intermédiaires.
 
 | ID | Statut | Acquis et constats utiles | Travail restant |
 |---|---|---|---|
