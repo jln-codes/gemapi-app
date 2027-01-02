@@ -73,6 +73,13 @@ Cette commande génère les séries puis l’index comparatif. Ouvrir `audits/fo
 
 Les images et le manifeste reflètent les données visibles par le compte de démonstration. La capture n’enregistre aucun formulaire. Pour un mode indisponible ou une famille sans objet d’exemple, consulter la note correspondante dans l’index.
 
+Le test de suppression en édition couvre des témoins dans la CI. Pour
+contrôler le point d’entrée pour toutes les familles habilitées sur Montagny
+jetable, activer la couverture étendue. Le test annule la confirmation.
+
+```sh
+GEMAPI_DELETE_FAMILY_CHECK=1 python tests/model/qualify_base_browser.py gemapi-ui-consolidation.spec.js --grep 'Suppression accessible'
+```
 
 ### Catalogue graphique à la demande
 
@@ -315,8 +322,9 @@ GEMAPI_COMPARATOR_CHECK="$revue" node --test tests/comparator.test.cjs
    « Ouvrir dans Vues » rejoint la navigation. Les créations rejoignent
    le patrimoine ou le suivi concerné. Les actions terrain rapides restent
    en pied. Dans le menu ⋮ de consultation, ordonner la disposition,
-   Ouvrir dans Vues, Éditer un rapport (Desktop), les opérations métier
-   puis la suppression distincte, selon les capacités. La commande Reclasser en PWA est une
+   Ouvrir dans Vues, Éditer un rapport (Desktop) et les opérations métier,
+   selon les capacités. La suppression se trouve dans le formulaire d’édition.
+   La commande Reclasser en PWA est une
    proposition explicitement tracée dans la fiche de revue, issue de la
    capacité de reclassement réellement extraite et de la fiche modifiable.
    Elle ne correspond pas encore à une mutation terrain disponible.

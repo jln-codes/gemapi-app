@@ -968,18 +968,6 @@
       map.invalidateSize();
       paintSelection();
       if (announce && changed) publishSelection();
-      if (canModify && editing.capabilities.get(key)?.suppression && (!editing.local || key==="troncons_virtuels")) {
-        const remove=command("destructive","Supprimer…",()=>perform(formEditor.open(key,id).then(()=>{
-          const control=[...host.querySelectorAll('[data-action-zone=destructive] button')]
-            .find(button=>button.textContent==="Supprimer la fiche");
-          if (control) {
-            control.scrollIntoView({block:"center"});
-            control.focus({preventScroll:true});
-          }
-        })));
-        remove.title="Accéder à la suppression dans la fiche modifiable";
-        view.operations.append(remove);
-      }
       perform(BusinessEditing.relations(view,editing,key,id,open,target=>{
         perform(heritage.invalidate());
         for (const family of new Set([key,target,"prestations","troncons_virtuels"])) void loadLayer(family);
