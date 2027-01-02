@@ -271,7 +271,7 @@ class DemoInstallTests(unittest.TestCase):
                        "GEMAPI_LOCAL_POSTGRES_PASSWORD=old-password\r\n"
                        "FIELD_INSTANCE_ID=old-instance\r\nOTHER_SECRET=unused\r\n"
                        "MISTRAL_API_KEY='synthetic-$test # literal' # unrelated metadata\r\n"
-                       "AUTH_MAX_SESSIONS=13\r\nINFOCLIMAT_API_KEY=reserved\r\n").encode()
+                       "RADAR_API_KEY=synthetic-radar\r\nAUTH_MAX_SESSIONS=13\r\nINFOCLIMAT_API_KEY=reserved\r\n").encode()
                 if external:
                     shutil.copy(root / ".env.example", target)
                 source.write_bytes(old)
@@ -296,7 +296,7 @@ class DemoInstallTests(unittest.TestCase):
                         self.assertTrue((private / "destination.env.backup").read_bytes() == (root / ".env.example").read_bytes())
                     expected = (root / ".env.example").read_text().replace(
                         "MISTRAL_API_KEY=\n", "MISTRAL_API_KEY='synthetic-$test # literal'\n"
-                    ).replace("AUTH_MAX_SESSIONS=20", "AUTH_MAX_SESSIONS=13").replace(
+                    ).replace("RADAR_API_KEY=\n", "RADAR_API_KEY=synthetic-radar\n").replace("AUTH_MAX_SESSIONS=20", "AUTH_MAX_SESSIONS=13").replace(
                         "INFOCLIMAT_API_KEY=\n", "INFOCLIMAT_API_KEY=reserved\n")
                     self.assertTrue(target.read_text() == expected)
                     self.assertNotIn("synthetic-", output.getvalue())

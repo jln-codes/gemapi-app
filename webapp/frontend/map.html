@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="/static/css/map-disorder-legend.css">
     <link rel="stylesheet" href="/static/css/business-session.css">
     <link rel="stylesheet" href="/static/css/login.css">
+    <link rel="stylesheet" href="/static/css/hydrometeo.css">
   </head>
   <body data-session-screen="checking" class="map-page" data-interface="map">
     <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false"><symbol id="gps-location-icon" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 18l-2 -4l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5l-2.901 8.034" /><path d="M21.121 20.121a3 3 0 1 0 -4.242 0c.418 .419 1.125 1.045 2.121 1.879c1.051 -.89 1.759 -1.516 2.121 -1.879" /><path d="M19 18v.01" /></symbol></svg>
@@ -100,9 +101,10 @@
               </div>
             </details>
               <details id="legend-basemaps" open><summary></summary><div id="basemap-selector" class="basemap-selector"></div></details>
-              <div class="legend-external-group" data-capability="external-map-layers">
-                <details open>
-                  <summary></summary>
+              <details id="legend-hydrometeo" open>
+                <summary>Hydrométéorologie</summary>
+                <button type="button" id="hydro-open" disabled>Ouvrir l’espace d’analyse</button>
+                <div class="legend-external-group" data-capability="external-map-layers">
                   <div class="legend-rain-item">
                     <label><input id="rain-stations" type="checkbox" disabled><i class="rain-drop" aria-hidden="true"></i>Pluviomètres Infoclimat</label>
                     <div id="rain-controls" hidden>
@@ -135,13 +137,16 @@
                     <p id="weather-status" class="environment-status" role="status"></p>
                     <div id="weather-legend" class="weather-legend" aria-label="Légende météo" hidden></div>
                   </div>
-                </details>
-                <details open>
-                  <summary></summary>
-                  <label><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
-                </details>
-
-              </div>
+                  <label title="Stations Eau · Hub’Eau et Vigicrues"><input type="checkbox" data-layer-toggle="vigicrues"><i class="vigicrues" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 19.875c0 .621-.512 1.125-1.143 1.125h-5.714a1.134 1.134 0 0 1-1.143-1.125v-15.875a1 1 0 0 1 1-1h5.857c.631 0 1.143.504 1.143 1.125l0 15.75M16 9h-2M16 6h-3M16 12h-3M16 18h-3M16 15h-2"/></svg></i>Stations Hub'Eau</label><p id="hydro-status" class="environment-status" role="status"></p>
+                </div>
+                <label><input id="hydro-radar" type="checkbox" disabled> Lame d’eau radar · 500 m</label>
+                <div id="hydro-radar-key" hidden>
+                  <label>Opacité <input id="hydro-opacity" type="range" min="0" max="100" value="70"></label>
+                  <div>Pluie estimée en mm sur 5 min</div>
+                  <div class="hydro-palette"><span>0 transparent</span><span>≤ 0,2</span><span>≤ 1</span><span>≤ 3</span><span>&gt; 3</span><span>Sous détection</span><span>Invalides ou absentes</span></div>
+                </div>
+                <p id="hydro-radar-status" class="environment-status" role="status"></p>
+              </details>
             </div>
           </div>
         </aside>
@@ -379,6 +384,68 @@
         </figure>
         <button id="next-photo" class="lightbox-navigation next" type="button" aria-label="Photo suivante">›</button>
       </div>
+      <dialog id="hydro-analysis" class="app-modal-dialog" aria-labelledby="ha-title">
+        <header class="app-modal-header">
+          <h2 id="ha-title">Espace d’analyse</h2>
+          <div class="ha-tools">
+            <button type="button" id="ha-csv" disabled>Données (CSV)</button>
+            <button type="button" id="ha-svg" disabled>Graphiques (SVG)</button>
+            <button type="button" class="app-modal-close" id="ha-close" aria-label="Fermer et revenir à Carte">×</button>
+          </div>
+        </header>
+        <div class="ha-scroll">
+          <div class="ha-tabs">
+            <div class="ha-options" role="group" aria-label="Scénario">
+              <button data-mode="watch" aria-pressed="true">Surveillance</button>
+              <button data-mode="ahead" aria-pressed="false">Anticipation</button>
+              <button data-mode="past" aria-pressed="false">Rétrospective</button>
+            </div>
+            <span id="ha-info" role="status"></span>
+          </div>
+          <div class="ha-layout">
+            <aside>
+              <h3>Emprise de la pluie</h3>
+              <div class="ha-options" role="group" aria-label="Support">
+                <button data-support="point" aria-pressed="true">Point</button>
+                <button data-support="basin" aria-pressed="false">Bassin versant</button>
+              </div>
+              <label id="ha-point">Point ou pluviomètre<select id="ha-gauge"></select></label>
+              <small id="ha-method"></small>
+              <label>Cumul glissant<select id="ha-hours">
+                <option value="3">3 heures</option><option value="6">6 heures</option>
+                <option value="24">24 h · P1D pour les modèles</option>
+              </select></label>
+              <label hidden>Modèle · émission<select id="ha-model"></select></label>
+              <h3>Cours d’eau</h3>
+              <label>Station hydrométrique<select id="ha-station"></select></label>
+              <label>Grandeur<select id="ha-quantity"><option value="HQ">Hauteur et débit</option><option value="H">Hauteur</option><option value="Q">Débit</option></select></label>
+              <label hidden>Vigicrues · émission H<select id="ha-H"></select></label>
+              <label hidden>Vigicrues · émission Q<select id="ha-Q"></select></label>
+              <details open><summary>Séries affichées</summary><div id="ha-series"></div></details>
+              <small id="ha-restriction"></small>
+            </aside>
+            <div class="ha-main">
+              <div class="ha-period">
+                <strong id="ha-domain"></strong>
+                <label>Période <select id="ha-duration"></select></label>
+                <label hidden>Fin locale <input id="ha-end" type="datetime-local"></label>
+                <label hidden>Connu à (UTC) <input id="ha-at" type="datetime-local"></label>
+                <button id="ha-retry" type="button">Actualiser</button>
+              </div>
+              <div class="ha-cursor">
+                <button aria-label="Instant précédent" id="ha-prev">‹</button>
+                <output id="ha-time"></output>
+                <button aria-label="Instant suivant" id="ha-next">›</button>
+                <input id="ha-range" type="range" aria-label="Curseur commun">
+                <button id="ha-pin" aria-pressed="false">Fixer</button>
+              </div>
+              <div id="ha-charts"></div>
+              <div id="ha-summary"></div>
+              <details id="ha-details"><summary>Sources, couverture et méthodes</summary><div id="ha-quality"></div></details>
+            </div>
+          </div>
+        </div>
+      </dialog>
       <dialog id="sig-import" class="app-modal-dialog prestation-report" aria-labelledby="sig-title">
         <header class="app-modal-header">
           <h2 id="sig-title">Importer des données</h2>
@@ -588,6 +655,8 @@
     <script src="/static/js/environment-status.js"></script>
     <script src="/static/js/rain-surface.js"></script>
     <script src="/static/js/rain-map.js"></script>
+    <script src="/static/js/hydro-charts.js"></script>
+    <script src="/static/js/hydro-analysis.js"></script>
     <script src="/static/js/environment-map.js"></script>
     <script src="/static/js/technical-shell.js"></script>
   </body>

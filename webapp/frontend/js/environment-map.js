@@ -203,7 +203,7 @@
         displayedStep = requested;
         step.model = grid.model;
         renderWeatherTimeline();
-        show(weatherStatus, null);
+        show(weatherStatus, grid.stale ? "ancienne" : null);
       } catch (error) {
         if (!signal.aborted) {
           if (displayedStep && displayedStep === requested && failure(error) !== "aucune") {
@@ -283,7 +283,11 @@
       title.textContent = watercourse
         ? `${stationName} — ${watercourse}`
         : stationName;
-      popup.append(title);
+      const analyze = document.createElement("button");
+      analyze.type = "button";
+      analyze.textContent = "Analyser";
+      analyze.onclick = () => analysis.open(properties.code_site, analyze);
+      popup.append(title, analyze);
 
       const values = {};
       const fields = [];
@@ -358,7 +362,10 @@
             const params = new URLSearchParams({station: properties.code_site, kind});
             const data = await read("/api/hydrometrie/series?" + params, signal);
             const points = data.series.flatMap(series => series.points.map(point =>
-              [DisplayDate.format(point.source_time || point.forecast_time || point.time, "minutes"), point.value, series.unit].filter(v => v != null).join(" · ")));
+              [DisplayDate.format(point.source_time || point.forecast_time || point.time, "minutes"),
+                kind === "forecast" ? [["Min",point.minimum],["Moy",point.mean],["Max",point.maximum]]
+                  .filter(([,v]) => v != null).map(([label,v]) => label+" "+v).join(" · ") : point.value,
+                series.unit].filter(v => v != null).join(" · ")));
             if (signal.aborted) return;
             show(message, points.length ? null : "aucune");
             if (points.length) output.textContent = [data.source, ...points].join(" / ");
@@ -371,7 +378,7 @@
         popup.append(button, message, output);
       }
       if (layer.getPopup()) layer.setPopupContent(popup);
-      else layer.bindPopup(popup);
+      else layer.bindPopup(popup, {className:"hydro-popup", maxWidth:320, autoPanPadding:[28, 72]});
     }
 
     async function loadHydrometricMeasurements(group) {
@@ -472,6 +479,7 @@
         getPatrimoine:({signal})=>read("/api/lidar/emprises",signal)});
       $("#lidar-toggle").disabled=!relief;
     }
+    const analysis = HydroAnalysis.attach(map, read);
     const gauges = RainMap.attach(map, read);
     function resetExternal() {
       gauges.reset(Boolean(context) && externalAllowed);
@@ -482,6 +490,7 @@
       hydroToggle.disabled = rain.disabled = !context || !externalAllowed;
     }
     function reset() {
+      analysis.reset(Boolean(context));
       resetExternal();
       $("#lidar-toggle").disabled = !relief;
       $("#lidar-legend-item").hidden = false;
@@ -500,6 +509,7 @@
     });
     addEventListener("gemapi:field-relief",startLidar);
     addEventListener("gemapi:territoire-service", () => {
+      analysis.reset(Boolean(context));
       gauges.invalidate();
       clearWeather();
       if (rain.checked && context) void loadWeather();

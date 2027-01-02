@@ -19,7 +19,7 @@ def managed(key):
     return key.startswith("medias/") and MANAGED.fullmatch(Path(key).name)
 
 
-def bounded_storage(directory, references=None, *, limit=10000, seconds=2, inodes=None):
+def bounded_storage(directory, references=None, *, limit=10000, seconds=2, inodes=None, only=None):
     """Aggregate a private tree without following links or retaining filenames.
 
     References supplied by the authorized SQL transaction are bounded separately.
@@ -45,8 +45,11 @@ def bounded_storage(directory, references=None, *, limit=10000, seconds=2, inode
                 if visited > limit or time.monotonic() >= deadline:
                     complete = False
                     return
+                if only is not None and entry.name not in only:
+                    continue
                 if entry.is_dir(follow_symlinks=False):
-                    scan(entry.path)
+                    if only is None:
+                        scan(entry.path)
                     if not complete:
                         return
                 elif entry.is_file(follow_symlinks=False):

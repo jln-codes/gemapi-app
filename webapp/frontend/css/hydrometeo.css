@@ -1,0 +1,97 @@
+#legend-hydrometeo {border-top:1px solid var(--app-separator); padding-top:.45rem}
+#legend-hydrometeo summary {cursor:pointer;font-weight:650}
+#legend-hydrometeo .legend-external-group {border:0;gap:.3rem}
+#hydro-open {margin-top:.55rem;width:100%;background:var(--app-green-pale);color:var(--app-green-dark);font-weight:650}
+#hydro-radar-status:empty {display:none}
+#hydro-radar-key {font-size:.8rem;margin:.35rem 0}
+.hydro-palette {display:flex;gap:.4rem;flex-wrap:wrap}
+.hydro-palette span::before {content:"";display:inline-block;width:.8rem;height:.8rem;border:1px solid var(--app-border);
+  margin-right:.2rem;vertical-align:middle;background:var(--swatch,transparent)}
+.hydro-palette span:nth-child(2) {--swatch:#73c7ee}
+.hydro-palette span:nth-child(3) {--swatch:#1378be}
+.hydro-palette span:nth-child(4) {--swatch:#223b87}
+.hydro-palette span:nth-child(5) {--swatch:#902c7c}
+.hydro-palette span:nth-child(6) {--swatch:#d4b881}
+.hydro-palette span:nth-child(7) {--swatch:#5f626d}
+.hydro-popup .leaflet-popup-content {max-width:72vw;max-height:min(20rem,42dvh);overflow:auto;overscroll-behavior:contain}
+.hydro-popup button {display:block;margin:.35rem 0}
+.hydro-popup a.leaflet-popup-close-button {width:32px;height:32px}
+#hydro-analysis:modal {
+  margin-inline:auto;max-width:calc(100vw - 1rem);width:86rem;
+  height:min(62rem,var(--app-dialog-height));grid-template-rows:auto minmax(0,1fr);
+  padding:0;gap:0;overflow:hidden;font-size:.86rem;line-height:1.35;
+}
+#hydro-analysis::backdrop {background:#0d241d66}
+#hydro-analysis [hidden] {display:none}
+#hydro-analysis .app-modal-header {align-items:center;gap:.4rem}
+#hydro-analysis :is(input,select,button) {min-width:0;max-width:100%;font:inherit;min-height:2rem}
+#hydro-analysis :is(select,input:not([type=checkbox],[type=range]),button:not(.app-modal-close)) {
+  border-radius:.28rem;background:var(--app-white);color:var(--app-text);border:1px solid var(--app-border);padding:.25rem .46rem;
+}
+#hydro-analysis .app-modal-close {font-size:1.6rem;min-width:2.2rem}
+#hydro-analysis button {cursor:pointer}
+#hydro-analysis button:disabled {opacity:.55;cursor:default}
+#hydro-analysis button[aria-pressed=true] {color:white;background:var(--app-green-dark);border-color:var(--app-green-dark)}
+#hydro-analysis button:not(:disabled):hover {box-shadow:inset 0 0 0 1px var(--app-green)}
+#hydro-analysis small {display:block;font-size:.8rem}
+#hydro-analysis h3 {font-size:.92rem;color:var(--app-green-dark);margin:0}
+#hydro-analysis summary {cursor:pointer;font-weight:650}
+.ha-scroll {overflow:auto;overscroll-behavior:contain}
+.ha-tools,.ha-tabs,.ha-options,.ha-cursor,.ha-period,.ha-period label,.ha-chart-head {display:flex;align-items:center;gap:.4rem}
+.ha-tabs,.ha-cursor,#ha-summary {background:var(--app-green-pale);padding:.38rem .7rem}
+.ha-tabs,.ha-period,.ha-chart-head {justify-content:space-between;flex-wrap:wrap}
+.ha-options {gap:.15rem}
+.ha-layout {display:grid;grid-template-columns:16rem minmax(0,1fr)}
+.ha-layout > aside {display:flex;flex-direction:column;gap:.55rem;background:#f5f8f6;padding:.8rem;border-right:1px solid var(--app-separator)}
+.ha-layout > aside > label {display:grid;gap:.2rem}
+.ha-layout > aside > :is(h3:not(:first-child),details) {padding-top:.6rem;border-top:1px solid var(--app-border)}
+.ha-main {min-width:0;padding:.6rem .9rem}
+.ha-period {margin-bottom:.4rem}
+.ha-period strong {font-weight:600;margin-right:auto}
+.ha-cursor {border-radius:.32rem;padding:.15rem .4rem;position:sticky;top:0;z-index:1}
+#ha-time {font-variant-numeric:tabular-nums;white-space:nowrap}
+#ha-range {flex:1}
+#ha-series label {display:flex;align-items:center;gap:.35rem}
+#ha-series input {margin:0}
+#ha-charts section {border-bottom:1px solid var(--app-separator);padding:.4rem 0}
+#ha-charts svg {width:100%;display:block;touch-action:pan-y;cursor:crosshair}
+.ha-chart-head {gap:.2rem .9rem;font-size:.8rem}
+.ha-chart-head strong {font-size:.9rem;margin-right:auto}
+.ha-chart-head span::before {content:"";display:inline-block;border-top:3px var(--line,solid) var(--ink);width:1rem;margin-right:.25rem;vertical-align:middle}
+#ha-summary {margin:.45rem 0;border-radius:.28rem}
+#ha-details {padding:.4rem 0}
+#ha-quality p {margin:.55rem 0}
+.ha-layout {overflow-wrap:anywhere}
+@media (max-width:850px) {
+  .ha-layout {display:block}
+  .ha-layout > aside {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:.42rem;padding:.55rem}
+  .ha-layout > aside > :is(h3,small,details,.ha-options) {grid-column:1/-1}
+  #ha-series {display:flex;flex-wrap:wrap;gap:.25rem .75rem}
+  .ha-main {padding:.5rem}
+}
+@media (pointer:coarse) {
+  #hydro-analysis :is(select,button,input:not([type=checkbox])) {min-height:2.6rem}
+}
+@media (max-width:540px), (max-height:520px) {
+  #hydro-analysis:modal {width:100%;max-width:100%;font-size:.78rem;
+    inset-block:env(safe-area-inset-top) env(safe-area-inset-bottom);
+    --app-dialog-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
+  #hydro-analysis .app-modal-header {padding:.3rem .4rem}
+  #hydro-analysis h2 {font-size:.88rem}
+  .ha-tools {gap:.2rem}
+  .ha-tabs {padding:.4rem}
+  .ha-options {width:100%}
+  #hydro-analysis .ha-options button {padding:.22rem;flex:auto}
+  .ha-cursor {gap:.2rem;flex-wrap:wrap;justify-content:space-between}
+  #ha-range {flex-basis:100%;order:5}
+  .ha-period label {flex-wrap:wrap}
+}
+:root[data-theme=dark] .ha-layout > aside {background:var(--app-grey-light)}
+:root[data-theme=dark] #hydro-analysis button[aria-pressed=true] {color:var(--app-white)}
+:root[data-theme=dark] #ha-charts svg {background:#f6faf8;border-radius:.2rem}
+:root[data-theme=dark] .ha-chart-head span::before {filter:brightness(1.7)}
+@media (max-height:520px) and (min-width:541px) {
+  #ha-range {order:0;flex-basis:auto}
+  .ha-cursor {flex-wrap:nowrap}
+}

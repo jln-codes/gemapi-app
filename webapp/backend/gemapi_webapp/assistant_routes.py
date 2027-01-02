@@ -31,10 +31,15 @@ class Question(BaseModel):
     selection: Selection | None = None
 
 
-def environmental_summary(kind, territory):
+def environmental_summary(kind, territory, runtime=None):
+    from .hydrometeo import views
+    active = runtime.sources if runtime else set()
+    if active and not runtime.store:
+        return {"disponible":False}
     if kind == "meteo":
         try:
-            grid = weather.fetch_precipitations(bbox=weather.TerritoryBbox(*territory_bbox(territory)))
+            grid = (views.forecast(runtime.store,territory,sources=active) if active & {"arome","arpege"} else
+                    weather.fetch_precipitations(bbox=weather.TerritoryBbox(*territory_bbox(territory))))
         except (weather.WeatherConfigurationError, weather.WeatherServiceUnavailableError, weather.WeatherDataUnavailableError):
             return {"disponible": False}
         values = [safe_scalar(c["value_mm"]) for c in grid["cells"] if c.get("value_mm") is not None]
@@ -42,8 +47,9 @@ def environmental_summary(kind, territory):
                 "echeance":datetime.fromisoformat(grid["valid_time"]).isoformat(),
                 "cellules":len(values),"min_mm":min(values,default=None),"max_mm":max(values,default=None)}
     try:
-        catalog = hydro.station_catalog(territory)
-        page = hydro.latest_measurements(catalog["sites"][:hydro.MEASUREMENT_PAGE_SIZE])
+        local = views.LocalRivers(runtime.store,territory) if "hubeau" in active else None
+        catalog = local.catalog if local else hydro.station_catalog(territory)
+        page = hydro.latest_measurements(catalog["sites"][:hydro.MEASUREMENT_PAGE_SIZE],local)
     except VigicruesError:
         return {"disponible": False}
     return {"sites":len(catalog["sites"]), "sites_interroges":len(page["sites"]),
@@ -92,7 +98,7 @@ def answer(auth, request, question):
     try:
         before = session_read(auth, request, snapshot)
         facts, queries, territory = before
-        summaries = {k:environmental_summary(k, territory) if territory else {"disponible":False} for k in environment}
+        summaries = {k:environmental_summary(k, territory, request.app.state.hydrometeo) if territory else {"disponible":False} for k in environment}
         def verify():
             if session_read(auth, request, snapshot) != before:
                 raise HTTPException(409, "Le contexte métier a changé. Renouvelez la consultation.")

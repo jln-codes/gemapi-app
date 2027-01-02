@@ -44,7 +44,7 @@ COPY --from=dependencies /opt/gemapi /opt/gemapi
 COPY --from=app-wheels /app-wheels /app-wheels
 RUN python -m pip install --no-deps --no-index --find-links=/app-wheels gemapi-app gemapi-webapp \
     && python -m pip check \
-    && python -c "from osgeo import gdal; assert gdal.VersionInfo(); import matplotlib.pyplot" \
+    && python -c "from osgeo import gdal; assert all(gdal.GetDriverByName(name) for name in ('HDF5', 'HDF5Image', 'GTiff')); import matplotlib.pyplot" \
     && chown -R appuser:appuser /tmp/matplotlib
 
 COPY LICENSE NOTICE ./

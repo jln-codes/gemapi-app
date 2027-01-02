@@ -67,4 +67,17 @@ test("légende de pluie et états des fournisseurs sur données simulées", asyn
   await expect(hydro).not.toHaveAttribute("data-warning", "");
   expect(await weather.evaluate(node => getComputedStyle(node).fontSize))
     .toBe(await hydro.evaluate(node => getComputedStyle(node).fontSize));
+
+  const layer = page.locator('[data-layer-toggle="vigicrues"]');
+  await layer.uncheck();
+  await page.route("**/api/hydrometrie/sites", route => route.fulfill({json:{
+    type:"FeatureCollection",features:[{type:"Feature",geometry:{type:"Point",coordinates:[4.74,45.68]},
+      properties:{name:"Site témoin",code_site:"TEST"}}]}}));
+  await page.route("**/api/hydrometrie/mesures", route => route.fulfill({json:{sites:{TEST:{latest:{}}}}}));
+  await page.route("**/api/hydrometrie/series?*", route => route.fulfill({json:{
+    source:"Vigicrues",series:[{unit:"m",points:[{forecast_time:end,minimum:0,mean:1,maximum:2}]}]}}));
+  await Promise.all([page.waitForResponse("**/api/hydrometrie/mesures"),layer.check()]);
+  await page.locator(".vigicrues-station-marker").dispatchEvent("click");
+  await page.getByRole("button",{name:"Prévisions Vigicrues"}).click();
+  await expect(page.locator(".leaflet-popup-content")).toContainText("Min 0 · Moy 1 · Max 2 · m");
 });

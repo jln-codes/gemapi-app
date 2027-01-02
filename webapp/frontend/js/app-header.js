@@ -122,6 +122,7 @@
         ${interfaceType === "map" ? '<div id="map-settings-host"></div>' : ''}
         <button type="button" id="open-diagnostic" aria-haspopup="dialog" aria-controls="diagnostic-dialog" hidden>Diagnostic</button>
         <button type="button" id="open-lidar-management" aria-haspopup="dialog" hidden>Gestion du LiDAR</button>
+        <button type="button" id="open-acquisitions" aria-haspopup="dialog" aria-controls="acquisitions-dialog" hidden>Acquisitions hydrométéorologiques</button>
       </dialog>`;
   }
 

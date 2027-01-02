@@ -96,6 +96,31 @@ de Montagny pour les propositions. La direction retenue ne dispense pas de la
 validation graphique préalable aux niveaux 2 et 3. Une évolution fonctionnelle
 n’autorise aucune refonte graphique implicite.
 
+- **Référence graphique verrouillée des fiches de consultation.** La recette
+  humaine sur smartphone physique du 2 janvier 2027 valide définitivement
+  GEMAPI-UI-PWA-01C. Révision candidate de référence
+  `99a4e2581eb05bb63031513f2aa0a2f38a2f2615`. Révision déployée sur gemapi.dev
+  `ed3c8ceaeba0312712c3eeb80a8e2896f7a71a18`, d’arbre identique, build frontend
+  `6a8b68bad6bc`.
+  Le verrouillage couvre Carte, Base et PWA, en portrait et paysage et en
+  thèmes clair et sombre. Préserver la structure, la composition, la
+  typographie, les espacements, la hiérarchie visuelle, les en-têtes et
+  commandes, les sections, listes, filiations et rattachements, les galeries
+  photographiques, les mini-cartes, les contenus et les comportements
+  responsive et tactiles. Préserver le CSS et la structure propres à la
+  consultation synthétique. Ne jamais la remplacer par un formulaire désactivé.
+  Circonscrire les styles des formulaires à la création et à l’édition.
+  La mutualisation reste possible sous réserve de préserver le rendu et le
+  fonctionnement des consultations. Interdire toute altération indirecte par
+  les styles globaux, sélecteurs partagés, composants, scripts ou dépendances.
+  Pour tout changement susceptible d’affecter la consultation, identifier et
+  figer la référence avant intervention, puis comparer avant et après sur les
+  mêmes témoins, états, dimensions et thèmes avec captures comparables et
+  contrôles fonctionnels ciblés. Examiner chaque écart et corriger toute
+  régression avant livraison. Ne jamais renouveler silencieusement les
+  références. Toute évolution volontaire du rendu de consultation exige un
+  chantier dédié explicitement autorisé.
+
 - **Mutualisation graphique permanente, tous chantiers.** Privilégier une
   source HTML/JS et CSS commune à l’application et au comparateur. Réutiliser
   les composants avant d’en créer. Interdire toute duplication manuelle sans
@@ -210,10 +235,10 @@ n’autorise aucune refonte graphique implicite.
   Les mêmes opérations métier accessibles aux mêmes droits et au même état
   de l’objet doivent être proposées, dont Associer sur une prestation
   modifiable. Dans le menu ⋮ commun, placer la disposition si applicable,
-  Ouvrir dans Vues, Éditer un rapport, les opérations autorisées puis
-  Supprimer… séparé. Les rapports
-  restent réservés à Base et Carte Desktop. L’arbitrage prospectif réintègre
-  Reclasser sur PWA pour les familles et droits compatibles, comme Transférer :
+  Ouvrir dans Vues, Éditer un rapport et les opérations autorisées. Réserver la
+  suppression au formulaire d’édition selon les droits. Les rapports restent
+  réservés à Base et Carte Desktop. L’arbitrage prospectif réintègre Reclasser
+  sur PWA pour les familles et droits compatibles, comme Transférer :
   commencer par les fiches connectées, avec les protections métier intactes.
   Le comparateur identifie le reclassement terrain comme prospectif tant que
   l’API l’interdit ; ne pas contourner le contexte terrain. La disponibilité
@@ -226,7 +251,7 @@ n’autorise aucune refonte graphique implicite.
   puis dans Playwright lors de l’implémentation, sans nouvelles références
   PNG systématiques. La PWA paysage adapte cette composition aux colonnes.
 
-1. **Correction mineure** (marge, alignement, libellé, retour à une présentation approuvée). Corriger directement et cibler les contrôles ou captures utiles. Aucune nouvelle maquette obligatoire ni régénération exhaustive.
+1. **Correction mineure** (marge, alignement, libellé, retour à une présentation approuvée). Dans le périmètre autorisé, corriger directement et cibler les contrôles ou captures utiles. Aucune nouvelle maquette obligatoire ni régénération exhaustive.
 2. **Évolution significative** (disposition, hiérarchie, commandes, sections). Générer une ou plusieurs propositions ciblées sur Montagny avec le comparateur. Obtenir la validation humaine explicite avant de modifier les composants applicatifs communs. Implémenter la proposition retenue, comparer les captures du catalogue aux témoins approuvés et adapter les contrôles de non-régression.
 3. **Refonte transversale majeure**. Soumettre au préalable des témoins représentatifs dans le comparateur. Après validation humaine, réaliser l’implémentation factorisée, produire le catalogue exhaustif des familles concernées, comparer les témoins approuvés, adapter Playwright et obtenir une validation graphique finale.
 
