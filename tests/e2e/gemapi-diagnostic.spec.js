@@ -36,11 +36,9 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await expect(diagnostic.locator('[data-hydrometeo]')).toContainText('désactivé');
   await expect(diagnostic.locator('[data-bar] span').first()).toBeVisible();
   await page.screenshot({path:info.outputPath('diagnostic-clair.png')});
-  await diagnostic.getByText('Familles et volumes',{exact:true}).click();
-  await expect(diagnostic.getByRole('row').filter({hasText:'Désordres'})).toBeVisible();
+  await expect(diagnostic.getByText('Familles et volumes',{exact:true})).toHaveCount(0);
   await diagnostic.getByRole('button',{name:'Actualiser les mesures'}).click();
   await expect(diagnostic.locator('[data-status]')).toContainText('Mesures du');
-  await expect(diagnostic.getByRole('row').filter({hasText:'Désordres'})).toBeVisible();
   expect(probes).toBe(0);
   await diagnostic.getByText('Couverture LiDAR',{exact:true}).click();
   await diagnostic.getByRole('button',{name:'Actualiser le bilan'}).click();
@@ -118,19 +116,28 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await page.screenshot({path:info.outputPath('terrain-reutilisation.png')});
 });
 
-test('Compte public · diagnostic limité dans Paramètres de Carte et Base',async({page,context,baseURL})=>{
+test('Compte public · mesures techniques et couverture dans Paramètres de Carte et Base',async({page,context,baseURL})=>{
   await context.route('**/*',route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
   await page.goto('/');await enterSession(page,'lecteur');
   for (const screen of ['/carte','/base']) {
     await page.goto(screen);
+    await expect(page.locator('#tools-menu-list [data-tool-action=diagnostic]')).toHaveCount(0);
     await page.locator('#open-interface-settings').click();
     await expect(page.locator('#open-lidar-management')).toBeHidden();
     await page.locator('#open-diagnostic').click();
     const dialog=page.locator('#diagnostic-dialog');
     await expect(dialog.locator('[data-summary]')).toHaveText('Application et PostgreSQL disponibles');
-    await expect(dialog.locator('[data-probe]')).toBeHidden();
-    await expect(dialog.locator('[data-refresh]')).toBeHidden();
-    await expect(dialog.locator('[data-services]')).not.toContainText('Mistral');
+    await expect(dialog.locator('[data-database]')).toContainText('EPSG:2154');
+    await expect(dialog.getByText('Familles et volumes',{exact:true})).toHaveCount(0);
+    await dialog.getByText('Services externes',{exact:true}).click();
+    await expect(dialog.locator('[data-probe]')).toBeEnabled();
+    await expect(dialog.locator('[data-services] dt')).toHaveCount(11);
+    await expect(dialog.locator('[data-services]')).toContainText('Radar et lames d’eau');
+    await expect(dialog.locator('[data-services]')).toContainText('Mistral');
+    await expect(dialog.locator('[data-services]')).toContainText('Légifrance');
+    await dialog.getByText('Couverture LiDAR',{exact:true}).click();
+    await dialog.locator('[data-refresh]').click();
+    await expect(dialog.locator('[data-coverage]')).toContainText('Blocs utiles',{timeout:45000});
     await dialog.getByRole('button',{name:'Fermer'}).click();
   }
 });

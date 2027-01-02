@@ -8,12 +8,15 @@
     json === undefined ? {} : {method:'POST',json});
   let rights = {}, context = null, estimate = null, state = 'idle', busy = false, timer, pollGeneration = 0, policyVersion = null, taskRead = null;
   const labels = {ign:'IGN · Fonds cartographiques',ign_lidar:'IGN · LiDAR HD',hubeau:'Hub’Eau',infoclimat:'Infoclimat',
-    arome:'Météo-France · AROME',arpege:'Météo-France · ARPEGE',vigicrues:'Vigicrues',topage:'BD TOPAGE',
-    mistral:'Mistral AI'};
-  const statusLabels = {ok:'Opérationnel',error:'Indisponible',not_configured:'Non configuré',not_verified:'Configuré · non testé',
-    auth_refused:'Authentification refusée',access_denied:'Accès au produit refusé',quota:'Quota atteint',timeout:'Délai dépassé'};
+    arome:'Météo-France · AROME',arpege:'Météo-France · ARPEGE',radar:'Météo-France · Radar et lames d’eau',
+    vigicrues:'Vigicrues',topage:'BD TOPAGE',
+    mistral:'Mistral AI',legifrance:'Légifrance · PISTE'};
+  const statusLabels = {ok:'Opérationnel',error:'Erreur',unavailable:'Indisponible',not_configured:'Non configuré',
+    not_verified:'Configuré · non testé',restricted:'Accès restreint',auth_refused:'Authentification refusée',
+    access_denied:'Accès au produit refusé',quota:'Quota atteint',timeout:'Délai dépassé'};
   const storageLabels = {tables:'Tables',indexes:'Index',media:'Médias photographiques',cartography:'Caches cartographiques',
-    lidar:'Cache LiDAR',environment:'Cache hydrométéorologique'};
+    lidar:'Cache LiDAR',hydrometeo:'Archive hydrométéorologique',environment:'Cache hydrométéorologique'};
+  const persistentStorage = new Set(['tables','indexes','media','hydrometeo']);
   const format = new Intl.NumberFormat('fr-FR',{maximumFractionDigits:1});
   function bytes(value) {
     if (value == null) return 'Indisponible';
@@ -44,7 +47,7 @@
       <ul class="diagnostic-storage-key" data-legend></ul>
     </div>
     ${disclosure('Application','<dl data-app></dl>',true)}
-    ${disclosure('Base de données','<dl data-database></dl>'+disclosure('Familles et volumes','<div data-families class="diagnostic-table-wrap" role="region" aria-label="Familles et volumes" tabindex="0"></div>'),true)}
+    ${disclosure('Base de données','<dl data-database></dl>',true)}
     ${disclosure('Stockage GEMAPI-App','<dl data-storage></dl><p data-photos></p>')}
     ${disclosure('Hydrométéorologie','<dl data-hydrometeo></dl>')}
     ${disclosure('Services externes','<dl data-services></dl><button type="button" class="app-modal-primary" data-probe>Vérifier la connectivité</button>')}
@@ -75,7 +78,8 @@
   function services(values={}) {
     rows(diagnostic.querySelector('[data-services]'),Object.entries(labels).filter(([key])=>values[key]).map(([key,label])=>{
       const result=values[key], failure=result.last_failure;
-      return [label,[statusLabels[result.status],result.check,result.checked_at && date(result.checked_at),
+      const state=result.status==='ok' && result.access==='product_metadata' ? 'Catalogue disponible' : statusLabels[result.status];
+      return [label,[state,result.check,result.checked_at && date(result.checked_at),
         result.latency_ms != null && `${format.format(result.latency_ms)} ms`,
         result.last_success_at && 'Dernier succès · '+date(result.last_success_at),
         failure && 'Dernier échec · '+[date(failure.checked_at),failure.check].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')];
@@ -86,33 +90,13 @@
         certificate?.certificate_expires_at && 'Échéance · '+date(certificate.certificate_expires_at),
         certificate?.checked_at && 'Vérifié le '+date(certificate.checked_at)].filter(Boolean).join(' · ') || null]]);
   }
-  function familyTable(families) {
-    const host=diagnostic.querySelector('[data-families]');
-    host.replaceChildren();
-    if (!families.length) {
-      host.append(element('p','Effectifs indisponibles.'));
-      return;
-    }
-    const table=element('table'), head=table.createTHead().insertRow(), body=table.createTBody();
-    const headers=['Famille','Total','Actifs','Archivés'];
-    if (!rights.limited) headers.push('Tables','Index');
-    for (const label of headers) {
-      const th=element('th',label);th.scope='col';head.append(th);
-    }
-    for (const family of families) {
-      const row=body.insertRow(), label=element('th',family.label);label.scope='row';row.append(label);
-      const values=[family.count,family.active,family.archived].map(value=>value==null?'—':format.format(value));
-      if (!rights.limited) values.push(bytes(family.table_bytes),bytes(family.index_bytes));
-      for (const value of values) row.insertCell().textContent=value;
-    }
-    host.append(table);
-  }
   function storageOverview(storage) {
     const bar=diagnostic.querySelector('[data-bar]'), legend=diagnostic.querySelector('[data-legend]');
     bar.replaceChildren();legend.replaceChildren();
     const groups=[
       ['database','PostgreSQL',['tables','indexes']],
       ['media','Photographies',['media']],
+      ['archive','Archive hydrométéorologique',['hydrometeo']],
       ['cache','Caches',['cartography','lidar','environment']]
     ];
     for (const [kind,label,keys] of groups) {
@@ -140,21 +124,22 @@
       ['Modèle PostgreSQL',app.model && `${app.model} (${app.model_release})`],['Catalogue',app.compatible?'Conforme':'Incompatible'],
       ['Disponibilité','Disponible'],['Latence (SELECT 1)',app.sql_ms==null?null:`${format.format(app.sql_ms)} ms`],
       ['Version PostgreSQL',app.postgresql_version],['Version PostGIS',app.postgis_version],['SCR métier',app.srid && `EPSG:${app.srid}`]]);
-    familyTable(app.families);
-    rows(diagnostic.querySelector('[data-storage]'),Object.entries(storageLabels).map(([key,label],index)=>[
-      label,bytes(storage[key].bytes)+(storage[key].status==='partial'?' · Partiel':'')+' · '+(index<3?'Persistant':'Régénérable')]));
+    rows(diagnostic.querySelector('[data-storage]'),Object.entries(storageLabels).map(([key,label])=>[
+      label,bytes(storage[key].bytes)+(storage[key].status==='partial'?' · Partiel':'')+' · '+(persistentStorage.has(key)?'Persistant':'Régénérable')]));
     const media=storage.media;
     diagnostic.querySelector('[data-photos]').textContent=media.referenced_present==null?'Inventaire photographique indisponible.':
       [`Références disponibles : ${format.format(media.referenced_present)}`,
         `Manquantes : ${media.referenced_missing ?? 'indéterminé'}`,
-        !data.limited && `Originaux à rapprocher : ${media.managed_unmatched ?? 'indéterminé'}`].filter(Boolean).join(' · ');
+        `Originaux à rapprocher : ${media.managed_unmatched ?? 'indéterminé'}`].join(' · ');
     const capacity=infrastructure.cache_capacity;
-    rows(diagnostic.querySelector('[data-infrastructure]'),[['Dernière sauvegarde','Mesure indisponible'],
+    const hydroBackup=data.hydrometeo?.backup;
+    rows(diagnostic.querySelector('[data-infrastructure]'),[['Dernière sauvegarde PostgreSQL','Mesure indisponible'],
+      ['Dernière copie de l’archive hydrométéorologique',hydroBackup && 'Copie vérifiée · '+date(new Date(hydroBackup*1000))],
       ['Service de fonds',statusLabels[infrastructure.renderer.status] || 'Indisponible'],
       ['Budget des caches',bytes(capacity.capacity_bytes)],['Réserve des caches',bytes(capacity.reserve_bytes)],
-      ['Capacité de cache disponible',bytes(capacity.available_bytes)]]);
+      ['Capacité de cache disponible',bytes(capacity.available_bytes)],
+      ['Espace libre du volume hydrométéorologique',bytes(data.hydrometeo?.storage?.free)]]);
     const hydro=diagnostic.querySelector('[data-hydrometeo]');
-    hydro.closest('details').hidden=!data.hydrometeo;
     if(data.hydrometeo){
       const {sources,storage:archive,purge,backup,restore,error}=data.hydrometeo;
       const instant=t=>t?date(new Date(t*1000).toISOString()):'—';
@@ -165,11 +150,12 @@
         s.present!=null && s.present+' enregistrements', s.invalid && s.invalid+' valeurs invalides',
         s.missing && s.missing+' créneaux manquants',s.revisions && s.revisions+' révisions',
         s.debt && s.debt+' en attente', s.calls && s.calls+' appels', s.hits && s.hits+' mutualisés',
-        s.limited && s.limited+' limitations',s.quota && s.quota.used+' appels sur '+s.quota.window+' s'
+        s.limited && s.limited+' limitations'
       ].filter(Boolean).join(' · ')]);
       if(error)lines.push(['Collecte',error]);
       if(archive)lines.push(['Archive',bytes(archive.native)+' · WAL '+bytes(archive.wal)],
-        ['Marge',bytes(archive.headroom)],['Purge',instant(purge)],['Copie',instant(backup)],['Restauration',instant(restore)]);
+        ['Budget',bytes(archive.budget)],['Réserve',bytes(archive.reserve)],['Marge',bytes(Math.max(0,archive.headroom))],
+        ['Purge',instant(purge)],['Copie',instant(backup)],['Restauration',instant(restore)]);
       rows(hydro,lines);
     }
     services(data.services);
@@ -205,7 +191,6 @@
     diagnostic.querySelector('[data-reload]').disabled=busy;
     for (const selector of ['[data-probe]','[data-refresh]']) {
       const button=diagnostic.querySelector(selector);
-      button.hidden=!!rights.limited;
       button.disabled=busy;
     }
     const running=['running','stopping'].includes(state);
@@ -248,20 +233,20 @@
     }
   }
   function clearDiagnostic() {
-    diagnostic.querySelectorAll('dl,[data-families],[data-photos],[data-measurement],[data-bar],[data-legend]').forEach(node=>node.replaceChildren());
+    diagnostic.querySelectorAll('dl,[data-photos],[data-measurement],[data-bar],[data-legend]').forEach(node=>node.replaceChildren());
     diagnostic.querySelector('[data-summary]').textContent='Mesures locales';
     notice(diagnostic,'');
   }
   entry.onclick=()=>{
     if (!rights.read || standalone() || !context) return;
     clearDiagnostic();
-    diagnostic.querySelector('[data-coverage-note]').textContent=rights.limited?'Bilan réservé aux comptes habilités.':'Bilan sur demande.';
+    diagnostic.querySelector('[data-coverage-note]').textContent='Bilan sur demande.';
     updateButtons();showFromSettings(diagnostic);void refreshDiagnostic();
   };
   const refreshDiagnostic=()=>action(diagnostic,async current=>{const data=await request('');if(current())renderDiagnostic(data);});
   diagnostic.querySelector('[data-reload]').onclick=refreshDiagnostic;
-  diagnostic.querySelector('[data-probe]').onclick=()=>!rights.limited && action(diagnostic,async current=>{const data=await request('/services',{});if(current()){services(data);notice(diagnostic,'Connectivité vérifiée dans les limites indiquées.');}});
-  diagnostic.querySelector('[data-refresh]').onclick=()=>!rights.limited && action(diagnostic,async current=>{const data=await request('/lidar/coverage');if(current()){coverage(diagnostic,data);diagnostic.querySelector('[data-coverage-note]').textContent='';notice(diagnostic,'Couverture en blocs, distincte de la surface utile.');}});
+  diagnostic.querySelector('[data-probe]').onclick=()=>action(diagnostic,async current=>{const data=await request('/services',{});if(current()){services(data);notice(diagnostic,'Résultats actualisés selon les dates et portées indiquées.');}});
+  diagnostic.querySelector('[data-refresh]').onclick=()=>action(diagnostic,async current=>{const data=await request('/lidar/coverage');if(current()){coverage(diagnostic,data);diagnostic.querySelector('[data-coverage-note]').textContent='';notice(diagnostic,'Couverture en blocs, distincte de la surface utile.');}});
   manage.onclick=()=>{
     if ((!rights.preload && !rights.control)||standalone()||!context)return;
     estimate=null;management.querySelector('[data-coverage]').replaceChildren();showFromSettings(management);notice(management,'');updateButtons();void refreshTask();

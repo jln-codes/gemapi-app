@@ -23,10 +23,10 @@ CACHE_SECONDS = 300
 MAX_BYTES = 128 * 1024
 IO_TIMEOUT = 1
 PROBE_SECONDS = 3
-PUBLIC_PROVIDERS = ('ign', 'ign_lidar', 'hubeau', 'vigicrues', 'topage', 'https_business')
-PROVIDERS = ('ign', 'ign_lidar', 'hubeau', 'vigicrues', 'infoclimat', 'arome', 'arpege', 'topage', 'mistral', 'https_business')
+PROVIDERS = ('ign', 'ign_lidar', 'hubeau', 'vigicrues', 'infoclimat', 'arome', 'arpege', 'radar',
+             'topage', 'mistral', 'legifrance', 'https_business')
 CREDENTIALS = {'arome': 'AROME_API_KEY', 'arpege': 'ARPEGE_API_KEY', 'infoclimat': 'INFOCLIMAT_API_KEY',
-               'mistral': 'MISTRAL_API_KEY', 'https_business': 'GEMAPI_PUBLIC_ORIGIN'}
+               'radar': 'RADAR_API_KEY', 'mistral': 'MISTRAL_API_KEY', 'https_business': 'GEMAPI_PUBLIC_ORIGIN'}
 HTTP_FAILURES = {401: 'auth_refused', 403: 'access_denied', 429: 'quota'}
 REASONS = {
     'timeout': 'Délai court de la sonde dépassé.',
@@ -43,14 +43,51 @@ REASONS = {
     'auth_refused': 'Authentification refusée.',
     'access_denied': 'Accès au produit refusé.',
     'quota': 'Quota ou limite de requêtes atteint.',
+    'restricted': 'Accès restreint. Vérifier l’IPv4 de sortie déclarée chez Infoclimat.',
+    'no_data': 'Le catalogue ne propose pas de donnée pour le produit vérifié.',
 }
 
 
 def configuration(name):
     key = CREDENTIALS.get(name)
-    if key and not os.getenv(key, '').strip():
+    keys = ('LEGIFRANCE_CLIENT_ID', 'LEGIFRANCE_CLIENT_SECRET') if name == 'legifrance' else ((key,) if key else ())
+    if any(not os.getenv(item, '').strip() for item in keys):
         return {'status': 'not_configured', 'check': 'Configuration absente.', 'network_attempted': False}
     return {'status': 'not_verified', 'network_attempted': False}
+
+
+def collection_results(monitoring):
+    """Réutilise une donnée reçue récemment ou un refus encore en temporisation.
+
+    Une tâche terminée ou un cache consulté ne prouve pas une connexion réussie.
+    Une donnée archivée ne valide pas non plus la clé actuellement configurée.
+    """
+    results = {}
+    now = time.time()
+    freshness = dict(radar=900, arome=7200, arpege=14400, hubeau=1800, vigicrues=1800, infoclimat=10800)
+    for name, info in monitoring.get('sources', {}).items():
+        if name not in freshness or configuration(name)['status'] == 'not_configured':
+            continue
+        received, attempt = info.get('received', 0), info.get('attempt', 0)
+        error = info.get('error')
+        # La collecte agrège certains motifs (notamment Infoclimat). Restituer
+        # l’incertitude au lieu d’attribuer un refus à une cause précise.
+        failures = {'HTTP 401': 'auth_refused', 'HTTP 403': 'access_denied', 'HTTP 429': 'quota'}
+        if error in failures and attempt and now < info.get('retry', 0):
+            status = failures[error]
+            check = ('Collecte · Refus Infoclimat. L’abonnement et l’IPv4 de sortie restent à vérifier.'
+                     if name == 'infoclimat' and error == 'HTTP 403'
+                     else 'Collecte · ' + REASONS[status])
+            failure = {'status': 'restricted' if name == 'infoclimat' and error == 'HTTP 403' else status,
+                       'check': check, 'checked_at': datetime.fromtimestamp(attempt, timezone.utc).isoformat()}
+            results[name] = {**failure, 'last_failure': failure}
+        elif not error and 0 <= now - received <= freshness[name] and info.get('present', 0) > 0:
+            results[name] = {'status': 'ok', 'access': 'collected',
+                             'check': 'Collecte · Donnée récente archivée. Aucune nouvelle vérification de la clé.',
+                             'checked_at': datetime.fromtimestamp(received, timezone.utc).isoformat()}
+        if name in results and received:
+            results[name]['last_success_at'] = datetime.fromtimestamp(received, timezone.utc).isoformat()
+    return results
 
 
 class ProbeFailure(Exception):
@@ -190,10 +227,10 @@ def _infoclimat(deadline):
         connection.request('GET', infoclimat.measurement_path(stations, day, day, key),
                            headers={'Accept': 'application/json', 'Accept-Encoding': 'identity'})
         reply = connection.getresponse()
-        if reply.status == 400:
+        if reply.status in (400, 403):
             error = _read_body(reply, reply.getheader, deadline).lower()
             for code, pattern in (
-                ('access_denied', br'ip address|adresse ip|whitelist|white.?list'),
+                ('restricted', br'ip address|adresse ip|whitelist|white.?list'),
                 ('auth_refused', br'could not authenticate|invalid (?:token|key)'),
                 ('quota', br'quota|rate.?limit|too many requests'),
             ):
@@ -210,6 +247,45 @@ def _infoclimat(deadline):
     except infoclimat.ProviderError as error:
         raise ProbeFailure('auth_refused' if error.code == 'authentification' else 'format') from None
     return body
+
+
+def _legifrance(deadline):
+    from .external_sources import piste
+
+    witness = 'LEGIARTI000006419280'
+    try:
+        config = piste.PisteConfig.from_environment()
+        with requests.Session() as session:
+            session.trust_env = False
+            transport = piste.PisteTransport(session=session, timeout=IO_TIMEOUT, max_response_bytes=MAX_BYTES)
+            token = piste.PisteOAuthClient(config, transport).access_token()
+            if time.monotonic() >= deadline:
+                raise ProbeFailure('timeout')
+            try:
+                response = transport.request_api(config, '/consult/getArticle', token, {'id': witness})
+            except piste.PisteUnauthorizedError:
+                raise ProbeFailure('auth_refused') from None
+            except piste.PisteAuthenticationError:
+                raise ProbeFailure('access_denied') from None
+            article = response.get('article')
+            if not isinstance(article, dict) or article.get('id') != witness:
+                raise ProbeFailure('format')
+            if time.monotonic() >= deadline:
+                raise ProbeFailure('timeout')
+    except piste.PisteConfigurationError:
+        raise ProbeFailure('configuration') from None
+    except piste.PisteAuthenticationError:
+        raise ProbeFailure('auth_refused') from None
+    except piste.PisteTimeoutError:
+        raise ProbeFailure('timeout') from None
+    except piste.PisteRateLimitError:
+        raise ProbeFailure('quota') from None
+    except piste.PisteDocumentUnavailableError:
+        raise ProbeFailure('no_data') from None
+    except piste.PisteUnavailableError:
+        raise ProbeFailure('transport') from None
+    return {'status':'ok', 'check':'Jeton OAuth obtenu et lecture d’un article public vérifiée.',
+            'access':'authenticated', 'network_attempted':True}
 
 
 def _provider(name, deadline):
@@ -239,6 +315,8 @@ def _provider(name, deadline):
             raise ProbeFailure('access_denied')
         access = 'authenticated'
         scope = 'Modèle configuré accessible dans le catalogue authentifié. Aucune inférence exécutée.'
+    elif name == 'legifrance':
+        return _legifrance(deadline)
     elif name in ('arome', 'arpege'):
         key = weather.load_arome_api_key() if name == 'arome' else weather._load_api_key(weather.ARPEGE_API_KEY_ENV)
         if not key:
@@ -247,7 +325,17 @@ def _provider(name, deadline):
         data = _read(endpoint.rstrip('/') + '/GetCapabilities',
                      {'service': 'WCS', 'version': '2.0.1', 'language': 'fre'}, {'apikey': key}, deadline, prefix=WcsMetadata())
         access = 'product_metadata'
-        scope = 'Métadonnées du produit WCS reçues avec la clé configurée. Accès aux rasters non vérifié.'
+        scope = ('Métadonnées du produit WCS reçues avec la clé configurée. '
+                 'Authentification et accès aux rasters non établis par ces seules métadonnées.')
+    elif name == 'radar':
+        from .hydrometeo.observations import RADAR, radar_product
+        data = _read(RADAR, {}, {'apikey': os.environ['RADAR_API_KEY'].strip(),
+                                 'Accept': 'application/json'}, deadline)
+        if radar_product(json.loads(data)) is None:
+            raise ProbeFailure('no_data')
+        access = 'product_metadata'
+        scope = ('Catalogue LAME_D_EAU : mosaïque 500 m datée annoncée. '
+                 'Le fichier et son autorisation de téléchargement restent non vérifiés.')
     elif name == 'hubeau':
         data = _read(hydrometry.HUBEAU_SITES_URL, {'size': '1', 'format': 'json'}, {'Accept': 'application/json'}, deadline)
         p = json.loads(data)
@@ -324,7 +412,9 @@ def probe(name):
         else:
             code = 'transport'
         # Never return or log exception text, body, request URL, headers or secrets.
-        status_name = code if code in {*HTTP_FAILURES.values(), 'timeout'} else 'error'
+        status_name = code if code in {*HTTP_FAILURES.values(), 'timeout', 'restricted'} else (
+            'unavailable' if code in {'transport', 'no_data'} or (getattr(error, 'http_status', 0) or 0) >= 500
+            else 'error')
         value = {'status': status_name, 'check': REASONS[code], 'code': code, 'network_attempted': code != 'configuration'}
         status = getattr(error, 'http_status', None)
         if isinstance(status, int) and 100 <= status <= 599:

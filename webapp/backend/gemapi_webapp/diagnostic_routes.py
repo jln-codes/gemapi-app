@@ -19,7 +19,6 @@ from starlette.concurrency import run_in_threadpool
 
 from gemapi.compatibility import MODEL_RELEASE, MODEL_SIGNATURE, MODEL_STRUCTURE, MODEL_VERSION
 from . import diagnostic_external as external, lidar_preload, lidar_distribution, lidar_policy, map_reads
-from .base_reads import archive_predicate
 from .inspect_photo_storage import bounded_storage
 from .rain_cache import RainCache
 from .hydrometeo import diagnostics
@@ -35,8 +34,8 @@ def fail(status, message):
 
 
 def grants(login, demo_login):
-    if login == demo_login:
-        return {'read': True, 'preload': False, 'control': False, 'limited': True}
+    if demo_login and login == demo_login:
+        return {'read': True, 'preload': False, 'control': False, 'demo': True}
     result = {}
     for key, name in PERMISSIONS.items():
         try:
@@ -44,26 +43,11 @@ def grants(login, demo_login):
             result[key] = isinstance(entries, list) and all(isinstance(item,str) for item in entries) and login in entries
         except (ValueError, TypeError):
             result[key] = False
-    return {**result, 'limited': False}
+    return {**result, 'demo': False}
 
 
 def response(value):
     return JSONResponse(value, headers=PRIVATE)
-
-
-def family_inventory(db, sizes):
-    # Static model families only. The session's own PostgreSQL rights still apply.
-    queries = []
-    for family in map_reads.FAMILIES:
-        counts = 'NULL::bigint, NULL::bigint'
-        if family == 'desordres':
-            counts = ', '.join(f'count(*) FILTER (WHERE {archive_predicate(state)})'
-                               for state in ('actifs', 'archives'))
-        queries.append(f"SELECT '{family}', count(*), {counts} FROM {db.schema}.{family} t")
-    return [{'family': family, 'label': map_reads.FAMILIES[family].title, 'count': count,
-             'active': active, 'archived': archived,
-             'table_bytes': sizes.get(family, (None, None))[0], 'index_bytes': sizes.get(family, (None, None))[1]}
-            for family, count, active, archived in db.db.execute(' UNION ALL '.join(queries))]
 
 
 def sql_info(db, app_version, build_id):
@@ -71,18 +55,17 @@ def sql_info(db, app_version, build_id):
     db.db.execute('SELECT 1').fetchone()
     latency = round((time.monotonic()-start)*1000, 2)
     signature, readable = db.db.execute(MODEL_STRUCTURE, (db.schema_name,)).fetchone()
-    compatible = signature == MODEL_SIGNATURE and readable
+    compatible = signature == MODEL_SIGNATURE
     version, postgis = db.db.execute("""SELECT current_setting('server_version_num')::integer,
                 (SELECT extversion FROM pg_extension WHERE extname='postgis')""").fetchone()
-    sizes = {name: (tables, indexes) for name, tables, indexes in db.db.execute(
-        '''SELECT c.relname, pg_table_size(c.oid), pg_indexes_size(c.oid) FROM pg_class c
+    tables, indexes = db.db.execute(
+        '''SELECT coalesce(sum(pg_table_size(c.oid)),0)::bigint,
+                  coalesce(sum(pg_indexes_size(c.oid)),0)::bigint FROM pg_class c
                 JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=%s AND c.relkind IN ('r','m','p')''',
-        (db.schema_name,))}
-    tables = sum(tables for tables, indexes in sizes.values())
-    indexes = sum(indexes for tables, indexes in sizes.values())
+        (db.schema_name,)).fetchone()
     refs = {row[0] for row in db.db.execute(
         f'SELECT DISTINCT storage_key FROM {db.schema}.photos WHERE storage_key IS NOT NULL LIMIT 10001'
-    )} if compatible else None
+    )} if compatible and readable else None
     revision = os.getenv('GEMAPI_BUILD_REVISION', '')
     info = {'version': app_version, 'build_id': build_id, 'model': MODEL_VERSION if compatible else None,
             'model_release': MODEL_RELEASE if compatible else None,
@@ -90,7 +73,7 @@ def sql_info(db, app_version, build_id):
             'signature': signature, 'compatible': compatible,
             'srid': db.crs.srid if compatible else None, 'postgresql': 'available',
             'postgresql_version': f'{version // 10000}.{version % 10000}', 'postgis_version': postgis,
-            'sql_ms': latency, 'families': family_inventory(db, sizes) if compatible else []}
+            'sql_ms': latency}
     return info, tables, indexes, refs
 
 
@@ -157,10 +140,11 @@ async def cache_storage(client, context):
             seen.add(product)
             values = [categories[name].get('logical_bytes') if isinstance(categories[name], dict) else None
                       for name in ('tiles', 'resources') if name in categories]
-            complete = bool(values) and all(type(value) is int and value >= 0 for value in values)
-            scopes.append({'product':product, 'bytes':sum(v for v in values if type(v) is int and v >= 0),
+            measured = [v for v in values if type(v) is int and v >= 0]
+            complete = bool(measured) and len(measured) == len(values)
+            scopes.append({'product':product, 'bytes':sum(measured) if measured else None,
                            'status':'measured' if complete else 'partial'})
-        result = {'scopes':scopes, 'observed_at':data.get('observed_at'), 'complete': data.get('complete') is True}
+        result = {'scopes':scopes}
         for key in ('available_bytes','capacity_bytes','reserve_bytes'):
             val = data.get(key)
             result[key] = val if type(val) is int and val >= 0 else None
@@ -169,30 +153,60 @@ async def cache_storage(client, context):
         return {}
 
 
-def storage_inventory(tables, indexes, refs, caches, limited):
+def storage_inventory(tables, indexes, refs, caches, archive):
     media_root = os.getenv('MEDIA_ROOT') if os.getenv('MEDIA_BACKEND') == 'filesystem' else None
     inodes = set()
     media = bounded_storage(media_root, refs, inodes=inodes)
     if refs is not None and len(refs) > 10000:
         media.update(status='partial', referenced_missing=None, managed_unmatched=None)
-    environment_root = RainCache().root
-    # A misconfigured overlapping tree must not inflate the sum.
-    overlap = media_root and (Path(media_root).absolute().is_relative_to(environment_root.absolute()) or
-                              environment_root.absolute().is_relative_to(Path(media_root).absolute()))
-    environment = {'status':'unavailable','bytes':None} if limited or overlap else bounded_storage(environment_root, inodes=inodes)
-    if limited:
-        media.pop('managed_unmatched', None)
+    environment_root = RainCache().root.absolute()
+    media_path = Path(media_root).absolute() if media_root else None
+
+    def overlaps(a, b):
+        return a.is_relative_to(b) or b.is_relative_to(a)
+
+    unavailable = {'status':'unavailable','bytes':None}
+    archive_root = archive.path.parent.absolute() if archive else None
+    environment = (unavailable if any(overlaps(environment_root, root) for root in (media_path, archive_root) if root)
+                   else bounded_storage(environment_root, inodes=inodes))
+    archive_volume = unavailable
+    if archive_root and archive.path.is_file() and not archive.path.is_symlink() and not (
+            media_path and overlaps(archive_root, media_path)):
+        # L’archive native et ses fichiers SQLite propres. Le limiteur partagé,
+        # les sauvegardes externes et les téléchargements temporaires sont exclus.
+        archive_volume = bounded_storage(archive_root, inodes=inodes,
+            only={archive.path.name, archive.path.name+'-wal', archive.path.name+'-shm'})
     def cache_category(lidar):
         selected = [s for s in caches.get('scopes',[]) if (s['product']=='ign-lidar-hd-mnt') == lidar]
-        if not selected:
-            return {'status':'unavailable', 'bytes':None}
-        return {'bytes':sum(s['bytes'] for s in selected),
+        measured = [s['bytes'] for s in selected if s['bytes'] is not None]
+        if not measured:
+            return unavailable
+        return {'bytes':sum(measured),
                 'status':'measured' if all(s['status']=='measured' for s in selected) else 'partial'}
     parts = {'tables': {'status':'measured','bytes':tables}, 'indexes':{'status':'measured','bytes':indexes},
-             'media':media, 'cartography':cache_category(False), 'lidar':cache_category(True), 'environment':environment}
+             'media':media, 'cartography':cache_category(False), 'lidar':cache_category(True),
+             'hydrometeo':archive_volume, 'environment':environment}
     parts['total'] = {'bytes':sum(part['bytes'] for part in parts.values() if part['status']=='measured'),
                       'status':'measured' if all(part['status']=='measured' for part in parts.values()) else 'partial'}
     return parts
+
+
+class SharedMeasurement:
+    """Un seul calcul à la fois, partagé entre les sessions de ce processus."""
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.task = None
+        self.checked = 0
+
+    async def read(self, measure):
+        if self.task is None or (self.task.done() and time.monotonic()-self.checked >= self.seconds):
+            async def perform():
+                try:
+                    return await measure()
+                finally:
+                    self.checked = time.monotonic()
+            self.task = asyncio.create_task(perform())
+        return await asyncio.shield(self.task)
 
 
 class Probes:
@@ -200,28 +214,41 @@ class Probes:
         self.results = {}
         self.checked = 0
         self.task = None
+        self.pending = set()
 
-    def current(self, limited=False):
-        names = external.PUBLIC_PROVIDERS if limited else external.PROVIDERS
-        return {name: self.results.get(name) or external.configuration(name) for name in names}
+    def current(self, coordinated):
+        results = {}
+        for name in external.PROVIDERS:
+            previous = self.results.get(name, {})
+            collected = coordinated.get(name, {})
+            value = max((previous, collected), key=lambda result: result.get('checked_at') or '')
+            results[name] = dict(value or external.configuration(name))
+            for key in ('last_success_at', 'last_failure'):
+                if key not in results[name] and key in previous:
+                    results[name][key] = previous[key]
+        return results
 
-    async def run(self, coordinated=()):
-        if time.monotonic()-self.checked < external.CACHE_SECONDS and self.results:
-            return self.results
+    async def run(self, coordinated):
+        self.pending = {task for task in self.pending if not task.done()}
+        if self.results and (self.pending or time.monotonic()-self.checked < external.CACHE_SECONDS):
+            return self.current(coordinated)
         if self.task and not self.task.done():
-            return await asyncio.shield(self.task)
+            await asyncio.shield(self.task)
+            return self.current(coordinated)
         async def batch():
             slots = asyncio.Semaphore(3)
+            deadline = time.monotonic() + 15
             async def one(name):
                 if name in coordinated:
-                    return {**external.configuration(name),'check':'Voir la collecte hydrométéorologique.'}
+                    return coordinated[name]
                 async with slots:
-                    return await run_in_threadpool(external.probe, name)
+                    if time.monotonic() < deadline:
+                        return await run_in_threadpool(external.probe, name)
             tasks = {name:asyncio.create_task(one(name)) for name in external.PROVIDERS}
             done, pending = await asyncio.wait(tasks.values(), timeout=15)
             for name, task in tasks.items():
                 previous = self.results.get(name, {})
-                if task in done and not task.cancelled() and not task.exception():
+                if task in done and not task.cancelled() and not task.exception() and task.result() is not None:
                     result = task.result()
                 else:
                     result = {'status': 'timeout' if task in pending else 'error',
@@ -230,15 +257,19 @@ class Probes:
                 succeeded = result['status'] == 'ok'
                 failed = result['status'] not in {'ok', 'not_configured', 'not_verified'}
                 self.results[name] = {**result,
-                    'last_success_at': result.get('checked_at') if succeeded else previous.get('last_success_at'),
+                    'last_success_at': result.get('last_success_at') or (
+                        result.get('checked_at') if succeeded else previous.get('last_success_at')),
                     'last_failure': {key: result.get(key) for key in ('status', 'check', 'checked_at')}
                                     if failed else previous.get('last_failure')}
+            # Un thread déjà lancé peut terminer après la réponse (p. ex. DNS).
+            # Garder ses places occupées et interdire tout nouveau lot entre-temps.
+            self.pending = pending
             for task in pending:
-                task.cancel()
+                task.add_done_callback(lambda finished: finished.exception() if not finished.cancelled() else None)
             self.checked = time.monotonic()
-            return self.results
         self.task = asyncio.create_task(batch())
-        return await asyncio.shield(self.task)
+        await asyncio.shield(self.task)
+        return self.current(coordinated)
 
 
 class Confirmation(BaseModel):
@@ -254,16 +285,20 @@ class BufferSetting(BaseModel):
 def register_diagnostic(app, auth, app_version, build_id, preload):
     probes = Probes()
     started = time.monotonic()
+    collection = SharedMeasurement(15)
+    basemap = SharedMeasurement(15)
+    public_coverage = SharedMeasurement(60)
+    storage_scan = asyncio.Lock()
 
-    def access(request, permission, operation=lambda db: None, *, private=False):
+    def access(request, permission, operation=lambda db: None):
         token, context = auth.token(request), request.headers.get('X-Gemapi-Context','')
-        return access_session(token, context, permission, operation, private=private)
+        return access_session(token, context, permission, operation)
 
-    def access_session(token, context, permission, operation, *, private=False):
+    def access_session(token, context, permission, operation):
         try:
             with auth.sessions.transaction(token, expected=context, readonly=True) as session:
                 rights = grants(session.login, auth.demo_login)
-                if (private and rights['limited']) or (permission and not any(rights[key] for key in permission)):
+                if permission and not any(rights[key] for key in permission):
                     fail(403, 'Habilitation au diagnostic ou au préchargement requise.')
                 session.connection.execute("SET LOCAL statement_timeout = '5000ms'")
                 return rights, operation(map_reads.MapReader(session))
@@ -279,55 +314,62 @@ def register_diagnostic(app, auth, app_version, build_id, preload):
     async def storage(request):
         return await cache_storage(client(request), context(request))
 
+    async def monitoring():
+        async def measure():
+            try:
+                return await run_in_threadpool(diagnostics.instance_summary, app.state.hydrometeo)
+            except Exception:
+                return {'error':'Collecte indisponible', 'sources':{}}
+        return await collection.read(measure)
+
+    async def basemap_info(request):
+        return await asyncio.gather(storage(request), renderer_health(client(request)))
+
     @app.get(ROOT+'/capabilities')
     def capabilities(request: Request):
         rights, _ = access(request, ())
-        return response(rights)
+        return response({key: rights[key] for key in PERMISSIONS})
 
     @app.get(ROOT)
     async def diagnostic(request: Request):
-        rights, (info, tables, indexes, refs) = await run_in_threadpool(access, request, ('read',),
+        _, (info, tables, indexes, refs) = await run_in_threadpool(access, request, ('read',),
             lambda db: sql_info(db,app_version,build_id))
-        limited = rights['limited']
-        cache, renderer = ({}, {'status': 'unavailable'}) if limited else await asyncio.gather(
-            storage(request), renderer_health(client(request)))
-        parts = await run_in_threadpool(storage_inventory, tables, indexes, refs, cache, limited)
-        if limited:
-            for key in ('signature', 'postgresql_version', 'postgis_version', 'sql_ms'):
-                info.pop(key, None)
-            for family in info['families']:
-                family.pop('table_bytes')
-                family.pop('index_bytes')
-        else:
-            info['uptime_seconds'] = int(time.monotonic() - started)
+        (cache, renderer), hydro = await asyncio.gather(basemap.read(lambda: basemap_info(request)), monitoring())
+        async with storage_scan:
+            parts = await run_in_threadpool(storage_inventory, tables, indexes, refs, cache, app.state.hydrometeo.store)
+        info['uptime_seconds'] = int(time.monotonic() - started)
         await run_in_threadpool(access, request, ('read',))
-        monitoring = None
-        if not limited:
-            try:
-                monitoring = await run_in_threadpool(diagnostics.summary,app.state.hydrometeo)
-            except Exception:
-                monitoring = {"error":"indisponible","sources":{}}
-        return response({'application':info, 'hydrometeo':monitoring, 'storage':parts, 'checked_at':lidar_preload.timestamp(),
-                         'services':probes.current(limited), 'limited':limited,
+        return response({'application':info, 'hydrometeo':hydro, 'storage':parts, 'checked_at':lidar_preload.timestamp(),
+                         'services':probes.current(external.collection_results(hydro)),
                          'infrastructure':{'renderer':renderer, 'backup':{'status':'unavailable'},
                              'cache_capacity':{key:cache.get(key) for key in ('available_bytes','capacity_bytes','reserve_bytes')}}})
 
     @app.post(ROOT+'/services')
     async def services(request: Request):
         auth.same_origin(request)
-        await run_in_threadpool(access, request, ('read',), private=True)
-        results = await probes.run(app.state.hydrometeo.sources)
-        await run_in_threadpool(access, request, ('read',), private=True)
+        await run_in_threadpool(access, request, ('read',))
+        results = await probes.run(external.collection_results(await monitoring()))
+        await run_in_threadpool(access, request, ('read',))
         return response(results)
 
     async def coverage(request, estimate):
         permission = ('preload',) if estimate else ('read','preload','control')
-        await run_in_threadpool(access, request, permission, private=True)
-        try:
-            result = await preload.inventory(client(request), context(request),
+        rights, _ = await run_in_threadpool(access, request, permission)
+        async def measure():
+            return await preload.inventory(client(request), context(request),
                 lambda: access(request, permission, lidar_preload.snapshot)[1],
                 lambda: access(request, permission, lambda db: lidar_preload.scope_key(db)[0])[1],
                 lambda: storage(request))
+        try:
+            if rights['demo']:
+                # La réponse partagée ne conserve ni les masques ni le jeton
+                # d’estimation de la session qui a lancé le calcul.
+                async def summary():
+                    return (await measure()).summary
+                result = await public_coverage.read(summary)
+                await run_in_threadpool(access, request, permission)
+                return response(result)
+            result = await measure()
         except HTTPException as error:
             fail(error.status_code, error.detail)
         await run_in_threadpool(access, request, permission)

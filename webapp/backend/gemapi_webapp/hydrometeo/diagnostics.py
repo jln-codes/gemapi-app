@@ -53,6 +53,7 @@ def summary(runtime):
                 (area,source)).fetchone()
             if last:
                 info["observed_delay"] = int(last["received"]-(last["run"] or last["end"]))
+                info["received"] = last["received"]
         if source in ("arome","arpege"):
             axes = store.get("queue:"+source,{}).get("axes",{})
             info.update(deferred=sum(len(a.get("waiting",{})) for a in axes.values()),
@@ -86,4 +87,31 @@ def summary(runtime):
             info["status"] = "ancien" if now-t>tolerance[source] else "acquis"
         elif info.get("success"):
             info["status"] = "pas encore acquis"
+    return result
+
+
+_METRICS = ("attempt", "success", "retry", "present", "run", "valid", "received", "invalid",
+            "missing", "revisions", "debt", "calls", "hits", "limited")
+_STATES = {"initialisation", "désactivé", "aucune station en service", "sans prévision", "ancien",
+           "acquis", "pas encore acquis", "clé absente", "disque", "acquisition ou validation"}
+_HTTP_STATES = {f"HTTP {code}" for code in (400, 401, 403, 404, 429, 500, 502, 503, 504)}
+
+
+def instance_summary(runtime):
+    """Projection consultable. Ne publie ni les stations, ni les quotas partagés."""
+    data = summary(runtime)
+    sources = {}
+    for source, info in data["sources"].items():
+        sources[source] = {key: info[key] for key in _METRICS if type(info.get(key)) in (int, float)}
+        for key in ("status", "error"):
+            if info.get(key):
+                sources[source][key] = info[key] if info[key] in _STATES | _HTTP_STATES else "erreur"
+        sources[source]["running"] = info.get("running") is True
+    result = {"sources": sources, "error": "Collecte indisponible" if data.get("error") else None}
+    for key in ("purge", "backup", "restore"):
+        if type(data.get(key)) in (int, float):
+            result[key] = data[key]
+    if "storage" in data:
+        result["storage"] = {key: data["storage"][key] for key in
+                             ("native", "wal", "headroom", "free", "budget", "reserve")}
     return result

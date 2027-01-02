@@ -12,11 +12,23 @@ from .transport import Failure
 RADAR = "https://public-api.meteofrance.fr/public/DPRadar/v1/mosaiques/METROPOLE/observations/LAME_D_EAU"
 
 
+def radar_product(catalog):
+    links = catalog["links"]
+    if not isinstance(links, list):
+        raise ValueError("Catalogue radar invalide")
+    for link in links:
+        if link.get("validity_time") and parse_qs(urlsplit(link["href"]).query).get("maille") == ["500"]:
+            epoch(link["validity_time"])
+            return link
+    return None
+
+
 def radar_step(store, area, territory, traffic, interval, share=False):
     key = os.environ["RADAR_API_KEY"]
     catalog = json.loads(traffic.get("radar",RADAR,{},key=key,shared=60,maximum=200000))
-    link = next(item for item in catalog["links"] if item.get("validity_time") and
-                parse_qs(urlsplit(item["href"]).query).get("maille")==["500"])
+    link = radar_product(catalog)
+    if link is None:
+        raise Failure()
     advertised = epoch(link["validity_time"])
     marker = digest([area,advertised,link.get("update_time"),link.get("etag")])
     state = store.get("radar",{})
