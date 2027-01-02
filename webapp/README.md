@@ -147,7 +147,12 @@ une commande Localiser redondante. Maintenir le réseau à droite du bandeau ter
 Utiliser le même rythme vertical entre famille, fil d’Ariane, désignation et
 états lorsqu’ils sont présents. Garder les liens multilignes et leurs cibles
 tactiles. Sur ordinateur, placer la navigation entre interfaces avant Modifier
-et le menu ⋮. Le bandeau de la PWA centre l’icône de retour sur son titre.
+et le menu ⋮. Les commandes de consultation de Carte et Base partagent une
+hauteur commune et des boutons d’icône carrés. Sur Carte, ancrer la fermeture
+en haut à droite, au niveau de la famille. Le bandeau de la PWA centre l’icône
+de retour sur son titre. La suppression se déclenche depuis la zone
+destructive du formulaire d’édition de Carte ou de la PWA selon les droits.
+Depuis Base, « Voir sur Carte » donne accès à ce parcours.
 
 **Commandes de section.** Aligner verticalement le titre et les commandes,
 dans l’ordre Liste, Photographies, ajout. L’ajout de patrimoine occupe le même
@@ -156,9 +161,13 @@ en-tête lorsqu’il est replié. Les commandes qui descendent à la ligne reste
 ouverture. Sur le terrain, préserver les cibles de 44 px des commandes de
 création, de mode et de navigation du carrousel. Composer les renseignements
 d’un objet en bloc, avec un espacement croissant entre lignes internes,
-objets, familles et sections. Les liens textuels de contexte suivent
-l’interligne du bloc. Dans une galerie, aligner la filiation sur la ligne de
-base typographique et ancrer le trait sur la première ligne d’observation.
+objets, familles et sections. Appliquer le même rythme aux désordres,
+observations et prestations en portrait et paysage. Dans les rattachements et
+les relations, conserver le retrait des objets et un espace plus marqué entre
+familles. Les liens textuels de contexte suivent l’interligne du bloc,
+notamment le rattachement d’une prestation. Dans une galerie, aligner la
+filiation sur la ligne de base typographique et ancrer le trait sur la
+première ligne d’observation.
 
 **Deux zones stables.** La zone principale montre les caractéristiques, le
 repérage, l’encart cartographique lorsqu’il est pertinent, la synthèse disponible
