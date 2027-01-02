@@ -7,6 +7,23 @@ car le [paquet homonyme sur PyPI](https://pypi.org/project/gemapi/) emploie
 aussi le nom `gemapi`. Les ressources web sont incluses dans la wheel du
 backend. Le point d’entrée ASGI est `uvicorn gemapi_webapp.app:app`.
 
+## Analyse hydrométéorologique
+
+Depuis la légende de Carte, ouvrir **Hydrométéorologie** pour consulter
+l’archive locale en Web ou PWA connectée. Le [guide des services](../docs/GEMAPI-SERVICES.md#espace-danalyse-et-radar-dans-carte)
+décrit les scénarios, les cumuls, les méthodes au point et au bassin ainsi que
+les conditions d’export. Le fonctionnement sans collecte est prévu.
+
+Pour une recette hors réseau depuis la racine, utiliser l’environnement de
+développement avec PostGIS jetable, GDAL et Playwright Chromium. Garder les
+collecteurs désactivés et les clés absentes. Exécuter
+`python -m pytest webapp/tests/test_hydro_analysis.py`,
+`node webapp/tests/test_hydro_charts.js` et
+`python tests/model/qualify_base_browser.py gemapi-hydrometeo.spec.js`.
+Les données du navigateur sont des simulations locales au test. Définir
+`GEMAPI_HYDRO_PROOFS=1` pour enregistrer captures et exemples simulés dans
+le dossier ignoré `audits/GEMAPI-HYDROMETEO-05/`.
+
 ## Consultation de Carte et Base
 
 Les lectures métier utilisent la session PostgreSQL individuelle, une transaction

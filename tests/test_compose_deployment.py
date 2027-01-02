@@ -48,11 +48,12 @@ class ComposeDeploymentTests(unittest.TestCase):
 
     def test_private_configuration_and_durable_volumes(self):
         for name in ("DATABASE_URL", "MISTRAL_API_KEY", "INFOCLIMAT_API_KEY",
-                     "AROME_API_KEY", "ARPEGE_API_KEY", "LEGIFRANCE_CLIENT_SECRET"):
+                     "AROME_API_KEY", "ARPEGE_API_KEY", "RADAR_API_KEY", "LEGIFRANCE_CLIENT_SECRET"):
             self.assertIn(f"{name}: ${{{name}:-}}", self.app)
             self.assertNotIn(name, self.basemap + self.caddy)
         self.assertNotIn("env_file:", COMPOSE)
         self.assertNotIn("COUCHDB", COMPOSE)
         self.assertIn("media:/var/lib/gemapi/media", self.app)
         self.assertIn("environment-cache:/var/cache/gemapi/environment", self.app)
+        self.assertIn("hydrometeo:/var/lib/gemapi/hydrometeo", self.app)
         self.assertIn("basemap-cache:/var/cache/gemapi/basemaps", self.basemap)

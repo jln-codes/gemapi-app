@@ -18,9 +18,10 @@ DAY = timedelta(days=1)
 
 
 class ProviderError(Exception):
-    def __init__(self, code, retry=0):
+    def __init__(self, code, retry=0, status=0):
         super().__init__(code)
         self.code, self.retry = code, retry
+        self.status = status or (403 if code=="authentification" else 0)
 
 
 def encoded(value):
@@ -48,9 +49,9 @@ def request(path):
         conn.request("GET", path, headers={"Accept": "application/json"})
         response = conn.getresponse()
         if response.status in (401, 403):
-            raise ProviderError("authentification")
+            raise ProviderError("authentification", retry_delay(response.getheader("Retry-After")), response.status)
         if response.status != 200:
-            raise ProviderError("indisponible", retry_delay(response.getheader("Retry-After")))
+            raise ProviderError("indisponible", retry_delay(response.getheader("Retry-After")), response.status)
         raw = response.read(64 * 1024 * 1024 + 1)
         if b"could not authenticate" in raw[:512].lower():
             raise ProviderError("authentification")

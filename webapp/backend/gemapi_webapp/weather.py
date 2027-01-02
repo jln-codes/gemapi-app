@@ -242,7 +242,7 @@ def parse_coverage_id(coverage_id: str) -> Coverage | None:
     )
 
 
-def parse_capabilities(payload: bytes) -> list[Coverage]:
+def parse_capabilities(payload: bytes, *, periods=(PERIOD,)) -> list[Coverage]:
     try:
         root = ElementTree.fromstring(payload)
     except ElementTree.ParseError as exc:
@@ -254,7 +254,7 @@ def parse_capabilities(payload: bytes) -> list[Coverage]:
         if _local_name(element.tag) != "CoverageId" or not element.text:
             continue
         parsed = parse_coverage_id(element.text.strip())
-        if parsed and parsed.period == PERIOD:
+        if parsed and parsed.period in periods:
             coverages.append(parsed)
     if not coverages:
         raise WeatherDataUnavailableError("Produit Météo-France P1D indisponible.")
@@ -312,13 +312,17 @@ def select_latest_complete_daily_session(
     )
 
 
-def parse_description(payload: bytes, run: datetime) -> CoverageDescription:
+def parse_description(payload: bytes, run: datetime, *, require_amount=False) -> CoverageDescription:
     try:
         root = ElementTree.fromstring(payload)
     except ElementTree.ParseError as exc:
         raise WeatherServiceUnavailableError(
             "Réponse DescribeCoverage Météo-France invalide."
         ) from exc
+    if require_amount:
+        units = {node.attrib.get("code") for node in root.iter() if _local_name(node.tag)=="uom"}
+        if units!={"kg m-2"}:
+            raise WeatherDataUnavailableError("Unité de cumul WCS non qualifiée.")
     coverage_id = _first_text(root, "CoverageId")
     if not coverage_id:
         raise WeatherDataUnavailableError("DescribeCoverage sans CoverageId.")

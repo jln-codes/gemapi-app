@@ -197,6 +197,10 @@ def main():
                     VALUES('SE témoin fonds','2024-01-01',ST_Multi(ST_MakeEnvelope(800350,6500350,800450,6500450,2154)))""")
                 lon,lat=Fixture.admin.execute("SELECT ST_X(g),ST_Y(g) FROM (SELECT ST_Transform(ST_SetSRID(ST_Point(800400,6500400),2154),4326) g) q").fetchone()
                 env.update(GEMAPI_TEST_FONDS_POSITION=f"{lat},{lon}")
+            if any(name.endswith("gemapi-acquisitions.spec.js") for name in sys.argv[1:]):
+                env.update(HYDROMETEO_ROOT=str(Path(folder)/"archive"), HYDROMETEO_SOURCES="",
+                           AUTH_DEMO_LOGIN="lecteur", GEMAPI_LIDAR_OPERATORS='["gestion"]',
+                           GEMAPI_LIDAR_CONTROLLERS='["gestion"]')
             diagnostic_fixture = any(name.endswith("gemapi-diagnostic.spec.js") for name in sys.argv[1:])
             if diagnostic_fixture:
                 # Only the diagnostic witness changes the extent scenario.

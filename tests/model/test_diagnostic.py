@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from test_map_consultation import DisposableDemo, ROOT
+from test_map_consultation import DisposableDemo, ROOT, SCHEMA
 from gemapi.compatibility import MODEL_SIGNATURE, MODEL_STRUCTURE
 
 
@@ -24,6 +24,7 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
         cls.token = 'qualification-lidar-interne-' + str(uuid4())
         port = cls.start_renderer()
         cls.enterClassContext(patch.dict(os.environ, {'BASEMAP_RASTER_URL':f'http://127.0.0.1:{port}',
+            'BASEMAP_ADMIN_URL':f'http://127.0.0.1:{port}',
             'BASEMAP_ADMIN_TOKEN':cls.token,'LIDAR_INTERNAL_TOKEN':cls.token,'ENVIRONMENT_CACHE_ROOT':str(Path(tmp.name)/'environment'),
             'GEMAPI_DIAGNOSTIC_READERS':'["lecture","patrimoine"]','GEMAPI_LIDAR_OPERATORS':'["patrimoine"]',
             'GEMAPI_LIDAR_CONTROLLERS':'["patrimoine"]'}))
@@ -53,7 +54,7 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
     def test_diagnostic_and_native_preload(self):
         from gemapi_webapp import diagnostic_external
         with self.login('prestation') as denied:
-            self.assertEqual(denied.get('/api/diagnostic/capabilities').json(),dict(read=False,preload=False,control=False,limited=False))
+            self.assertEqual(denied.get('/api/diagnostic/capabilities').json(),dict(read=False,preload=False,control=False))
             for path in ('','/lidar/coverage','/lidar/task'):
                 self.assertEqual(denied.get('/api/diagnostic'+path).status_code,403)
             self.assertEqual(denied.post('/api/diagnostic/lidar/estimate',json={}).status_code,403)
@@ -65,13 +66,12 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             self.assertEqual(info['application']['postgresql_version'].split('.')[0], '16')
             self.assertTrue(info['application']['postgis_version'])
             self.assertGreaterEqual(info['application']['uptime_seconds'], 0)
-            counts={row['family']:row for row in info['application']['families']}
-            for name in ('digues', 'prestations', 'photos'):
-                self.assertEqual(counts[name]['count'], self.admin.execute(f'SELECT count(*) FROM {name}').fetchone()[0])
-                self.assertGreater(counts[name]['table_bytes'],0)
-                self.assertGreater(counts[name]['index_bytes'],0)
-            self.assertEqual(counts['desordres']['active']+counts['desordres']['archived'],counts['desordres']['count'])
+            self.assertNotIn('families', info['application'])
             storage=info['storage']
+            tables, indexes = self.admin.execute("""SELECT sum(pg_table_size(c.oid)), sum(pg_indexes_size(c.oid))
+                FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname=%s AND c.relkind IN ('r','m','p')""",(SCHEMA,)).fetchone()
+            self.assertEqual((storage['tables']['bytes'],storage['indexes']['bytes']),(tables,indexes))
             self.assertEqual(storage['total']['bytes'],sum(part['bytes'] for key,part in storage.items()
                 if key!='total' and part['status']=='measured'))
             self.assertEqual(res.headers['Cache-Control'],'private, no-store')
@@ -88,7 +88,7 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
                 cached=reader.post('/api/diagnostic/services',json={})
                 self.assertEqual(cached.status_code,200)
                 self.assertEqual(cached.json()['ign']['last_success_at'],'2027-01-01T10:00:00Z')
-                self.assertEqual(probe.call_count,10)
+                self.assertEqual(probe.call_count,len(diagnostic_external.PROVIDERS))
             self.assertEqual(self.count(),0)
         # Montage complet : diagnostic non acquis, puis scénario borné de recouvrement.
         with self.login('patrimoine') as client:
@@ -188,7 +188,9 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
         before_restart=self.count()
         self.renderer.terminate();self.renderer.wait(timeout=15)
         port=self.start_renderer()
-        with patch.dict(os.environ,{'BASEMAP_RASTER_URL':f'http://127.0.0.1:{port}'}), self.login('patrimoine') as client:
+        # Le nouveau moteur reste le propriétaire du cache jusqu’à la fin de la suite.
+        os.environ.update(BASEMAP_RASTER_URL=f'http://127.0.0.1:{port}',BASEMAP_ADMIN_URL=f'http://127.0.0.1:{port}')
+        with self.login('patrimoine') as client:
             job=client.get('/api/diagnostic/lidar/task').json();self.assertEqual(job['state'],'paused',job)
             resumed=client.post('/api/diagnostic/lidar/estimate',json={}).json()
             self.assertEqual(self.count(),before_restart)
@@ -202,27 +204,139 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             self.assertEqual(last['roots']['SE']['admissible'],0)
             self.assertGreaterEqual(last['valid_cached'],1)
 
-    def test_public_diagnostic_is_limited_even_when_explicitly_listed_as_operator(self):
+    def test_acquisitions_instance(self):
+        url = '/api/diagnostic/acquisitions'
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {
+            'HYDROMETEO_ROOT':root, 'AUTH_DEMO_LOGIN':'lecture',
+            'GEMAPI_LIDAR_OPERATORS':'["lecture","patrimoine","prestation"]',
+            'GEMAPI_LIDAR_CONTROLLERS':'["lecture","patrimoine"]',
+            'RADAR_API_KEY':'private-sentinel'
+        }), patch('gemapi_webapp.hydrometeo.runtime.Runtime.execute') as collect:
+            with self.login('patrimoine') as admin:
+                data = admin.get(url).json()
+                self.assertTrue(data['editable'])
+                self.assertEqual(data['enabled'], [])
+                self.assertEqual(data['seconds'], dict(arome=3600, arpege=3600, radar=120,
+                    infoclimat=3600, hubeau=900, vigicrues=900))
+                body = dict(revision=data['revision'], hubeau=300, vigicrues=1800)
+                self.assertEqual(admin.post(url,json=body,headers={'X-Gemapi-CSRF':'0'}).status_code,403)
+                for change in (dict(radar=300), dict(hubeau=True), dict(hubeau='300'),
+                               dict(vigicrues=0), dict(vigicrues=300.0), dict(hubeau=600)):
+                    self.assertEqual(admin.post(url,json=body|change).status_code,422)
+                self.assertEqual(admin.post(url,json=body).status_code,200)
+                self.assertEqual(admin.post(url,json=body).status_code,409)
+            for login in ('lecture','prestation'):
+                with self.login(login) as reader:
+                    response = reader.get(url)
+                    self.assertNotIn('private-sentinel',response.text)
+                    self.assertEqual(response.headers['Cache-Control'],'private, no-store')
+                    data = response.json()
+                    self.assertFalse(data['editable'])
+                    self.assertEqual(data['seconds']['hubeau'],300)
+                    self.assertEqual(data['seconds']['vigicrues'],1800)
+                    self.assertEqual(reader.post(url,json=body|dict(revision=data['revision'])).status_code,403)
+            collect.assert_not_called()
+
+    def test_public_diagnostic_and_explicit_exclusion_from_management(self):
         from gemapi_webapp import diagnostic_external
         environment = {'AUTH_DEMO_LOGIN':'lecture', 'GEMAPI_DIAGNOSTIC_READERS':'[]',
                        'GEMAPI_LIDAR_OPERATORS':'["lecture"]', 'GEMAPI_LIDAR_CONTROLLERS':'["lecture"]',
                        'MISTRAL_API_KEY':'private-sentinel'}
         with patch.dict(os.environ,environment), self.login('lecture') as demo:
             self.assertEqual(demo.get('/api/diagnostic/capabilities').json(),
-                             dict(read=True,preload=False,control=False,limited=True))
-            with patch.object(diagnostic_external,'probe',side_effect=AssertionError('Public probes disabled')):
+                             dict(read=True,preload=False,control=False))
+            with patch.object(diagnostic_external,'probe') as probe:
                 response=demo.get('/api/diagnostic')
                 self.assertEqual(response.status_code,200,response.text)
-                self.assertEqual(demo.post('/api/diagnostic/services',json={}).status_code,403)
+                probe.assert_not_called()
+            with patch.object(diagnostic_external,'probe',side_effect=lambda name:
+                              {'status':'auth_refused' if name=='mistral' else 'ok',
+                               'checked_at':'2027-01-01T10:00:00Z'}) as probe:
+                self.assertEqual(demo.post('/api/diagnostic/services',json={},
+                                           headers={'X-Gemapi-CSRF':'0'}).status_code,403)
+                result=demo.post('/api/diagnostic/services',json={})
+                self.assertEqual(result.status_code,200,result.text)
+                self.assertEqual(result.json()['mistral']['status'],'auth_refused')
+                self.assertEqual(set(result.json()),set(diagnostic_external.PROVIDERS))
+                self.assertEqual(probe.call_count,len(diagnostic_external.PROVIDERS))
+                self.assertNotIn('private-sentinel',result.text)
             self.assertNotIn('private-sentinel',response.text)
             self.assertNotIn(str(self.cache),response.text)
             self.assertNotIn('MISTRAL_API_KEY',response.text)
-            self.assertNotIn('mistral', response.json()['services'])
-            self.assertNotIn('postgresql_version', response.json()['application'])
-            self.assertNotIn('table_bytes', response.json()['application']['families'][0])
-            self.assertTrue(response.json()['limited'])
-            for path in ('/lidar/coverage','/lidar/task'):
-                self.assertEqual(demo.get('/api/diagnostic'+path).status_code,403)
+            data=response.json()
+            self.assertEqual(data['services']['mistral']['status'],'not_verified')
+            self.assertEqual(data['application']['model'],911)
+            self.assertTrue(data['application']['compatible'])
+            self.assertEqual(data['application']['srid'],2154)
+            for key in ('version','build_id','uptime_seconds','sql_ms','postgresql_version','postgis_version'):
+                self.assertIsNotNone(data['application'][key])
+            self.assertNotIn('families',data['application'])
+            for key in ('tables','indexes','media','cartography','lidar'):
+                self.assertEqual(data['storage'][key]['status'],'measured',(key,data['storage'],data['infrastructure']))
+            self.assertEqual(data['infrastructure']['renderer']['status'],'ok')
+            self.assertGreater(data['infrastructure']['cache_capacity']['available_bytes'],0)
+            before=self.count()
+            coverage=demo.get('/api/diagnostic/lidar/coverage')
+            self.assertEqual(coverage.status_code,200,coverage.text)
+            self.assertNotIn('estimation',coverage.json())
+            self.assertEqual(coverage.json(),demo.get('/api/diagnostic/lidar/coverage').json())
+            self.assertEqual(self.count(),before)
+            self.assertEqual(demo.get('/api/diagnostic/lidar/task').status_code,403)
             for path,body in (('/lidar/estimate',{}),('/lidar/start',{}),
                               ('/lidar/stop',{}),('/lidar/policy',{'buffer_m':0})):
                 self.assertEqual(demo.post('/api/diagnostic'+path,json=body).status_code,403)
+
+    def test_collection_opt_in_reads_without_click_acquisitions(self):
+        from gemapi_webapp.hydrometeo.runtime import Runtime
+        from gemapi_webapp.rain_schedule import service_territory
+        from gemapi_webapp.environment_routes import provider_territory
+        from gemapi_webapp.hydrometeo.archive import scope
+        from gemapi_webapp.hydrometeo.grids import grid, store_field
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            'AUTH_DEMO_LOGIN':'lecture', 'AUTH_DEMO_PASSWORD':self.password,
+            'HYDROMETEO_ROOT':tmp, 'HYDROMETEO_SOURCES':'arome,arpege,radar',
+            'HYDROMETEO_RESERVE_MB':'100', 'AROME_API_KEY':'', 'ARPEGE_API_KEY':'',
+            'RADAR_API_KEY':'',
+        }), patch('gemapi_webapp.hydrometeo.transport.requests.Session.get',
+                  side_effect=AssertionError('Connexion interdite')) as network:
+            runtime = Runtime()
+            territory = service_territory(provider_territory)
+            runtime.tick(lambda:territory)
+            store = runtime.store
+            area = scope(territory)
+            run = int(time.time())//3600*3600
+            with store.connection(True) as db:
+                for h in (24,48,72,96):
+                    end = run+h*3600
+                    mask = np.array([[True]])
+                    values = np.array([[float(h)]],'<f8')
+                    field = (dict(grid=grid('EPSG:4326',4.7,45.7,.1,(1,1)),unit='mm',start=end-86400),
+                             values.tobytes()+mask.tobytes(),mask)
+                    store_field(store,db,area,'arpege','P1D',end,field,run=run)
+            for login in ('lecture','patrimoine'):
+                with self.login(login) as client:
+                    url='/api/meteo/precipitations'
+                    for _ in range(50):
+                        forecast=client.get(url+'/echances')
+                        if forecast.status_code != 503 or forecast.json()['detail']['code'] != 'initialisation':
+                            break
+                        time.sleep(.1)
+                    self.assertEqual(forecast.status_code,200,forecast.text)
+                    self.assertEqual(len(forecast.json()['forecast_steps']),4)
+                    self.assertEqual(client.get(url).json()['cells'][0]['value_mm'],24)
+                    catalog = client.get('/api/hydrometeo/catalogue').json()
+                    self.assertEqual(catalog['area'], area)
+                    params = dict(area=area, source='arpege', start=run, end=run+86400,
+                                  hours=24, at=catalog['at'], run=run, support='basin')
+                    series = '/api/hydrometeo/serie'
+                    if catalog['basin']:
+                        self.assertEqual(client.get(series,params=params).json()['totals'][0]['origin'],'P1D')
+                    self.assertEqual(client.get(series,params=dict(params,area='autre')).status_code,422)
+                    self.assertNotIn('png',client.get('/api/hydrometeo/radar').json())
+                    diagnostic=client.get('/api/diagnostic').json()
+                    self.assertNotIn(tmp,json.dumps(diagnostic))
+                    self.assertEqual(diagnostic['hydrometeo']['sources']['arpege']['present'],4)
+                    self.assertEqual(diagnostic['storage']['hydrometeo']['status'],'measured')
+                    self.assertGreater(diagnostic['storage']['hydrometeo']['bytes'],0)
+            network.assert_not_called()

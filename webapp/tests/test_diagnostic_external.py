@@ -35,6 +35,30 @@ class Response:
     def __exit__(self, *_): self.closed = True
 
 
+class SharedDiagnosticTest(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_refreshes_share_a_batch_and_reuse_collection(self):
+        from gemapi_webapp.diagnostic_routes import Probes
+        now = time.time()
+        with patch.dict(os.environ, {'RADAR_API_KEY':'private-sentinel'}):
+            self.assertEqual(ext.collection_results({'sources':{'radar':{'success':now}}}),{})
+            evidence = ext.collection_results({'sources':{'radar':{'received':now, 'present':1}}})
+            refused = ext.collection_results({'sources':{'radar':{'error':'HTTP 403', 'attempt':now,
+                      'retry':now+300, 'received':now-300}}})['radar']
+        self.assertEqual(evidence['radar']['access'],'collected')
+        self.assertEqual(refused['last_failure']['status'],'access_denied')
+        self.assertLess(refused['last_success_at'],refused['checked_at'])
+        probes = Probes()
+        checked = datetime.now(timezone.utc).isoformat()
+        with patch.object(ext,'probe',return_value={'status':'ok','checked_at':checked}) as probe:
+            results = await asyncio.gather(*(probes.run(evidence) for _ in range(10)))
+            self.assertTrue(all(result == results[0] for result in results))
+            self.assertEqual(results[0]['radar']['access'],'collected')
+            self.assertEqual({call.args[0] for call in probe.call_args_list},set(ext.PROVIDERS)-{'radar'})
+            self.assertEqual(probe.call_count,len(ext.PROVIDERS)-1)
+            await probes.run({})
+            self.assertEqual(probe.call_count,len(ext.PROVIDERS)-1)
+
+
 class ActiveMetadataTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {'AROME_API_KEY': 'private-sentinel-arome', 'ARPEGE_API_KEY': 'private-sentinel-arpege'}))
@@ -80,7 +104,7 @@ class ActiveMetadataTest(unittest.TestCase):
         self.session.get.assert_not_called()
 
     def test_unconfigured_keyed_providers_do_not_connect(self):
-        for name, envkey in [('infoclimat', 'INFOCLIMAT_API_KEY'), ('mistral', 'MISTRAL_API_KEY')]:
+        for name, envkey in [('infoclimat', 'INFOCLIMAT_API_KEY'), ('mistral', 'MISTRAL_API_KEY'), ('radar', 'RADAR_API_KEY')]:
             with patch.dict(os.environ, {envkey: ''}):
                 result = ext.probe(name)
                 self.assertEqual(result['status'], 'not_configured')
@@ -126,8 +150,40 @@ class ActiveMetadataTest(unittest.TestCase):
             response.status=400
             response.read1.side_effect=BytesIO(b'IP address outside whitelist: private-sentinel').read1
             refused=ext.probe('infoclimat')
-            self.assertEqual(refused['status'],'access_denied')
+            self.assertEqual(refused['status'],'restricted')
             self.assertNotIn('private-sentinel',json.dumps(refused))
+
+    def test_radar_checks_only_the_authenticated_product_catalogue(self):
+        from gemapi_webapp.hydrometeo.observations import RADAR
+        with patch.dict(os.environ, {'RADAR_API_KEY':'private-sentinel-radar'}):
+            self.response(json.dumps({'links':[{'href':RADAR+'/produit?maille=500',
+                                                  'validity_time':'2027-01-02T00:00:00Z'}]}).encode())
+            result = ext.probe('radar')
+            self.assertEqual(result['access'],'product_metadata')
+            self.assertNotIn('private-sentinel',json.dumps(result))
+            self.assertEqual(self.session.get.call_args.args[0],RADAR)
+            self.assertEqual(self.options['headers']['apikey'],'private-sentinel-radar')
+            self.response(b'{"links":[]}')
+            self.assertEqual(ext.probe('radar')['status'],'unavailable')
+
+    def test_legifrance_separates_oauth_from_subscription(self):
+        from gemapi_webapp.external_sources import piste
+        token = 'private-sentinel-token'
+        with patch.dict(os.environ, {'LEGIFRANCE_CLIENT_ID':'private-sentinel-id',
+                                    'LEGIFRANCE_CLIENT_SECRET':'private-sentinel-secret',
+                                    'LEGIFRANCE_ENV':'sandbox'}), (
+                patch.object(piste,'PisteTransport')) as transport:
+            client = transport.return_value
+            client.request_token.return_value = {'access_token':token,'expires_in':600}
+            client.request_api.return_value = {'article':{'id':'LEGIARTI000006419280','text':'public'}}
+            result = ext.probe('legifrance')
+            self.assertEqual(result['access'],'authenticated')
+            self.assertNotIn('private-sentinel',json.dumps(result))
+            self.assertEqual(client.request_api.call_args.args[1],'/consult/getArticle')
+            client.request_api.side_effect = piste.PisteAuthenticationError(token)
+            self.assertEqual(ext.probe('legifrance')['status'],'access_denied')
+            client.request_token.side_effect = piste.PisteAuthenticationError(token)
+            self.assertEqual(ext.probe('legifrance')['status'],'auth_refused')
 
     def test_http_success_is_not_functional_success(self):
         for name, body in [('arome', b'<html>ok</html>'), ('arpege', WCS.replace(b'>WCS<', b'>WRONG<')),
@@ -144,14 +200,16 @@ class ActiveMetadataTest(unittest.TestCase):
             self.response(b'private-sentinel-body', status=status, headers={'Location': 'https://evil.invalid/?secret=private-sentinel'})
             with self.assertNoLogs('gemapi_webapp', level='WARNING'):
                 value = ext.probe('arome')
-            self.assertEqual(value['status'], ext.HTTP_FAILURES.get(status,'error')); self.assertNotIn('private-sentinel', json.dumps(value))
+                self.assertEqual(value['status'], ext.HTTP_FAILURES.get(status,'unavailable' if status==503 else 'error')); self.assertNotIn('private-sentinel', json.dumps(value))
             self.assertEqual(value['code'], 'redirect' if status < 400 else ext.HTTP_FAILURES.get(status,'http_status'))
             self.assertEqual(value['http_status'], status)
             self.session.get.assert_called_once()
-        for error in [requests.Timeout('private-sentinel'), requests.ConnectionError('private-sentinel'), requests.exceptions.SSLError('private-sentinel')]:
+        for error, expected in [(requests.Timeout('private-sentinel'),'timeout'),
+                                (requests.ConnectionError('private-sentinel'),'unavailable'),
+                                (requests.exceptions.SSLError('private-sentinel'),'error')]:
             self.session.get.side_effect = error
             value = ext.probe('arome')
-            self.assertEqual(value['status'], 'timeout' if isinstance(error, requests.Timeout) else 'error')
+            self.assertEqual(value['status'], expected)
             self.assertNotIn('private-sentinel', json.dumps(value))
 
     def test_response_size_encoding_and_absolute_deadline_are_bounded(self):
