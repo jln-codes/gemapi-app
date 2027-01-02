@@ -106,13 +106,20 @@ n’autorise aucune refonte graphique implicite.
   thèmes clair et sombre. Préserver la structure, la composition, la
   typographie, les espacements, la hiérarchie visuelle, les en-têtes et
   commandes, les sections, listes, filiations et rattachements, les galeries
-  photographiques et les comportements responsive et tactiles.
-  Tout chantier sur les formulaires de création ou d’édition, notamment
-  GEMAPI-UI-FORMULAIRES-01, ou sur les composants mutualisés doit vérifier
-  l’absence de régression graphique et fonctionnelle en consultation par des
-  contrôles ciblés sur cette référence. Privilégier des styles circonscrits
-  aux modes création et édition. Toute évolution volontaire de la présentation
-  des consultations exige un chantier explicitement autorisé.
+  photographiques, les mini-cartes, les contenus et les comportements
+  responsive et tactiles. Préserver le CSS et la structure propres à la
+  consultation synthétique. Ne jamais la remplacer par un formulaire désactivé.
+  Circonscrire les styles des formulaires à la création et à l’édition.
+  La mutualisation reste possible sous réserve de préserver le rendu et le
+  fonctionnement des consultations. Interdire toute altération indirecte par
+  les styles globaux, sélecteurs partagés, composants, scripts ou dépendances.
+  Pour tout changement susceptible d’affecter la consultation, identifier et
+  figer la référence avant intervention, puis comparer avant et après sur les
+  mêmes témoins, états, dimensions et thèmes avec captures comparables et
+  contrôles fonctionnels ciblés. Examiner chaque écart et corriger toute
+  régression avant livraison. Ne jamais renouveler silencieusement les
+  références. Toute évolution volontaire du rendu de consultation exige un
+  chantier dédié explicitement autorisé.
 
 - **Mutualisation graphique permanente, tous chantiers.** Privilégier une
   source HTML/JS et CSS commune à l’application et au comparateur. Réutiliser
