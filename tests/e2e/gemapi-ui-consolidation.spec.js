@@ -63,7 +63,7 @@ async function open(page) {
   await expect(page.locator('#lidar-management-dialog:not([open])')).toBeHidden();
 }
 async function record(page,family,identifier) {
-  await page.goto(`/carte?entity=${family}&id=${identifier}`);
+  await page.goto(`/carte?entity=${family}&id=${identifier}`,{waitUntil:"domcontentloaded"});
   const sheet = page.locator(readId);
   await expect(sheet.getByRole('button',{name:'Modifier',exact:true})).toBeVisible({timeout:30000});
   return sheet;
@@ -87,6 +87,53 @@ async function resizeContract(page) {
     }
   }
 }
+
+test("Suppression accessible depuis l’édition des familles habilitées", async ({page,context,baseURL}) => {
+  const allFamilies=process.env.GEMAPI_DELETE_FAMILY_CHECK==="1";
+  test.setTimeout(allFamilies?600000:240000);
+  await servePublicBasemaps(page,context,baseURL);
+  await open(page);
+  const representatives=["digues","desordres","observations","prestations","photos"];
+  const witnesses=await page.evaluate(async families => {
+    const result=[];
+    for (const [family,rights] of GemapiEditing.capabilities) {
+      if (!rights.edition || !rights.suppression || families && !families.includes(family)) continue;
+      const {items}=await GemapiEditing.send(`/api/consultation/recherche?famille=${family}&limite=1`);
+      if (!items.length) throw Error("Témoin de suppression absent pour "+family);
+      result.push([family,items[0].id]);
+    }
+    return result;
+  },allFamilies?null:representatives);
+  expect(witnesses.map(([family])=>family)).toEqual(expect.arrayContaining(representatives));
+
+  async function check(family,id,confirmCancellation=false) {
+    const sheet=await record(page,family,id);
+    await expect(sheet).toHaveAttribute("aria-busy","false",{timeout:35000});
+    await expect(zone(sheet,"operations").getByRole("button",{name:/^Supprimer/,includeHidden:true})).toHaveCount(0);
+    await sheet.getByRole("button",{name:"Modifier",exact:true}).click();
+    const form=page.locator(editId);
+    const remove=zone(form,"destructive").getByRole("button",{name:"Supprimer la fiche",exact:true});
+    await expect(remove).toBeVisible();
+    if (confirmCancellation) {
+      const dialog=page.waitForEvent("dialog");
+      await Promise.all([remove.click(),dialog.then(async confirmation=>{
+        expect(confirmation.message()).toContain("Supprimer définitivement");
+        await confirmation.dismiss();
+      })]);
+      await expect(remove).toBeVisible();
+    }
+  }
+
+  for (const [family,id] of witnesses) await test.step("Carte · "+family,()=>check(family,id));
+  await page.addInitScript(() => {
+    const native=window.matchMedia.bind(window);
+    window.matchMedia=query=>query==="(display-mode: standalone)"
+      ? {matches:true,addEventListener(){},removeEventListener(){}} : native(query);
+  });
+  await page.setViewportSize({width:390,height:844});
+  for (const [family,id] of witnesses.filter(([family])=>["desordres","observations","prestations"].includes(family)))
+    await test.step("PWA · "+family,()=>check(family,id,family==="prestations"));
+});
 
 test('Comparatif du même patrimoine et des commandes géométriques sur Carte et PWA', async ({page,context,baseURL},info) => {
   test.setTimeout(240000);

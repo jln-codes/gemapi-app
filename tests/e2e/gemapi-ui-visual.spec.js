@@ -452,7 +452,7 @@ for (const [host,width,height] of [["base",1440,1000],["carte",1440,1000],["port
     await expect(rows).toHaveCount(5);
     const list=section.getByRole("button",{name:"Liste",exact:true});
     const photos=section.getByRole("button",{name:/^Photographies · [1-9]\d*$/});
-    await expect(list).toHaveAttribute("aria-pressed","true");
+    await expect(list).toHaveAttribute("aria-pressed","true",{timeout:25000});
     await section.locator(".read-list-remainder > summary").click();
     await expect(rows).toHaveCount(witness.attendus.directs.observations);
     for (const theme of ["light","dark"]) {
@@ -519,8 +519,38 @@ test("Finitions desktop · rythme des en-têtes et ordre des commandes", async (
     });
     expect(gaps.length).toBeGreaterThanOrEqual(1);
     for (const gap of gaps) expect(gap).toBeCloseTo(4);
+    await expect(sheet.locator(".graphic-menu").getByRole("button",{name:/^Supprimer/,includeHidden:true})).toHaveCount(0);
     await layout(sheet);
     await sheet.locator(".graphic-heading").screenshot({path:info.outputPath(host+"-observation.png")});
+  }
+
+  const digue=await record(page,"base","digues","0b603afc-4782-5b91-a191-1e679fcce037");
+  await expect(digue.locator(".graphic-more")).toBeVisible();
+  const sizes=await Promise.all(["#data-entity-detail-map","#data-entity-detail-edit",
+    ".graphic-more","#base-detail-close"].map(selector=>digue.locator(selector).boundingBox()));
+  const [map,edit,more,close]=sizes;
+  for (const button of [edit,more,close]) expect(button.height).toBeCloseTo(map.height);
+  for (const icon of [more,close]) expect(icon.width).toBeCloseTo(icon.height);
+
+  const longJob=require("../../scripts/form-snapshots/comparator.config.cjs").witnesses.prestations;
+  for (const [family,recordId,withBadges] of [
+    ["desordres","c3dcff2d-fd33-5cac-9f92-07656d9e9b7e",true],
+    ["observations",id,false],
+    ["prestations",longJob,true],
+  ]) {
+    const sheet=await record(page,"carte",family,recordId);
+    await expect(sheet).toHaveAttribute("aria-busy","false",{timeout:35000});
+    const header=sheet.locator(".entity-form__header");
+    await expect(header.locator(".graphic-states")).toBeVisible({visible:withBadges});
+    for (const width of [1320,940]) {
+      await page.setViewportSize({width,height:850});
+      const [kind,button,edge]=await Promise.all([header.locator(".entity-form__kind"),
+        header.getByRole("button",{name:"Fermer",exact:true}),header].map(locator=>locator.boundingBox()));
+      expect(button.y).toBeCloseTo(kind.y);
+      expect(button.x+button.width).toBeCloseTo(edge.x+edge.width);
+      expect(button.width).toBeCloseTo(button.height);
+      expect(button.height).toBeCloseTo(close.height);
+    }
   }
 });
 
@@ -529,7 +559,7 @@ test("Finitions PWA · ajout aligné, retour tactile et filiation",async({page,c
   await setup({page,context,baseURL},true);
   const {witnesses}=require("../../scripts/form-snapshots/comparator.config.cjs");
   const system=await record(page,"carte","systemes","162c4869-a992-4ae2-8d95-32388a74076d");
-  await expect(system).toHaveAttribute("aria-busy","false");
+  await expect(system).toHaveAttribute("aria-busy","false",{timeout:35000});
   const header=system.locator("[data-section=enfants] > header");
   const add=header.getByRole("button",{name:/Digue/});
   await expect(add).toBeVisible();
@@ -559,6 +589,22 @@ test("Finitions PWA · ajout aligné, retour tactile et filiation",async({page,c
   expect(spacing.before).toBeLessThan(spacing.outside);
   expect(spacing.sameLine).toBeLessThan(4);
 
+  const digueArchive=await record(page,"carte","digues","0b603afc-4782-5b91-a191-1e679fcce037");
+  const archived=digueArchive.locator("[data-section=desordres] .read-links > [data-identity]");
+  await expect(archived).toHaveCount(5,{timeout:25000});
+  for (const size of [{width:390,height:844},{width:844,height:390}]) {
+    await page.setViewportSize(size);
+    const rows=await archived.evaluateAll(entries=>entries.map(entry=>{
+      const box=entry.getBoundingClientRect();
+      return {top:box.top,bottom:box.bottom,target:entry.querySelector(".followup-link").getBoundingClientRect().height};
+    }));
+    for (const [index,row] of rows.entries()) {
+      expect(row.target).toBeGreaterThanOrEqual(44);
+      if (index>0) expect(row.top-rows[index-1].bottom).toBeGreaterThanOrEqual(8);
+    }
+  }
+
+  await page.setViewportSize({width:390,height:844});
   const digue=await page.evaluate(async()=>{
     const {items}=await GemapiEditing.send("/api/consultation/recherche?famille=digues&q=Digue%20des%20Pr%C3%A9s");
     return items.find(item=>item.libelle==="Digue des Prés — section aval").id;
