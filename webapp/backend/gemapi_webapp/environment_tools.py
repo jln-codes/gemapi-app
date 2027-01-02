@@ -363,6 +363,7 @@ def _forecast_series(
                 "station_code": forecast.get("station_code"),
                 "unit": forecast.get("unit"),
                 "produced_at": forecast.get("produced_at"),
+                "comment": forecast.get("comment"),
                 "points": points[:limit],
                 "data_available": bool(points),
                 "truncated": truncated,

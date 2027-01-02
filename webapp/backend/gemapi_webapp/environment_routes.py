@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 import psycopg
 
 from typing import Literal
+from .hydrometeo import views
 from . import weather, hydrometric_stations as hydro
 from .vigicrues import VigicruesError
 from .environment_tools import EnvironmentToolError
@@ -58,10 +59,21 @@ def territorial_service(auth, request, operation):
 def register_environment_routes(app, auth):
     cache = RainCache()
     register_schedule(app, cache, provider_territory)
+    runtime = app.state.hydrometeo
+
+    def rivers(territory,source):
+        if source not in runtime.sources:
+            return {}
+        if not runtime.store:
+            raise unavailable("initialisation","Données pas encore acquises.")
+        return {"local":views.LocalRivers(runtime.store,territory)}
 
     @app.get(RAIN)
     def carte_pluviometres(request: Request):
-        return JSONResponse(territorial_service(auth, request, cache.read), headers=PRIVATE)
+        read = cache.read
+        if "infoclimat" in runtime.sources:
+            read = lambda territory: cache.read(territory,acquire=False)
+        return JSONResponse(territorial_service(auth, request, read), headers=PRIVATE)
 
     @app.get(RAIN + "/surface")
     def carte_surface_pluie(request: Request, days: int = 1, method: Literal["thiessen","idw"] = "thiessen"):
@@ -72,6 +84,11 @@ def register_environment_routes(app, auth):
 
     def forecast(request, fetch, **kwargs):
         try:
+            if runtime.sources & {"arome","arpege"}:
+                if not runtime.store:
+                    raise unavailable("initialisation","Frise pas encore acquise.")
+                return territorial_service(auth,request,lambda t: views.forecast(
+                    runtime.store,t,sources=runtime.sources,steps=fetch is weather.fetch_precipitation_forecast_steps,**kwargs))
             return territorial_service(auth, request, lambda territory: fetch(
                 bbox=weather.TerritoryBbox(*territory_bbox(territory)), **kwargs))
         except weather.InvalidWeatherStepError:
@@ -103,13 +120,15 @@ def register_environment_routes(app, auth):
 
     @app.get(HYDRO + "/sites")
     def carte_sites_hydrometriques(request: Request):
-        return hydrometric(request, hydro.fetch_hydrometric_sites)
+        return hydrometric(request,lambda t: hydro.fetch_hydrometric_sites(
+            t,**rivers(t,"hubeau" if "hubeau" in runtime.sources else "vigicrues")))
 
     @app.get(HYDRO + "/mesures")
     def carte_mesures_hydrometriques(request: Request, offset: int = Query(0, ge=0, le=100000)):
-        return hydrometric(request, lambda territory: hydro.fetch_hydrometric_latest(territory, offset))
+        return hydrometric(request, lambda territory: hydro.fetch_hydrometric_latest(territory, offset,**rivers(territory,"hubeau")))
 
     @app.get(HYDRO + "/series")
     def carte_series_hydrometriques(request: Request, station: str = Query(min_length=1, max_length=100),
                                     kind: Literal["observation", "forecast"] = "observation"):
-        return hydrometric(request, lambda territory: hydro.site_details(territory, station=station, kind=kind))
+        return hydrometric(request, lambda territory: hydro.site_details(territory, station=station, kind=kind,
+            **rivers(territory,"hubeau" if kind=="observation" else "vigicrues")))

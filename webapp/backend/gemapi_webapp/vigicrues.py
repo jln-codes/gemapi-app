@@ -485,6 +485,8 @@ def parse_forecast(payload: dict[str, Any]) -> dict[str, Any]:
         "source": "Vigicrues",
         "quantity": "height" if quantity == "H" else "discharge",
         "unit": "m" if quantity == "H" else "m3/s",
+        "comment": _clean_string(simulation.get("CommentSimul")),
+        "station_code": _clean_string(simulation.get("CdEntVigiCru")),
         "produced_at": _format_utc(produced_at) if produced_at else None,
         "points": points,
     }

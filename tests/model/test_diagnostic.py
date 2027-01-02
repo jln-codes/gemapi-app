@@ -226,3 +226,44 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             for path,body in (('/lidar/estimate',{}),('/lidar/start',{}),
                               ('/lidar/stop',{}),('/lidar/policy',{'buffer_m':0})):
                 self.assertEqual(demo.post('/api/diagnostic'+path,json=body).status_code,403)
+
+    def test_collection_opt_in_reads_without_click_acquisitions(self):
+        from gemapi_webapp.hydrometeo.runtime import Runtime
+        from gemapi_webapp.rain_schedule import service_territory
+        from gemapi_webapp.environment_routes import provider_territory
+        from gemapi_webapp.hydrometeo.archive import scope
+        from gemapi_webapp.hydrometeo.grids import grid, store_field
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            'AUTH_DEMO_LOGIN':'lecture', 'AUTH_DEMO_PASSWORD':self.password,
+            'HYDROMETEO_ROOT':tmp, 'HYDROMETEO_SOURCES':'arome,arpege,radar',
+            'HYDROMETEO_RESERVE_MB':'100', 'AROME_API_KEY':'', 'ARPEGE_API_KEY':'',
+            'RADAR_API_KEY':'',
+        }), patch('gemapi_webapp.hydrometeo.transport.requests.Session.get',
+                  side_effect=AssertionError('Connexion interdite')) as network:
+            runtime = Runtime()
+            territory = service_territory(provider_territory)
+            runtime.tick(lambda:territory)
+            store = runtime.store
+            area = scope(territory)
+            run = int(time.time())//3600*3600
+            with store.connection(True) as db:
+                for h in (24,48,72,96):
+                    end = run+h*3600
+                    mask = np.array([[True]])
+                    values = np.array([[float(h)]],'<f8')
+                    field = (dict(grid=grid('EPSG:4326',4.7,45.7,.1,(1,1)),unit='mm',start=end-86400),
+                             values.tobytes()+mask.tobytes(),mask)
+                    store_field(store,db,area,'arpege','P1D',end,field,run=run)
+            for login in ('lecture','patrimoine'):
+                with self.login(login) as client:
+                    url='/api/meteo/precipitations'
+                    self.assertEqual(len(client.get(url+'/echances').json()['forecast_steps']),4)
+                    self.assertEqual(client.get(url).json()['cells'][0]['value_mm'],24)
+                    diagnostic=client.get('/api/diagnostic').json()
+                    self.assertNotIn(tmp,json.dumps(diagnostic))
+                    if login=='lecture':
+                        self.assertIsNone(diagnostic['hydrometeo'])
+                    else:
+                        self.assertEqual(diagnostic['hydrometeo']['sources']['arpege']['present'],4)
+            network.assert_not_called()

@@ -61,6 +61,7 @@ class RainCache:
         local_cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home()/".cache")/"gemapi"/"environment"
         self.root = Path(root or os.getenv("ENVIRONMENT_CACHE_ROOT") or local_cache)
         self.clock, self.sleep, self.provider = clock, sleep, provider
+        self.archive = self.traffic = None
 
     def connection(self):
         self.root.mkdir(parents=True, exist_ok=True)
@@ -91,6 +92,8 @@ class RainCache:
             put(db, "checked", stamp(self.clock()))
             put(db, "next_request", self.clock()+5)
         try:
+            if self.traffic:
+                return self.traffic.call(PROVIDER, lambda: operation(*args))
             return operation(*args)
         finally:
             with db:
@@ -117,23 +120,38 @@ class RainCache:
             put(db, "catalogue_hash", ic.fingerprint(catalog))
             put(db, "catalogue_time", self.clock())
 
-    def acquire(self, db, group, start, target, licenses):
+    def acquire(self, db, group, start, target, licenses, *, area=None, slot=None):
         """Les tranches réussies restent en attente jusqu'à la validation du lot entier."""
         pending = []
         for lo,hi in ic.windows(start, target):
-            job = ic.fingerprint([group, str(lo), str(hi), str(target), licenses])
+            job = ic.fingerprint([group, str(lo), str(hi), str(target), licenses, slot])
             saved = db.execute("SELECT payload FROM staging WHERE job=?", (job,)).fetchone()
             if not saved:
                 received = self.call(db, self.provider.measurements, group, lo, hi, os.environ["INFOCLIMAT_API_KEY"])
                 payload = {}
                 for sid, (desc, hours) in received.items():
                     lic = desc.get("license")
-                    if not isinstance(lic, dict) or type(lic.get("code")) is not int:
+                    if not isinstance(lic, dict) or type(lic.get("code")) is not int or (area and lic["code"] not in licenses):
                         raise ic.ProviderError("licence_inconnue")
                     payload[sid] = dict(license=lic, network=desc.get("type"), hours=hours)
                 with db:
                     db.execute("INSERT OR REPLACE INTO staging VALUES (?,?,?)", (job,str(target),ic.encoded(payload)))
             pending.append(job)
+        # Le journal natif précède le cache. Une panne entre les deux commits
+        # laisse le staging rejouable, avec déduplication par contenu.
+        ceiling = stamp(self.clock()) if area else ic.midnight(target)
+        if area:
+            from .hydrometeo.archive import epoch
+            with self.archive.connection(True) as journal:
+                for job in pending:
+                    staged = db.execute("SELECT payload FROM staging WHERE job=?", (job,)).fetchone()
+                    for sid, series in json.loads(staged[0]).items():
+                        for t,(state,value) in series["hours"].items():
+                            if t <= ceiling:
+                                meta = dict(state=state,value=value,unit="mm",license=series["license"],
+                                            network=series["network"],field=FIELD,start=epoch(t)-3600)
+                                self.archive.save(journal,area,PROVIDER,FIELD,epoch(t),meta,
+                                                  station=sid,invalid=int(state!="valide"))
         with db:
             anomalies = defaultdict(set)
             provenances = defaultdict(list)
@@ -149,7 +167,7 @@ class RainCache:
                         ON CONFLICT(provider,station,field,end_utc) DO UPDATE SET state=excluded.state,value=excluded.value
                         WHERE state IS NOT excluded.state OR value IS NOT excluded.value""",
                         ((PROVIDER,sid,t,FIELD,state,v) for t,(state,v) in series["hours"].items()
-                         if t <= ic.midnight(target)))
+                         if t <= ceiling))
                     anomalies[sid].update(state for state,_ in series["hours"].values() if state in ("conflit","invalide"))
                 db.execute("DELETE FROM staging WHERE job=?", (job,))
             for sid in group:
@@ -159,13 +177,13 @@ class RainCache:
                     anomalies[sid].add("reponse_partielle")
                 if not seen[sid]:
                     anomalies[sid].add("sans_observations")
-                old = db.execute("SELECT provenance FROM station WHERE id=?", (sid,)).fetchone()
+                old = db.execute("SELECT provenance,through_day FROM station WHERE id=?", (sid,)).fetchone()
                 history = json.loads(old[0]) if old and old[0] else []
                 for lic in provenances[sid]:
                     if lic not in history:
                         history.append(lic)
                 db.execute("INSERT OR REPLACE INTO station VALUES (?,?,?,?,?)",
-                           (sid,str(target),stamp(self.clock()),ic.encoded(history),",".join(sorted(anomalies[sid]))))
+                           (sid,max(str(target),old[1] if old else ""),stamp(self.clock()),ic.encoded(history),",".join(sorted(anomalies[sid]))))
 
     def sync(self, db, ids, target, batch, licenses):
         groups = defaultdict(list)
@@ -179,11 +197,44 @@ class RainCache:
             for offset in range(0,len(stations),batch):
                 self.acquire(db, stations[offset:offset+batch], start, target, licenses)
 
-    def read(self, territory, *, acquire=True):
+    def hourly(self, db, territory, ids, target, batch, licenses, interval):
+        from .hydrometeo.archive import scope
+        area = scope(territory)
+        # Un lot par tour, tête de série prioritaire sur les tranches anciennes.
+        slot = int(self.clock()//interval)
+        pending = []
+        for offset in range(0,len(ids),batch):
+            group = ids[offset:offset+batch]
+            key = ic.fingerprint([area,group,licenses])
+            cursor = get(db,"hourly:"+key,{})
+            if cursor.get("slot")!=slot or cursor.get("day")!=str(target):
+                start = target-(6 if not cursor else 1)*ic.DAY
+                self.acquire(db,group,start,target,licenses,area=area,slot=slot)
+                with db:
+                    if not cursor or date.fromisoformat(cursor["day"]) < start:
+                        cursor["before"] = str(start-ic.DAY)
+                    cursor.update(slot=slot,day=str(target))
+                    put(db,"hourly:"+key,cursor)
+                return True
+            before = date.fromisoformat(cursor["before"])
+            if before >= target-30*ic.DAY:
+                pending.append((key,group,cursor,before))
+        if pending:
+            key,group,cursor,before = pending[0]
+            start = max(target-30*ic.DAY,before-6*ic.DAY)
+            self.acquire(db,group,start,before,licenses,area=area,slot=slot)
+            cursor["before"] = str(start-ic.DAY)
+            with db:
+                put(db,"hourly:"+key,cursor)
+            return True
+        return False
+
+    def read(self, territory, *, acquire=True, interval=None):
         shape = territory["features"][0]["geometry"]
         now = datetime.fromtimestamp(self.clock(), timezone.utc)
         end = now.date()
-        target = end if now.hour >= 2 else end-ic.DAY
+        target = end if interval or now.hour >= 2 else end-ic.DAY
+        more = False
         key = os.getenv("INFOCLIMAT_API_KEY", "")
         try:
             margin = float(os.getenv("INFOCLIMAT_MARGIN_KM", "10")) * 1000
@@ -197,12 +248,18 @@ class RainCache:
         self.root.mkdir(parents=True, exist_ok=True)
         # Fréquentation de Carte : les vues à jour utilisent une transaction de
         # lecture WAL. Aucun verrou fournisseur ni écriture de maintenance.
-        if not acquire or (self.root/"environment.sqlite3").exists():
+        if not acquire or not interval and (self.root/"environment.sqlite3").exists():
             with closing(self.connection()) as db:
                 db.execute("BEGIN")
                 ids = ic.selection(ic.encoded(get(db,"structure",[])), ic.encoded(shape), margin, licenses)
                 if not acquire:
-                    return self.snapshot(db, ids, licenses, "ok" if key else "configuration", end)
+                    status = "ok" if key else "configuration"
+                    if self.archive and key:
+                        if get(db,"failures",0):
+                            status = get(db,"error","indisponible")
+                        elif not get(db,"catalogue_time"):
+                            status = "indisponible"
+                    return self.snapshot(db, ids, licenses, status, end)
                 if (key and get(db,"pruned_day")==str(end) and not get(db,"failures",0)
                         and self.clock() < get(db,"catalogue_time",0)+7*86400):
                     ready = {r[0] for r in db.execute("SELECT id FROM station WHERE through_day>=?", (str(target),))}
@@ -227,7 +284,10 @@ class RainCache:
                 structure = get(db,"structure",[])
                 ids = ic.selection(ic.encoded(structure), ic.encoded(shape), margin, licenses)
                 if status == "ok":
-                    self.sync(db, ids, target, batch, licenses)
+                    if interval:
+                        more = self.hourly(db,territory,ids,target,batch,licenses,interval)
+                    else:
+                        self.sync(db, ids, target, batch, licenses)
                     if get(db, "failures", 0):
                         with db:
                             put(db, "failures", 0)
@@ -245,7 +305,7 @@ class RainCache:
                         put(db, "auth_block_until", self.clock() + max(exc.retry, AUTH_RECHECK_SECONDS))
                 structure = get(db,"structure",[])
                 ids = ic.selection(ic.encoded(structure), ic.encoded(shape), margin, licenses)
-            return self.snapshot(db, ids, licenses, status, end)
+            return dict(self.snapshot(db, ids, licenses, status, end),more=more)
 
     def snapshot(self, db, ids, licenses, status, end):
         selected = set(ids)

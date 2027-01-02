@@ -22,6 +22,7 @@ from . import diagnostic_external as external, lidar_preload, lidar_distribution
 from .base_reads import archive_predicate
 from .inspect_photo_storage import bounded_storage
 from .rain_cache import RainCache
+from .hydrometeo import diagnostics
 
 ROOT = '/api/diagnostic'
 PRIVATE = {'Cache-Control': 'private, no-store'}
@@ -204,7 +205,7 @@ class Probes:
         names = external.PUBLIC_PROVIDERS if limited else external.PROVIDERS
         return {name: self.results.get(name) or external.configuration(name) for name in names}
 
-    async def run(self):
+    async def run(self, coordinated=()):
         if time.monotonic()-self.checked < external.CACHE_SECONDS and self.results:
             return self.results
         if self.task and not self.task.done():
@@ -212,6 +213,8 @@ class Probes:
         async def batch():
             slots = asyncio.Semaphore(3)
             async def one(name):
+                if name in coordinated:
+                    return {**external.configuration(name),'check':'Voir la collecte hydrométéorologique.'}
                 async with slots:
                     return await run_in_threadpool(external.probe, name)
             tasks = {name:asyncio.create_task(one(name)) for name in external.PROVIDERS}
@@ -298,7 +301,13 @@ def register_diagnostic(app, auth, app_version, build_id, preload):
         else:
             info['uptime_seconds'] = int(time.monotonic() - started)
         await run_in_threadpool(access, request, ('read',))
-        return response({'application':info, 'storage':parts, 'checked_at':lidar_preload.timestamp(),
+        monitoring = None
+        if not limited:
+            try:
+                monitoring = await run_in_threadpool(diagnostics.summary,app.state.hydrometeo)
+            except Exception:
+                monitoring = {"error":"indisponible","sources":{}}
+        return response({'application':info, 'hydrometeo':monitoring, 'storage':parts, 'checked_at':lidar_preload.timestamp(),
                          'services':probes.current(limited), 'limited':limited,
                          'infrastructure':{'renderer':renderer, 'backup':{'status':'unavailable'},
                              'cache_capacity':{key:cache.get(key) for key in ('available_bytes','capacity_bytes','reserve_bytes')}}})
@@ -307,7 +316,7 @@ def register_diagnostic(app, auth, app_version, build_id, preload):
     async def services(request: Request):
         auth.same_origin(request)
         await run_in_threadpool(access, request, ('read',), private=True)
-        results = await probes.run()
+        results = await probes.run(app.state.hydrometeo.sources)
         await run_in_threadpool(access, request, ('read',), private=True)
         return response(results)
 

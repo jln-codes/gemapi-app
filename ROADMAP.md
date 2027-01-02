@@ -49,6 +49,8 @@ Les réserves environnementales et cartographiques entrent dans la recette de l�
 
 ## 3. Réserves environnementales et techniques
 
+**GEMAPI-HYDROMETEO-04B — socle implémenté et qualifié localement le 2 janvier 2027, recette opérationnelle ouverte.** Les qualifications 03 et 04A sont terminées. Le [contrat des services](docs/GEMAPI-SERVICES.md#archive-hydrométéorologique-opérationnelle) décrit les six acquisitions sur activation explicite, l’archive technique de 720 h, les lectures et le diagnostic. Aucun déploiement. Avant activation, valider le partage autorisé, le trafic, les licences et les emprises amont, choisir la destination et la rotation des copies, puis autoriser et passer la recette VPS avec les autres services en charge. **GEMAPI-HYDROMETEO-05 — non engagé.** Prévoir des lectures progressives au pas natif et la restitution explicite des lacunes, de la qualité et des versions.
+
 | ID | Statut | Acquis et constats utiles | Travail restant |
 |---|---|---|---|
 | REC-02 | Réserve ouverte | Épuré et BD ORTHO affichés sur le VPS 905. Épuré a encore atteint 60 s à froid au zoom 14. Deux registres avec orthophotos ont produit le repli signalé au premier essai, puis le fond réel à la reprise. | Vérifier la constance des fonds sur les emprises de RECETTE-02. |

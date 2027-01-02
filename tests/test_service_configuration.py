@@ -23,7 +23,7 @@ class ServicesComposeTest(unittest.TestCase):
     def test_only_the_application_receives_provider_keys(self):
         if not shutil.which("docker") or subprocess.run(["docker","compose","version"],capture_output=True).returncode:
             self.skipTest("Docker Compose absent")
-        providers = ("INFOCLIMAT_API_KEY","MISTRAL_API_KEY","ARPEGE_API_KEY","AROME_API_KEY","LEGIFRANCE_CLIENT_ID","LEGIFRANCE_CLIENT_SECRET")
+        providers = ("INFOCLIMAT_API_KEY","MISTRAL_API_KEY","ARPEGE_API_KEY","AROME_API_KEY","RADAR_API_KEY","LEGIFRANCE_CLIENT_ID","LEGIFRANCE_CLIENT_SECRET")
         sentinel = {k:"synthetic-"+k for k in providers}
         environment = {"PATH":os.environ["PATH"],**sentinel,"LIDAR_INTERNAL_TOKEN":"synthetic-interservice",
                        "SSH_PASSWORD":"private-sentinel","POSTGRES_PASSWORD":"private-sentinel"}

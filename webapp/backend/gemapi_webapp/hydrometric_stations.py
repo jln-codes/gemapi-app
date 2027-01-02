@@ -35,12 +35,12 @@ def _public_references(bbox: tuple, day: date):
             raise HydrometryServiceUnavailableError("Référentiel Hub’Eau indisponible.") from exc
 
 
-def station_catalog(territory):
+def station_catalog(territory, *, references=None):
     geometry = _territory_geometry(territory)
     bbox = territory_bbox(territory)
     identifier, label, fingerprint = _territory_identity(territory, bbox)
     now = datetime.now(timezone.utc)
-    station_rows, site_rows = _public_references(bbox, now.date())
+    station_rows, site_rows = references or _public_references(bbox, now.date())
 
     def inside(position):
         return position is not None and point_in_territory(*position, geometry)
@@ -71,8 +71,8 @@ def station_catalog(territory):
     }
 
 
-def fetch_hydrometric_sites(territory):
-    catalog = station_catalog(territory)
+def fetch_hydrometric_sites(territory, *, local=None):
+    catalog = local.catalog if local else station_catalog(territory)
     features = []
     for site in catalog["sites"]:
         position = site["position"]
@@ -85,10 +85,10 @@ def fetch_hydrometric_sites(territory):
             "territory_fingerprint": catalog["territoire"]["fingerprint"]}
 
 
-def latest_measurements(sites):
+def latest_measurements(sites, client=None):
     codes = [s["code_station"] for site in sites for s in site["stations"] if s["in_service"]]
     now = datetime.now(timezone.utc)
-    client = HydrometryClient()
+    client = client or HydrometryClient()
     activity = client.recent_activity(codes, start_time=now - ACTIVITY_LOOKBACK, end_time=now)
     by_site = {}
     for site in sites:
@@ -108,12 +108,12 @@ def latest_measurements(sites):
     return {"source": "Hub'Eau Hydrométrie", "retrieved_at": _format_utc(now), "sites": by_site}
 
 
-def fetch_hydrometric_latest(territory, offset: int = 0):
-    catalog = station_catalog(territory)
+def fetch_hydrometric_latest(territory, offset: int = 0, *, local=None):
+    catalog = local.catalog if local else station_catalog(territory)
     sites = sorted(catalog["sites"], key=lambda site: site["code_site"])
     end = offset + MEASUREMENT_PAGE_SIZE
     return {
-        **latest_measurements(sites[offset:end]),
+        **(latest_measurements(sites[offset:end],local) if local else latest_measurements(sites[offset:end])),
         "territory_fingerprint": catalog["territoire"]["fingerprint"],
         "next_offset": end if end < len(sites) else None,
     }
@@ -127,16 +127,17 @@ def site_details(territory,
     start_time: Any = None,
     end_time: Any = None,
     max_points: Any = None,
+    local=None,
 ) -> dict[str, Any]:
     if kind not in {"observation", "forecast"}:
         raise EnvironmentToolError("kind doit valoir observation ou forecast.")
     variables = _selected_variables(variable)
     start, end = _validate_period(start_time, end_time)
     limit = _point_limit(max_points)
-    dataset = station_catalog(territory)
+    dataset = local.catalog if local else station_catalog(territory)
     selected = _find_site(dataset, station)
     subset = {"sites": [selected], "identity": dataset["territoire"]["fingerprint"]}
-    client = HydrometryClient()
+    client = local or HydrometryClient()
     if kind == "observation":
         details = build_observation_dataset(subset, client, datetime.now(timezone.utc).date())
         observations = details["sites"][selected["code_site"]]

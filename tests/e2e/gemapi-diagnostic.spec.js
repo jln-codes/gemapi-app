@@ -31,6 +31,9 @@ test('Diagnostic commun, gestion volontaire du LiDAR et habilitations',async({pa
   await showDiagnostic();
   expect(probes).toBe(0);expect(estimates).toBe(0);
   await expect(diagnostic).toContainText('Stockage GEMAPI-App');
+  await diagnostic.getByText('Hydrométéorologie',{exact:true}).click();
+  await expect(diagnostic.locator('[data-hydrometeo]')).toContainText('RADAR');
+  await expect(diagnostic.locator('[data-hydrometeo]')).toContainText('désactivé');
   await expect(diagnostic.locator('[data-bar] span').first()).toBeVisible();
   await page.screenshot({path:info.outputPath('diagnostic-clair.png')});
   await diagnostic.getByText('Familles et volumes',{exact:true}).click();

@@ -203,7 +203,7 @@
         displayedStep = requested;
         step.model = grid.model;
         renderWeatherTimeline();
-        show(weatherStatus, null);
+        show(weatherStatus, grid.stale ? "ancienne" : null);
       } catch (error) {
         if (!signal.aborted) {
           if (displayedStep && displayedStep === requested && failure(error) !== "aucune") {
@@ -358,7 +358,10 @@
             const params = new URLSearchParams({station: properties.code_site, kind});
             const data = await read("/api/hydrometrie/series?" + params, signal);
             const points = data.series.flatMap(series => series.points.map(point =>
-              [DisplayDate.format(point.source_time || point.forecast_time || point.time, "minutes"), point.value, series.unit].filter(v => v != null).join(" · ")));
+              [DisplayDate.format(point.source_time || point.forecast_time || point.time, "minutes"),
+                kind === "forecast" ? [["Min",point.minimum],["Moy",point.mean],["Max",point.maximum]]
+                  .filter(([,v]) => v != null).map(([label,v]) => label+" "+v).join(" · ") : point.value,
+                series.unit].filter(v => v != null).join(" · ")));
             if (signal.aborted) return;
             show(message, points.length ? null : "aucune");
             if (points.length) output.textContent = [data.source, ...points].join(" / ");

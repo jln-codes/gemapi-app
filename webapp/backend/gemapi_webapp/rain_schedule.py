@@ -1,9 +1,10 @@
-"""Lecture territoriale quotidienne indépendante des consultations de Carte."""
+"""Acquisition territoriale indépendante des consultations de Carte."""
 import asyncio
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timedelta, timezone
 import logging
 import os
+from .hydrometeo.runtime import Runtime
 from types import SimpleNamespace
 
 import psycopg
@@ -24,26 +25,33 @@ def seconds_until_update(now):
     return (target-now).total_seconds()
 
 
+def service_territory(read_territory):
+    if os.getenv("AUTH_DEPLOYMENT") == "demo" and os.getenv("AUTH_DEMO_LOGIN") and os.getenv("AUTH_DEMO_PASSWORD"):
+        login = os.environ["AUTH_DEMO_LOGIN"]
+        conn,schema = session_database.open_individual(login, os.environ["AUTH_DEMO_PASSWORD"], 60)
+        manager = closing(conn)
+    else:
+        config = database.PostgreSQLConfig.from_env()
+        login = conninfo_to_dict(config.dsn).get("user")
+        if not login:
+            return
+        schema = config.schema
+        manager = database.open_read_connection()
+    with manager as conn, conn.transaction():
+        session_database.check_admission(conn, login, schema)
+        territory = read_territory(MapReader(SimpleNamespace(connection=conn,schema=schema)))
+    return territory
+
+
 def scheduled_update(cache, read_territory):
     # La démonstration a un login public individuel déjà configuré.
     # En production, seule une identité de lecture explicite et admise peut servir ce travail.
     if not os.getenv("INFOCLIMAT_API_KEY"):
         return
     try:
-        if os.getenv("AUTH_DEPLOYMENT") == "demo" and os.getenv("AUTH_DEMO_LOGIN") and os.getenv("AUTH_DEMO_PASSWORD"):
-            login = os.environ["AUTH_DEMO_LOGIN"]
-            conn,schema = session_database.open_individual(login, os.environ["AUTH_DEMO_PASSWORD"], 60)
-            manager = closing(conn)
-        else:
-            config = database.PostgreSQLConfig.from_env()
-            login = conninfo_to_dict(config.dsn).get("user")
-            if not login:
-                return
-            schema = config.schema
-            manager = database.open_read_connection()
-        with manager as conn, conn.transaction():
-            session_database.check_admission(conn, login, schema)
-            territory = read_territory(MapReader(SimpleNamespace(connection=conn,schema=schema)))
+        territory = service_territory(read_territory)
+        if territory is None:
+            return
         cache.read(territory)
     except HTTPException as error:
         if error.status_code != 422:
@@ -54,6 +62,7 @@ def scheduled_update(cache, read_territory):
 
 
 def register_schedule(app, cache, read_territory):
+    runtime = app.state.hydrometeo = Runtime(cache)
     previous = app.router.lifespan_context
 
     @asynccontextmanager
@@ -70,10 +79,26 @@ def register_schedule(app, cache, read_territory):
                         except Exception:
                             # Une erreur locale de cache ne doit ni arrêter le planificateur ni exposer de DSN.
                             log.error("Infoclimat : actualisation planifiée interrompue.")
-            task = asyncio.create_task(daily())
+            async def collect():
+                while not stop.is_set():
+                    try:
+                        runtime.error = None
+                        delay = await asyncio.to_thread(runtime.tick,lambda: service_territory(read_territory))
+                    except Exception:
+                        runtime.error = "territoire ou stockage indisponible"
+                        delay = 60
+                    try:
+                        await asyncio.wait_for(stop.wait(),max(.1,delay))
+                    except TimeoutError:
+                        pass
+            tasks = []
+            if "infoclimat" not in runtime.sources:
+                tasks.append(asyncio.create_task(daily()))
+            if runtime.sources:
+                tasks.append(asyncio.create_task(collect()))
             try:
                 yield
             finally:
                 stop.set()
-                await task
+                await asyncio.gather(*tasks)
     app.router.lifespan_context = lifespan

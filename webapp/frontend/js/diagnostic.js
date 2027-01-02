@@ -46,6 +46,7 @@
     ${disclosure('Application','<dl data-app></dl>',true)}
     ${disclosure('Base de données','<dl data-database></dl>'+disclosure('Familles et volumes','<div data-families class="diagnostic-table-wrap" role="region" aria-label="Familles et volumes" tabindex="0"></div>'),true)}
     ${disclosure('Stockage GEMAPI-App','<dl data-storage></dl><p data-photos></p>')}
+    ${disclosure('Hydrométéorologie','<dl data-hydrometeo></dl>')}
     ${disclosure('Services externes','<dl data-services></dl><button type="button" class="app-modal-primary" data-probe>Vérifier la connectivité</button>')}
     ${disclosure('Couverture LiDAR','<p data-coverage-note></p><dl data-coverage></dl><button type="button" class="app-modal-primary" data-refresh>Actualiser le bilan</button>')}
     ${disclosure('Sauvegardes et infrastructure','<dl data-infrastructure></dl><dl data-certificate></dl>')}`);
@@ -152,6 +153,25 @@
       ['Service de fonds',statusLabels[infrastructure.renderer.status] || 'Indisponible'],
       ['Budget des caches',bytes(capacity.capacity_bytes)],['Réserve des caches',bytes(capacity.reserve_bytes)],
       ['Capacité de cache disponible',bytes(capacity.available_bytes)]]);
+    const hydro=diagnostic.querySelector('[data-hydrometeo]');
+    hydro.closest('details').hidden=!data.hydrometeo;
+    if(data.hydrometeo){
+      const {sources,storage:archive,purge,backup,restore,error}=data.hydrometeo;
+      const instant=t=>t?date(new Date(t*1000).toISOString()):'—';
+      const lines=Object.entries(sources).map(([name,s])=>[name.toUpperCase(),[
+        s.status, s.valid && 'Validité '+instant(s.valid), s.run && 'Production '+instant(s.run),
+        s.success && 'Succès '+instant(s.success), s.attempt && 'Tentative '+instant(s.attempt),
+        s.running && 'En cours', s.error && s.retry && 'Reprise '+instant(s.retry),
+        s.present!=null && s.present+' enregistrements', s.invalid && s.invalid+' valeurs invalides',
+        s.missing && s.missing+' créneaux manquants',s.revisions && s.revisions+' révisions',
+        s.debt && s.debt+' en attente', s.calls && s.calls+' appels', s.hits && s.hits+' mutualisés',
+        s.limited && s.limited+' limitations',s.quota && s.quota.used+' appels sur '+s.quota.window+' s'
+      ].filter(Boolean).join(' · ')]);
+      if(error)lines.push(['Collecte',error]);
+      if(archive)lines.push(['Archive',bytes(archive.native)+' · WAL '+bytes(archive.wal)],
+        ['Marge',bytes(archive.headroom)],['Purge',instant(purge)],['Copie',instant(backup)],['Restauration',instant(restore)]);
+      rows(hydro,lines);
+    }
     services(data.services);
     notice(diagnostic,`Mesures du ${date(data.checked_at)}.`);
   }
