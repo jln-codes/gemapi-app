@@ -276,10 +276,118 @@
   });
   management.querySelector('[data-stop]').onclick=()=>action(management,async current=>{const data=await request('/lidar/stop',{});if(current()){state=data.state;estimate=null;notice(management,'Interruption demandée.');}});
   management.addEventListener('close',()=>{++pollGeneration;clearTimeout(timer);estimate=null;});
+  function acquisitionSettings() {
+    const button=$('#open-acquisitions');
+    const sources=[
+      ['arome','AROME','Prévisions météo'],['arpege','ARPEGE','Prévisions météo'],
+      ['radar','Radar 500 m','Lames d’eau'],['infoclimat','Infoclimat','Pluviomètres'],
+      ['hubeau','Hub’Eau','Hauteur et débit'],['vigicrues','Vigicrues','Prévisions hydrologiques']
+    ];
+    const dialog=modal('acquisitions-dialog',button.textContent,`
+      <p>La fréquence de collecte s’applique à l’ensemble de l’instance.</p>
+      <p data-readonly hidden>Consultation seule. Les modifications sont réservées aux administrateurs de l’instance.</p>
+      <table><thead><tr><th scope="col">Source</th><th scope="col">Collecte</th><th scope="col">Fréquence</th></tr></thead>
+      <tbody></tbody></table>
+      <footer><div class="app-modal-actions">
+        <button type="button" class="secondary" data-cancel hidden>Annuler</button>
+        <button type="button" data-save disabled hidden>Enregistrer</button>
+        <button type="button" data-close>Fermer</button>
+      </div></footer>`);
+    dialog.classList.remove('diagnostic-dialog');
+    const find=selector=>dialog.querySelector(selector);
+    const footer=find('footer'), close=find('[data-close]'), save=find('[data-save]'), cancel=find('[data-cancel]');
+    dialog.append(footer);
+    footer.prepend(find('[data-status]'));
+    let generation=0, saved=null, saving=false;
+    const selectors=()=>Array.from(dialog.querySelectorAll('select'));
+    const dirty=()=>selectors().some(s=>Number(s.value)!==saved.seconds[s.name]);
+    function update(message) {
+      const changed=dirty();
+      cancel.hidden=!changed;
+      cancel.disabled=saving;
+      save.disabled=saving||!changed||selectors().some(s=>!s.value);
+      selectors().forEach(s=>s.disabled=saving);
+      notice(dialog,message || (changed?'Modifications non enregistrées.':'Les changements s’appliquent aux prochaines échéances.'));
+    }
+    function render(data,message) {
+      saved=data;
+      const body=find('tbody');
+      body.replaceChildren();
+      for(const [key,name,detail] of sources) {
+        const row=body.insertRow(), label=document.createElement('th');
+        label.scope='row';label.textContent=name;
+        const sub=document.createElement('small');sub.textContent=detail;
+        label.append(sub);row.append(label);
+        const state=row.insertCell(), frequency=row.insertCell(), value=data?.seconds[key];
+        const on=data?.enabled.includes(key);
+        state.textContent=data?(on?'Activée':'Désactivée'):'Indisponible';
+        state.className=on?'on':'off';
+        if(data?.editable && ['hubeau','vigicrues'].includes(key)) {
+          const select=document.createElement('select');
+          select.name=key;select.setAttribute('aria-label','Fréquence '+name);
+          if(!value)select.add(new Option('À régler',''));
+          for(const minutes of [5,15,30,60])select.add(new Option(minutes+' min',String(minutes*60)));
+          select.value=value?String(value):'';
+          select.onchange=()=>update();
+          frequency.append(select);
+        } else {
+          frequency.textContent=!value?'Indisponible':value%3600===0?value/3600+' h':
+            value%60===0?value/60+' min':value+' s';
+        }
+        if(data?.warnings[key]) {
+          const note=document.createElement('small');
+          note.textContent=data.warnings[key];frequency.append(note);
+        }
+      }
+      save.hidden=!data?.editable;
+      close.hidden=Boolean(data?.editable);
+      find('[data-readonly]').hidden=!data||data.editable;
+      update(message || (!data?.editable?'Fréquences effectives de l’instance.':''));
+    }
+    function leave() {
+      if(!saving && (!dirty()||window.confirm('Abandonner les modifications non enregistrées ?')))dialog.close();
+    }
+    close.onclick=find('.app-modal-close').onclick=leave;
+    dialog.oncancel=event=>{event.preventDefault();leave();};
+    dialog.onclose=()=>{++generation;$('#open-interface-settings').focus();};
+    cancel.onclick=()=>{render(saved,'Modifications annulées.');selectors()[0]?.focus();};
+    save.onclick=async()=>{
+      if(saving||save.disabled)return;
+      const current=generation;
+      const change={revision:saved.revision};
+      selectors().forEach(s=>change[s.name]=Number(s.value));
+      saving=true;update('Enregistrement…');
+      try {
+        const data=await request('/acquisitions',change);
+        if(current===generation){saving=false;render(data,'Fréquences enregistrées.');}
+      } catch(error) {
+        if(current===generation){saving=false;update(error.message||'Échec de l’enregistrement.');}
+      }
+    };
+    button.onclick=async()=>{
+      const current=++generation;
+      saving=false;render(null,'Lecture des réglages…');
+      showFromSettings(dialog);
+      try {
+        const data=await request('/acquisitions');
+        if(current===generation)render(data);
+      } catch {
+        if(current===generation)render(null,'Paramètres indisponibles. Rouvrez la fenêtre pour réessayer.');
+      }
+    };
+    return available=>{
+      ++generation;
+      button.hidden=!available;
+      if(dialog.open)dialog.close();
+    };
+  }
+  const acquisitions=acquisitionSettings();
+
   async function session(account) {
     context=account?.context || null;rights={};entry.hidden=manage.hidden=true;estimate=null;
     if(diagnostic.open)diagnostic.close();if(management.open)management.close();
     clearDiagnostic();
+    acquisitions(Boolean(context));
     if(!context||standalone())return;
     const owner=context;
     try {const result=await request('/capabilities');if(context===owner&&!standalone()){rights=result;entry.hidden=!rights.read;manage.hidden=!(rights.preload||rights.control);}}

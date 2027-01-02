@@ -199,7 +199,7 @@ def flood_step(store,area,territory,client,interval):
         state["gaps"] = [gap for gap in state["gaps"] if gap[1]>now-WINDOW]
         state["pending"] = {k:v for k,v in state["pending"].items() if k in available}
         state["seen"] = {k:v for k,v in state["seen"].items() if k in available}
-        state.update(next=now+interval,available=available)
+        state.update(last=now,next=now+interval,available=available)
         store.set("flood",state)
     if not state["pending"]:
         return max(1,state["next"]-now)

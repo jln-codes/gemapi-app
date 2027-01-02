@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import fcntl
 import os
+from threading import Lock
 from pathlib import Path
 
 from ..rain_cache import RainCache
@@ -10,19 +11,12 @@ from .models import WCS, model_step
 from .observations import RiverClient, flood_step, radar_step, river_step
 from .transport import Traffic, Failure, backoff
 
-INTERVALS = {"radar":120,"arome":3600,"arpege":3600,"hubeau":300,"vigicrues":300,"infoclimat":3600}
+from .cadence import INTERVALS, effective, reschedule, setting
 
 
 def enabled():
     selected = os.getenv("HYDROMETEO_SOURCES","").lower().split(",")
     return set(s.strip() for s in selected) & INTERVALS.keys()
-
-
-def setting(name,default,low,high):
-    n = int(os.getenv("HYDROMETEO_"+name) or default)
-    if not low<=n<=high:
-        raise ValueError("Réglage hors limites")
-    return n
 
 
 @contextmanager
@@ -40,6 +34,7 @@ class Runtime:
     def __init__(self,cache=None,*,store=None,traffic=None,sources=None):
         self.cache = cache or RainCache()
         self.sources = enabled() if sources is None else set(sources)
+        self._init_lock = Lock()
         self.store = store
         self.traffic = traffic
         self.territory = None
@@ -47,7 +42,11 @@ class Runtime:
         self.error = None
         self.share = bool(os.getenv("HYDROMETEO_PUBLIC_ROOT"))
 
-    def open(self):
+    def storage(self):
+        with self._init_lock:
+            return self._storage()
+
+    def _storage(self):
         if not self.store:
             root = os.getenv("HYDROMETEO_ROOT") or Path.home()/".local/share/gemapi/hydrometeo"
             storage = Archive(root,budget=setting("BUDGET_MB",1500,100,100000)*1000000,
@@ -60,15 +59,17 @@ class Runtime:
                     raise PermissionError("Stockage d’une autre instance")
                 put(db,"owner",digest(identity))
             self.store = storage
+        return self.store
+
+    def open(self):
+        self.storage()
         if not self.traffic:
             self.traffic = Traffic(os.getenv("HYDROMETEO_PUBLIC_ROOT") or self.store.path.parent/"limits",
                                    rpm=setting("MODEL_RPM",20,1,80))
         if "infoclimat" in self.sources:
             self.cache.archive,self.cache.traffic = self.store,self.traffic
 
-    def execute(self,source,area):
-        interval = setting(source.upper()+"_SECONDS",INTERVALS[source],
-                           {"infoclimat":3600,"radar":60,"arome":600,"arpege":600}.get(source,180),86400)
+    def execute(self,source,area,interval):
         if source in ("arome","arpege","radar","infoclimat") and not os.getenv(source.upper()+"_API_KEY"):
             raise Failure(401)
         if source in ("arome","arpege"):
@@ -102,15 +103,22 @@ class Runtime:
             if now-s.get("purge",0)>=3600:
                 s.purge()
             jobs = s.get("jobs",{})
+            seconds = effective(s.get("cadence"))["seconds"]
+            reschedule(s, jobs, seconds, now)
             due = []
             for source in INTERVALS:
                 if source not in self.sources:
                     continue
+                if seconds[source] is None:
+                    self.error = "fréquence invalide : " + source
+                    continue
                 job = jobs.setdefault(source,{})
                 if job.get("area")!=area:
                     job.clear()
-                    job["area"] = area
+                    job.update(area=area, interval=seconds[source])
                 due.append((job.get("next",0),source))
+            if not due:
+                return 60
             available = [item for item in due if item[0]<=now]
             if not available:
                 return min(30,min(due)[0]-now)
@@ -129,7 +137,7 @@ class Runtime:
             counts = self.traffic.totals
             before = {k:v.copy() for k,v in counts.items()}
             try:
-                delay = self.execute(source,area)
+                delay = self.execute(source,area,seconds[source])
                 job.update(success=s.clock(),failures=0,error=None,retry=None)
             except Exception as exc:
                 failure = exc if isinstance(exc,Failure) else Failure()

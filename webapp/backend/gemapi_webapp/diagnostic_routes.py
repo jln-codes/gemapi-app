@@ -21,7 +21,7 @@ from gemapi.compatibility import MODEL_RELEASE, MODEL_SIGNATURE, MODEL_STRUCTURE
 from . import diagnostic_external as external, lidar_preload, lidar_distribution, lidar_policy, map_reads
 from .inspect_photo_storage import bounded_storage
 from .rain_cache import RainCache
-from .hydrometeo import diagnostics
+from .hydrometeo import cadence, diagnostics
 
 ROOT = '/api/diagnostic'
 PRIVATE = {'Cache-Control': 'private, no-store'}
@@ -282,6 +282,13 @@ class BufferSetting(BaseModel):
     buffer_m: float = Field(strict=True, ge=0, le=100, allow_inf_nan=False)
 
 
+class CadenceChange(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
+    hubeau: int
+    vigicrues: int
+
+
 def register_diagnostic(app, auth, app_version, build_id, preload):
     probes = Probes()
     started = time.monotonic()
@@ -329,6 +336,37 @@ def register_diagnostic(app, auth, app_version, build_id, preload):
     def capabilities(request: Request):
         rights, _ = access(request, ())
         return response({key: rights[key] for key in PERMISSIONS})
+
+    def frequencies(request, change=None):
+        rights, _ = access(request, ())
+        editable = rights['preload'] and rights['control'] and not rights['demo']
+        if change and not editable:
+            fail(403, 'Gestion des acquisitions non autorisée.')
+        runtime = app.state.hydrometeo
+        try:
+            store = runtime.storage()
+            if change:
+                data = cadence.save(store, change.model_dump(exclude={'revision'}), change.revision)
+            else:
+                data = cadence.effective(store.get('cadence'))
+        except cadence.Conflict:
+            fail(409, 'Fréquences déjà modifiées. Rouvrez les paramètres.')
+        except Exception:
+            fail(503, 'Paramètres des acquisitions indisponibles.')
+        return response(dict(data, editable=editable, enabled=sorted(runtime.sources)))
+
+    @app.get(ROOT+'/acquisitions')
+    def read_frequencies(request: Request):
+        return frequencies(request)
+
+    @app.post(ROOT+'/acquisitions')
+    async def save_frequencies(request: Request):
+        auth.same_origin(request)
+        change = await lidar_distribution.read_lidar_distribution_request(
+            request, CadenceChange, invalid='Demande de fréquences invalide.')
+        if change.hubeau not in cadence.CHOICES or change.vigicrues not in cadence.CHOICES:
+            fail(422, 'Fréquence non autorisée.')
+        return await run_in_threadpool(frequencies, request, change)
 
     @app.get(ROOT)
     async def diagnostic(request: Request):

@@ -58,7 +58,7 @@ class LidarReadRequest(LidarPlanRequest):
     bloc: LidarBlockRef
 
 
-async def read_lidar_distribution_request(request: Request, model):
+async def read_lidar_distribution_request(request: Request, model, *, invalid='Demande LiDAR invalide.'):
     if request.headers.get('content-type', '').split(';', 1)[0].strip().lower() != 'application/json':
         raise HTTPException(415, 'Un corps JSON est requis.')
     declared = request.headers.get('content-length')
@@ -76,7 +76,7 @@ async def read_lidar_distribution_request(request: Request, model):
     try:
         return model.model_validate(json.loads(body))
     except (ValidationError, ValueError, UnicodeDecodeError):
-        raise HTTPException(422, 'Demande LiDAR invalide.') from None
+        raise HTTPException(422, invalid) from None
 
 
 def authorized_masks(db, selection, radius_m, *, deadline_ns=None):

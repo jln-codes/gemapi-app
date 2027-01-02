@@ -204,6 +204,39 @@ class Diagnostic(DisposableDemo, unittest.TestCase):
             self.assertEqual(last['roots']['SE']['admissible'],0)
             self.assertGreaterEqual(last['valid_cached'],1)
 
+    def test_acquisitions_instance(self):
+        url = '/api/diagnostic/acquisitions'
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {
+            'HYDROMETEO_ROOT':root, 'AUTH_DEMO_LOGIN':'lecture',
+            'GEMAPI_LIDAR_OPERATORS':'["lecture","patrimoine","prestation"]',
+            'GEMAPI_LIDAR_CONTROLLERS':'["lecture","patrimoine"]',
+            'RADAR_API_KEY':'private-sentinel'
+        }), patch('gemapi_webapp.hydrometeo.runtime.Runtime.execute') as collect:
+            with self.login('patrimoine') as admin:
+                data = admin.get(url).json()
+                self.assertTrue(data['editable'])
+                self.assertEqual(data['enabled'], [])
+                self.assertEqual(data['seconds'], dict(arome=3600, arpege=3600, radar=120,
+                    infoclimat=3600, hubeau=900, vigicrues=900))
+                body = dict(revision=data['revision'], hubeau=300, vigicrues=1800)
+                self.assertEqual(admin.post(url,json=body,headers={'X-Gemapi-CSRF':'0'}).status_code,403)
+                for change in (dict(radar=300), dict(hubeau=True), dict(hubeau='300'),
+                               dict(vigicrues=0), dict(vigicrues=300.0), dict(hubeau=600)):
+                    self.assertEqual(admin.post(url,json=body|change).status_code,422)
+                self.assertEqual(admin.post(url,json=body).status_code,200)
+                self.assertEqual(admin.post(url,json=body).status_code,409)
+            for login in ('lecture','prestation'):
+                with self.login(login) as reader:
+                    response = reader.get(url)
+                    self.assertNotIn('private-sentinel',response.text)
+                    self.assertEqual(response.headers['Cache-Control'],'private, no-store')
+                    data = response.json()
+                    self.assertFalse(data['editable'])
+                    self.assertEqual(data['seconds']['hubeau'],300)
+                    self.assertEqual(data['seconds']['vigicrues'],1800)
+                    self.assertEqual(reader.post(url,json=body|dict(revision=data['revision'])).status_code,403)
+            collect.assert_not_called()
+
     def test_public_diagnostic_and_explicit_exclusion_from_management(self):
         from gemapi_webapp import diagnostic_external
         environment = {'AUTH_DEMO_LOGIN':'lecture', 'GEMAPI_DIAGNOSTIC_READERS':'[]',

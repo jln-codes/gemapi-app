@@ -4996,3 +4996,67 @@ body.pwa-standalone .map-read-filters :is(button,input[type=search],select) { mi
 #search-commune-choices label { min-height: 2rem; }
 #map-commune-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
 #map-commune-actions[hidden] { display: none; }
+
+/* Paramètres communs de collecte. Le tableau seul défile en petite hauteur. */
+#acquisitions-dialog {
+  width: min(46.375rem, 96vw);
+  max-width: 96vw;
+  max-block-size: var(--app-dialog-height);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  font-size: .88rem;
+}
+#acquisitions-dialog .app-modal-header {
+  align-items: center;
+  background: none;
+  color: var(--app-green-dark);
+  padding: .85rem 1rem;
+  border-bottom: 1px solid var(--app-separator);
+  box-shadow: none;
+}
+#acquisitions-dialog h2 { font-size: 1.18rem; overflow-wrap: anywhere; }
+#acquisitions-dialog .app-modal-close { color: var(--app-text-muted); font-size: 1.4rem; min-width: 36px; min-height: 36px; }
+#acquisitions-dialog .app-modal-body { padding: 1rem; overflow: auto; overscroll-behavior: contain; gap: .75rem; }
+#acquisitions-dialog p { margin: 0; }
+#acquisitions-dialog [data-readonly] { padding: .55rem; background: var(--app-green-pale); border-radius: .3rem; }
+#acquisitions-dialog table {
+  width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: separate;
+  border: 1px solid var(--app-border-dark); border-radius: .36rem; overflow: hidden;
+}
+#acquisitions-dialog :is(th,td) { text-align: left; padding: .45rem .8rem; overflow-wrap: anywhere; }
+#acquisitions-dialog thead { background: var(--app-green-pale); font-size: .8rem; }
+#acquisitions-dialog thead th:first-child { width: 42%; }
+#acquisitions-dialog thead th:nth-child(2) { width: 25%; }
+#acquisitions-dialog tbody :is(td,th) { height: 51px; border-top: 1px solid var(--app-separator); }
+#acquisitions-dialog small { display: block; color: var(--app-text-muted); font-size: .75rem; font-weight: 400; }
+#acquisitions-dialog .on { color: var(--app-green-dark); }
+#acquisitions-dialog .off { color: var(--app-text-muted); }
+#acquisitions-dialog :is(.on,.off)::before { content: '●'; margin-right: .4rem; font-size: .65rem; }
+#acquisitions-dialog select, #acquisitions-dialog .secondary {
+  min-height: 36px; padding: .35rem; background: var(--app-white); color: var(--app-text);
+  font: inherit; border: 1px solid var(--app-border-dark); border-radius: .3rem;
+}
+#acquisitions-dialog select { width: 100%; max-width: 146px; font-weight: 600; }
+#acquisitions-dialog footer {
+  display: flex; padding: .8rem 1rem; gap: .5rem; justify-content: space-between;
+  align-items: center; border-top: 1px solid var(--app-separator);
+}
+#acquisitions-dialog [data-status] { max-width: 20rem; color: var(--app-text-muted); font-size: .8rem; }
+#acquisitions-dialog .app-modal-actions { margin-left: auto; flex-flow: row nowrap; }
+#acquisitions-dialog button[hidden] { display: none; }
+:root[data-theme="dark"] #acquisitions-dialog .app-modal-actions button:not(.secondary) { color: white; background: #38695a; }
+@media (max-width: 650px) {
+  #acquisitions-dialog :is(.app-modal-header,.app-modal-body,footer) { padding: .65rem; }
+  #acquisitions-dialog h2 { font-size: 1.06rem; }
+  #acquisitions-dialog :is(td,th) { padding: .4rem .23rem; font-size: .78rem; }
+  #acquisitions-dialog thead th:first-child { width: 38%; }
+  #acquisitions-dialog thead th:nth-child(2) { width: 31%; }
+  #acquisitions-dialog :is(.on,.off)::before { display: none; }
+  #acquisitions-dialog footer { flex-wrap: wrap; }
+}
+@media (max-height: 500px) {
+  #acquisitions-dialog :is(.app-modal-header,footer) { padding-block: .35rem; }
+}
